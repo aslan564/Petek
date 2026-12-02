@@ -363,7 +363,8 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
 
 - **Site model.** `SiteModel` holds pages (forms and fields), actions (`ActionKind`: register, login, create, approve,
   …), roles, realtime observations, unknowns and findings; every element carries its `Provenance` (`OBSERVED` from the
-  page, `INFERRED` by the model). Models are versioned per target (`SiteModelVersions`), every exploration is an event
+  page, `INFERRED` by the model; an action the model proposes on a field one fills in is kept as `OTHER`, since what
+  sends the form is the action, so no test idea or trial touch is built on a field). Models are versioned per target (`SiteModelVersions`), every exploration is an event
   log (`ExplorationEventLog`, replayed after a restart), both in SQLite (`SqliteExplorationRepository`);
   `CompareExplorationsUseCase` diffs two versions (`SiteModelDiff`: pages, forms, actions added, changed, gone).
 - **Three-phase walk** (`ExploreSiteUseCase`, budget `ExplorationBudget`: pages and minutes). `ANONYMOUS` always
@@ -389,7 +390,10 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
 - **From model to campaign.** `TestPatterns` derive `TestIdea`s per action (happy path, permission, race, realtime,
   boundary, idempotency); `GenerateScenarioUseCase` with `ScenarioComposer` writes a campaign (`CampaignYamlWriter`:
   fixed setup, then the ideas as steps, `target_profile` paths, selectors and id sources, no flows) that must pass the
-  campaign validator and is stored as a `DRAFT` in the scenario catalog for the owner's review.
+  campaign validator and is stored as a `DRAFT` in the scenario catalog for the owner's review. A draft writes the
+  `maxIdeas` (8) most important action ideas; sign-up and sign-in ideas take none of those places (the setup does
+  them), and every idea the limit cut is kept with the draft as skipped and named in its `coverage`, so the run's
+  report says what was not checked.
 - **Findings.** `ExplorationFinding` (`FindingKind`, `Severity`) records what the walk itself noticed, e.g. leaked error
   text, and is shown with the model.
 - **Sign-in chain** (PLAN.md Faza 10, 17; R07): the explorer signs in along the profile's `sign_in` order (a test

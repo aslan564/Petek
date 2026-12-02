@@ -117,16 +117,22 @@ class GenerateScenarioUseCase(
     ): ComposedScenario {
         val all = patterns.ideas(model, request.instructions)
         // The site-wide checks are done together by every tester; they never take an action idea's place.
-        val ideas = all.filterNot { it.pattern.siteWide }.take(request.maxIdeas) + all.filter { it.pattern.siteWide }
+        // Sign-up and sign-in are done by the setup of every draft, so their ideas take no place among the ones written;
+        // they go on to the composer, which says so for each.
+        val (gates, actionIdeas) = all.filterNot { it.pattern.siteWide }.partition { model.action(it.actionId)?.kind in SET_UP_KINDS }
+        val ideas = actionIdeas.take(request.maxIdeas) + gates + all.filter { it.pattern.siteWide }
+        // Nothing is left out silently: what the limit cut is named with the draft and in its coverage.
+        val cut = actionIdeas.drop(request.maxIdeas).map { SkippedIdea(it, "the draft takes the ${request.maxIdeas} most important ideas") }
         val settings = frameFor(model, request)
         val composer = ScenarioComposer(model, settings, request.testApi, templates, actorParser)
-        val (covered, skipped) = composer.compose(ideas)
+        val (covered, unwritten) = composer.compose(ideas)
+        val skipped = unwritten + cut
         val setup = composer.setupSteps()
         // One name per site: each exploration's draft is the next version of the same scenario, so versions compare.
         val name = request.name ?: "explorer-${Slugs.of(model.target.host.orEmpty()).ifEmpty { "site" }}"
         val signUpFunctions = setOf(settings.setup.registerOwner, settings.setup.join)
         val signUps = setup.filter { (it.action as? StepAction.Run)?.function in signUpFunctions }.map { it.id }
-        val cards = SmallBugCatalog.coverage(model, SiteKinds.of(model).kind, covered, skipped, signUps)
+        val cards = SmallBugCatalog.coverage(model, SiteKinds.of(model).kind, covered, unwritten, signUps)
         val draft =
             Campaign(
                 settings = campaignSettings(model, name, settings),
@@ -134,7 +140,7 @@ class GenerateScenarioUseCase(
                 setup = setup,
                 steps = composer.mainSteps,
                 sourceHash = "",
-                coverage = coverage(model, settings, skipped, cards),
+                coverage = coverage(model, settings, unwritten, cut, cards),
             )
         val written = CampaignYamlWriter.write(draft, header(model, covered, skipped, cards))
         val campaign =
@@ -151,12 +157,13 @@ class GenerateScenarioUseCase(
     /**
      * What the draft leaves unchecked, as the run's report will name it (the owner's decision of 2026-09-30): the team's
      * roles the explorer never saw the site as, the ideas it could not write and why (sign-up and sign-in excepted: the
-     * setup does them), and how many small-bug cards of the site's kind code does not check yet.
+     * setup does them), the ideas the draft's limit cut, and how many small-bug cards of the site's kind code does not check yet.
      */
     private fun coverage(
         model: SiteModel,
         settings: ScenarioSettings,
         skipped: List<SkippedIdea>,
+        cut: List<SkippedIdea>,
         cards: List<CardCoverage>,
     ): List<String> {
         val walked = model.pages.flatMapTo(HashSet()) { it.reachableBy } - SiteModelAccumulator.ANONYMOUS
@@ -183,6 +190,14 @@ class GenerateScenarioUseCase(
                         val subject = model.action(gap.idea.actionId)?.name?.let { "'$it'" } ?: "the site's pages"
                         add("${gap.idea.pattern} of $subject was not written: ${gap.reason}")
                     }
+                if (cut.isNotEmpty()) {
+                    val named =
+                        cut.take(MAX_CUT_NAMED).joinToString { gap ->
+                            "${gap.idea.pattern} of " + (model.action(gap.idea.actionId)?.name?.let { "'$it'" } ?: gap.idea.actionId)
+                        }
+                    val more = if (cut.size > MAX_CUT_NAMED) " and ${cut.size - MAX_CUT_NAMED} more" else ""
+                    add("${cut.size} test idea(s) were not written, ${cut.first().reason}: $named$more.")
+                }
                 val notYet = cards.filter { it.state == CardState.NOT_YET }
                 if (notYet.isNotEmpty()) {
                     add("${notYet.size} small-bug cards are not checked by code yet: ${notYet.joinToString { it.card.name.lowercase() }}.")
@@ -350,6 +365,9 @@ class GenerateScenarioUseCase(
 
     private companion object {
         const val ANNOUNCE_ATTEMPTS = 3
+
+        /** How many of the ideas the limit cut the coverage line names; the rest are counted. */
+        const val MAX_CUT_NAMED = 5
 
         /** Actions the setup does for every tester (sign-up and sign-in): not a gap of the draft. */
         val SET_UP_KINDS = setOf(ActionKind.LOGIN, ActionKind.REGISTER)

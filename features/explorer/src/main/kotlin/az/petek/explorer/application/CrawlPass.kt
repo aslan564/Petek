@@ -310,7 +310,12 @@ internal class CrawlPass(
         }
     }
 
-    /** An LLM-proposed action as a candidate; plain navigation links are left to the page list. */
+    /**
+     * An LLM-proposed action as a candidate; plain navigation links are left to the page list. A proposal that points
+     * at a field one fills in (an input, select or textarea, not a button) cannot be what creates, changes or approves
+     * anything, whatever kind the model gave it: what sends the form does. It is kept as [ActionKind.OTHER], so no test
+     * idea and no trial touch is built on "create with the title field".
+     */
     private fun candidateOf(
         ref: Int,
         name: String,
@@ -325,7 +330,9 @@ internal class CrawlPass(
                 ?: domIdOf(document, ref)?.let(Selectors::id)
                 ?: element.name.takeIf { it.isNotBlank() }?.let { Selectors.role(element.role, it) }
                 ?: return null
-        return ActionCandidate(name, kind, selector, null, null, Provenance.INFERRED)
+        val field = (document.forms.flatMap { it.fields } + document.looseFields).any { it.ref == ref }
+        val settled = if (field && kind !in FIELD_KINDS) ActionKind.OTHER else kind
+        return ActionCandidate(name, settled, selector, null, null, Provenance.INFERRED)
     }
 
     /** The DOM `id` of the field or button with snapshot [ref], if it has one. */
@@ -578,6 +585,9 @@ internal class CrawlPass(
     private fun looksLikeSignIn(pattern: String): Boolean = Keywords.containsStem(pattern, SIGN_IN_WORDS)
 
     private companion object {
+        /** The kinds a field one fills in may keep when the model proposes it as an action. */
+        val FIELD_KINDS = setOf(ActionKind.NAVIGATE, ActionKind.SUBMIT, ActionKind.OTHER)
+
         val WEB_SCHEMES = setOf("http", "https")
         val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil")
 
