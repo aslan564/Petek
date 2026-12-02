@@ -241,7 +241,8 @@ class RunCommandTest {
 
             // Proved: the check calls the API host, and the testers' sessions know it for the page's own token.
             probe.found = OwnershipMethod.WELL_KNOWN_FILE
-            cli.run("run", "api.yaml").statusCode shouldBe ExitCodes.FAILURE
+            // The fake API knows no such address (404): the permission probe is undecided, not a defect of the site.
+            cli.run("run", "api.yaml").statusCode shouldBe ExitCodes.INCONCLUSIVE
             cli.browser.sessions
                 .flatMap { it.actions }
                 .filter { it.startsWith("request") } shouldContain

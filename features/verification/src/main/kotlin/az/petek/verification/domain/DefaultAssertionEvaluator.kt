@@ -499,12 +499,33 @@ class DefaultAssertionEvaluator(
         val response = session.request(rendered.method, rendered.path)
         val passed = response.status == spec.equals
         val body = AssertionText.utf8Prefix(response.body, AssertionText.MAX_HTTP_EVIDENCE_BYTES)
+        // The site was expected to refuse for lack of permission and refused for another reason (the request's shape,
+        // the object's address, a limit): whether the permission is enforced was never reached, so nothing is decided.
+        val refusedOtherwise = !passed && spec.equals in PERMISSION_REFUSALS && response.status in OTHER_REFUSALS
         return result(
             spec,
-            if (passed) Verdict.PASSED else Verdict.FAILED,
+            when {
+                passed -> Verdict.PASSED
+                refusedOtherwise -> Verdict.INCONCLUSIVE
+                else -> Verdict.FAILED
+            },
             expected = AssertionText.describe(rendered),
             observed = response.status.toString(),
-            note = if (passed) null else "target answered ${response.status}, expected ${spec.equals}${sentWith(response)}",
+            note =
+                when {
+                    passed -> {
+                        null
+                    }
+
+                    refusedOtherwise -> {
+                        "$REFUSED_OTHERWISE: target answered ${response.status}, not ${spec.equals}: it turned the request down " +
+                            "for another reason than who asked, so this probe cannot say whether the permission is enforced"
+                    }
+
+                    else -> {
+                        "target answered ${response.status}, expected ${spec.equals}${sentWith(response)}"
+                    }
+                },
             rawEvidence = "${response.status} $body",
         )
     }
@@ -699,6 +720,16 @@ class DefaultAssertionEvaluator(
 
         /** The answer of a site to a call it could not tell who sent. */
         const val UNAUTHORIZED = 401
+        const val FORBIDDEN = 403
+
+        /** The answers that say "not you": the caller is not signed in or may not do this. */
+        val PERMISSION_REFUSALS = setOf(UNAUTHORIZED, FORBIDDEN)
+
+        /** Client-error answers that refuse a request without saying anything about who asked (400, 404, 415, 422, 429, ...). */
+        val OTHER_REFUSALS = (400..499).toSet() - PERMISSION_REFUSALS
+
+        /** Leads the note of an `http_status` check the site refused for another reason than the permission it probes. */
+        const val REFUSED_OTHERWISE = "refused_otherwise"
 
         /**
          * Shortest window handed to the browser. An adapter may round a timeout down to whole milliseconds and
