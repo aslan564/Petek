@@ -776,6 +776,20 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a draft writes ten ideas unless asked otherwise, so the ticket's approval race is among them`() {
+        val request = ScenarioRequest(ExplorationId("exp_1"))
+
+        request.maxIdeas shouldBe 10
+        val steps =
+            useCase()
+                .compose(Models.portal(), request)
+                .campaign.steps
+                .map { it.id }
+        steps shouldContain "ticket-approve-race"
+        steps shouldContain "announcement-submit-realtime"
+    }
+
+    @Test
     fun `sign-up and sign-in ideas take no place among the ideas a draft writes`() {
         val few = useCase().compose(Models.portal(), request(maxIdeas = 2))
 

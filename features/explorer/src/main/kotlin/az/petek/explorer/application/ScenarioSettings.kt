@@ -181,7 +181,12 @@ data class ScenarioSettings(
 data class ScenarioRequest(
     val explorationId: ExplorationId,
     val instructions: String? = null,
-    val maxIdeas: Int = 8,
+    /**
+     * How many action ideas the draft writes (the owner's decision of 2026-12-02: ten, so that a subject with four
+     * kinds of checks, such as a ticket's permission, happy path, real-time delivery and approval race, gets them all
+     * beside two other subjects). Every idea is a few `do` steps of the testers' AI, so more places cost more per run.
+     */
+    val maxIdeas: Int = DEFAULT_IDEAS,
     /** The target implements the `/test/...` API of docs/TARGET_CONTRACT.md: use it for ids and oracle checks. */
     val testApi: Boolean = false,
     val name: String? = null,
@@ -198,6 +203,7 @@ data class ScenarioRequest(
 
     companion object {
         const val MAX_IDEAS = 50
+        const val DEFAULT_IDEAS = 10
         const val MAX_TESTERS = 999
     }
 }
