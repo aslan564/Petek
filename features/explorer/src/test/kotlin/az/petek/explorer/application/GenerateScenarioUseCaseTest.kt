@@ -263,15 +263,20 @@ class GenerateScenarioUseCaseTest {
                 "ticket-submit-happy",
                 "ticket-submit-realtime",
                 "ticket-approve-permission",
-                "ticket-reject-permission",
-                // The place sign-in no longer takes among the eight goes to the next idea.
+                // The places are dealt over the subjects and their patterns: the ticket's race comes before a second
+                // permission check of the same page.
                 "ticket-approve-race",
+                // An idea that could not be written gave its place to the next one.
+                "announcement-submit-idempotency",
             )
         composed.covered.filterNot { it.idea.pattern.siteWide } shouldHaveSize 8
         // What the limit of 8 cut is named too, apart from what could not be written.
         val (cut, skipped) = composed.skipped.filterNot { it.idea.pattern.siteWide }.partition { "most important ideas" in it.reason }
-        skipped.forEach { it.idea.actionId shouldBe "login-submit" }
-        skipped.first().reason shouldContain "setup run functions"
+        val (gate, unwritable) = skipped.partition { it.idea.actionId == "login-submit" }
+        gate.first().reason shouldContain "setup run functions"
+        // The idea that could not be written is named with its reason, and is none of the eight.
+        unwritable.shouldNotBeEmpty()
+        unwritable.forEach { gap -> composed.covered.none { it.idea == gap.idea } shouldBe true }
         cut.shouldNotBeEmpty()
         cut.none { it.idea.actionId == "login-submit" } shouldBe true
         campaign.settings.roles.total shouldBe campaign.settings.testers
@@ -342,7 +347,7 @@ class GenerateScenarioUseCaseTest {
 
     @Test
     fun `permission ideas check the element is hidden and the server refuses, on the created object when needed`() {
-        val campaign = useCase().compose(Models.portal(), request()).campaign
+        val campaign = useCase().compose(Models.portal(), request(maxIdeas = 50)).campaign
 
         val announce = campaign.step("announcement-submit-permission")
         announce.actors.raw shouldBe "employee[n=1]"
