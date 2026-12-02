@@ -133,6 +133,15 @@ object FailureKeys {
             NotReached.NEVER_REACHED,
         )
 
+    /** Keys of a check that code made on the site and the site failed, while the tester did all of its own work. */
+    private val SITE_CHECK_KEYS: Set<String> = setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, FORBIDDEN_ACCEPTED)
+
+    /**
+     * Whether [key] is a failed check of the site itself (a page check, an access that was not refused), as opposed to
+     * a tester that could not go on: `mail_timeout` is the site's fault too, but its tester did not finish.
+     */
+    fun isSiteCheckKey(key: String?): Boolean = key in SITE_CHECK_KEYS
+
     /**
      * Who a failure with [key] is on (Faza 24.13): [FailureCause.SITE] for the site's own defects, [FailureCause.ENVIRONMENT]
      * for the run's surroundings, [FailureCause.AGENT] for everything else, the tester's agent getting lost (a loop, the

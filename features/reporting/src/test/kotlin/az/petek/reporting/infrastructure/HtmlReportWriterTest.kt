@@ -11,6 +11,7 @@
 
 package az.petek.reporting.infrastructure
 
+import az.petek.reporting.domain.FailedAgentRow
 import az.petek.reporting.domain.NotReachedRow
 import az.petek.reporting.domain.PageSpeedRow
 import az.petek.reporting.domain.RollCall
@@ -330,5 +331,19 @@ class HtmlReportWriterTest {
             "Təkrar qrupunda addım yoxdur.",
             "Bütün agentlər addımlarını tamamladı.",
         ).forEach { text shouldContain it }
+    }
+
+    @Test
+    fun `a site's failed check is listed apart from the failed agents`() {
+        val site = FailedAgentRow("a03", "Sahil Quliyev", "admin-pages", "unhealthy_page, /company is too wide", site = true)
+
+        val only = visibleText(writer.render(SampleReport.model().copy(failedAgents = listOf(site))))
+        val none = visibleText(writer.render(SampleReport.model()))
+
+        only shouldContain "Uğursuz agentlər (0)"
+        only shouldContain "Saytın keçməyən yoxlamaları (1)"
+        only shouldContain "Sahil Quliyev (a03)"
+        none shouldContain "Uğursuz agentlər (1)"
+        none shouldNotContain "Saytın keçməyən yoxlamaları"
     }
 }

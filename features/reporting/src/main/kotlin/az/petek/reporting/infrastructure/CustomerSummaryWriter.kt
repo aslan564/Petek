@@ -17,6 +17,8 @@ import az.petek.evidence.domain.RunResult
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
 import az.petek.reporting.domain.Shelf
+import az.petek.reporting.domain.SiteProblem
+import az.petek.reporting.domain.SiteProblems
 import java.nio.file.Path
 
 /**
@@ -38,9 +40,19 @@ class CustomerSummaryWriter(
         val t = if (english) EN else AZ
         val run = model.run
         val s = model.summary
-        // The same problem seen by several testers is one line, with how many saw it.
-        val byShelf = model.findings.groupBy(Shelf::of).mapValues { (_, findings) -> findings.groupBy(t::sentence) }
-        val problems = byShelf.values.sumOf { it.size }
+        // The same problem seen by several testers is one line, with how many saw it. A site check lists what each
+        // tester saw on each screen, so its findings are read as distinct problems instead ([SiteProblems]).
+        val (siteChecks, others) = model.findings.partition { it.findingClass == FindingClass.SITE_CHECK }
+        val lines =
+            Shelf.entries.associateWith { shelf ->
+                others
+                    .filter { Shelf.of(it) == shelf }
+                    .groupBy(t::sentence)
+                    .map { (sentence, seen) -> sentence to seen.mapNotNull { it.agentId }.distinct().size } +
+                    SiteProblems.of(siteChecks.filter { Shelf.of(it) == shelf }).map { t.problem(it) to it.testers }
+            }
+        val cut = siteChecks.groupBy(Shelf::of).filterValues(SiteProblems::truncated).keys
+        val problems = lines.values.sumOf { it.size }
         return buildString {
             append("<!DOCTYPE html>\n<html lang=\"").append(if (english) "en" else "az").append("\"><head><meta charset=\"utf-8\">")
             append(
@@ -62,19 +74,21 @@ class CustomerSummaryWriter(
                     },
                 ).append("\">")
             append(esc(t.verdict(problems, s.stepsPassed, s.stepsPassed + s.stepsFailed))).append("</p>")
+            passed(model, t)?.let { append("<p class=\"passed\">").append(esc(it)).append("</p>") }
             Shelf.entries.forEach { shelf ->
-                val findings = byShelf[shelf].orEmpty()
-                if (findings.isEmpty()) return@forEach
+                val findings = lines[shelf].orEmpty()
+                if (findings.isEmpty() && shelf !in cut) return@forEach
                 append("<section><h2>")
                     .append(esc(t.shelf(shelf)))
                     .append(" (")
                     .append(findings.size)
                     .append(")</h2><ul>")
-                findings.forEach { (sentence, seen) ->
-                    val testers = seen.mapNotNull { it.agentId }.distinct().size
+                findings.forEach { (sentence, testers) ->
                     append("<li>").append(esc(sentence + if (testers > 1) t.seenBy(testers) else "")).append("</li>")
                 }
-                append("</ul></section>")
+                append("</ul>")
+                if (shelf in cut) append("<p class=\"coverage\">").append(esc(t.listCut)).append("</p>")
+                append("</section>")
             }
             // Nobody is left out silently: testers that did not get to their steps, and steps nobody ran, are said here too.
             val call = model.rollCall
@@ -97,8 +111,41 @@ class CustomerSummaryWriter(
         }
     }
 
+    /** What went well, so a list of problems is not read as "nothing worked"; null when there is nothing to say. */
+    private fun passed(
+        model: ReportModel,
+        t: Texts,
+    ): String? {
+        val events = model.latency.filter { it.receivers > 0 }
+        val parts =
+            listOfNotNull(
+                model.summary.assertionsPassed
+                    .takeIf { it > 0 }
+                    ?.let(t::checksPassed),
+                events.takeIf { it.isNotEmpty() }?.let { seen ->
+                    t.delivered(seen.size, seen.count { it.received == it.receivers }, seen.mapNotNull { it.maxMs }.maxOrNull())
+                },
+            )
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
+    }
+
     /** The sentences of one language. */
     private interface Texts {
+        /** One site problem, with its page and the screens it was seen on. */
+        fun problem(problem: SiteProblem): String
+
+        fun checksPassed(count: Int): String
+
+        /** Of [events] real-time events with receivers, [delivered] reached all of them, the slowest in [slowestMs]. */
+        fun delivered(
+            events: Int,
+            delivered: Int,
+            slowestMs: Long?,
+        ): String
+
+        /** Said under a list from which a cut text may have dropped problems. */
+        val listCut: String
+
         fun title(campaign: String): String
 
         fun lead(
@@ -140,6 +187,27 @@ class CustomerSummaryWriter(
     }
 
     private object AZ : Texts {
+        private val devices = mapOf("phone" to "telefon", "tablet" to "planşet", "desktop" to "kompüter")
+
+        override fun problem(problem: SiteProblem): String {
+            val screens = problem.devices.joinToString(", ") { devices[it] ?: it }
+            return when {
+                problem.page.isEmpty() -> problem.text
+                screens.isEmpty() -> "${problem.page} səhifəsində: ${problem.text}"
+                else -> "${problem.page} səhifəsində ($screens): ${problem.text}"
+            }
+        }
+
+        override fun checksPassed(count: Int) = "$count yoxlama keçdi."
+
+        override fun delivered(
+            events: Int,
+            delivered: Int,
+            slowestMs: Long?,
+        ) = "Real-time: $events hadisədən $delivered-i bütün alıcılarına çatdı" + (slowestMs?.let { " (ən gec $it ms)." } ?: ".")
+
+        override val listCut = "Siyahı tam olmaya bilər: bəzi yoxlamaların mətni qısaldılıb; hamısı ətraflı hesabatdadır."
+
         override fun title(campaign: String) = "Qısa nəticə: $campaign"
 
         override fun lead(
@@ -186,7 +254,7 @@ class CustomerSummaryWriter(
             return when (finding.findingClass) {
                 FindingClass.BACKEND -> "$step addımında sayt dəyişikliyi düzgün saxlamadı və ya gözlənilən cavabı vermədi."
                 FindingClass.DELIVERY_UI -> "$step addımında dəyişiklik saxlanıldı, amma istifadəçilər onu ekranda görmədi."
-                FindingClass.SITE_CHECK -> "$step addımında kodun yoxlaması saytda problem tapdı: ${checkSaw(finding)}"
+                FindingClass.SITE_CHECK -> "$step addımında kodun yoxlaması saytda problem tapdı: ${SiteProblems.saw(finding)}"
                 FindingClass.INVESTIGATE -> "$step addımında mənbələr uyğun gəlmir; səbəbi aydınlaşdırılmalıdır."
                 FindingClass.FLAKY -> "$step addımı təkrar run-larda gah keçir, gah keçmir."
                 FindingClass.AGENT_FAILURE -> "$step addımında tester işini bitirə bilmədi."
@@ -203,6 +271,25 @@ class CustomerSummaryWriter(
     }
 
     private object EN : Texts {
+        override fun problem(problem: SiteProblem): String {
+            val screens = problem.devices.joinToString(", ")
+            return when {
+                problem.page.isEmpty() -> problem.text
+                screens.isEmpty() -> "On ${problem.page}: ${problem.text}"
+                else -> "On ${problem.page} ($screens): ${problem.text}"
+            }
+        }
+
+        override fun checksPassed(count: Int) = "$count checks passed."
+
+        override fun delivered(
+            events: Int,
+            delivered: Int,
+            slowestMs: Long?,
+        ) = "Real-time: $delivered of $events events reached all their receivers" + (slowestMs?.let { " (slowest $it ms)." } ?: ".")
+
+        override val listCut = "The list may be incomplete: some checks' text was cut; all of it is in the detailed report."
+
         override fun title(campaign: String) = "Summary: $campaign"
 
         override fun lead(
@@ -249,7 +336,7 @@ class CustomerSummaryWriter(
             return when (finding.findingClass) {
                 FindingClass.BACKEND -> "In step $step the site did not store the change correctly or answered wrongly."
                 FindingClass.DELIVERY_UI -> "In step $step the change was stored, but users did not see it on screen."
-                FindingClass.SITE_CHECK -> "In step $step a check made by code found a problem on the site: ${checkSaw(finding)}"
+                FindingClass.SITE_CHECK -> "In step $step a check made by code found a problem on the site: ${SiteProblems.saw(finding)}"
                 FindingClass.INVESTIGATE -> "In step $step the sources disagree; the cause needs a closer look."
                 FindingClass.FLAKY -> "Step $step passes in some runs and fails in others."
                 FindingClass.AGENT_FAILURE -> "In step $step a tester could not finish its task."
@@ -273,22 +360,12 @@ class CustomerSummaryWriter(
             .replace("\"", "&quot;")
 
     private companion object {
-        /** The failure key and problem count a site check writes before what it saw. */
-        val CHECK_PREFIX = Regex("^[a-z_]+:\\s*(\\d+ problem\\(s\\):\\s*)?")
-
-        /** What a site check saw, in its own words: `unhealthy_page: 1 problem(s): / is …` becomes `/ is …`. */
-        fun checkSaw(finding: FindingRecord): String =
-            finding.b
-                .orEmpty()
-                .replace(CHECK_PREFIX, "")
-                .ifBlank { finding.note }
-
         const val CSS =
             ":root{color-scheme:light dark;--fg:#1f2937;--bg:#fff;--ok:#15803d;--bad:#b91c1c;--muted:#6b7280}" +
                 "@media (prefers-color-scheme: dark){:root{--fg:#e5e7eb;--bg:#111827;--ok:#4ade80;--bad:#f87171;--muted:#9ca3af}}" +
                 "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}" +
                 "main{max-width:720px;margin:0 auto;padding:32px 20px}h1{font-size:1.6rem;margin:0 0 8px}" +
                 ".lead{color:var(--muted)}.verdict{font-weight:700;font-size:1.15rem}.verdict.ok{color:var(--ok)}" +
-                ".verdict.bad{color:var(--bad)}h2{font-size:1.1rem;margin-top:28px}li{margin:6px 0}.more{margin-top:32px}"
+                ".verdict.bad{color:var(--bad)}.passed{color:var(--ok)}h2{font-size:1.1rem;margin-top:28px}li{margin:6px 0}.more{margin-top:32px}"
     }
 }

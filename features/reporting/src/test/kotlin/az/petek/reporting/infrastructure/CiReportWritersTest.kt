@@ -169,7 +169,7 @@ class CiReportWritersTest {
 
         az shouldContain "1 problem tapıldı"
         az shouldContain "Saytda düzəldilməli (1)"
-        az shouldContain "„mobile“ addımında kodun yoxlaması saytda problem tapdı: / is 12 px wider than a 375px screen (3 tester gördü)"
-        en shouldContain "a check made by code found a problem on the site: / is 12 px wider than a 375px screen (seen by 3 testers)"
+        az shouldContain "<li>/ səhifəsində: is 12 px wider than a 375px screen (3 tester gördü)</li>"
+        en shouldContain "<li>On /: is 12 px wider than a 375px screen (seen by 3 testers)</li>"
     }
 }

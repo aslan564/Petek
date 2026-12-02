@@ -12,6 +12,7 @@
 package az.petek.reporting.infrastructure
 
 import az.petek.reporting.ReportTestData
+import az.petek.reporting.domain.FailedAgentRow
 import az.petek.reporting.domain.NotReachedRow
 import az.petek.reporting.domain.RollCall
 import az.petek.reporting.domain.StabilityRow
@@ -289,5 +290,20 @@ class MarkdownReportWriterTest {
         md shouldContain "Təkrar qrupunda addım yoxdur."
         md shouldContain "Bütün agentlər addımlarını tamamladı."
         md shouldContain "| **Cəmi** | 1 234 567 | 89 012 | 0 | 0 | $0.0420 |"
+    }
+
+    @Test
+    fun `a site's failed check is listed apart from the failed agents`() {
+        val site = FailedAgentRow("a03", "Sahil Quliyev", "admin-pages", "unhealthy_page, /company is too wide", site = true)
+
+        val only = writer.render(SampleReport.model().copy(failedAgents = listOf(site)))
+        val none = writer.render(SampleReport.model())
+
+        only shouldContain "## Uğursuz agentlər (0)"
+        only shouldContain "## Saytın keçməyən yoxlamaları (1)"
+        only shouldContain "Bu sətirlərdə tester işini bitirib; keçməyən saytın özünün yoxlamasıdır."
+        only shouldContain "| admin-pages | Sahil Quliyev (a03) | unhealthy_page, /company is too wide |"
+        none shouldContain "## Uğursuz agentlər (1)"
+        none shouldNotContain "Saytın keçməyən yoxlamaları"
     }
 }
