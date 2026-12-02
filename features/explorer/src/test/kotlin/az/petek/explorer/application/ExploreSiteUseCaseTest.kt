@@ -555,6 +555,40 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a field the model calls a create action is kept as no action of its own`() =
+        runTest {
+            publicSite()
+            val llm =
+                ScriptedLlmClient { request ->
+                    val field =
+                        Regex("\\[(\\d+)] textbox")
+                            .find(prompt(request))
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toInt()
+                    buildJsonObject {
+                        put("purpose", "Giriş")
+                        putJsonArray("actions") {
+                            if (field != null) {
+                                addJsonObject {
+                                    put("ref", field)
+                                    put("name", "E-poçt")
+                                    put("kind", "CREATE")
+                                }
+                            }
+                        }
+                        putJsonArray("unknowns") {}
+                    }
+                }
+
+            val result = useCase(llm).execute(request(budget = ExplorationBudget(maxPages = 1)))
+
+            val proposed = result.model.actions.filter { it.provenance == Provenance.INFERRED }
+            proposed.map { it.kind } shouldContainExactly listOf(ActionKind.OTHER)
+            result.model.actions.none { it.kind == ActionKind.CREATE } shouldBe true
+        }
+
+    @Test
     fun `an unavailable LLM is given up after a few failures and the crawl continues by code`() =
         runTest {
             publicSite()

@@ -46,6 +46,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -263,11 +264,16 @@ class GenerateScenarioUseCaseTest {
                 "ticket-submit-realtime",
                 "ticket-approve-permission",
                 "ticket-reject-permission",
+                // The place sign-in no longer takes among the eight goes to the next idea.
+                "ticket-approve-race",
             )
-        composed.covered.filterNot { it.idea.pattern.siteWide } shouldHaveSize 7
-        val skipped = composed.skipped.filterNot { it.idea.pattern.siteWide }
-        skipped.single().idea.actionId shouldBe "login-submit"
-        skipped.single().reason shouldContain "setup run functions"
+        composed.covered.filterNot { it.idea.pattern.siteWide } shouldHaveSize 8
+        // What the limit of 8 cut is named too, apart from what could not be written.
+        val (cut, skipped) = composed.skipped.filterNot { it.idea.pattern.siteWide }.partition { "most important ideas" in it.reason }
+        skipped.forEach { it.idea.actionId shouldBe "login-submit" }
+        skipped.first().reason shouldContain "setup run functions"
+        cut.shouldNotBeEmpty()
+        cut.none { it.idea.actionId == "login-submit" } shouldBe true
         campaign.settings.roles.total shouldBe campaign.settings.testers
         // One name per site, so every exploration's draft becomes the next version of the same scenario.
         campaign.settings.name shouldBe "explorer-portal-test"
@@ -747,6 +753,31 @@ class GenerateScenarioUseCaseTest {
         // Nothing reached the others live in the trial, and the site sends no confirmation link.
         cards.getValue(SmallBugCard.PUBLISHED_REACHES_ALL).state shouldBe CardState.NOT_CALLED_FOR
         cards.getValue(SmallBugCard.CONFIRMATION_LINK).detail shouldBe "the explorer saw no confirmation link (not_seen)"
+    }
+
+    @Test
+    fun `ideas the limit cut are named with the draft and in its coverage, never dropped silently`() {
+        val all = useCase().compose(Models.portal(), request(maxIdeas = 50))
+        val few = useCase().compose(Models.portal(), request(maxIdeas = 2))
+
+        val cut = few.skipped.filter { "most important ideas" in it.reason }
+        cut.shouldNotBeEmpty()
+        cut.forEach { it.reason shouldBe "the draft takes the 2 most important ideas" }
+        few.covered.count { !it.idea.pattern.siteWide } + few.skipped.count { !it.idea.pattern.siteWide } shouldBe
+            all.covered.count { !it.idea.pattern.siteWide } + all.skipped.count { !it.idea.pattern.siteWide }
+        few.campaign.coverage.single { "were not written" in it } shouldContain "${cut.size} test idea(s) were not written"
+        all.skipped.none { "most important ideas" in it.reason } shouldBe true
+        all.campaign.coverage.none { "test idea(s) were not written" in it } shouldBe true
+    }
+
+    @Test
+    fun `sign-up and sign-in ideas take no place among the ideas a draft writes`() {
+        val few = useCase().compose(Models.portal(), request(maxIdeas = 2))
+
+        few.covered.count { !it.idea.pattern.siteWide } shouldBe 2
+        few.skipped.filter { "most important ideas" in it.reason }.none { it.idea.actionId == "login-submit" } shouldBe true
+        few.skipped.first { it.idea.actionId == "login-submit" }.reason shouldContain "setup run functions"
+        reload(few.yaml).coverage shouldBe few.campaign.coverage
     }
 
     @Test
