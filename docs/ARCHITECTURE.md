@@ -393,8 +393,10 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   boundary, idempotency); `GenerateScenarioUseCase` with `ScenarioComposer` writes a campaign (`CampaignYamlWriter`:
   fixed setup, then the ideas as steps, `target_profile` paths, selectors and id sources, no flows) that must pass the
   campaign validator and is stored as a `DRAFT` in the scenario catalog for the owner's review. A draft writes the
-  `maxIdeas` (8) most important action ideas; sign-up and sign-in ideas take none of those places (the setup does
-  them), and every idea the limit cut is kept with the draft as skipped and named in its `coverage`, so the run's
+  `maxIdeas` (10) most important action ideas, dealt in rounds over the site's subjects (`IdeaSelection`: `/tickets`
+  and `/tickets/{id}` are one subject, and a subject gives an idea of a pattern it has not given yet first), so one
+  page's many ideas do not take every place; an idea the composer cannot write gives its place to the next one.
+  Sign-up and sign-in ideas take none of those places (the setup does them), and every idea the limit cut is kept with the draft as skipped and named in its `coverage`, so the run's
   report says what was not checked.
 - **Findings.** `ExplorationFinding` (`FindingKind`, `Severity`) records what the walk itself noticed, e.g. leaked error
   text, and is shown with the model.
