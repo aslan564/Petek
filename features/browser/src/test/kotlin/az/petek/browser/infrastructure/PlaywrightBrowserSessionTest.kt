@@ -712,6 +712,8 @@ class PlaywrightBrowserSessionTest {
                 it.status shouldBe 201
                 it.body shouldBe """application/json|{"a":1}"""
             }
+            // A probe without data goes as an empty form, so a site that reads the form first does not answer 415.
+            session.request("POST", "/api/echo").body shouldBe "application/x-www-form-urlencoded|"
         }
 
     @Test

@@ -85,6 +85,10 @@ class AnnouncementTest {
             val forbidden = team.itEmployee.browser.submit("/announcements", "title" to "Mən də", "body" to "")
             forbidden.status shouldBe 403
             forbidden.text("page-error") shouldBe "Bu əməliyyat üçün icazəniz yoxdur."
+            // An empty form, as a permission probe sends it, is refused for who asks too, not for its missing fields.
+            team.itEmployee.browser
+                .submit("/announcements")
+                .status shouldBe 403
             fake.server.store
                 .announcements()
                 .shouldBeEmpty()

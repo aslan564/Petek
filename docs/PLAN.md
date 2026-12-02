@@ -251,7 +251,7 @@ steps:
 | `visible_text` | `text`, `within_s` | receiver-in səhifəsi mətni yazıdan əvvəl izləyir (və ya hadisədən sonra gözləyir); gecikmə = t1 − t0; yazıdan əvvəl görünən mətn `stale_text` |
 | `not_visible` | `text` və ya `selector` | element DOM-da yoxdur və ya gizlidir |
 | `oracle` | `path`, `field`, `equals` / `contains` | oracle API cavabı ilə müqayisə |
-| `http_status` | `path`, `method` (default `GET`), `equals` | agentin sessiyası ilə birbaşa HTTP çağırışı |
+| `http_status` | `path`, `method` (default `GET`), `equals` | agentin sessiyası ilə birbaşa HTTP çağırışı; gövdəsiz `POST`/`PUT`/`PATCH` boş forma kimi gedir. İcazə yoxlamasında (`equals` 401/403) sayt başqa səbəblə rədd edəndə (400, 404, 415, 422…) hökm `INCONCLUSIVE`-dir (`refused_otherwise`): icazənin qorunduğu nə sübut, nə inkar olunub |
 | `count` | `selector`, `equals` | elementlərin sayı |
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |

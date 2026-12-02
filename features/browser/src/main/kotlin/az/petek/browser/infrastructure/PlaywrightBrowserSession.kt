@@ -389,6 +389,11 @@ internal class PlaywrightBrowserSession private constructor(
                 if (body.trimStart().let { it.startsWith("{") || it.startsWith("[") }) {
                     request.setHeader("Content-Type", "application/json")
                 }
+            } else if (method.uppercase() in FORM_METHODS) {
+                // A probe without data goes as a browser sends an empty form. With no content type at all a site that
+                // reads the form before it checks who asks answers 415, which says nothing about its permissions.
+                request.setData("")
+                request.setHeader("Content-Type", "application/x-www-form-urlencoded")
             }
             // The page's own token goes with it, as the page sends it (never elsewhere, never written down). An address
             // the URI parser cannot read gets none; Playwright then says what is wrong with it.
@@ -911,6 +916,9 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     companion object {
+        /** Methods whose request carries a body: a probe without data is sent with an empty form's content type. */
+        private val FORM_METHODS = setOf("POST", "PUT", "PATCH")
+
         /** Joins a request in the target's own logs to Pətək's evidence (Faza 14). */
         const val CORRELATION_HEADER = "X-Petek-Correlation-Id"
 

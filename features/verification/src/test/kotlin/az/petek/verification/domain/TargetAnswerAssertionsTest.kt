@@ -35,6 +35,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.net.URI
@@ -310,6 +311,34 @@ class TargetAnswerAssertionsTest {
         }
 
     @Test
+    fun `http_status is undecided when the site refuses a permission probe for another reason than who asked`() =
+        runTest {
+            session.fake.httpResponses["POST /api/tickets/42/approve"] = HttpProbeResult(415, "Unsupported Media Type")
+
+            val result = evaluateOne(HttpStatus("/api/tickets/{last_id}/approve", "POST", 403))
+
+            // Refused, but before the site looked at who asked: no proof that the permission holds, none that it does not.
+            result.verdict shouldBe Verdict.INCONCLUSIVE
+            result.observed shouldBe "415"
+            result.note!! shouldStartWith "refused_otherwise: target answered 415, not 403"
+            result.rawEvidence shouldBe "415 Unsupported Media Type"
+        }
+
+    @Test
+    fun `http_status still fails when a permission probe is accepted, answered by a server error or meant another status`() =
+        runTest {
+            session.fake.httpResponses["POST /api/tickets/42/approve"] = HttpProbeResult(500, "boom")
+            evaluateOne(HttpStatus("/api/tickets/{last_id}/approve", "POST", 403)).verdict shouldBe Verdict.FAILED
+
+            session.fake.httpResponses["POST /api/tickets/42/approve"] = HttpProbeResult(401, "")
+            evaluateOne(HttpStatus("/api/tickets/{last_id}/approve", "POST", 403)).verdict shouldBe Verdict.FAILED
+
+            // Only a probe of a permission is read this way: a check that names another status means that status.
+            session.fake.httpResponses["POST /api/tickets/42/approve"] = HttpProbeResult(415, "")
+            evaluateOne(HttpStatus("/api/tickets/{last_id}/approve", "POST", 409)).verdict shouldBe Verdict.FAILED
+        }
+
+    @Test
     fun `http_status calls the site's API on its own host only when the campaign names that host`() =
         runTest {
             val url = "https://api.portal.example/v1/tickets/42/approve"
@@ -380,7 +409,8 @@ class TargetAnswerAssertionsTest {
                 )
 
             session.fake.actions shouldContainExactly listOf("request POST /api/tickets/42%2F..%2F..%2Fcompanies%2Fc1/approve")
-            result.single().verdict shouldBe Verdict.FAILED
+            // No such object: refused, but not for who asked, so the permission probe decides nothing.
+            result.single().verdict shouldBe Verdict.INCONCLUSIVE
             result.single().observed shouldBe "404"
         }
 
