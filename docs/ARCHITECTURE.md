@@ -379,7 +379,9 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   owner's "Sınaq toxunuşu" and a target the `TestTargetCheck` confirms as test data (`OracleTestTargetCheck`: the test
   company is `is_test`; on a site without companies `ExplorerAccountTestCheck`: the explorer's own account, signed up in
   this exploration, on the configured site whose ownership is proved or local; 2026-09-30), and never touches login, sign-up,
-  verification, password or file forms. Without sessions the last two phases are skipped and the screen says why. The
+  verification, password or file forms. The pages of the objects it created are then read as every role
+  (`CrawlPass.look`, read only): approving, rejecting or assigning is offered only on an object that exists, and the
+  lists were empty while the roles walked. Without sessions the last two phases are skipped and the screen says why. The
   site's kind (`SiteKinds`) and its gate (`GateMaps.of`) are read from the visitor's pages only, whatever the roles saw
   inside.
 - **Reading a page.** Code first: `HtmlScanner` (links, forms, fields, buttons), `PageHeuristics`, `FormClassifier` and
