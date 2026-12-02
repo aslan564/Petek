@@ -222,6 +222,11 @@ internal object ReportFormat {
     /** The roll call's title, in every format. */
     const val ROLL_CALL_TITLE = "Testerlərin yoxlaması"
 
+    /** The section of testers that finished their work while a check of the site itself failed. */
+    const val SITE_CHECKS_TITLE = "Saytın keçməyən yoxlamaları"
+
+    const val SITE_CHECKS_INTRO = "Bu sətirlərdə tester işini bitirib; keçməyən saytın özünün yoxlamasıdır."
+
     const val ALL_FINISHED = "Hər planlanan tester ona verilən bütün addımlara çatdı."
 
     /** Why a planned tester did not get to a step, by the roll call's key, in the owner's words. */

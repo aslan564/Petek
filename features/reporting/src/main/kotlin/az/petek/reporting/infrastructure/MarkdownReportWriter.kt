@@ -239,13 +239,22 @@ class MarkdownReportWriter : ReportWriter {
     }
 
     private fun StringBuilder.failedAgents(model: ReportModel) {
-        section("Uğursuz agentlər (${model.failedAgents.size})")
-        if (model.failedAgents.isEmpty()) {
-            return paragraph(if (model.rollCall.complete) "Bütün agentlər addımlarını tamamladı." else "Uğursuz agent yoxdur.")
+        val (siteChecks, agents) = model.failedAgents.partition { it.site }
+        section("Uğursuz agentlər (${agents.size})")
+        if (agents.isEmpty()) {
+            paragraph(if (model.rollCall.complete) "Bütün agentlər addımlarını tamamladı." else "Uğursuz agent yoxdur.")
+        } else {
+            table(
+                listOf("Agent", "Ad", "Addım", "Səbəb"),
+                agents.map { listOf(md(it.agentId), md(it.name), md(it.scenarioStep), md(it.reason)) },
+            )
         }
+        if (siteChecks.isEmpty()) return
+        section("${ReportFormat.SITE_CHECKS_TITLE} (${siteChecks.size})")
+        paragraph(ReportFormat.SITE_CHECKS_INTRO)
         table(
-            listOf("Agent", "Ad", "Addım", "Səbəb"),
-            model.failedAgents.map { listOf(md(it.agentId), md(it.name), md(it.scenarioStep), md(it.reason)) },
+            listOf("Addım", "Tester", "Nə görüldü"),
+            siteChecks.map { listOf(md(it.scenarioStep), md("${it.name} (${it.agentId})"), md(it.reason)) },
         )
     }
 

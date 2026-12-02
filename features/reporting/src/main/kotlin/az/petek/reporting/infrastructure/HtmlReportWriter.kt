@@ -403,17 +403,32 @@ class HtmlReportWriter : ReportWriter {
     }
 
     private fun FlowContent.failedAgents(model: ReportModel) {
+        val (siteChecks, agents) = model.failedAgents.partition { it.site }
         section {
-            h2 { +"Uğursuz agentlər (${model.failedAgents.size})" }
-            if (model.failedAgents.isEmpty()) {
+            h2 { +"Uğursuz agentlər (${agents.size})" }
+            if (agents.isEmpty()) {
                 return@section empty(if (model.rollCall.complete) "Bütün agentlər addımlarını tamamladı." else "Uğursuz agent yoxdur.")
             }
             dataTable(listOf("Agent", "Ad", "Addım", "Səbəb")) {
-                model.failedAgents.forEach { row ->
+                agents.forEach { row ->
                     tr {
                         td { +row.agentId }
                         td { +row.name }
                         td { +row.scenarioStep }
+                        td { +row.reason }
+                    }
+                }
+            }
+        }
+        if (siteChecks.isEmpty()) return
+        section {
+            h2 { +"${ReportFormat.SITE_CHECKS_TITLE} (${siteChecks.size})" }
+            p { +ReportFormat.SITE_CHECKS_INTRO }
+            dataTable(listOf("Addım", "Tester", "Nə görüldü")) {
+                siteChecks.forEach { row ->
+                    tr {
+                        td { +row.scenarioStep }
+                        td { +"${row.name} (${row.agentId})" }
                         td { +row.reason }
                     }
                 }

@@ -21,6 +21,7 @@ import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
 import az.petek.browser.domain.PageFacts
+import az.petek.evidence.domain.StepStatus
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -89,11 +90,43 @@ class PageChecksRunFunctionTest {
             outcome.summary shouldContain "1 image(s) without alt text (/photo.jpg)"
             outcome.summary shouldContain "has no title"
             outcome.summary shouldContain "has 2 main headings (h1)"
-            outcome.summary shouldContain "has no description"
+            outcome.summary shouldNotContain "meta description"
+            fixture.steps.single { it.action == "page_checks: advice" }.status shouldBe StepStatus.PASSED
             outcome.summary shouldContain "does not name its language"
             outcome.summary shouldContain "links to https://gone.example/page, which answers 404"
             outcome.summary shouldNotContain "refuses.example/, which"
             outcome.summary shouldContain "1 link(s) to sites that refuse automated visitors were not judged"
+        }
+
+    @Test
+    fun `a page without a meta description passes with advice`() =
+        runTest {
+            browser.facts = clean().copy(description = null)
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta"))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.failureReason shouldBe null
+            outcome.summary shouldContain "nothing wrong"
+            outcome.summary shouldContain "Advice (1): "
+            outcome.summary shouldContain "has no description (meta description)"
+            val advice = fixture.steps.single { it.action == "page_checks: advice" }
+            advice.status shouldBe StepStatus.PASSED
+            advice.detail.orEmpty() shouldContain "has no description (meta description)"
+        }
+
+    @Test
+    fun `a missing description does not count among a failing page's problems`() =
+        runTest {
+            browser.facts = clean().copy(description = null, headings = emptyList())
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.failureReason shouldBe FailureReason.UNHEALTHY_PAGE
+            outcome.summary shouldContain "1 problem(s): "
+            outcome.summary shouldContain "has no main heading (h1)"
+            outcome.summary shouldNotContain "meta description"
         }
 
     @Test

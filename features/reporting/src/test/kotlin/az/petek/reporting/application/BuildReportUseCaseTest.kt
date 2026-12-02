@@ -558,6 +558,30 @@ class BuildReportUseCaseTest {
         }
 
     @Test
+    fun `a tester whose only failure is a check of the site is marked as such`() =
+        runTest {
+            evidence.create(run())
+            evidence.step(
+                step(
+                    "content",
+                    "a01",
+                    StepStatus.FAILED,
+                    kind = StepKind.RUN,
+                    detail = "unhealthy_page: 1 problem(s): / has no title",
+                    stepId = "c1",
+                ),
+            )
+            // The check's own note of what it saw: failed too, without a key.
+            evidence.step(step("content", "a01", StepStatus.FAILED, kind = StepKind.RUN, detail = "/ has no title", stepId = "c0"))
+            evidence.step(step("read", "a02", StepStatus.BLOCKED, detail = "no progress for 120s", stepId = "c2"))
+
+            val rows = useCase.build(RUN_ID).failedAgents
+
+            rows.single { it.agentId == "a01" }.site shouldBe true
+            rows.single { it.agentId == "a02" }.site shouldBe false
+        }
+
+    @Test
     fun `a forbidden action the target refused counts as passed and is no failed agent`() =
         runTest {
             evidence.create(run())

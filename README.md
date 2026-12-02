@@ -350,7 +350,8 @@ headers are refused.
 
 Every run writes into `evidence/<run>/report/`: `index.html` and `report.md` (the detail layer: every step, its proof,
 latency, cost), `summary.html` (the customer layer: one page of short sentences on three shelves, *to fix on the site*,
-*Pətək could not do it*, *a person should look*), `share.html` (one file with the screenshots inside, the AI provider and
+*Pətək could not do it*, *a person should look*; a problem that several testers saw, or that shows on several screens, is
+one line, and a page without a meta description is advice that fails no run), `share.html` (one file with the screenshots inside, the AI provider and
 model, and the evidence tiers, to send around), `junit.xml` (steps as test cases) and `findings.sarif` (findings for code
 scanning). The report as a PDF (`report.pdf`) is printed when you ask for it, by the same Chromium the testers use (no
 extra library): **PDF** on the panel's Reports screen or **PDF yüklə** in `index.html` (the panel prints it on the spot;

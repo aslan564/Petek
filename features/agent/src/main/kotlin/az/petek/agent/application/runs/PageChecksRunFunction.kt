@@ -49,7 +49,9 @@ import java.net.URI
  * with `share: links` each checks every page but asks about only its share of the links to other sites ([PageShare]).
  *
  * Every problem is listed in the outcome (`unhealthy_page`, a finding about the site); the browser ends on the first
- * page that went wrong, so the step's screenshot shows it. A clean site passes.
+ * page that went wrong, so the step's screenshot shows it. A clean site passes. A page without a meta description is
+ * advice, not a problem: it is recorded as a passed `advice` note and named in a passing outcome, and never fails the
+ * step or counts among its problems.
  */
 internal class PageChecksRunFunction(
     private val engine: RunEngine,
@@ -73,6 +75,8 @@ internal class PageChecksRunFunction(
             val maxOutbound = args["max_outbound"]?.toIntOrNull() ?: DEFAULT_MAX_OUTBOUND
             val maxMirrors = args["max_mirrors"]?.toIntOrNull() ?: DEFAULT_MAX_MIRRORS
             val problems = mutableListOf<String>()
+            // What would make the site better but is no defect: said in the outcome, never a failure.
+            val advice = mutableListOf<String>()
             val titles = LinkedHashMap<String, MutableSet<String>>()
             val outbound = LinkedHashMap<String, String>()
             // One entry per page, whatever its spelling (`/en/about` and `/en/about/`), holding the address first named.
@@ -105,6 +109,7 @@ internal class PageChecksRunFunction(
                     if ("alt" in checks) altProblem(where, facts)?.let { problems += it }
                     if ("meta" in checks) {
                         problems += metaProblems(where, facts)
+                        if (facts.description.isNullOrBlank()) advice += "$where has no description (meta description)"
                         facts.title
                             .trim()
                             .takeIf { it.isNotEmpty() }
@@ -166,8 +171,11 @@ internal class PageChecksRunFunction(
                 }
                 val skipped =
                     if (unverified.isEmpty()) "" else " ${unverified.size} link(s) to sites that refuse automated visitors were not judged."
+                if (advice.isNotEmpty()) note("advice", StepStatus.PASSED, advice.joinToString("; "))
                 if (problems.isEmpty()) {
-                    succeeded("Checked ${jobs.size} page(s) for ${checks.sorted().joinToString()}: nothing wrong.$skipped")
+                    val advised =
+                        if (advice.isEmpty()) "" else " Advice (${advice.size}): ${advice.take(MAX_LISTED).joinToString("; ")}"
+                    succeeded("Checked ${jobs.size} page(s) for ${checks.sorted().joinToString()}: nothing wrong.$skipped$advised")
                 } else {
                     firstFailing?.takeIf { it != jobs.last() }?.let { job ->
                         screens.show(job.device)
@@ -294,7 +302,6 @@ internal class PageChecksRunFunction(
             "$path has no title".takeIf { facts.title.isBlank() },
             "$path has no main heading (h1)".takeIf { facts.headings.isEmpty() },
             "$path has ${facts.headings.size} main headings (h1)".takeIf { facts.headings.size > 1 },
-            "$path has no description (meta description)".takeIf { facts.description.isNullOrBlank() },
             "$path does not name its language (html lang)".takeIf { facts.language.isNullOrBlank() },
         )
 

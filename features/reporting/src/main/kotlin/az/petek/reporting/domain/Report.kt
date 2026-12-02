@@ -167,6 +167,8 @@ data class FailedAgentRow(
     val name: String,
     val scenarioStep: String,
     val reason: String,
+    /** The tester did its work; what failed is a check of the site itself ([FailureKeys.isSiteCheckKey] for every failure). */
+    val site: Boolean = false,
 )
 
 data class ReportSummary(

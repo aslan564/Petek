@@ -142,4 +142,15 @@ class FailureKeysTest {
         FailureKeys.isFailure(stuck) shouldBe true
         FailureKeys.of(stuck) shouldBe FailureKeys.BLOCKED
     }
+
+    @Test
+    fun `a failed check of the site is told from a tester that could not go on`() {
+        FailureKeys.isSiteCheckKey(FailureKeys.UNHEALTHY_PAGE) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.ACCESS_NOT_REFUSED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.FORBIDDEN_ACCEPTED) shouldBe true
+        // The site's fault too, but the tester waiting for the e-mail did not finish.
+        FailureKeys.isSiteCheckKey(FailureKeys.MAIL_TIMEOUT) shouldBe false
+        FailureKeys.isSiteCheckKey(FailureKeys.BLOCKED) shouldBe false
+        FailureKeys.isSiteCheckKey(null) shouldBe false
+    }
 }

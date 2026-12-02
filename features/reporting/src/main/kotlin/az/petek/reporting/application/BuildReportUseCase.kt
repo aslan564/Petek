@@ -276,6 +276,8 @@ class BuildReportUseCase(
                     name = names[agentId] ?: agentId.value,
                     scenarioStep = scenarioStep,
                     reason = failures.map(::reason).distinct().joinToString(", "),
+                    // A check's own notes (what it saw, listed) carry no key; the keys that are there decide.
+                    site = failures.mapNotNull(FailureKeys::of).let { keys -> keys.isNotEmpty() && keys.all(FailureKeys::isSiteCheckKey) },
                 )
             }.sortedBy { AgentId(it.agentId) }
 
