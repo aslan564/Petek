@@ -36,7 +36,8 @@ destroying a customer's data.
   proves its own ownership like the target (`petek run` exits 2 with the proof to publish; the panel refuses under
   "Hədəf sayt"); oracle paths there are refused, the test API stays on the target.
 - **Teardown.** Every run ends with teardown (also when aborted or interrupted); `petek teardown --run` repeats it;
-  `--keep-data` is explicit and for debugging.
+  `--keep-data` (or `PETEK_KEEP_DATA=true` in the owner's `.env`, for every run of the CLI and the panel) is explicit and
+  for debugging.
 - **Panel runs.** A run goes to the configured site or to a site with its own target profile (R08), which brings its
   own test API, token, production hosts and mail; another site never receives this site's token or flows.
 - **Only the site that was given (rule 12, the owner's decision of 2026-09-26).** No invented screens, pages or

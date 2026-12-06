@@ -100,6 +100,18 @@ class RunCommandTest {
     }
 
     @Test
+    fun `PETEK_KEEP_DATA keeps the test data of every run, as --keep-data does`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir)
+            cli.write("tiny.yaml", tinyCampaign())
+
+            cli.run("run", "tiny.yaml").stdout shouldNotContain "keeping the test data"
+            cli.run("run", "tiny.yaml", "--keep-data").stdout shouldContain "keeping the test data"
+            cli.env["PETEK_KEEP_DATA"] = "true"
+            cli.run("run", "tiny.yaml").stdout shouldContain "keeping the test data"
+        }
+
+    @Test
     fun `a run the panel holds over the same evidence keeps petek run from starting`() =
         runBlocking<Unit> {
             val cli = CliHarness(dir)

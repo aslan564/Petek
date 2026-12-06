@@ -22,6 +22,8 @@ import az.petek.llm.infrastructure.http.StructuredMode
 import az.petek.mail.infrastructure.ImapSettings
 import java.net.URI
 import java.nio.file.Path
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Typed, validated settings of one Pətək process, read from `.env` and the environment ([ConfigLoader]); every key
@@ -54,6 +56,9 @@ import java.nio.file.Path
  * @property llmEffort reasoning effort (`PETEK_LLM_EFFORT`), passed only to providers that support it; null means the
  *   provider's default ([effectiveLlmEffort]).
  * @property llmConcurrency LLM calls allowed in flight at once across all agents.
+ * @property llmTimeout how long one AI call may take before it is given up and tried again (`PETEK_LLM_TIMEOUT`); a
+ *   bridge that has a person answer each question needs more than a model does.
+ * @property keepData `PETEK_KEEP_DATA`: every `petek run` keeps the test company on the target, as `--keep-data` does.
  * @property language the language the AI writes for the owner in (`PETEK_LANGUAGE`; `auto` follows the owner's own
  *   text), see [WorkingLanguage].
  * @property dbPath the evidence database (`PETEK_DB`, default `<evidenceDir>/petek.db`).
@@ -85,6 +90,7 @@ data class PetekConfig(
     val llmStructured: StructuredMode = StructuredMode.SCHEMA,
     val llmEffort: String? = null,
     val llmConcurrency: Int = DEFAULT_LLM_CONCURRENCY,
+    val llmTimeout: Duration = DEFAULT_LLM_TIMEOUT,
     val language: WorkingLanguage = WorkingLanguage.AUTO,
     val browserHeadless: Boolean = true,
     val browserTopology: BrowserTopology = BrowserTopology.SHARED_SERVER,
@@ -108,9 +114,11 @@ data class PetekConfig(
     val oraclePaths: Map<String, String> = emptyMap(),
     /** `PETEK_PROXIES`: one proxy per live tester, so the site sees each from its own IP (Faza 21). */
     val proxies: List<BrowserProxy> = emptyList(),
+    val keepData: Boolean = false,
 ) {
     init {
         require(llmConcurrency >= 1) { "llmConcurrency must be at least 1, was $llmConcurrency" }
+        require(llmTimeout.isPositive()) { "llmTimeout must be positive, was $llmTimeout" }
         require(!identitySecret.isBlank) { "identitySecret must not be blank" }
         require(llmProvider != LlmProviderKey.ANTHROPIC_API || (llmApiKey?.isBlank == false && llmModel != null)) {
             "the anthropic-api provider needs an API key and a model"
@@ -182,9 +190,9 @@ data class PetekConfig(
             "mailpitUrl=${masked(mailpitUrl)}, mailDomain=$mailDomain, mailInbox=${mailInbox ?: "unset"}, imap=${imap ?: "unset"}, " +
             "identitySecret=***, llmProvider=$llmProvider ($llmProviderReason), llmModel=$llmModelLabel, llmBin=$effectiveLlmBin, " +
             "llmBaseUrl=${llmBaseUrl?.let(::masked)}, llmApiKey=${setOrUnset(llmApiKey)}, llmStructured=${llmStructured.key}, " +
-            "llmEffort=$effectiveLlmEffort, llmConcurrency=$llmConcurrency, language=$language, " +
+            "llmEffort=$effectiveLlmEffort, llmConcurrency=$llmConcurrency, llmTimeout=$llmTimeout, language=$language, " +
             "browserHeadless=$browserHeadless, browserTopology=$browserTopology, browserIgnoreTlsErrors=$browserIgnoreTlsErrors, " +
-            "evidenceDir=$evidenceDir, dbPath=$dbPath, proxies=${proxies.size}, " +
+            "evidenceDir=$evidenceDir, dbPath=$dbPath, proxies=${proxies.size}, keepData=$keepData, " +
             "telemetry=${if (telemetry) "local" else "off"}, targets=${targets.map {
                 it.spec.name
             }})"
@@ -211,6 +219,9 @@ data class PetekConfig(
         /** Providers Pətək passes an effort level to. */
         val EFFORT_PROVIDERS: Set<LlmProviderKey> = setOf(LlmProviderKey.CODEX_CLI)
         const val DEFAULT_LLM_CONCURRENCY = 6
+
+        /** One agent decision may take a while with thinking models; the CLI kills the process tree after this. */
+        val DEFAULT_LLM_TIMEOUT: Duration = 240.seconds
         const val DEFAULT_EVIDENCE_DIR = "evidence"
         const val DEFAULT_DB_FILE = "petek.db"
 
