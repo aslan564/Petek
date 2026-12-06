@@ -32,6 +32,7 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 class ConfigLoaderTest {
     @TempDir
@@ -79,6 +80,8 @@ class ConfigLoaderTest {
         config.llmBaseUrl.shouldBeNull()
         config.llmStructured shouldBe StructuredMode.SCHEMA
         config.llmConcurrency shouldBe 6
+        config.llmTimeout shouldBe 240.seconds
+        config.keepData shouldBe false
         config.llmApiKey.shouldBeNull()
         config.browserHeadless shouldBe true
         config.browserTopology shouldBe BrowserTopology.SHARED_SERVER
@@ -110,6 +113,8 @@ class ConfigLoaderTest {
                 "PETEK_LLM_EFFORT" to "medium",
                 "PETEK_LLM_STRUCTURED" to "json_object",
                 "PETEK_LLM_CONCURRENCY" to "3",
+                "PETEK_LLM_TIMEOUT" to "900",
+                "PETEK_KEEP_DATA" to "true",
                 "PETEK_LANGUAGE" to "English",
                 "ANTHROPIC_API_KEY" to "sk-ant-test",
                 "PETEK_BROWSER_HEADLESS" to "false",
@@ -139,6 +144,8 @@ class ConfigLoaderTest {
         config.llmEffort shouldBe "medium"
         config.llmStructured shouldBe StructuredMode.JSON_OBJECT
         config.llmConcurrency shouldBe 3
+        config.llmTimeout shouldBe 900.seconds
+        config.keepData shouldBe true
         config.llmApiKey shouldBe Secret("sk-ant-test")
         config.browserHeadless shouldBe false
         config.browserTopology shouldBe BrowserTopology.PER_SESSION
@@ -181,6 +188,8 @@ class ConfigLoaderTest {
             "PETEK_MAIL_DOMAIN" to "not a domain",
             "PETEK_LLM_PROVIDER" to "gpt",
             "PETEK_LLM_CONCURRENCY" to "0",
+            "PETEK_LLM_TIMEOUT" to "5",
+            "PETEK_KEEP_DATA" to "maybe",
             "PETEK_BROWSER_HEADLESS" to "sometimes",
             "PETEK_BROWSER_TOPOLOGY" to "cluster",
             "PETEK_PRODUCTION_HOSTS" to "portal.example,bad host",
@@ -196,6 +205,8 @@ class ConfigLoaderTest {
                 "PETEK_MAIL_DOMAIN must be a bare domain such as test.example.com",
                 "PETEK_LLM_PROVIDER must be auto or one of cli, anthropic-api, codex-cli, gemini-cli, opencode-cli, openai-compat, none, was 'gpt'",
                 "PETEK_LLM_CONCURRENCY must be a whole number between 1 and 64, was '0'",
+                "PETEK_LLM_TIMEOUT must be a whole number of seconds between 10 and 3600, was '5'",
+                "PETEK_KEEP_DATA must be true or false",
                 "PETEK_BROWSER_HEADLESS must be true or false",
                 "PETEK_BROWSER_TOPOLOGY must be one of shared-server, per-session, was 'cluster'",
                 "PETEK_IDENTITY_SECRET must be at least 16 characters long (or empty to use ~/.petek/identity.secret)",

@@ -60,7 +60,10 @@ import java.util.Locale
 class RunCommand : PetekSubcommand("run") {
     private val file by argument("campaign", help = "campaign YAML file, e.g. docs/examples/company-portal.yaml").path()
     private val repeat by option("--repeat", help = "run the campaign N times and report stability").int().restrictTo(min = 1).default(1)
-    private val keepData by option("--keep-data", help = "keep the test company on the target (debugging)").flag()
+    private val keepData by option(
+        "--keep-data",
+        help = "keep the test company on the target (debugging); PETEK_KEEP_DATA=true keeps it always",
+    ).flag()
     private val release by option(
         "--release",
         help = "the site's release this run tests, e.g. v1.4.2; petek compare --baseline <release> compares with it",
@@ -149,15 +152,16 @@ class RunCommand : PetekSubcommand("run") {
             // Valid, but likely not what was meant (Faza 24.15); never blocks the run.
             DefaultCampaignValidator(container.templateRenderer).warnings(campaign).forEach { echo("Warning: $it", err = true) }
             val runner = container.campaignRunner(headless = config.browserHeadless && !headful)
+            val keepsData = keepData || config.keepData
             if (!json) {
                 echo(
                     "Running '${campaign.settings.name}' with ${campaign.settings.testers} agents against ${config.targetLabel}" +
-                        (if (repeat > 1) ", $repeat times" else "") + (if (keepData) ", keeping the test data" else "") + ".",
+                        (if (repeat > 1) ", $repeat times" else "") + (if (keepsData) ", keeping the test data" else "") + ".",
                 )
             }
             val options =
                 RunOptions(
-                    keepData = keepData,
+                    keepData = keepsData,
                     swapAccounts = swapAccounts,
                     ownSite = ownership !is OwnershipStatus.Unverified,
                     release = release?.trim()?.takeIf { it.isNotEmpty() },

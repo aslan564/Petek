@@ -32,6 +32,7 @@ import az.petek.mail.infrastructure.TestApiMailbox
 import az.petek.orchestration.infrastructure.LoggingMonitorView
 import az.petek.orchestration.infrastructure.NoOpMonitorView
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
@@ -47,6 +48,7 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 class AppContainerTest {
     @TempDir
@@ -219,6 +221,22 @@ class AppContainerTest {
             container.config.llmProvider shouldBe LlmProviderKey.CODEX_CLI
             container.llm.provider shouldBe given.provider
         }
+    }
+
+    @Test
+    fun `PETEK_LLM_TIMEOUT bounds each AI call and the watchdog waits past it`() {
+        val slow = dir.resolve("slow-ai.sh")
+        Files.writeString(slow, "#!/bin/sh\nsleep 30\n")
+        slow.toFile().setExecutable(true)
+        val config = config(provider = LlmProviderKey.CLI).copy(llmBin = slow.toString(), llmTimeout = 1.seconds)
+        val client = LlmProviders.create(config)
+
+        val started = System.nanoTime()
+        shouldThrow<LlmException.Timeout> { runBlocking { client.complete(request("slow")) } }
+        ((System.nanoTime() - started) / 1_000_000_000) shouldBeLessThan 15
+        (client as? AutoCloseable)?.close()
+
+        LlmProviders.agentCallGuard(config.copy(llmTimeout = 600.seconds)) shouldBe 630.seconds
     }
 
     @Test

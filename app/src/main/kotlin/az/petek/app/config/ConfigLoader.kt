@@ -30,6 +30,8 @@ import java.net.URISyntaxException
 import java.net.URLDecoder
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Builds a [PetekConfig] from `.env` and the process environment: real environment variables override `.env`
@@ -134,6 +136,8 @@ class ConfigLoader(
                 }
             }
             val concurrency = concurrency()
+            val llmTimeout = llmTimeout()
+            val keepData = flag(Keys.KEEP_DATA, default = false)
             val language = WorkingLanguage.of(text(Keys.LANGUAGE))
             val headless = flag(Keys.BROWSER_HEADLESS, default = true)
             val ignoreTlsErrors = flag(Keys.BROWSER_IGNORE_TLS_ERRORS, default = false)
@@ -171,6 +175,7 @@ class ConfigLoader(
                     llmStructured = checkNotNull(structured),
                     llmEffort = effort,
                     llmConcurrency = checkNotNull(concurrency),
+                    llmTimeout = checkNotNull(llmTimeout),
                     language = language,
                     browserHeadless = headless,
                     browserTopology = checkNotNull(topology),
@@ -184,6 +189,7 @@ class ConfigLoader(
                     traceLog = if (text(Keys.TRACE_LOG) != null) path(Keys.TRACE_LOG, default = null) else null,
                     oracle = oracle,
                     proxies = proxies,
+                    keepData = keepData,
                 )
             // PETEK_TARGET naming a profile takes that profile's settings; a URL keeps the .env ones.
             return if (named != null) TargetProfileConfig.apply(loaded, named) else loaded
@@ -419,6 +425,18 @@ class ConfigLoader(
             return value
         }
 
+        private fun llmTimeout(): Duration? {
+            val raw = text(Keys.LLM_TIMEOUT) ?: return PetekConfig.DEFAULT_LLM_TIMEOUT
+            val value = raw.toIntOrNull()
+            if (value == null || value !in MIN_LLM_TIMEOUT_SECONDS..MAX_LLM_TIMEOUT_SECONDS) {
+                problems +=
+                    "${Keys.LLM_TIMEOUT} must be a whole number of seconds between $MIN_LLM_TIMEOUT_SECONDS and " +
+                    "$MAX_LLM_TIMEOUT_SECONDS, was '$raw'"
+                return null
+            }
+            return value.seconds
+        }
+
         private fun topology(): BrowserTopology? {
             val raw = text(Keys.BROWSER_TOPOLOGY) ?: return BrowserTopology.SHARED_SERVER
             val topology = TOPOLOGIES[raw.lowercase().replace('_', '-')]
@@ -539,6 +557,8 @@ class ConfigLoader(
         const val OPENAI_API_KEY = "OPENAI_API_KEY"
         const val GEMINI_API_KEY = "GEMINI_API_KEY"
         const val LLM_CONCURRENCY = "PETEK_LLM_CONCURRENCY"
+        const val LLM_TIMEOUT = "PETEK_LLM_TIMEOUT"
+        const val KEEP_DATA = "PETEK_KEEP_DATA"
         const val LANGUAGE = "PETEK_LANGUAGE"
         const val ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY"
         const val BROWSER_HEADLESS = "PETEK_BROWSER_HEADLESS"
@@ -553,6 +573,8 @@ class ConfigLoader(
 
     private companion object {
         const val MAX_LLM_CONCURRENCY = 64
+        const val MIN_LLM_TIMEOUT_SECONDS = 10
+        const val MAX_LLM_TIMEOUT_SECONDS = 3600
         const val MAX_PORT = 65_535
         val PROXY_SCHEMES = setOf("http", "https", "socks5")
         const val DEFAULT_TARGETS_DIR = "targets"
