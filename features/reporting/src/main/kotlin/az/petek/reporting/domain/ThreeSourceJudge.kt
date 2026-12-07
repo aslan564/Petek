@@ -93,7 +93,31 @@ class ThreeSourceJudge(
         run: RunRecord,
         assertions: List<AssertionRecord>,
         steps: List<StepRecord>,
-    ): List<FindingRecord> = judgeGroups(run, assertions, actionsOf(run, steps)) + stepFindings(run, steps)
+    ): List<FindingRecord> = explained(judgeGroups(run, assertions, actionsOf(run, steps)), stepFindings(run, steps))
+
+    /**
+     * A forbidden action the site accepted from the tester's own page (`forbidden_accepted`) is the defect: the tester's
+     * other failing checks of that step (the button it must not have seen, a probe the site now refuses as already done)
+     * follow from it. Its INVESTIGATE finding is folded into the site's one, which keeps that group's checks in its note
+     * and its screenshots, so the report shows one defect instead of a second "needs a human" line.
+     */
+    private fun explained(
+        groups: List<FindingRecord>,
+        steps: List<FindingRecord>,
+    ): List<FindingRecord> {
+        val accepted = steps.filter { it.note == FORBIDDEN_ACCEPTED_NOTE }.map { GroupKey(it.scenarioStep, it.agentId) }
+        if (accepted.isEmpty()) return groups + steps
+        val folded = groups.filter { it.findingClass == FindingClass.INVESTIGATE && GroupKey(it.scenarioStep, it.agentId) in accepted }
+        val byKey = folded.associateBy { GroupKey(it.scenarioStep, it.agentId) }
+        return (groups - folded.toSet()) +
+            steps.map { finding ->
+                val group = byKey[GroupKey(finding.scenarioStep, finding.agentId)] ?: return@map finding
+                finding.copy(
+                    note = "${finding.note} Also seen: ${listOfNotNull(group.b, group.c).joinToString("; ")}",
+                    artifactIds = (finding.artifactIds + group.artifactIds).distinct(),
+                )
+            }
+    }
 
     private fun judgeGroups(
         run: RunRecord,
@@ -300,6 +324,7 @@ class ThreeSourceJudge(
                 FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
             )
         const val SITE_DEFECT_NOTE = "The site failed a check that code made on what the browser saw"
+        const val FORBIDDEN_ACCEPTED_NOTE = "$SITE_DEFECT_NOTE (${FailureKeys.FORBIDDEN_ACCEPTED})."
 
         /**
          * Records that are not the agent's own action: an ASSERT is judged through its assertion records, and a

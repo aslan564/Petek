@@ -60,7 +60,9 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   orchestrator from the step's assertions (`not_visible`, `http_status` 401/403, ADR-0007), never from the wording
   of the agent's report; the report shows such rows as "icazə verilmədi" and counts them as passed. The requests the
   tester's page sent during such an action are read too: one the site accepted on the method and path of such an
-  `http_status` is `forbidden_accepted`, whatever the agent said (Faza 24.2).
+  `http_status` is `forbidden_accepted`, whatever the agent said (Faza 24.2). That `SITE_CHECK` finding takes in the
+  tester's other failing checks of the step (the control it must not have seen, a probe the site then refuses as
+  already done) with their screenshots, instead of a second `INVESTIGATE` finding about the same defect (2026-12-07).
 - **Report.** `BuildReportUseCase` → `ReportModel` → `HtmlReportWriter` / `MarkdownReportWriter`: summary, steps with
   screenshots, assertions, latency stats (avg/p95/max per receiver), findings with A/B/C, failed agents, stability,
   usage (tokens, cost per agent). Reports live next to the evidence (`<runDir>/report/`).

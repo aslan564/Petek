@@ -100,7 +100,7 @@ class ContractDemoCampaignFileTest {
     fun `setup and steps keep their order, ids and phases`() {
         campaign.setup.map { it.id } shouldContainExactly listOf("owner_signup", "seed", "join")
         campaign.steps.map { it.id } shouldContainExactly
-            listOf("announce", "read_announce", "ticket", "ticket_flow", "ticket_notified", "race", "forbidden")
+            listOf("announce", "read_announce", "ticket", "ticket_flow", "ticket_notified", "race", "second_ticket", "forbidden")
         campaign.setup.map { it.phase }.distinct() shouldContainExactly listOf(StepPhase.SETUP)
         campaign.steps.map { it.phase }.distinct() shouldContainExactly listOf(StepPhase.MAIN)
     }
@@ -150,11 +150,14 @@ class ContractDemoCampaignFileTest {
     }
 
     @Test
-    fun `the forbidden step checks the UI and the API`() {
+    fun `the forbidden step checks the UI, the API and the page's own form on a ticket nobody decided yet`() {
+        step("second_ticket").emits shouldBe EmitSpec("second_ticket_created", null)
+        step("forbidden").waitFor shouldBe WaitForSpec("second_ticket_created", 30.seconds)
         step("forbidden").assertions shouldContainExactly
             listOf(
                 AssertionSpec.NotVisible(null, "[data-testid=\"ticket-approve\"]"),
-                AssertionSpec.HttpStatus("/api/tickets/{event.ticket_created.id}/approve", "POST", 403),
+                AssertionSpec.HttpStatus("/api/tickets/{event.second_ticket_created.id}/approve", "POST", 403),
+                AssertionSpec.HttpStatus("/tickets/{event.second_ticket_created.id}/approve", "POST", 403),
             )
     }
 
@@ -164,6 +167,7 @@ class ContractDemoCampaignFileTest {
             mapOf(
                 "announcement_created" to IdSource.OracleField("/test/announcements/latest?by={self.email}", "id"),
                 "ticket_created" to IdSource.OracleField("/test/tickets/latest?by={self.email}", "id"),
+                "second_ticket_created" to IdSource.OracleField("/test/tickets/latest?by={self.email}", "id"),
             )
         campaign.target.paths shouldBe emptyMap()
         campaign.target.selectors shouldBe emptyMap()
