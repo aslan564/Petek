@@ -82,6 +82,7 @@ class ConfigLoaderTest {
         config.llmConcurrency shouldBe 6
         config.llmTimeout shouldBe 240.seconds
         config.keepData shouldBe false
+        config.overCapacity shouldBe false
         config.llmApiKey.shouldBeNull()
         config.browserHeadless shouldBe true
         config.browserTopology shouldBe BrowserTopology.SHARED_SERVER
@@ -115,6 +116,7 @@ class ConfigLoaderTest {
                 "PETEK_LLM_CONCURRENCY" to "3",
                 "PETEK_LLM_TIMEOUT" to "900",
                 "PETEK_KEEP_DATA" to "true",
+                "PETEK_OVER_CAPACITY" to "true",
                 "PETEK_LANGUAGE" to "English",
                 "ANTHROPIC_API_KEY" to "sk-ant-test",
                 "PETEK_BROWSER_HEADLESS" to "false",
@@ -146,6 +148,7 @@ class ConfigLoaderTest {
         config.llmConcurrency shouldBe 3
         config.llmTimeout shouldBe 900.seconds
         config.keepData shouldBe true
+        config.overCapacity shouldBe true
         config.llmApiKey shouldBe Secret("sk-ant-test")
         config.browserHeadless shouldBe false
         config.browserTopology shouldBe BrowserTopology.PER_SESSION

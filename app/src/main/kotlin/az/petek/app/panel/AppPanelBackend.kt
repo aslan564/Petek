@@ -214,7 +214,7 @@ internal class AppPanelBackend(
     }
 }
 
-/** Capacity advice as the instruction screen shows it: the fast estimate, never a limit. */
+/** Capacity advice as the instruction screen shows it: the fast estimate; a run above its memory stops unless allowed. */
 internal class CapacityAdapter(
     private val advice: RecommendCapacityUseCase,
 ) : PanelCapacity {

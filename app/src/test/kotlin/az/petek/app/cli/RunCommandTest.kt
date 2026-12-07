@@ -379,15 +379,33 @@ class RunCommandTest {
         }
 
     @Test
-    fun `more testers live at once than this machine is advised to carry is said before the run, which goes on`() =
+    fun `more testers live at once than this machine is advised to carry stops the run before a browser opens`() =
         runBlocking<Unit> {
             val cli = CliHarness(dir).apply { hostResources = HostResourceProbe { HostResources(2L shl 30, 256L shl 20, 1) } }
             cli.write("tiny.yaml", tinyCampaign(testers = 4))
 
             val result = cli.run("run", "tiny.yaml")
 
-            result.statusCode shouldBe 0
+            result.statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
             result.stderr shouldContain "4 testers live at once is more than this machine is advised to carry"
+            result.stderr shouldContain "the run stops before a browser opens"
+            cli.browser.sessions.shouldBeEmpty()
+            val run = cli.evidence { it.evidence.latest() }.shouldNotBeNull()
+            val capacity = cli.evidence { it.evidence.steps(run.runId) }.single { it.action == CAPACITY_ACTION }
+            capacity.detail.shouldNotBeNull() shouldStartWith "over_capacity: 4 testers at once (4 in the run); this machine is advised"
+            run.result shouldBe RunResult.ABORTED
+        }
+
+    @Test
+    fun `the owner can let a run over this machine's advice go on, and it says so`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir).apply { hostResources = HostResourceProbe { HostResources(2L shl 30, 256L shl 20, 1) } }
+            cli.write("tiny.yaml", tinyCampaign(testers = 4))
+
+            val result = cli.run("run", "tiny.yaml", "--over-capacity")
+
+            result.statusCode shouldBe 0
+            result.stderr shouldContain "the run goes on as allowed"
             // The run's own evidence says it too, so its report can tell slow screens of this machine from the site's.
             val run = cli.evidence { it.evidence.latest() }.shouldNotBeNull()
             val capacity = cli.evidence { it.evidence.steps(run.runId) }.single { it.action == CAPACITY_ACTION }

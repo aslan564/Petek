@@ -27,8 +27,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * `petek capacity [--measure N] [--url <url>]`: how many testers this machine can run at once, as advice and never
- * as a limit (see [RecommendCapacityUseCase]). Without `--measure` the answer is instant and uses the documented
+ * `petek capacity [--measure N] [--url <url>]`: how many testers this machine can run at once; a run above its memory
+ * stops before a browser opens unless the owner allows it (see [RecommendCapacityUseCase]). Without `--measure` the answer is instant and uses the documented
  * per-session estimates; with `--measure N` it opens N real Chromium sessions on the target (or `--url`), measures
  * what they cost on this machine and recommends from that. Exit code 0; 2 when the page to measure on is refused
  * by the target policy.
@@ -41,7 +41,8 @@ class CapacityCommand : PetekSubcommand("capacity") {
     ).int().restrictTo(min = 1)
     private val url by urlOption("page the measured sessions open (default: PETEK_TARGET)")
 
-    override fun help(context: Context): String = "Recommend how many testers this machine can run at once (advice, not a limit)."
+    override fun help(context: Context): String =
+        "Recommend how many testers this machine can run at once; a run above its memory stops unless allowed."
 
     override suspend fun execute(): Int =
         withContainer { container ->

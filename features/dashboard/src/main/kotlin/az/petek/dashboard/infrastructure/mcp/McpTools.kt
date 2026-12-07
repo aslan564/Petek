@@ -138,7 +138,8 @@ internal class McpTools(
     private fun capacity() =
         Tool(
             name = "get_capacity",
-            description = "How many tester agents this machine can run at once (advice, not a limit) for a wanted count.",
+            description =
+                "How many tester agents this machine can run at once for a wanted count; a run above its memory stops unless allowed.",
             schema = { integer("testers", "wanted tester count (default 30)") },
         ) { args -> PanelJson.capacity(backend.capacity(args.intArgument("testers") ?: DEFAULT_CAPACITY_TESTERS)) }
 

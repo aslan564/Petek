@@ -43,7 +43,7 @@ class CapacityCommandTest {
             result.stdout shouldContain " testers at once (limited by "
             result.stdout shouldContain "Per session"
             result.stdout shouldContain "(estimate)"
-            result.stdout shouldContain "This is a recommendation, not a limit"
+            result.stdout shouldContain "stops before a browser opens, unless you allow it"
             result.stdout shouldContain "petek capacity --measure"
             browser.sessions shouldHaveSize 0
             browser.stopCount shouldBe 0

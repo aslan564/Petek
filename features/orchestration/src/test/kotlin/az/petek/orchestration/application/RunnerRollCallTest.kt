@@ -317,6 +317,40 @@ class RunnerRollCallTest {
         }
 
     @Test
+    fun `a run with more testers at once than this machine's memory carries stops before a browser opens, unless allowed`() =
+        runTest {
+            val read = campaign(managers = 0, employees = 4, steps = listOf(step("read", employees())))
+            val refused = fixture()
+            val allowed = fixture()
+
+            val stopped = refused.runner().run(read, RunOptions(capacityAdvice = 2, memoryCapacity = 2))
+            val ran = allowed.runner().run(read, RunOptions(capacityAdvice = 2, memoryCapacity = 2, overCapacity = true))
+
+            stopped.outcome shouldBe RunOutcome.ABORTED
+            refused.browser.opened.shouldBeEmpty()
+            AbortDetail.reason(refused.system(ABORT_ACTION).single().detail) shouldBe
+                "5 testers would be live at once, more than this machine's memory is advised to carry (2, petek capacity): " +
+                "too many browsers run out of memory and can take the site's server down with them. Set campaign.wave_size " +
+                "(waves of fewer testers), run fewer testers (--testers), or allow it with --over-capacity " +
+                "(PETEK_OVER_CAPACITY=true)"
+            ran.outcome shouldBe RunOutcome.PASSED
+            allowed.browser.opened.size shouldBe 5
+        }
+
+    @Test
+    fun `the memory guard asks the runner's settings, and a machine it cannot measure is never stopped`() =
+        runTest {
+            val read = campaign(managers = 0, employees = 2, steps = listOf(step("read", employees())))
+
+            fun settings(memory: suspend () -> Int?) =
+                RunnerSettings(mailDomain = "test.example.test", storageRoot = Path.of("build", "storage"), memoryCapacity = memory)
+
+            fixture().runner(settings = settings { 2 }).run(read).outcome shouldBe RunOutcome.ABORTED
+            fixture().runner(settings = settings { 3 }).run(read).outcome shouldBe RunOutcome.PASSED
+            fixture().runner(settings = settings { error("no /proc here") }).run(read).outcome shouldBe RunOutcome.PASSED
+        }
+
+    @Test
     fun `a step no wave has a tester for is done by nobody, so the run cannot pass`() =
         runTest {
             val f = fixture()

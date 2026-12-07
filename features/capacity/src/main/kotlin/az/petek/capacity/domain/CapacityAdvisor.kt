@@ -24,7 +24,8 @@ import kotlin.math.floor
  * - **CPU.** `cpuCores × sessionsPerCore` (6 by default): agents spend most of their time waiting for the LLM and the
  *   network, so a core drives several of them.
  *
- * The recommendation is the smaller bound, at least 1 (one tester always runs). It is advice only; LLM throughput
+ * The recommendation is the smaller bound, at least 1 (one tester always runs). A run above the memory bound stops
+ * before a browser opens unless the owner allows it; LLM throughput
  * (`PETEK_LLM_CONCURRENCY`, the AI provider's rate limits) is a separate limit on speed, not on the number of testers.
  */
 class CapacityAdvisor(
@@ -94,7 +95,11 @@ class CapacityAdvisor(
         limiting: LimitingFactor,
     ): List<String> =
         buildList {
-            add("This is a recommendation, not a limit: Pətək starts as many testers as the campaign asks for.")
+            add(
+                "A run with more testers at once than memory allows stops before a browser opens, " +
+                    "unless you allow it (--over-capacity or " +
+                    "PETEK_OVER_CAPACITY=true); campaign.wave_size runs the testers in smaller waves.",
+            )
             add(
                 "Memory: ${Bytes.format(resources.availableMemoryBytes)} available of ${Bytes.format(resources.totalMemoryBytes)}; " +
                     "${Bytes.format(reserve)} stays free for the system (the larger of 2 GiB and 15 % of the total), " +

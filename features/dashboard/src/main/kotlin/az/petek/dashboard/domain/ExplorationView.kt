@@ -23,8 +23,8 @@ import java.time.Instant
 enum class CapacityLimit { MEMORY, CPU }
 
 /**
- * Advice on how many testers this machine can run at once, for the tester count the owner typed. Advice only: the
- * panel warns when [exceeds], it never blocks.
+ * Advice on how many testers this machine can run at once, for the tester count the owner typed. The panel warns
+ * when [exceeds]; a run with more testers than memory carries stops before a browser opens unless `PETEK_OVER_CAPACITY=true` allows it.
  */
 data class CapacityView(
     val requested: Int,

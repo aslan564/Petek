@@ -165,7 +165,7 @@
     const facts = L.limit[c.limitingFactor] + ' məhdudlaşdırır · ' + fmt.mb(c.availableMemoryMb) + ' boş yaddaş · ' + c.cpuCores + ' nüvə' + (c.measured ? ' · ölçülüb' : ' · təxmini');
     box.className = 'capacity' + (c.exceeds ? ' warn' : '');
     const text = c.exceeds
-      ? h('div', null, h('b', { text: c.requested + ' tester tövsiyədən (' + c.recommended + ') çoxdur.' }), ' Run yavaşlaya bilər, amma dayandırılmayacaq. ', h('span', { class: 'faint', text: facts }))
+      ? h('div', null, h('b', { text: c.requested + ' tester tövsiyədən (' + c.recommended + ') çoxdur.' }), ' Yaddaş çatmasa, run brauzer açmadan dayanacaq: dalğalar (campaign.wave_size) və ya daha az tester seç; .env-də PETEK_OVER_CAPACITY=true olsa, yenə başlayır. ', h('span', { class: 'faint', text: facts }))
       : h('div', null, 'Bu kompüter təxminən ', h('b', { text: c.recommended + ' tester' }), '-i rahat işlədə bilər. ', h('span', { class: 'faint', text: facts }));
     P.fill(box, P.icon(c.exceeds ? 'alert' : 'checkCircle', 'sm'), text);
     box.title = c.notes.join('\n');

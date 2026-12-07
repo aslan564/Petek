@@ -248,6 +248,16 @@ data class RunOptions(
      * changes no verdict. Null: the runner asks its own settings (the app probes this machine), else nothing is recorded.
      */
     val capacityAdvice: Int? = null,
+    /**
+     * How many testers this machine's memory carries at once (`petek capacity`'s memory bound), when the caller knows it.
+     * A run with more live at once stops before a browser opens unless [overCapacity] allows it (2026-12-07): too many
+     * browsers run the machine out of memory and can take the site's server, when it runs on the same machine, down with
+     * them. Only memory guards: too few cores make a run slow, not crash. Null: the runner asks its own settings, else
+     * nothing is checked.
+     */
+    val memoryCapacity: Int? = null,
+    /** The owner allows a run over [memoryCapacity] (`--over-capacity`, `PETEK_OVER_CAPACITY=true`). */
+    val overCapacity: Boolean = false,
 )
 
 enum class RunOutcome { PASSED, FAILED, ABORTED }
