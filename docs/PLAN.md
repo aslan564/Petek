@@ -167,6 +167,8 @@ target_profile:
       oracle: {path: "/test/announcements/latest?by={self.email}", field: id}
     ticket_created:
       oracle: {path: "/test/tickets/latest?by={self.email}", field: id}
+    second_ticket_created:
+      oracle: {path: "/test/tickets/latest?by={self.email}", field: id}
 
 setup:
   - id: owner_signup
@@ -223,12 +225,22 @@ steps:
       # Decided by code from each manager's own approve request (accepted < 400, refused 409), never by the agent.
       - only_one_succeeds: {request: "POST .*/approve"}
 
+  # The permission check needs a ticket nobody has decided yet: on the raced one every approval, allowed or not, is
+  # refused as already decided, which says nothing about who may approve.
+  - id: second_ticket
+    actor: employee[dept=IT, n=1]
+    do: "IT departamentinə ticket yaz: 'Printer çap etmir'"
+    emits: second_ticket_created
+
   - id: forbidden
     actor: employee[dept=IT, n=2]
+    wait_for: second_ticket_created
     do: "Ticketi approve etməyə çalış"
     assert:
       - not_visible: {selector: "[data-testid=\"ticket-approve\"]"}
-      - http_status: {path: "/api/tickets/{event.ticket_created.id}/approve", method: POST, equals: 403}
+      - http_status: {path: "/api/tickets/{event.second_ticket_created.id}/approve", method: POST, equals: 403}
+      # The page's own form posts here: an approval the site accepted from the tester's page is forbidden_accepted.
+      - http_status: {path: "/tickets/{event.second_ticket_created.id}/approve", method: POST, equals: 403}
 ```
 
 **Addım açarları**

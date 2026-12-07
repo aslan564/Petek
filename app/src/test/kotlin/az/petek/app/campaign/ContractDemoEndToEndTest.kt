@@ -148,6 +148,9 @@ class ContractDemoEndToEndTest {
                 // The second winner is the site's own defect: its answers show it (the owner's decision of 2026-09-30).
                 findings.map { it.findingClass }.toSet() shouldBe setOf(FindingClass.BACKEND, FindingClass.SITE_CHECK)
                 findings.single { it.scenarioStep == "race" }.findingClass shouldBe FindingClass.SITE_CHECK
+                // The employee's approval is seen in the employee's own request, on a ticket nobody had decided yet.
+                findings.single { it.scenarioStep == "forbidden" }.findingClass shouldBe FindingClass.SITE_CHECK
+                findings.single { it.scenarioStep == "forbidden" }.b!! shouldContain "forbidden_accepted"
                 val acted = setOf("ticket_flow", "race", "forbidden")
                 findings.forEach { finding ->
                     // What the sender did (A) wherever the tester acted; the receiver (B) or the oracle (C) where checked.

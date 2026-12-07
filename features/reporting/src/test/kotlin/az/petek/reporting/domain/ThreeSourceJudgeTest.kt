@@ -558,6 +558,26 @@ class ThreeSourceJudgeTest {
         }
 
         @Test
+        fun `a forbidden action the site accepted explains the tester's other failing checks of that step`() {
+            val detail = "forbidden_accepted: POST /tickets/t2/approve -> 303 was accepted, although this step expects a refusal"
+            val steps = listOf(step("forbidden", "a12", StepStatus.FAILED, detail = detail))
+            val assertions =
+                listOf(
+                    assertion("forbidden", "a12", RECEIVER, FAILED, "not visible", "visible", "not_visible", artifacts = listOf("art_9")),
+                    assertion("read", "a03", RECEIVER, FAILED, "Sabah 10:00", "(none)"),
+                )
+
+            val findings = judge.findings(run, assertions, steps)
+
+            findings.map { it.scenarioStep to it.findingClass } shouldContainExactly
+                listOf("read" to FindingClass.INVESTIGATE, "forbidden" to FindingClass.SITE_CHECK)
+            val defect = findings.last()
+            defect.note shouldContain "(forbidden_accepted)"
+            defect.note shouldContain "not visible -> visible"
+            defect.artifactIds shouldContainExactly listOf(ArtifactId("art_9"))
+        }
+
+        @Test
         fun `a racer whose own request the target turned down is investigated, not blamed on the agent`() {
             val detail = "request_failed: POST /tickets/t2/approve -> 500; agent: Ticket approved"
             val steps = listOf(step("race", "a03", StepStatus.FAILED, detail = detail, action = "do: Eyni ticketi approve et"))
