@@ -55,6 +55,11 @@ data class RunnerSettings(
      * wins when the caller knew it already.
      */
     val capacityAdvice: suspend () -> Int? = { null },
+    /**
+     * How many testers this machine's memory carries at once, asked once at each run's start for the memory guard; null
+     * when it cannot tell, and then nothing is stopped. [az.petek.orchestration.domain.RunOptions.memoryCapacity] wins.
+     */
+    val memoryCapacity: suspend () -> Int? = { null },
 ) {
     init {
         require(mailDomain.isNotBlank()) { "mailDomain must not be blank" }

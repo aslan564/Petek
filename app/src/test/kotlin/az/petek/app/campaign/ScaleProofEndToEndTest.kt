@@ -89,7 +89,7 @@ class ScaleProofEndToEndTest {
         runBlocking<Unit> {
             start(testers)
 
-            val out = petek("--json", "run", "scenarios/contract-demo.yaml", "--testers", testers.toString())
+            val out = petek("--json", "run", "scenarios/contract-demo.yaml", "--testers", testers.toString(), "--over-capacity")
 
             val run =
                 out

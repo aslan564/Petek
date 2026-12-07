@@ -193,17 +193,22 @@ class ContractDemoEndToEndTest {
         return if (json < 0) JsonObject(emptyMap()) else Json.parseToJsonElement(result.stdout.substring(json)).jsonObject
     }
 
+    /** The machine the run's capacity is measured on: the same for the CLI and the run, whatever runs the test. */
+    private val machine = HostResourceProbe { HostResources(64L shl 30, 32L shl 30, 32) }
+
     private fun runtime(): CliRuntime =
         CliRuntime(
             environment = { emptyMap() },
             workingDirectory = dir,
             identitySecrets = IdentitySecretSource { error("the configuration names its secret") },
-            containers = { config -> AppContainer(config, AppOverrides(llm = driver.client, monitor = NoOpMonitorView)) },
+            containers = { config ->
+                AppContainer(config, AppOverrides(llm = driver.client, monitor = NoOpMonitorView, hostResources = machine))
+            },
             configureLogging = {},
             observationWindow = Duration.ZERO,
             openInBrowser = { false },
             home = dir.resolve("petek-home"),
-            hostResources = HostResourceProbe { HostResources(64L shl 30, 32L shl 30, 32) },
+            hostResources = machine,
         )
 
     /** Starts the fake target and lays out the owner's directory: its `.env` and the repository's contract demo. */

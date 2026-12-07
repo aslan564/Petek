@@ -131,7 +131,10 @@ class CapacityAdvisorTest {
     fun `the notes explain the numbers and always say that LLM throughput limits speed, not testers`() {
         val notes = advisor.recommend(host(16, 10 * GIB, cores = 16), estimate, 20).notes
 
-        notes.first() shouldBe "This is a recommendation, not a limit: Pətək starts as many testers as the campaign asks for."
+        notes.first() shouldBe
+            "A run with more testers at once than memory allows stops before a browser opens, " +
+            "unless you allow it (--over-capacity or " +
+            "PETEK_OVER_CAPACITY=true); campaign.wave_size runs the testers in smaller waves."
         val text = notes.joinToString("\n")
         text shouldContain "Memory: 10 GiB available of 16 GiB; 2.4 GiB stays free for the system"
         text shouldContain "which leaves room for 39 testers"

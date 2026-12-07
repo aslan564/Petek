@@ -34,7 +34,10 @@ cannot produce them; thirty humans with thirty devices cannot repeat them every 
   and `petek plan` name every step that would start with nobody, wave by wave, before the run; the validator follows
   how departments are dealt; `{last_id}` of a step many testers emit with a source that does not name the tester is
   warned about.
-- **No fixed limit.** `features/capacity` recommends a maximum for the machine; `run` warns above it and still starts.
+- **No fixed limit, but a guard.** `features/capacity` recommends a maximum for the machine. Since 2026-12-07 a run with
+  more testers live at once than its memory carries (CPU only warns) stops before a browser opens (`capacity` record, then the abort says how to fix it), unless
+  the owner allows it (`--over-capacity`, `PETEK_OVER_CAPACITY=true`); `campaign.wave_size` keeps fewer live at once.
+  Before, it only warned, and a 60-tester run ran its machine out of memory.
 
 ## Modules and key types
 

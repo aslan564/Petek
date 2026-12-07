@@ -14,6 +14,7 @@ package az.petek.app.cli
 import az.petek.app.campaign.CampaignScaler
 import az.petek.app.campaign.CoverageWarnings
 import az.petek.app.config.MailSource
+import az.petek.app.config.PetekConfig
 import az.petek.app.di.AppContainer
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignValidationException
@@ -71,6 +72,12 @@ class RunCommand : PetekSubcommand("run") {
         "a release is 1-${ReleaseNames.MAX} letters, digits and . _ - +, and neither '${ReleaseNames.PREVIOUS}' nor a run id (run_...)",
     ) { ReleaseNames.isValid(it.trim()) }
     private val headful by option("--headful", help = "show the browser windows").flag()
+    private val overCapacity by option(
+        "--over-capacity",
+        help =
+            "start even with more testers at once than this machine is advised to carry (petek capacity); " +
+                "PETEK_OVER_CAPACITY=true allows it always",
+    ).flag()
     private val swapAccounts by option(
         "--swap-accounts",
         help = "after the main steps, let the testers that finished hand their accounts on and run the main steps again",
@@ -140,7 +147,7 @@ class RunCommand : PetekSubcommand("run") {
             val identities = container.previewIdentities(campaign)
             // Steps nobody would perform, waits and races the waves break: said on every run, scaled or not.
             CoverageWarnings.of(campaign, identities, testers = agents).forEach { echo("Warning: $it", err = true) }
-            warnAboutCapacity(campaign, identities, container)
+            warnAboutCapacity(campaign, identities, container, allowsOverCapacity(config))
             // Every tester's code typed by hand is for the explorer's few sessions, not for a swarm (R07).
             if (config.mailSource == MailSource.MANUAL && campaign.settings.testers > MANUAL_MAIL_TESTERS) {
                 echo(
@@ -165,6 +172,7 @@ class RunCommand : PetekSubcommand("run") {
                     swapAccounts = swapAccounts,
                     ownSite = ownership !is OwnershipStatus.Unverified,
                     release = release?.trim()?.takeIf { it.isNotEmpty() },
+                    overCapacity = allowsOverCapacity(config),
                 )
             // One run at a time over this evidence store: a panel of the same workspace may be running one already.
             val held = container.runLock.acquire("petek run")
@@ -203,27 +211,46 @@ class RunCommand : PetekSubcommand("run") {
         return scaled
     }
 
+    private fun allowsOverCapacity(config: PetekConfig): Boolean = overCapacity || config.overCapacity
+
     /**
-     * More testers live at once than this machine is advised to carry (`petek capacity`), said before the run starts:
-     * advice only, never a limit (the owner's decision, 2026-09-25).
+     * More testers live at once than this machine is advised to carry (`petek capacity`), said before the run starts.
+     * The runner stops such a run before a browser opens unless the owner allows it (2026-12-07; until then it was
+     * advice only).
      */
     private suspend fun warnAboutCapacity(
         campaign: Campaign,
         identities: List<Identity>,
         container: AppContainer,
+        allowed: Boolean,
     ) {
         val live = Waves.plan(campaign, identities, DefaultActorResolver())?.maxLive ?: campaign.settings.testers
         val advice =
             RecommendCapacityUseCase(
                 session.runtime.hostResources,
             ).execute(contextsPerBrowser = container.browserConfig().contextsPerBrowser)
-        if (live > advice.maxTesters) {
-            echo(
-                "Warning: $live testers live at once is more than this machine is advised to carry (${advice.maxTesters}, " +
-                    "limited by ${advice.limitingFactor.name.lowercase()}); the run goes on, but may slow down (petek capacity).",
-                err = true,
-            )
-        }
+        if (live <= advice.maxTesters) return
+        val memory = advice.memoryBound.coerceAtLeast(1)
+        val outcome =
+            when {
+                live <= memory -> {
+                    "the run goes on, but may slow down (petek capacity)."
+                }
+
+                allowed -> {
+                    "more than its memory carries ($memory); the run goes on as allowed, but may run out of memory (petek capacity)."
+                }
+
+                else -> {
+                    "more than its memory carries ($memory), so the run stops before a browser opens. Set campaign.wave_size, " +
+                        "use --testers, or allow it with --over-capacity (petek capacity)."
+                }
+            }
+        echo(
+            "Warning: $live testers live at once is more than this machine is advised to carry (${advice.maxTesters}, " +
+                "limited by ${advice.limitingFactor.name.lowercase()}); $outcome",
+            err = true,
+        )
     }
 
     private fun printSummary(

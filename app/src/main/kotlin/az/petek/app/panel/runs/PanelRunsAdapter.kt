@@ -211,7 +211,9 @@ internal class PanelRunsAdapter(
         // Told before the run starts: the caller (the page, a host AI over MCP) gets them with the run's id.
         val warnings = warningsFor(campaign, lease.container)
         val release = request.release?.trim()?.takeIf { it.isNotEmpty() }
-        val options = RunOptions(keepData = lease.container.config.keepData, ownSite = cleared.ownSite, release = release)
+        val config = lease.container.config
+        val options =
+            RunOptions(keepData = config.keepData, ownSite = cleared.ownSite, release = release, overCapacity = config.overCapacity)
         val (started, job) = begin(campaign, lease, options, request.headful)
         // A closed browser tab cancels this request, never the run: it goes on and the board shows it.
         val runId = awaitStart(started, job)

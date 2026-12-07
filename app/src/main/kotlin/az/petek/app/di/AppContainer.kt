@@ -361,8 +361,13 @@ class AppContainer(
     private val hostResources: HostResourceProbe by lazy { overrides.hostResources ?: SystemHostResourceProbe() }
 
     /** How many testers this machine is advised to carry at once with [browserConfig]'s browsers (`petek capacity`). */
-    private suspend fun capacityAdvice(headless: Boolean): Int =
-        RecommendCapacityUseCase(hostResources).execute(contextsPerBrowser = browserConfig(headless).contextsPerBrowser).maxTesters
+    private suspend fun capacityAdvice(headless: Boolean): Int = capacity(headless).maxTesters
+
+    /** How many testers this machine's memory carries at once: above it a run stops unless the owner allows it. */
+    private suspend fun memoryCapacity(headless: Boolean): Int = capacity(headless).memoryBound.coerceAtLeast(1)
+
+    private suspend fun capacity(headless: Boolean) =
+        RecommendCapacityUseCase(hostResources).execute(contextsPerBrowser = browserConfig(headless).contextsPerBrowser)
 
     /**
      * The look at the site under test before a run or an exploration opens a browser (rule 12): the site that was
@@ -566,6 +571,8 @@ class AppContainer(
                     },
                     // Every run, from the CLI, the panel or MCP, says how its size stands to this machine's capacity.
                     capacityAdvice = { capacityAdvice(headless) },
+                    // Every run stops before a browser opens when more testers would be live than memory carries.
+                    memoryCapacity = { memoryCapacity(headless) },
                 ),
             sharedStateFactory = ::InMemorySharedRunState,
             watchdog = watchdog,

@@ -220,7 +220,7 @@ class DefaultCampaignRunner(
                 val waves = Waves.plan(run.campaign, run.identities, actors)
                 val live = waves?.maxLive ?: run.identities.size
                 planPasses(run, waves)
-                recordRoster(run, board, live)
+                if (!recordRoster(run, board, live)) return@withTimeoutOrNull true
                 val proxies = proxies(run)
                 if (settings.proxies.isNotEmpty() && proxies.isEmpty()) {
                     board.message(
@@ -321,30 +321,46 @@ class DefaultCampaignRunner(
     /**
      * The run's roster (`100 testers: a01, a02, ...`) and, when this machine's capacity is known (from the caller, else
      * from [RunnerSettings.capacityAdvice]), the run's size next to it: [live] testers at once (waves keep it below the
-     * whole run). Neither changes a verdict.
+     * whole run). Neither changes a verdict. Then the memory guard (2026-12-07): more testers live at once than this
+     * machine's memory carries stop the run here, before a browser opens, unless [RunOptions.overCapacity] allows it;
+     * false when it stopped.
      */
     private suspend fun recordRoster(
         run: RunState,
         board: AgentBoard,
         live: Int,
-    ) {
+    ): Boolean {
         val testers = run.identities.map { it.agentId.value }
         evidence.system(run, null, ROSTER_ACTION, StepStatus.PASSED, RosterDetail.of(testers))
-        val advice = run.options.capacityAdvice ?: capacityOfThisMachine(run) ?: return
-        val numbers = CapacityDetail.Numbers(live = live, total = testers.size, advice = advice)
-        if (live <= advice) {
-            evidence.system(run, null, CAPACITY_ACTION, StepStatus.PASSED, CapacityDetail.within(numbers))
-        } else {
-            val detail = CapacityDetail.over(numbers)
-            evidence.system(run, null, CAPACITY_ACTION, StepStatus.SKIPPED, detail)
-            board.message(detail)
+        val advice = run.options.capacityAdvice ?: capacityOfThisMachine(run) { settings.capacityAdvice() }
+        if (advice != null) {
+            val numbers = CapacityDetail.Numbers(live = live, total = testers.size, advice = advice)
+            if (live <= advice) {
+                evidence.system(run, null, CAPACITY_ACTION, StepStatus.PASSED, CapacityDetail.within(numbers))
+            } else {
+                val detail = CapacityDetail.over(numbers)
+                evidence.system(run, null, CAPACITY_ACTION, StepStatus.SKIPPED, detail)
+                board.message(detail)
+            }
         }
+        val memory = run.options.memoryCapacity ?: capacityOfThisMachine(run) { settings.memoryCapacity() }
+        if (memory == null || live <= memory || run.options.overCapacity) return true
+        run.abort(
+            "$live testers would be live at once, more than this machine's memory is advised to carry ($memory, petek " +
+                "capacity): too many browsers run out of memory and can take the site's server down with them. Set " +
+                "campaign.wave_size (waves of fewer testers), run fewer testers (--testers), or allow it with " +
+                "--over-capacity (PETEK_OVER_CAPACITY=true)",
+        )
+        return false
     }
 
-    /** [RunnerSettings.capacityAdvice]; a machine that cannot be measured costs only the record, never the run. */
-    private suspend fun capacityOfThisMachine(run: RunState): Int? =
+    /** [RunnerSettings.capacityAdvice] or [RunnerSettings.memoryCapacity]; a machine that cannot be measured is never stopped. */
+    private suspend fun capacityOfThisMachine(
+        run: RunState,
+        ask: suspend () -> Int?,
+    ): Int? =
         try {
-            settings.capacityAdvice()
+            ask()
         } catch (e: Exception) {
             rethrowIfCancelled(e)
             logger.warn { "run ${run.runId}: this machine's capacity is unknown (${e::class.simpleName}: ${e.message})" }

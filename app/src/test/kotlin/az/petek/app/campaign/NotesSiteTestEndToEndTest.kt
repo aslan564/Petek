@@ -243,18 +243,23 @@ class NotesSiteTestEndToEndTest {
     private suspend fun <T> evidence(block: suspend (SqliteEvidenceStore) -> T): T =
         SqliteDatabase.open(dir.resolve("evidence/petek.db")).use { db -> block(SqliteEvidenceStore(db)) }
 
+    /** The machine the run's capacity is measured on: the same for the CLI and the run, whatever runs the test. */
+    private val machine = HostResourceProbe { HostResources(64L shl 30, 32L shl 30, 32) }
+
     private fun runtime(): CliRuntime =
         CliRuntime(
             environment = { emptyMap() },
             workingDirectory = dir,
             identitySecrets = IdentitySecretSource { error("the configuration names its secret") },
-            containers = { config -> AppContainer(config, AppOverrides(llm = driver.client, monitor = NoOpMonitorView)) },
+            containers = { config ->
+                AppContainer(config, AppOverrides(llm = driver.client, monitor = NoOpMonitorView, hostResources = machine))
+            },
             configureLogging = {},
             observationWindow = Duration.ZERO,
             panelContainers = { config, overrides -> AppContainer(config, overrides.copy(llm = driver.client)) },
             openInBrowser = { false },
             home = dir.resolve("petek-home"),
-            hostResources = HostResourceProbe { HostResources(64L shl 30, 32L shl 30, 32) },
+            hostResources = machine,
         )
 
     private companion object {

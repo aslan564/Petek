@@ -189,7 +189,7 @@ konfiqurasiya ilə açılır:
 Komanda sətri ilə, başdan sona:
 
 ```bash
-./gradlew :app:run --args="capacity"                   # bu maşın neçə tester götürər (tövsiyə, limit deyil)
+./gradlew :app:run --args="capacity"                   # bu maşın neçə tester götürər (yaddaşdan çox olsa, run icazəsiz dayanır)
 ./gradlew :app:run --args="test --testers 6"           # əsas yol: kəşf et, tapılanlardan ssenari yaz, təsdiqlə, run et
 ./gradlew :app:run --args="report latest"
 ./gradlew :app:run --args="teardown --run <run_id>"    # test şirkətini sil (hər run-ın sonunda da edilir)
@@ -285,6 +285,7 @@ məcburidir.
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testerlər `X-Petek-Correlation-Id` göndərir (CORS icazə verməlidir); saytın logunda tapıntının ID-si olan sətirlər paketinə düşür (`petek findings`, MCP `get_finding_bundle`) |
 | `PETEK_TELEMETRY` | `off` | `local`: yalnız sayğaclar (AI çağırışları, tokenlər, provayder və tester qrupuna görə run-lar) `evidence/telemetry/usage.jsonl`-a; məzmun yoxdur, heç yerə göndərilmir |
 | `PETEK_KEEP_DATA` | `false` | `true` hər run-dan sonra (`petek run` və panel) test şirkətini saxlayır, `--keep-data` kimi; sonra `petek teardown --run` silir |
+| `PETEK_OVER_CAPACITY` | `false` | `true` hər run-a (`petek run` və panel) kompüterin yaddaşının götürdüyündən (`petek capacity`) çox testerlə başlamağa icazə verir, `--over-capacity` kimi; yoxsa belə run brauzer açmadan dayanır ki, kompüterin yaddaşı bitməsin (`campaign.wave_size` testerləri kiçik dalğalarla işlədir) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Sübut, hesabat, log və bazanın yeri |
 
 ## Ssenarilər

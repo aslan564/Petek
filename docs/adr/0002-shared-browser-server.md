@@ -92,3 +92,19 @@ One Chromium carrying hundreds of contexts would be a single point of failure an
 - Easier: a `confirm()` no longer turns into a silent "no"; the report shows every dialog.
 - Harder: one more Node.js host per shard; accepting every dialog also confirms destructive actions an agent triggers
   (on test tenants only, per ADR-0007).
+
+## Amendment (2026-12-07): the capacity advice guards the run
+
+**Context.** A 60-tester run on a real site ran its machine out of memory: every tester keeps its own Playwright
+driver and browser context open for the whole run, and the site's server on the same machine went down with it. The
+run had only warned.
+
+**Decision.** A run with more testers live at once (after `campaign.wave_size`) than the advice's memory bound stops
+before a browser opens; above the CPU bound it only warns, since too few cores make a run slow, not crash. The `capacity` record is written as before, then the run aborts with a reason that names the ways out:
+`campaign.wave_size`, `--testers`, or the owner's explicit `--over-capacity` / `PETEK_OVER_CAPACITY=true`, which keeps
+the old behaviour (warn and start). A machine whose capacity cannot be measured is not stopped.
+
+**Consequences.**
+- Easier: an oversized run fails in seconds with a clear reason instead of taking the machine and the site down.
+- Harder: the estimate is conservative; a machine that could carry more needs `petek capacity --measure` or the
+  owner's override.

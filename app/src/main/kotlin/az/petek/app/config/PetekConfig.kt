@@ -59,6 +59,8 @@ import kotlin.time.Duration.Companion.seconds
  * @property llmTimeout how long one AI call may take before it is given up and tried again (`PETEK_LLM_TIMEOUT`); a
  *   bridge that has a person answer each question needs more than a model does.
  * @property keepData `PETEK_KEEP_DATA`: every `petek run` keeps the test company on the target, as `--keep-data` does.
+ * @property overCapacity `PETEK_OVER_CAPACITY`: every run (`petek run` and the panel) starts even with more testers at
+ *   once than this machine is advised to carry, as `--over-capacity` does; without it such a run stops before a browser opens.
  * @property language the language the AI writes for the owner in (`PETEK_LANGUAGE`; `auto` follows the owner's own
  *   text), see [WorkingLanguage].
  * @property dbPath the evidence database (`PETEK_DB`, default `<evidenceDir>/petek.db`).
@@ -115,6 +117,7 @@ data class PetekConfig(
     /** `PETEK_PROXIES`: one proxy per live tester, so the site sees each from its own IP (Faza 21). */
     val proxies: List<BrowserProxy> = emptyList(),
     val keepData: Boolean = false,
+    val overCapacity: Boolean = false,
 ) {
     init {
         require(llmConcurrency >= 1) { "llmConcurrency must be at least 1, was $llmConcurrency" }
@@ -192,7 +195,7 @@ data class PetekConfig(
             "llmBaseUrl=${llmBaseUrl?.let(::masked)}, llmApiKey=${setOrUnset(llmApiKey)}, llmStructured=${llmStructured.key}, " +
             "llmEffort=$effectiveLlmEffort, llmConcurrency=$llmConcurrency, llmTimeout=$llmTimeout, language=$language, " +
             "browserHeadless=$browserHeadless, browserTopology=$browserTopology, browserIgnoreTlsErrors=$browserIgnoreTlsErrors, " +
-            "evidenceDir=$evidenceDir, dbPath=$dbPath, proxies=${proxies.size}, keepData=$keepData, " +
+            "evidenceDir=$evidenceDir, dbPath=$dbPath, proxies=${proxies.size}, keepData=$keepData, overCapacity=$overCapacity, " +
             "telemetry=${if (telemetry) "local" else "off"}, targets=${targets.map {
                 it.spec.name
             }})"

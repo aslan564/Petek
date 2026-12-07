@@ -61,8 +61,8 @@ data class SessionCost(
 enum class LimitingFactor { MEMORY, CPU }
 
 /**
- * Advice on how many testers this machine can run at once, never a limit: Pətək starts whatever the campaign asks
- * for, and callers only warn when a campaign asks for more than [maxTesters].
+ * How many testers this machine can run at once. A run with more testers live at once than [memoryBound] stops before
+ * a browser opens unless the owner allows it (`--over-capacity`, `PETEK_OVER_CAPACITY=true`); above [maxTesters] it warns.
  *
  * @property maxTesters the smaller of [memoryBound] and [cpuBound], at least 1.
  * @property reserveBytes memory kept free for the operating system and other programs.

@@ -183,7 +183,7 @@
     if (!res.ok) { P.fill(ui.capacity, h('div', { class: 'help', text: res.error })); return; }
     const c = res.data;
     const text = c.exceeds
-      ? n + ' tester bu kompüter üçün tövsiyədən (' + c.recommended + ') çoxdur: run yavaşlaya bilər, amma hamısı işə düşəcək.'
+      ? n + ' tester bu kompüter üçün tövsiyədən (' + c.recommended + ') çoxdur: yaddaş çatmasa, run brauzer açmadan dayanacaq. Dalğalar (campaign.wave_size) və ya daha az tester seç; .env-də PETEK_OVER_CAPACITY=true olsa, yenə başlayır.'
       : 'Bu kompüter təxminən ' + c.recommended + ' testeri rahat işlədə bilər.';
     ui.capacity.className = 'capacity' + (c.exceeds ? ' warn' : '');
     P.fill(ui.capacity, P.icon(c.exceeds ? 'alert' : 'checkCircle', 'sm'),

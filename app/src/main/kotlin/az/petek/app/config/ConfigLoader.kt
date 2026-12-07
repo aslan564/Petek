@@ -138,6 +138,7 @@ class ConfigLoader(
             val concurrency = concurrency()
             val llmTimeout = llmTimeout()
             val keepData = flag(Keys.KEEP_DATA, default = false)
+            val overCapacity = flag(Keys.OVER_CAPACITY, default = false)
             val language = WorkingLanguage.of(text(Keys.LANGUAGE))
             val headless = flag(Keys.BROWSER_HEADLESS, default = true)
             val ignoreTlsErrors = flag(Keys.BROWSER_IGNORE_TLS_ERRORS, default = false)
@@ -190,6 +191,7 @@ class ConfigLoader(
                     oracle = oracle,
                     proxies = proxies,
                     keepData = keepData,
+                    overCapacity = overCapacity,
                 )
             // PETEK_TARGET naming a profile takes that profile's settings; a URL keeps the .env ones.
             return if (named != null) TargetProfileConfig.apply(loaded, named) else loaded
@@ -559,6 +561,7 @@ class ConfigLoader(
         const val LLM_CONCURRENCY = "PETEK_LLM_CONCURRENCY"
         const val LLM_TIMEOUT = "PETEK_LLM_TIMEOUT"
         const val KEEP_DATA = "PETEK_KEEP_DATA"
+        const val OVER_CAPACITY = "PETEK_OVER_CAPACITY"
         const val LANGUAGE = "PETEK_LANGUAGE"
         const val ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY"
         const val BROWSER_HEADLESS = "PETEK_BROWSER_HEADLESS"
