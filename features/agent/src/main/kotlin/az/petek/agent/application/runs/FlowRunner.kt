@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.agent.domain.AgentVariableKeys
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.SharedRunState
+import az.petek.agent.domain.UploadFiles
 import az.petek.browser.domain.BrowserActionException
 import az.petek.campaign.domain.Flow
 import az.petek.campaign.domain.FlowFailure
@@ -139,6 +140,7 @@ internal class FlowRunner(
                 is FlowStep.AssertIdentity -> progress.identityShown = flows.verifyIdentity(trace, ref(step.selector))
                 is FlowStep.Journey -> Journey(step).run()
                 is FlowStep.Pause -> pause(step)
+                is FlowStep.Upload -> upload(step)
             }
         }
 
@@ -153,6 +155,24 @@ internal class FlowRunner(
                 } catch (_: BrowserActionException) {
                     // Recorded as ERROR; an overlay that vanished before the click is no reason to fail the flow.
                 }
+            }
+        }
+
+        private suspend fun upload(step: FlowStep.Upload) {
+            val selector = ref(step.selector)
+            val name = templates.render(step.file)
+            val file =
+                when (val found = settings.uploads.find(name)) {
+                    is UploadFiles.Lookup.Found -> {
+                        found.path
+                    }
+
+                    is UploadFiles.Lookup.Refused -> {
+                        throw RunFailure(FailureReason.MISSING_PREREQUISITE, "Flow '$flowName' cannot attach '$name': ${found.reason}.")
+                    }
+                }
+            trace.act("upload ${quoted(name)} to ${trace.describe(selector)}") {
+                runtime.session.uploadSelector(trace.selector(selector), file)
             }
         }
 

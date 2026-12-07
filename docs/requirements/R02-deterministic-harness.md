@@ -46,7 +46,8 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
 
 - `agent`: `JsonDecisionProtocolTest`, `DefaultAgentLoopTest` (rejected actions, loop detection, whitelist,
   `fill_form`: all-or-nothing checks, stop on failure or page change, one decision, evidence per field; `pause`, the
-  action gap and the 429 wait in virtual time),
+  action gap and the 429 wait in virtual time; `upload_file` only from the test files folder),
+  `UploadFolderTest` (no path of the machine, no `..`, no link out of the folder),
   `FlowRunnerTest` and run-function tests with `FakeBrowserSession` and `ScriptedLlmClient`.
 - `verification`: `DefaultAssertionEvaluatorTest`, `RaceVerdictTest`.
 - `core/domain`: clock tests with `FakeHarnessClock`.

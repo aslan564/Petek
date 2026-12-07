@@ -224,7 +224,8 @@ fake target needs no flows and a campaign that overrides a selector changes them
 (`goto`, `fill`, `select`, `check`, `click`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
 `phone_code`, `read`, `set_shared`, `if_visible`, `save_session`, `account_created`, `assert_identity` and `journey`, a
 small state machine for sites whose next page depends on the account: e-mail code, phone code, login page; and `pause`,
-a plain wait of at most 60 s). A flow whose name is none of the six above is a *brick*: a scenario step runs it by name
+a plain wait of at most 60 s; and `upload`, a file of `PETEK_UPLOADS_DIR` attached to a file field or the button that
+opens the file chooser, the same folder the AI's `upload_file` is limited to by `UploadFolder`). A flow whose name is none of the six above is a *brick*: a scenario step runs it by name
 (`run: create_ticket`, args as `{args.<param>}` of its `params`), through `RunFunctionRegistry.find` and
 `BrickRunFunction`, without the AI; its failure is `flow_failed` unless the step names a reason. The validator checks
 brick names (a misspelt built-in flow such as `logn` is an error, a built-in run function's name is taken), params and

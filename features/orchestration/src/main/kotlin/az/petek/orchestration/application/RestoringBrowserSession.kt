@@ -109,6 +109,16 @@ internal class RestoringBrowserSession(
 
     override suspend fun clickSelector(selector: String) = guarded { it.clickSelector(selector) }
 
+    override suspend fun upload(
+        ref: Int,
+        file: Path,
+    ) = guarded { it.upload(ref, file) }
+
+    override suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ) = guarded { it.uploadSelector(selector, file) }
+
     override suspend fun fillSelector(
         selector: String,
         text: String,

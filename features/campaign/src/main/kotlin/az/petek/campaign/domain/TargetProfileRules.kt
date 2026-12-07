@@ -222,7 +222,30 @@ internal class TargetProfileRules(
             is FlowStep.AssertIdentity -> checkSelector(step.selector, at)
             is FlowStep.Journey -> checkJourney(step, at)
             is FlowStep.Pause -> checkPause(step, at)
+            is FlowStep.Upload -> checkUpload(step, at)
             FlowStep.SaveSession, FlowStep.AccountCreated -> Unit
+        }
+    }
+
+    /** A file of the test files folder: a relative name, never a path of the machine (the run checks the folder too). */
+    private fun checkUpload(
+        step: FlowStep.Upload,
+        at: String,
+    ) {
+        checkSelectorAndText(step.selector, step.file, at, TextKind.PLAIN)
+        val file = step.file.trim()
+        when {
+            file.isEmpty() -> {
+                report(at, "$at.file must name a test file")
+            }
+
+            file.startsWith("/") || file.startsWith("\\") || Regex("^[A-Za-z]:").containsMatchIn(file) -> {
+                report(at, "$at.file must be a name in the test files folder (PETEK_UPLOADS_DIR), not a path of the machine")
+            }
+
+            file.split('/', '\\').any { it == ".." } -> {
+                report(at, "$at.file must not leave the test files folder with '..'")
+            }
         }
     }
 
