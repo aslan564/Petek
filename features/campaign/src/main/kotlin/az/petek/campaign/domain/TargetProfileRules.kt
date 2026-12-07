@@ -24,13 +24,15 @@ import kotlin.time.Duration
  * - `visual.mask` has at most [VisualProfile.MAX_MASKS] selector references, none blank or a template, and each stands
  *   for plain CSS: the page finds masks with `document.querySelectorAll`, never through Playwright ([CssSelectors]);
  *   one named `visual.<name>` must be a selector key, since as CSS it would match nothing;
- * - flows have a known name ([FlowNames]) and steps; `verify_identity` contains an `assert_identity`;
+ * - flows have steps; `verify_identity` contains an `assert_identity`; a flow with another name than [FlowNames] is a
+ *   brick: its name and params are plain words, and a built-in flow's name misspelt (`logn`) is reported; only bricks
+ *   take params; `pause` is more than 0 and at most [FlowStep.Pause.MAX];
  * - every selector reference is not blank, and one shaped like a key of a known group (`login.emial`) must be a key;
  * - `goto` is a path key, a `/path` on the target or a template; regular expressions compile; timeouts are positive
  *   and finite; journeys have pages with unique labels, a `start` among them and `max_visits` of at least 1;
  * - templates use only the flow placeholders ([Placeholder.FLOW_SELF_FIELDS], `{shared.<key>}`, `{vars.<key>}`,
- *   `{campaign.company}`, `{url}` in failure messages); `{self.password}` only in `fill` values, where the harness
- *   types it, never in anything that is shown, published or sent as a URL;
+ *   `{campaign.company}`, `{url}` in failure messages, `{args.<param>}` of the brick's own params); `{self.password}`
+ *   only in `fill` values, where the harness types it, never in anything that is shown, published or sent as a URL;
  * - `shared.invite_link` is read-only: it always means this tester's own invitation.
  *
  * Issues are reported through [report] with the YAML path they belong to (see [SourceLines]).
@@ -42,6 +44,9 @@ internal class TargetProfileRules(
 ) {
     private val selectorKeys: Set<String> = target.selectors.keys + TargetProfile.DEFAULT_SELECTORS.keys
     private val keyGroups: Set<String> = selectorKeys.mapNotNullTo(HashSet()) { it.substringBefore('.', "").ifEmpty { null } }
+
+    /** The params of the flow being checked: what `{args.<param>}` may name (none outside a brick). */
+    private var params: Set<String> = emptySet()
 
     fun check() {
         checkPacing()
@@ -138,14 +143,45 @@ internal class TargetProfileRules(
         flow: Flow,
     ) {
         val path = "$PROFILE.flows.$name"
-        if (name !in FlowNames.ALL) {
-            report(path, "unknown flow '$name'; the run functions execute these flows: ${FlowNames.ALL.joinToString(", ")}")
-        }
+        val builtIn = name in FlowNames.ALL
+        if (!builtIn) checkBrickName(name, path)
         if (flow.steps.isEmpty()) report(path, "flow '$name' has no steps")
         if (name == FlowNames.VERIFY_IDENTITY && flow.steps.none(::assertsIdentity)) {
             report(path, "flow '$name' must contain an assert_identity step: it is what proves whose session the browser holds")
         }
+        if (builtIn && flow.params.isNotEmpty()) {
+            report("$path.params", "flow '$name' is run by its built-in function, which passes no arguments; only bricks take params")
+        }
+        flow.params.filterNot { Flow.NAME_PATTERN.matches(it) }.forEach {
+            report("$path.params", "flow '$name': parameter '$it' must use only lower-case letters, digits and '_'")
+        }
+        flow.params.groupingBy { it }.eachCount().filterValues { it > 1 }.keys.forEach {
+            report("$path.params", "flow '$name' names parameter '$it' more than once")
+        }
+        params = flow.params.toSet()
         checkSteps(flow.steps, path)
+        params = emptySet()
+    }
+
+    /**
+     * A brick's name: a run step calls it, so it is a plain word; one that is a built-in flow's name misspelt
+     * (`logn`) is reported, since the owner meant to replace that flow and would otherwise run the default one.
+     */
+    private fun checkBrickName(
+        name: String,
+        path: String,
+    ) {
+        if (!Flow.NAME_PATTERN.matches(name)) {
+            report(path, "flow name '$name' must use only lower-case letters, digits and '_' (a run step calls it by name)")
+            return
+        }
+        FlowNames.ALL.firstOrNull { nearlyEqual(it, name) }?.let { meant ->
+            report(
+                path,
+                "flow '$name' looks like the built-in flow '$meant' misspelt; built-in flows: ${FlowNames.ALL.joinToString(", ")}. " +
+                    "Any other name is a brick that a step runs with run: $name",
+            )
+        }
     }
 
     private fun assertsIdentity(step: FlowStep): Boolean =
@@ -185,7 +221,17 @@ internal class TargetProfileRules(
             is FlowStep.IfVisible -> checkIfVisible(step, at)
             is FlowStep.AssertIdentity -> checkSelector(step.selector, at)
             is FlowStep.Journey -> checkJourney(step, at)
+            is FlowStep.Pause -> checkPause(step, at)
             FlowStep.SaveSession, FlowStep.AccountCreated -> Unit
+        }
+    }
+
+    private fun checkPause(
+        step: FlowStep.Pause,
+        at: String,
+    ) {
+        if (!step.duration.isPositive() || step.duration > FlowStep.Pause.MAX) {
+            report(at, "$at must be more than 0 and at most ${FlowStep.Pause.MAX.inWholeSeconds} seconds, was ${step.duration}")
         }
     }
 
@@ -412,6 +458,14 @@ internal class TargetProfileRules(
                 null
             }
 
+            namespace == ARGS -> {
+                when {
+                    params.isEmpty() -> "{$name}: only a brick with params has arguments"
+                    rest !in params -> "unknown argument {$name}; this brick's params: ${params.joinToString(", ")}"
+                    else -> null
+                }
+            }
+
             name == URL -> {
                 "{url} is only available in failure messages".takeIf { kind != TextKind.MESSAGE }
             }
@@ -438,8 +492,11 @@ internal class TargetProfileRules(
         const val PROFILE = "target_profile"
         const val PASSWORD = "self.password"
         const val CAMPAIGN_COMPANY = "campaign.company"
+        const val ARGS = "args"
         const val URL = "url"
-        const val FLOW_FORMS = "{self.<field>}, {shared.<key>}, {vars.<key>}, {campaign.company} (and {url} in failure messages)"
+        const val FLOW_FORMS =
+            "{self.<field>}, {shared.<key>}, {vars.<key>}, {campaign.company}, {args.<param>} in a brick " +
+                "(and {url} in failure messages)"
         val INVITE_LINK = ValueTarget.shared("invite_link")
         val API_PREFIX = Regex("""(/[A-Za-z0-9._~\-]+)*""")
         val PLACEHOLDER = Regex("\\{(" + Placeholder.NAME_PATTERN.pattern + ")}")
@@ -448,4 +505,22 @@ internal class TargetProfileRules(
         /** `group.name`: the shape of a selector key such as `login.email` (a CSS `tag.class` rarely uses a key group). */
         val KEY_SHAPE = Regex("""([a-z_]+)\.([a-z0-9_]+)""")
     }
+}
+
+/**
+ * True when [a] and [b] differ by one edit: a letter added, left out, changed, or two neighbours swapped
+ * (`logn`, `loginn`, `lgoin` for `login`); equal names are not "nearly" equal.
+ */
+internal fun nearlyEqual(
+    a: String,
+    b: String,
+): Boolean {
+    if (a == b || kotlin.math.abs(a.length - b.length) > 1) return false
+    if (a.length == b.length) {
+        val diff = a.indices.filter { a[it] != b[it] }
+        return diff.size == 1 || (diff.size == 2 && diff[1] == diff[0] + 1 && a[diff[0]] == b[diff[1]] && a[diff[1]] == b[diff[0]])
+    }
+    val (short, long) = if (a.length < b.length) a to b else b to a
+    val at = short.indices.firstOrNull { short[it] != long[it] } ?: short.length
+    return short.substring(at) == long.substring(at + 1)
 }

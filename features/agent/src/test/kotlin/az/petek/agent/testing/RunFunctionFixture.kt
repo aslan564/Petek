@@ -78,7 +78,11 @@ class RunFunctionFixture(
         timeout: Duration = 30.minutes,
         share: ActorShare = ActorShare.ALONE,
     ): ActionOutcome =
-        registry[name]!!.execute(runtime, args, AgentTestData.step(scenarioStep = "setup-$name", timeout = timeout, share = share))
+        registry.find(name, runtime.target)!!.execute(
+            runtime,
+            args,
+            AgentTestData.step(scenarioStep = "setup-$name", timeout = timeout, share = share),
+        )
 
     /** RUN steps recorded so far, in order. */
     val steps: List<StepRecord> get() = evidence.stepList.filter { it.kind == StepKind.RUN }

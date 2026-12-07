@@ -17,7 +17,7 @@ import az.petek.agent.domain.SharedRunState
 /**
  * Renders the templates of one flow execution right before their step (see [az.petek.campaign.domain.Flow]):
  * `{self.<field>}` from the agent's identity, `{shared.<key>}` from the run, `{vars.<key>}` from the agent's own values,
- * `{campaign.company}` and, in failure messages, `{url}`. Substituted values are inserted verbatim and never rendered
+ * `{campaign.company}`, a brick's `{args.<param>}` and, in failure messages, `{url}`. Substituted values are inserted verbatim and never rendered
  * again, so a value containing braces cannot inject a placeholder.
  *
  * A shared value that is not published yet is awaited up to [RunFunctionSettings.companyCodeTimeout], recorded as
@@ -30,6 +30,8 @@ internal class FlowTemplates(
     private val flowName: String,
     private val company: String,
     private val settings: RunFunctionSettings,
+    /** A brick's arguments, `{args.<param>}`; already rendered by the scenario step that ran it. */
+    private val args: Map<String, String> = emptyMap(),
 ) {
     private val runtime get() = trace.runtime
 
@@ -58,6 +60,7 @@ internal class FlowTemplates(
             namespace == "shared" -> shared(key)
             namespace == "vars" -> runtime.variables[key] ?: missing("{vars.$key} is not set: no earlier step of this tester stored it")
             name == CAMPAIGN_COMPANY -> company
+            namespace == ARGS -> args[key] ?: missing("{args.$key} was not given: the run step must pass it in args")
             name == URL && allowUrl -> trace.currentUrl()
             else -> missing("unknown placeholder {$name}")
         }
@@ -95,6 +98,7 @@ internal class FlowTemplates(
         const val PASSWORD = "{self.password}"
 
         private const val CAMPAIGN_COMPANY = "campaign.company"
+        private const val ARGS = "args"
         private const val URL = "url"
 
         /** `{shared.invite_link}`: the invitation `seed_company` published for this tester's own e-mail. */

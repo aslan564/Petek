@@ -28,14 +28,26 @@ import kotlin.time.Duration
  * `{self.<field>}` ([Placeholder.FLOW_SELF_FIELDS]; `{self.password}` only in `fill` values), `{shared.<key>}`
  * (published for the whole run: `company_code`, `company_id`, `invite_link` = this tester's invitation; awaited until
  * published), `{vars.<key>}` (this tester's own values: `email_code` and whatever `email_link` or `read` stored) and
- * `{campaign.company}` (the `company` argument of `register_owner`, else its default). Regular expressions
- * (`expect_url`, `read.regex`, `email_link.pattern`) are not templates. Flow values never reach the LLM.
+ * `{campaign.company}` (the `company` argument of `register_owner`, else its default) and, in a brick, `{args.<param>}`.
+ * Regular expressions (`expect_url`, `read.regex`, `email_link.pattern`) are not templates. Flow values never reach
+ * the LLM.
+ *
+ * A flow whose name is not one of [FlowNames.ALL] is a *brick*: a scenario step runs it by name
+ * (`run: create_ticket`, or `run: {function: create_ticket, args: {title: …}}`), so a site's routine work (open a form,
+ * fill it, attach a file, save) is written once and replayed without the AI. [params] are the arguments a step must
+ * give it, read in the brick as `{args.<param>}`; the built-in flows take none.
  */
 data class Flow(
     val steps: List<FlowStep>,
-)
+    val params: List<String> = emptyList(),
+) {
+    companion object {
+        /** Brick and parameter names: lower-case letters, digits and `_`, like stored values ([ValueTarget.KEY_PATTERN]). */
+        val NAME_PATTERN: Regex = Regex("[a-z_][a-z0-9_]*")
+    }
+}
 
-/** Names of the flows the built-in `run` functions execute. */
+/** Names of the flows the built-in `run` functions execute; any other flow is a brick that `run: <name>` executes. */
 object FlowNames {
     /** `register_owner`: the company owner's sign-up (and, when it ends signed in, nothing else to do). */
     const val REGISTER_OWNER = "register_owner"
@@ -196,6 +208,21 @@ sealed interface FlowStep {
         val timeout: Duration? = null,
     ) : FlowStep {
         override val key: String get() = "if_visible"
+    }
+
+    /**
+     * Waits [duration] and does nothing else: a site that needs time (a rate limit, a job that finishes in the
+     * background) gets it without a `wait_for` that is meant to fail. At most [MAX] long.
+     */
+    data class Pause(
+        val duration: Duration,
+    ) : FlowStep {
+        override val key: String get() = "pause"
+
+        companion object {
+            /** A longer wait is a sign the flow should wait for something specific instead. */
+            val MAX: Duration = Duration.parse("60s")
+        }
     }
 
     /** Saves the browser's cookies and storage for later restores (after a sign-in). */

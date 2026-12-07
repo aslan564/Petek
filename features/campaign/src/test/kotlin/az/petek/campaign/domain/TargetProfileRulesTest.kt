@@ -95,9 +95,44 @@ class TargetProfileRulesTest {
     }
 
     @Test
-    fun `flows have known names and steps`() {
-        single(withFlow("logn", FlowStep.SaveSession), "unknown flow 'logn'") shouldContain FlowNames.ALL.joinToString(", ")
+    fun `flows have steps, and a misspelt built-in flow is not taken for a brick`() {
+        single(withFlow("logn", FlowStep.SaveSession), "flow 'logn' looks like the built-in flow 'login' misspelt") shouldContain
+            FlowNames.ALL.joinToString(", ")
+        single(withFlow("sing_up", FlowStep.SaveSession), "looks like the built-in flow 'sign_up'")
         single(withFlow(FlowNames.LOGIN), "flow 'login' has no steps")
+    }
+
+    @Test
+    fun `any other plain name is a brick, with params its steps read as args`() {
+        val brick = Flow(listOf(FlowStep.Fill("#title", "{args.title} {self.email}"), FlowStep.Pause(2.seconds)), listOf("title"))
+        messages(TargetProfile.DEFAULT.copy(flows = TargetProfile.DEFAULT_FLOWS + ("create_ticket" to brick))).shouldBeEmpty()
+    }
+
+    @Test
+    fun `brick names, params and args are checked`() {
+        fun with(
+            name: String,
+            flow: Flow,
+        ) = TargetProfile.DEFAULT.copy(flows = TargetProfile.DEFAULT_FLOWS + (name to flow))
+        val click = listOf(FlowStep.Click("#save"))
+
+        single(with("Create-Ticket", Flow(click)), "flow name 'Create-Ticket' must use only lower-case letters")
+        single(with(FlowNames.LOGIN, Flow(click + FlowStep.SaveSession, listOf("x"))), "only bricks take params")
+        single(with("save", Flow(click, listOf("Title"))), "parameter 'Title' must use only")
+        single(with("save", Flow(click, listOf("a", "a"))), "names parameter 'a' more than once")
+        single(
+            with("save", Flow(listOf(FlowStep.Fill("#t", "{args.titel}")), listOf("title"))),
+            "unknown argument {args.titel}",
+        ) shouldContain
+            "params: title"
+        single(with("save", Flow(listOf(FlowStep.Fill("#t", "{args.title}")))), "only a brick with params has arguments")
+    }
+
+    @Test
+    fun `a pause is more than nothing and at most a minute`() {
+        single(withFlow("wait_a_bit", FlowStep.Pause(Duration.ZERO)), "must be more than 0 and at most 60 seconds")
+        single(withFlow("wait_a_bit", FlowStep.Pause(61.seconds)), "must be more than 0 and at most 60 seconds")
+        messages(withFlow("wait_a_bit", FlowStep.Pause(60.seconds))).shouldBeEmpty()
     }
 
     @Test

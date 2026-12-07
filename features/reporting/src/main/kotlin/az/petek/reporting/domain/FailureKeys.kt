@@ -97,6 +97,7 @@ object FailureKeys {
             "llm_unavailable",
             "browser_error",
             "missing_prerequisite",
+            "flow_failed",
             BLOCKED,
             LOST_RACE,
             REQUEST_FAILED,

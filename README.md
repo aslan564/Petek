@@ -325,6 +325,24 @@ prefix and where created ids are read from. `docs/examples/company-portal.yaml` 
 entirely this way (no code), `scenarios/contract-demo.yaml` the contract site. The full format, actor grammar, templates and
 assertion types are in [docs/PLAN.md](docs/PLAN.md) ("Ssenari formatı") and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+Routine work the testers repeat (open a form, fill it, save) can be written once as a **brick**: a flow under
+`target_profile.flows` with a name of your own, which a step runs without the AI and with arguments:
+
+```yaml
+target_profile:
+  flows:
+    create_ticket:
+      params: [title]
+      steps:
+        - goto: /tickets/new
+        - fill: {selector: "#title", value: "{args.title}"}
+        - click: "#save"
+        - pause: 2            # seconds; for a site that needs time between requests
+        - wait_for: {text: "{args.title}"}
+steps:
+  - {id: tickets, actor: "employee[*]", run: {function: create_ticket, args: {title: "Printer {self.agent_id}"}}}
+```
+
 ## The target contract
 
 Pətək works best when the target offers a **test mode**: a `/test/...` API behind `X-Test-Token` (OTP codes,

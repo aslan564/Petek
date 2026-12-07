@@ -223,12 +223,17 @@ The defaults (`TargetProfile.DEFAULT_FLOWS`) are the contract flows, written aga
 fake target needs no flows and a campaign that overrides a selector changes them too. A flow is a list of steps
 (`goto`, `fill`, `select`, `check`, `click`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
 `phone_code`, `read`, `set_shared`, `if_visible`, `save_session`, `account_created`, `assert_identity` and `journey`, a
-small state machine for sites whose next page depends on the account: e-mail code, phone code, login page). Each step is
+small state machine for sites whose next page depends on the account: e-mail code, phone code, login page; and `pause`,
+a plain wait of at most 60 s). A flow whose name is none of the six above is a *brick*: a scenario step runs it by name
+(`run: create_ticket`, args as `{args.<param>}` of its `params`), through `RunFunctionRegistry.find` and
+`BrickRunFunction`, without the AI; its failure is `flow_failed` unless the step names a reason. The validator checks
+brick names (a misspelt built-in flow such as `logn` is an error, a built-in run function's name is taken), params and
+args, and warns about a brick no step runs. Each step is
 one RUN step in the evidence; overlays listed under `dismiss` are clicked away before every step; a failing flow keeps a
 screenshot of that moment and reports the step's own `fail: {reason, message, error}` or names the flow and the step.
 Selectors are profile keys or literal CSS/Playwright selectors. Values are templates rendered by the harness:
 `{self.*}` (with `first_name`/`last_name` split from the display name), `{shared.*}` (awaited until another tester
-publishes it), `{vars.*}`, `{campaign.company}`; `{self.password}` only in `fill` values, never shown (`***`), never in
+publishes it), `{vars.*}`, `{campaign.company}`, a brick's `{args.*}`; `{self.password}` only in `fill` values, never shown (`***`), never in
 anything sent to the LLM. `{api}` in campaign paths is replaced by `target_profile.api_prefix` when the file is loaded;
 a full address there (an API on its own host) is called only by `http_status`, after the run's start checked that
 host like the target (production policy, ownership proof; `Campaign.apiOriginInUse`).
