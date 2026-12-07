@@ -49,6 +49,24 @@ sealed interface AgentAction {
         override val toolName = "select"
     }
 
+    /**
+     * Fills several fields of one form in a single decision, so a form costs one AI answer instead of one per field.
+     * Each field is typed into, or chosen in when the page shows it as a `<select>`, in order; [submitRef], when given,
+     * is clicked last. The harness checks every field before it touches any, runs them one by one, records each as its
+     * own evidence and stops at the first field that fails or once the page moves to another address.
+     */
+    data class FillForm(
+        val fields: List<FormField>,
+        val submitRef: Int?,
+    ) : AgentAction {
+        override val toolName = "fill_form"
+
+        companion object {
+            /** The most fields one `fill_form` may hold. */
+            const val MAX_FIELDS = 10
+        }
+    }
+
     data class ReadText(
         val selector: String,
     ) : AgentAction {
@@ -91,6 +109,12 @@ sealed interface AgentAction {
         override val toolName = "report_problem"
     }
 }
+
+/** One field of [AgentAction.FillForm]: element [ref] of the snapshot gets [text] (placeholders allowed). */
+data class FormField(
+    val ref: Int,
+    val text: String,
+)
 
 enum class ProblemKind(
     val key: String,

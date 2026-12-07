@@ -30,7 +30,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * The flat JSON decision shape: `{"reason": str, "tool": enum, ...optional tool arguments}`.
  *
- * The schema is flat (one object, every argument optional): small, identical for every call (cacheable) and
+ * The schema is flat (one object, every argument optional; only `fill_form` carries a list of small field objects):
+ * small, identical for every call (cacheable) and
  * strict-compatible (`additionalProperties: false`, no numeric bounds, which strict mode does not support). Per-tool
  * rules therefore live in [parse]: the schema only narrows what the model can say, the parser decides what is
  * allowed (AGENTS.md rule 3). The parser is deliberately tolerant of harmless
@@ -92,6 +93,10 @@ class JsonDecisionProtocol : DecisionProtocol {
                 AgentAction.Select(ref(tool, fields), required(tool, fields, ARG_OPTION, "the option label or value"))
             }
 
+            FILL_FORM -> {
+                fillForm(fields)
+            }
+
             READ_TEXT -> {
                 AgentAction.ReadText(required(tool, fields, ARG_SELECTOR, "a CSS selector such as [data-testid=\"ticket-status\"]"))
             }
@@ -132,6 +137,32 @@ class JsonDecisionProtocol : DecisionProtocol {
         val ref = fields.int(ARG_REF) ?: missing(tool, ARG_REF, "the element number from the Elements list")
         if (ref < 1) invalid("'$ARG_REF' must be an element number ≥ 1 from the Elements list, was $ref.")
         return ref
+    }
+
+    private fun fillForm(fields: Fields): AgentAction.FillForm {
+        val items = fields.array(ARG_FIELDS) ?: missing(FILL_FORM, ARG_FIELDS, "the list of {\"ref\", \"text\"} fields to fill")
+        if (items.isEmpty() || items.size > AgentAction.FillForm.MAX_FIELDS) {
+            invalid("'$ARG_FIELDS' must hold 1 to ${AgentAction.FillForm.MAX_FIELDS} fields, was ${items.size}.")
+        }
+        val form =
+            items.mapIndexed { index, item ->
+                val at = "$ARG_FIELDS[${index + 1}]"
+                val field = Fields(item as? JsonObject ?: invalid("$at must be an object {\"ref\": number, \"text\": text}."))
+                val ref = field.int(ARG_REF) ?: invalid("$at needs '$ARG_REF' (the element number from the Elements list).")
+                if (ref < 1) invalid("$at: '$ARG_REF' must be an element number ≥ 1 from the Elements list, was $ref.")
+                FormField(ref, field.string(ARG_TEXT) ?: invalid("$at needs '$ARG_TEXT' (the text to type or the option to choose)."))
+            }
+        form
+            .groupBy { it.ref }
+            .entries
+            .firstOrNull { it.value.size > 1 }
+            ?.let { invalid("Element [${it.key}] appears twice in '$ARG_FIELDS'; give every field once.") }
+        val submit = fields.int(ARG_SUBMIT_REF)
+        if (submit != null) {
+            if (submit < 1) invalid("'$ARG_SUBMIT_REF' must be an element number ≥ 1 from the Elements list, was $submit.")
+            if (form.any { it.ref == submit }) invalid("'$ARG_SUBMIT_REF' [$submit] is also one of the fields; click it only once, last.")
+        }
+        return AgentAction.FillForm(form, submit)
     }
 
     private fun url(fields: Fields): String {
@@ -192,6 +223,13 @@ class JsonDecisionProtocol : DecisionProtocol {
 
         fun string(name: String): String? = primitive(name)?.content
 
+        fun array(name: String): JsonArray? =
+            when (val value: JsonElement? = json[name]) {
+                null, JsonNull -> null
+                is JsonArray -> value
+                else -> invalid("'$name' must be a list.")
+            }
+
         fun int(name: String): Int? {
             val value = primitive(name) ?: return null
             val number = value.content.trim().toDoubleOrNull()
@@ -218,6 +256,7 @@ class JsonDecisionProtocol : DecisionProtocol {
         const val CLICK = "click"
         const val TYPE = "type"
         const val SELECT = "select"
+        const val FILL_FORM = "fill_form"
         const val READ_TEXT = "read_text"
         const val WAIT_TEXT = "wait_text"
         const val GET_EMAIL_CODE = "get_email_code"
@@ -227,7 +266,7 @@ class JsonDecisionProtocol : DecisionProtocol {
 
         /** Every tool the model may name, in the order the prompt lists them. */
         val TOOL_NAMES: List<String> =
-            listOf(NAVIGATE, CLICK, TYPE, SELECT, READ_TEXT, WAIT_TEXT, GET_EMAIL_CODE, GET_PHONE_CODE, DONE, REPORT_PROBLEM)
+            listOf(NAVIGATE, CLICK, TYPE, SELECT, FILL_FORM, READ_TEXT, WAIT_TEXT, GET_EMAIL_CODE, GET_PHONE_CODE, DONE, REPORT_PROBLEM)
 
         const val DEFAULT_WAIT_SECONDS = 10
         const val MIN_WAIT_SECONDS = 1
@@ -247,6 +286,8 @@ class JsonDecisionProtocol : DecisionProtocol {
         private const val ARG_OBJECT_ID = "object_id"
         private const val ARG_KIND = "kind"
         private const val ARG_NOTE = "note"
+        private const val ARG_FIELDS = "fields"
+        private const val ARG_SUBMIT_REF = "submit_ref"
 
         private fun invalid(message: String): Nothing = throw InvalidDecisionException(message)
 
@@ -276,6 +317,27 @@ class JsonDecisionProtocol : DecisionProtocol {
                         put("description", "report_problem: kind of problem.")
                     }
                     property(ARG_NOTE, "string", "report_problem: what went wrong.")
+                    putJsonObject(ARG_FIELDS) {
+                        put("type", "array")
+                        put("description", "fill_form: the form's fields in order, at most ${AgentAction.FillForm.MAX_FIELDS}.")
+                        putJsonObject("items") {
+                            put("type", "object")
+                            putJsonObject("properties") {
+                                property(ARG_REF, "integer", "Element number from the Elements list.")
+                                property(ARG_TEXT, "string", "Text to type, or the option to choose in a select (placeholders allowed).")
+                            }
+                            putJsonArray("required") {
+                                add(ARG_REF)
+                                add(ARG_TEXT)
+                            }
+                            put("additionalProperties", false)
+                        }
+                    }
+                    property(
+                        ARG_SUBMIT_REF,
+                        "integer",
+                        "fill_form: element number to click after the fields, e.g. the form's submit button.",
+                    )
                 }
                 putJsonArray("required") {
                     add(REASON)
@@ -303,6 +365,7 @@ class JsonDecisionProtocol : DecisionProtocol {
             - $CLICK(ref): click element [ref] of the Elements list.
             - $TYPE(ref, text, submit?): replace the content of input [ref] with text; submit=true presses Enter afterwards.
             - $SELECT(ref, option): choose the option with this label or value in select [ref].
+            - $FILL_FORM(fields, submit_ref?): fill a whole form in one answer: fields is a list of {"ref", "text"} (at most ${AgentAction.FillForm.MAX_FIELDS}), typed in order, or chosen when the element is a select; submit_ref is clicked last. Prefer it to several type/select answers whenever a page has more than one field to fill.
             - $READ_TEXT(selector): read the text of the first element matching a CSS selector.
             - $WAIT_TEXT(text, timeout_s?): wait until text is visible on the page ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_WAIT_SECONDS).
             - $GET_EMAIL_CODE(): fetch the newest verification code e-mailed to you; afterwards type {vars.email_code}.

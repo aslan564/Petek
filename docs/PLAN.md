@@ -440,7 +440,8 @@ Hazır sayılır: `plan` iki dəfə çağırılanda eyni 30 kimliyi verir; eyni 
 **Faza 2 — Tək agent (ən vacib faza)**
 
 - [x] Brauzer (`features/browser`: `PlaywrightBrowserSession`, `BrowserServerProcess`, `BrowserServerPool`): context yaratma, accessibility snapshot (nömrələnmiş elementlər), screenshot, `storage_state`
-- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `read_text(selector)`, `wait_text(text, timeout)`, `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`
+- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `read_text(selector)`, `wait_text(text, timeout)`, `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
+  `fill_form(fields, submit_ref)` (bir formanın 10-a qədər sahəsi bir AI cavabında, hər sahə ayrıca yoxlanır və sübutlanır)
 - [x] Qərar: sxemlə yoxlanan strukturlu JSON (`JsonDecisionProtocol`, ADR-0003; tool calling yox), sistem promptu (`PromptBuilder`: rol, məqsəd, qaydalar), token sayğacı (`MeteredLlmClient`)
 - [x] Döngə (`DefaultAgentLoop`): gör → qərar → et → qeyd; addım limiti; dövrə = eyni səhifədə eyni əməliyyat son 6 qərarda 3 dəfə (`RepeatedStateLoopDetector`), dayandır
 - [x] Hər addımda səbəb və vaxt → `step`; screenshot icra olunan hər əməliyyatdan sonra və son addımda, accessibility ağacı ilk, son və keçməyən addımlarda → `artifact` (`StepEvidence`)

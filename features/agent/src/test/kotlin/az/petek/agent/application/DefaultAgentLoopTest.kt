@@ -197,6 +197,133 @@ class DefaultAgentLoopTest {
             runtime.variables[AgentVariableKeys.LAST_OBJECT_ID] shouldBe "a42"
         }
 
+    private fun fillForm(
+        fields: String,
+        submitRef: Int? = null,
+    ) = decision("fill_form", """"fields": [$fields]""" + (submitRef?.let { """, "submit_ref": $it""" } ?: ""))
+
+    @Test
+    fun `fill_form fills a whole form in one decision, chooses in a select and clicks submit last`() =
+        runTest {
+            val llm =
+                scripted(
+                    fillForm("""{"ref": 1, "text": "{self.email}"}, {"ref": 2, "text": "{self.password}"}, {"ref": 4, "text": "IT"}""", 3),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            val outcome = execute(llm)
+
+            outcome shouldBe ActionOutcome(ActionStatus.SUCCEEDED, "ok", stepsTaken = 2)
+            llm.requests shouldHaveSize 2
+            browser.actions shouldContainExactly listOf("fill 1=${identity.email}", "fill 2=$password", "select 4=IT", "click 3")
+        }
+
+    @Test
+    fun `every field of fill_form is its own evidence, and the model reads one summary of the form`() =
+        runTest {
+            val llm =
+                scripted(
+                    fillForm("""{"ref": 1, "text": "{self.email}"}, {"ref": 2, "text": "{self.password}"}""", 3),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm)
+
+            val steps = evidence.stepList
+            steps.map { it.action } shouldContainExactly
+                listOf(
+                    "fill_form 1/3: type [1] (E-poçt) \"{self.email}\"",
+                    "fill_form 2/3: type [2] (Şifrə) \"{self.password}\"",
+                    "fill_form 3/3: click [3] \"Daxil ol\"",
+                    "done success=true \"ok\"",
+                )
+            steps.forEach { it.llmReason shouldBe "next step" }
+            steps.forEach { it.detail!! shouldNotContain password }
+            artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId } shouldContainExactly steps.map { it.stepId }
+            val nextTurn = llm.userTurn(1)
+            nextTurn shouldContain "fill_form [1] (E-poçt), [2] (Şifrə) +submit [3]"
+            nextTurn shouldContain "OK: filled 2 fields and clicked [3]."
+            nextTurn shouldNotContain password
+        }
+
+    @Test
+    fun `fill_form is checked whole before anything is typed`() =
+        runTest {
+            val refusals =
+                listOf(
+                    fillForm("""{"ref": 1, "text": "{self.email}"}, {"ref": 99, "text": "x"}""") to
+                        "Element [99] is not on the current page",
+                    fillForm("""{"ref": 1, "text": "ceo@company.example"}, {"ref": 2, "text": "{self.password}"}""") to
+                        "'ceo@company.example'",
+                    fillForm("""{"ref": 1, "text": "{self.email}"}""", submitRef = 77) to "Element [77] is not on the current page",
+                )
+
+            refusals.forEach { (form, refusal) ->
+                val llm = scripted(form, decision("done", """"summary": "ok""""))
+                execute(llm)
+                llm.userTurn(1) shouldContain refusal
+            }
+            browser.actions shouldBe emptyList()
+        }
+
+    @Test
+    fun `a field that fails stops the form and tells the model what was done`() =
+        runTest {
+            browser.failOn = { it.startsWith("fill 2=") }
+            val llm =
+                scripted(
+                    fillForm("""{"ref": 1, "text": "{self.email}"}, {"ref": 2, "text": "{self.password}"}, {"ref": 4, "text": "IT"}""", 3),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm)
+
+            browser.actions shouldContainExactly listOf("fill 1=${identity.email}")
+            evidence.stepList.map { it.status } shouldContainExactly listOf(StepStatus.PASSED, StepStatus.ERROR, StepStatus.PASSED)
+            val nextTurn = llm.userTurn(1)
+            nextTurn shouldContain "filled 1 of 3 fields, then field [2] failed"
+            nextTurn shouldContain "the rest was not done"
+            nextTurn shouldNotContain password
+        }
+
+    @Test
+    fun `a page that changes in the middle of a form stops the rest`() =
+        runTest {
+            browser.onAction = { action -> if (action.startsWith("fill 1=")) browser.url = "https://staging.portal.test/welcome" }
+            val llm =
+                scripted(
+                    fillForm("""{"ref": 1, "text": "{self.email}"}, {"ref": 2, "text": "{self.password}"}""", 3),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm)
+
+            browser.actions shouldContainExactly listOf("fill 1=${identity.email}")
+            llm.userTurn(1) shouldContain "The page changed to https://staging.portal.test/welcome after field [1]; the rest was not done."
+        }
+
+    @Test
+    fun `a form counts as one decision and is finished even on the last decision of the budget`() =
+        runTest {
+            val outcome = execute(scripted(fillForm("""{"ref": 1, "text": "{self.email}"}, {"ref": 4, "text": "IT"}""", 3)), maxSteps = 1)
+
+            browser.actions shouldContainExactly listOf("fill 1=${identity.email}", "select 4=IT", "click 3")
+            outcome.failureReason shouldBe FailureReason.STEP_LIMIT
+            outcome.stepsTaken shouldBe 1
+        }
+
+    @Test
+    fun `the same form chosen again and again on an unchanged page is a loop`() =
+        runTest {
+            val same = fillForm("""{"ref": 1, "text": "{self.email}"}, {"ref": 4, "text": "IT"}""")
+
+            val outcome = execute(scripted(same, same, same))
+
+            outcome.failureReason shouldBe FailureReason.LOOP_DETECTED
+            browser.actions shouldContainExactly
+                listOf("fill 1=${identity.email}", "select 4=IT", "fill 1=${identity.email}", "select 4=IT")
+        }
+
     @Test
     fun `every turn is recorded as a DO step with its artifacts`() =
         runTest {
