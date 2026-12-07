@@ -53,7 +53,7 @@ internal class FlowRunner(
 ) {
     /**
      * Runs the profile's flow [name]. [defaultReason] files a failing step that names no reason of its own;
-     * [company] is `{campaign.company}`.
+     * [company] is `{campaign.company}`; [args] are a brick's `{args.<param>}`.
      */
     suspend fun run(
         trace: RunTrace,
@@ -61,11 +61,12 @@ internal class FlowRunner(
         progress: FlowProgress,
         defaultReason: FailureReason,
         company: String = RegisterOwnerRunFunction.DEFAULT_COMPANY,
+        args: Map<String, String> = emptyMap(),
     ) {
         val flow =
             trace.runtime.target.flow(name)
                 ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "The target profile has no flow '$name'.")
-        val execution = Execution(trace, name, progress, defaultReason, company)
+        val execution = Execution(trace, name, progress, defaultReason, company, args)
         try {
             execution.steps(flow.steps)
         } catch (e: CancellationException) {
@@ -107,9 +108,10 @@ internal class FlowRunner(
         private val progress: FlowProgress,
         private val defaultReason: FailureReason,
         private val company: String,
+        args: Map<String, String>,
     ) {
         private val runtime get() = trace.runtime
-        private val templates = FlowTemplates(trace, flowName, company, settings)
+        private val templates = FlowTemplates(trace, flowName, company, settings, args)
 
         suspend fun steps(steps: List<FlowStep>) {
             steps.forEach { step(it) }
@@ -136,6 +138,7 @@ internal class FlowRunner(
                 is FlowStep.AccountCreated -> progress.accountCreated = true
                 is FlowStep.AssertIdentity -> progress.identityShown = flows.verifyIdentity(trace, ref(step.selector))
                 is FlowStep.Journey -> Journey(step).run()
+                is FlowStep.Pause -> pause(step)
             }
         }
 
@@ -151,6 +154,11 @@ internal class FlowRunner(
                     // Recorded as ERROR; an overlay that vanished before the click is no reason to fail the flow.
                 }
             }
+        }
+
+        private suspend fun pause(step: FlowStep.Pause) {
+            delay(step.duration)
+            trace.note("pause ${step.duration}", StepStatus.PASSED, "waited")
         }
 
         private suspend fun goto(step: FlowStep.Goto) {

@@ -17,6 +17,7 @@ import az.petek.campaign.testing.settings
 import az.petek.campaign.testing.step
 import az.petek.core.model.Role
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -313,6 +314,39 @@ class DefaultCampaignValidatorTest {
             issue.line shouldBe 8
             issue.message shouldContain "'delete_everything'"
             issue.message shouldContain "known: login, read_email_code, register_and_login"
+        }
+
+        @Test
+        fun `run may name a brick of the target profile and must give exactly its params`() {
+            val brick = Flow(listOf(FlowStep.Fill("#title", "{args.title}"), FlowStep.Click("#save")), listOf("title", "file"))
+            val target = TargetProfile.DEFAULT.copy(flows = TargetProfile.DEFAULT_FLOWS + ("create_ticket" to brick))
+
+            fun run(args: Map<String, String>) =
+                campaign(step("s", action = StepAction.Run("create_ticket", args), line = 8), target = target)
+
+            issues(run(mapOf("title" to "Printer", "file" to "a.pdf"))).shouldBeEmpty()
+            issue(run(mapOf("title" to "Printer")), "brick 'create_ticket' needs args file").line shouldBe 8
+            issue(run(mapOf("title" to "x", "file" to "y", "colour" to "red")), "has no param 'colour'").message shouldContain
+                "params: title, file"
+            issue(campaign(step("s", action = StepAction.Run("nope"))), "unknown run function").message shouldNotContain "create_ticket"
+            issue(campaign(step("s", action = StepAction.Run("nope")), target = target), "unknown run function").message shouldContain
+                "create_ticket"
+        }
+
+        @Test
+        fun `a brick may not take a built-in run function's name, and one no step runs is a warning`() {
+            val brick = Flow(listOf(FlowStep.Click("#save")))
+            val target = TargetProfile.DEFAULT.copy(flows = TargetProfile.DEFAULT_FLOWS + ("seed_company" to brick) + ("unused" to brick))
+            val campaign = campaign(step("s"), target = target)
+
+            issue(campaign, "flow 'seed_company' has the name of a built-in run function")
+            validator.warnings(campaign).map { it.message }.filter { "no step runs it" in it } shouldContainExactly
+                listOf(
+                    "flow 'seed_company' is a brick (not one of the built-in flows ${FlowNames.ALL.joinToString(
+                        ", ",
+                    )}) and no step runs it",
+                    "flow 'unused' is a brick (not one of the built-in flows ${FlowNames.ALL.joinToString(", ")}) and no step runs it",
+                )
         }
 
         @Test

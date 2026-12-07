@@ -79,6 +79,7 @@ object RunFunctions {
                 PageChecksRunFunction(engine),
                 DirectUrlRunFunction(engine),
             ),
+            bricks = BrickRunFunction(engine, runner),
         )
     }
 }

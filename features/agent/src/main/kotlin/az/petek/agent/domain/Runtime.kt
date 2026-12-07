@@ -182,6 +182,9 @@ enum class FailureReason(
     BROWSER_ERROR("browser_error"),
     MISSING_PREREQUISITE("missing_prerequisite"),
 
+    /** A brick (a flow a `run: <name>` step executes) stopped: a step's element or text did not show up. */
+    FLOW_FAILED("flow_failed"),
+
     /** `site_health` found broken links, console or network errors, slow requests, a bad back button or layout. */
     UNHEALTHY_PAGE("unhealthy_page"),
 
