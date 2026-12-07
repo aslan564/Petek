@@ -92,6 +92,7 @@ class DoctorCommandTest {
             row(result.stdout, "Test API") shouldContain "token accepted (HTTP 404"
             row(result.stdout, "LLM provider") shouldContain "none (default) answered a structured request by scripted"
             row(result.stdout, "LLM provider") shouldContain "[auto: no AI provider found"
+            row(result.stdout, "LLM provider") shouldContain Regex("""answered a structured request by scripted in \d+\.\d s""")
             browser.sessions.single().closed shouldBe true
             browser.stopCount shouldBe 1
             Files.exists(dir.resolve("evidence/petek.db")) shouldBe false
