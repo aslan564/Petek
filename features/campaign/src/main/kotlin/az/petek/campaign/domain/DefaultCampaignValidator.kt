@@ -71,6 +71,9 @@ class DefaultCampaignValidator(
         private val settings = campaign.settings
         private val issues = mutableListOf<ValidationIssue>()
 
+        /** The target profile's bricks: flows a `run: <name>` step executes (see [Flow]). */
+        private val bricks: Map<String, Flow> = campaign.target.flows.filterKeys { it !in FlowNames.ALL }
+
         /** How many steps emit each event (first-seen order); `wait_for` and `{last_id}` are unambiguous only when it is one. */
         private val emittingSteps: Map<String, Int> =
             campaign.allSteps
@@ -102,7 +105,23 @@ class DefaultCampaignValidator(
 
         /** Valid, but likely not what the owner meant (Faza 24.15), step by step: never blocks a run. */
         fun warnings(): List<ValidationIssue> =
-            located.flatMap { (path, step) -> listOfNotNull(pacingWarning(path, step), sharedIdSourceWarning(path, step)) }
+            located.flatMap { (path, step) -> listOfNotNull(pacingWarning(path, step), sharedIdSourceWarning(path, step)) } +
+                unusedBrickWarnings()
+
+        /**
+         * A brick no step runs: fine in a target profile several campaigns share, but in a single campaign often a
+         * misnamed built-in flow or a step that calls it by another name.
+         */
+        private fun unusedBrickWarnings(): List<ValidationIssue> {
+            val run = campaign.allSteps.mapNotNull { (it.action as? StepAction.Run)?.function }.toSet()
+            return bricks.keys.filterNot { it in run }.map { brick ->
+                val path = "target_profile.flows.$brick"
+                ValidationIssue(
+                    campaign.sourceLines.lineOf(path),
+                    "flow '$brick' is a brick (not one of the built-in flows ${FlowNames.ALL.joinToString(", ")}) and no step runs it",
+                )
+            }
+        }
 
         /**
          * A `parallel` step (every race) starts all its actors at the same instant and so ignores
@@ -380,6 +399,9 @@ class DefaultCampaignValidator(
                 checkIdSource(source, path, context = path, anyStep, fallbackLine = null)
             }
             TargetProfileRules(campaign.target, settings.pacing) { path, message -> report(path, message) }.check()
+            bricks.keys.filter { it in knownRunFunctions }.forEach {
+                report("target_profile.flows.$it", "flow '$it' has the name of a built-in run function; give the brick another name")
+            }
         }
 
         /**
@@ -558,12 +580,13 @@ class DefaultCampaignValidator(
                         report("run", "$name: run needs a function name")
                     }
 
+                    action.function in bricks -> {
+                        checkBrickArgs(action, bricks.getValue(action.function))
+                    }
+
                     action.function !in knownRunFunctions -> {
-                        report(
-                            "run",
-                            "$name: unknown run function '${action.function}' " +
-                                "(known: ${knownRunFunctions.sorted().joinToString(", ").ifEmpty { "none" }})",
-                        )
+                        val known = (knownRunFunctions + bricks.keys).sorted().joinToString(", ").ifEmpty { "none" }
+                        report("run", "$name: unknown run function '${action.function}' (known: $known)")
                     }
                 }
                 action.args.forEach { (key, value) ->
@@ -577,6 +600,21 @@ class DefaultCampaignValidator(
                         "$name: run ${action.function} may only be performed by the admin (the company owner), " +
                             "but actor '${step.actors.raw}' includes other roles",
                     )
+                }
+            }
+
+            /** A brick gets exactly its params: a missing one would fail the run late, an extra one is a typo. */
+            private fun checkBrickArgs(
+                action: StepAction.Run,
+                brick: Flow,
+            ) {
+                val missing = brick.params.filterNot { it in action.args }
+                if (missing.isNotEmpty()) {
+                    report("run", "$name: brick '${action.function}' needs args ${missing.joinToString(", ")} (its params)")
+                }
+                action.args.keys.filterNot { it in brick.params }.forEach {
+                    val params = brick.params.joinToString(", ").ifEmpty { "none" }
+                    report("run.args.$it", "$name: brick '${action.function}' has no param '$it' (params: $params)")
                 }
             }
 

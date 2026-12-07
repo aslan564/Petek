@@ -322,6 +322,24 @@ prefiksi və yaradılan ID-lərin haradan oxunduğu. `docs/examples/company-port
 saytı tamamilə bu yolla (kodsuz) təsvir edir, `scenarios/contract-demo.yaml` kontrakt saytını. Tam format, aktor qrammatikası, şablonlar və assert
 növləri: [docs/PLAN.md](docs/PLAN.md) ("Ssenari formatı") və [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+Testerlərin təkrarladığı adi işi (formanı aç, doldur, saxla) bir dəfə **kərpic** kimi yazmaq olar: `target_profile.flows`
+altında öz adınızla axın; addım onu AI-sız və arqumentlə işlədir:
+
+```yaml
+target_profile:
+  flows:
+    create_ticket:
+      params: [title]
+      steps:
+        - goto: /tickets/new
+        - fill: {selector: "#title", value: "{args.title}"}
+        - click: "#save"
+        - pause: 2            # saniyə; sorğular arasında vaxt istəyən sayt üçün
+        - wait_for: {text: "{args.title}"}
+steps:
+  - {id: tickets, actor: "employee[*]", run: {function: create_ticket, args: {title: "Printer {self.agent_id}"}}}
+```
+
 ## Hədəf kontraktı
 
 Pətək ən yaxşı hədəf **test rejimi** verəndə işləyir: `X-Test-Token` arxasında `/test/...` API (OTP kodları,

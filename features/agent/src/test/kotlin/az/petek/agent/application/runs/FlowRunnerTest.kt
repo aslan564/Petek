@@ -668,7 +668,49 @@ class FlowRunnerTest {
             fixture.steps shouldHaveSize 1
         }
 
+    @Test
+    fun `a brick runs by its own name with the step's args, pausing where it says, without the AI`() =
+        runTest {
+            val brick =
+                Flow(
+                    listOf(
+                        Goto("/tickets/new"),
+                        Fill(TICKET_TITLE, "{args.title} ({self.first_name})"),
+                        FlowStep.Pause(3.seconds),
+                        Click(TICKET_SAVE),
+                    ),
+                    params = listOf("title"),
+                )
+            val (fixture, site) = fixture(employee, "create_ticket" to brick)
+            site.page("/tickets/new", TICKET_TITLE, TICKET_SAVE)
+
+            val outcome = fixture.run("create_ticket", args = mapOf("title" to "Printer"))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldBe "Ran create_ticket."
+            fixture.browser.actions shouldContain "fillSelector $TICKET_TITLE=Printer (${FlowTemplates.firstName(employee.displayName)})"
+            fixture.actions("create_ticket") shouldContain "create_ticket: pause 3s"
+            currentTime shouldBe 3_000L
+        }
+
+    @Test
+    fun `a brick whose element never shows fails as flow_failed, and a built-in flow name is no brick`() =
+        runTest {
+            val brick = Flow(listOf(Goto("/tickets/new"), WaitFor(listOf(TICKET_SAVE), null, 2.seconds)))
+            val (fixture, site) = fixture(employee, "open_ticket" to brick, FlowNames.SIGN_UP to brick)
+            site.page("/tickets/new", TICKET_TITLE)
+
+            val outcome = fixture.run("open_ticket")
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.failureReason shouldBe FailureReason.FLOW_FAILED
+            fixture.registry.find(FlowNames.SIGN_UP, fixture.runtime.target) shouldBe null
+            fixture.registry.find("no_such_brick", fixture.runtime.target) shouldBe null
+        }
+
     private companion object {
+        const val TICKET_TITLE = "#ticket-title"
+        const val TICKET_SAVE = "#ticket-save"
         const val CODE = "KQ7ZX2M4"
         const val LOGIN_EMAIL = "input[autocomplete=username]"
         const val LOGIN_PASSWORD = "input[autocomplete=current-password]"

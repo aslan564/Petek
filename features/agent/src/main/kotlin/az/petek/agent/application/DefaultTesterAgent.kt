@@ -58,7 +58,7 @@ class DefaultTesterAgent(
             }
 
             is StepAction.Run -> {
-                registry[action.function]?.execute(runtime, action.args, step)
+                registry.find(action.function, runtime.target)?.execute(runtime, action.args, step)
                     ?: ActionOutcome(
                         ActionStatus.FAILED,
                         "Unknown run function '${action.function}'. Known: ${registry.names.sorted().joinToString()}.",

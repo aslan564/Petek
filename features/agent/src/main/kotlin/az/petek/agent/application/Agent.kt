@@ -14,7 +14,9 @@ package az.petek.agent.application
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.StepContext
+import az.petek.campaign.domain.FlowNames
 import az.petek.campaign.domain.StepAction
+import az.petek.campaign.domain.TargetProfile
 
 /** Executes a natural-language `do` step: observe -> decide (LLM) -> act (whitelist) -> record, until done. */
 interface AgentLoop {
@@ -39,6 +41,8 @@ interface RunFunction {
 
 class RunFunctionRegistry(
     functions: List<RunFunction>,
+    /** Runs a brick of the target profile by name (see [az.petek.campaign.domain.Flow]); null: bricks are not run. */
+    private val bricks: BrickRunner? = null,
 ) {
     private val byName: Map<String, RunFunction> = functions.associateBy { it.name }
 
@@ -49,6 +53,38 @@ class RunFunctionRegistry(
     val names: Set<String> get() = byName.keys
 
     operator fun get(name: String): RunFunction? = byName[name]
+
+    /**
+     * What `run: <name>` executes for a tester on [target]: a built-in function, else the profile's brick of that name.
+     * A built-in function wins, so a brick cannot replace `login` (the validator rejects such a name anyway).
+     */
+    fun find(
+        name: String,
+        target: TargetProfile,
+    ): RunFunction? {
+        byName[name]?.let { return it }
+        val runner = bricks ?: return null
+        if (name in FlowNames.ALL || name !in target.flows) return null
+        return object : RunFunction {
+            override val name: String = name
+
+            override suspend fun execute(
+                runtime: AgentRuntime,
+                args: Map<String, String>,
+                step: StepContext,
+            ): ActionOutcome = runner.run(name, runtime, args, step)
+        }
+    }
+}
+
+/** Executes a brick: a flow of the target profile that a `run: <name>` step names. */
+fun interface BrickRunner {
+    suspend fun run(
+        brick: String,
+        runtime: AgentRuntime,
+        args: Map<String, String>,
+        step: StepContext,
+    ): ActionOutcome
 }
 
 /** One tester agent: performs any scenario action with its own identity and browser session. */

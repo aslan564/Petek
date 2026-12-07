@@ -42,8 +42,23 @@ internal class FlowYamlReading(
         return plain.entries.entries
             .mapNotNull { (name, value) ->
                 val flowPath = childPath(path, name.content)
-                steps(value.plain(), flowPath)?.let { name.content to Flow(it) }
+                flow(value.plain(), flowPath)?.let { name.content to it }
             }.toMap()
+    }
+
+    /** A list of steps, or a brick's long form `{params: [title, file], steps: [...]}`. */
+    private fun flow(
+        node: YamlNode?,
+        path: String,
+    ): Flow? {
+        if (node !is YamlMap) return steps(node, path)?.let { Flow(it) }
+        if (node.entries.keys.none { it.content in FLOW_KEYS }) {
+            return reader.problem(path, "${displayPath(path)} must be a list of steps, or params: and steps: for a brick")
+        }
+        val fields = reader.map(node, path, FLOW_KEYS) ?: return null
+        val params = fields["params"]?.let { reader.textList(it, fields.pathOf("params")) ?: return null } ?: emptyList()
+        if (!fields.has("steps")) return reader.problem(path, "${displayPath(path)} needs steps: a list of steps")
+        return steps(fields["steps"].plain(), fields.pathOf("steps"))?.let { Flow(it, params) }
     }
 
     private fun steps(
@@ -91,6 +106,7 @@ internal class FlowYamlReading(
             "set_shared" -> setShared(body, at)
             "if_visible" -> ifVisible(body, at)
             "journey" -> journey(body, at)
+            "pause" -> pause(body, at)
             else -> reader.problem(at, "unknown flow step '$type' (steps: $STEP_KEYS)")
         }
     }
@@ -113,6 +129,18 @@ internal class FlowYamlReading(
     ): FlowStep? {
         if (body != null && reader.bool(body, path) != true) return reader.problem(path, "${displayPath(path)} takes no arguments")
         return bareStep(type, path)
+    }
+
+    /** `- pause: 2` (seconds) or `- pause: {seconds: 2}`. */
+    private fun pause(
+        body: YamlNode?,
+        path: String,
+    ): FlowStep? {
+        val node = required(body, path) ?: return null
+        if (node is YamlScalar) return reader.seconds(node, path)?.let { FlowStep.Pause(it) }
+        val fields = reader.map(node, path, PAUSE_KEYS) ?: return null
+        if (!fields.has("seconds")) return reader.problem(path, "${displayPath(path)} needs seconds")
+        return fields.seconds("seconds")?.let { FlowStep.Pause(it) }
     }
 
     private fun required(
@@ -334,7 +362,10 @@ internal class FlowYamlReading(
                 "account_created",
                 "assert_identity",
                 "journey",
+                "pause",
             ).joinToString(", ")
+        val FLOW_KEYS = linkedSetOf("params", "steps")
+        val PAUSE_KEYS = linkedSetOf("seconds")
         val SELECTOR_KEYS = linkedSetOf("selector")
         val FILL_KEYS = linkedSetOf("selector", "value")
         val SELECT_KEYS = linkedSetOf("selector", "option")

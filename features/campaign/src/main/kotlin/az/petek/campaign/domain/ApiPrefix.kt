@@ -46,7 +46,7 @@ fun Campaign.expandApiPrefix(): Campaign {
         target =
             target.copy(
                 idSources = target.idSources.mapValues { it.value.expanded() },
-                flows = target.flows.mapValues { (_, flow) -> Flow(flow.steps.map { it.withPaths(String::expanded) }) },
+                flows = target.flows.mapValues { (_, flow) -> flow.copy(steps = flow.steps.map { it.withPaths(String::expanded) }) },
             ),
         setup = setup.map { it.expanded() },
         steps = steps.map { it.expanded() },

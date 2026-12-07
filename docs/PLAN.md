@@ -303,11 +303,21 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | `if_visible: {selector, then, timeout_s}` | şərti addımlar |
 | `journey: {label, until, pages, start, max_visits}` | saytın vəziyyətindən asılı səhifələr (kod, telefon, login...) `until` görünənə qədər |
 | `save_session`, `account_created`, `assert_identity: <selector>` | sessiyanı saxlayır; hesabın yarandığını qeyd edir; kimliyi yoxlayır |
+| `pause: <saniyə>` / `{seconds}` | heç nə etmədən gözləyir (0-dan çox, ≤ 60 s): limitli və ya fonda işləyən sayt üçün, uğursuz olmalı `wait_for` əvəzinə |
+
+**Kərpiclər** (2026-12-07): adı yuxarıdakı altı axından biri olmayan axın *kərpicdir*: ssenari addımı onu adı ilə
+çağırır (`run: create_ticket` və ya `run: {function: create_ticket, args: {title: "Printer"}}`) və harness onu AI-sız,
+addım-addım oynadır. Saytın tez-tez lazım olan işi (formanı aç, doldur, saxla) bir dəfə yazılır, hər tester və ssenari
+təkrar işlədir. Uzun forma `{params: [title], steps: [...]}`; addımlar arqumenti `{args.title}` kimi oxuyur. Yoxlama:
+ad və parametrlər kiçik hərf/rəqəm/`_`; altı axından birinin bir hərflik səhvi (`logn`) xətadır; daxili run
+funksiyasının adı (`seed_company`) kərpic adı ola bilməz; addım parametrlərin hamısını verməli, artıq arqument
+verməməlidir; heç bir addımın çağırmadığı kərpic xəbərdarlıqdır (paylaşılan profildə normaldır). Kərpicin xətası,
+öz `fail.reason`-u yoxdursa, `flow_failed`-dir.
 
 Selektor ya profil açarıdır (`login.email` → `target_profile.selectors`), ya da olduğu kimi CSS/Playwright selektorudur
 (`role=button[name="Daxil ol"]`). Dəyərlər şablondur: `{self.email|password|name|first_name|last_name|phone|department|role|agent_id}`,
 `{shared.company_code|company_id|invite_link|...}` (paylaşılmayıbsa gözlənilir), `{vars.<key>}`, `{campaign.company}`,
-xəta mesajlarında `{url}`. `{self.password}` yalnız `fill` dəyərində ola bilər — axınlar LLM-ə getmir, sübutda `***` görünür.
+kərpicdə `{args.<param>}`, xəta mesajlarında `{url}`. `{self.password}` yalnız `fill` dəyərində ola bilər — axınlar LLM-ə getmir, sübutda `***` görünür.
 `fail: {reason, message, error}` addımın xətasını adlandırır (`login_failed`, `registration_failed`, ...); `error`
 selektorunun mətni mesaja əlavə olunur.
 
