@@ -25,6 +25,7 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
 import az.petek.browser.domain.PageElement
+import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.error.PetekException
@@ -46,6 +47,7 @@ import az.petek.mail.domain.VerificationCode
 import az.petek.oracle.domain.OracleException
 import az.petek.oracle.domain.TargetOracle
 import az.petek.oracle.testing.FakeTargetOracle
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
@@ -71,6 +73,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultAgentLoopTest {
@@ -134,6 +137,7 @@ class DefaultAgentLoopTest {
         llm: LlmClient,
         mail: AwaitVerificationUseCase = verification,
         testApi: TargetOracle = oracle,
+        timeSource: TimeSource = TimeSource.Monotonic,
     ) = DefaultAgentLoop(
         llm = llm,
         protocol = protocol,
@@ -146,6 +150,7 @@ class DefaultAgentLoopTest {
         resolver = PlaceholderResolver(),
         clock = clock,
         ids = ids,
+        timeSource = timeSource,
     )
 
     private suspend fun execute(
@@ -195,6 +200,70 @@ class DefaultAgentLoopTest {
             browser.actions shouldContainExactly
                 listOf("navigate /login", "fill 1=${identity.email}", "fill 2=$password +submit", "select 4=IT")
             runtime.variables[AgentVariableKeys.LAST_OBJECT_ID] shouldBe "a42"
+        }
+
+    @Test
+    fun `a pause waits the seconds it names and passes, and pausing again on the same page is not a loop`() =
+        runTest {
+            val llm =
+                scripted(
+                    decision("pause", """"seconds": 5"""),
+                    decision("pause", """"seconds": 5"""),
+                    decision("pause", """"seconds": 5"""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            val outcome = execute(llm)
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            currentTime shouldBe 15_000
+            browser.actions.shouldBeEmpty()
+            llm.userTurn(1) shouldContain "OK: waited 5 s."
+            evidence.stepList.filter { it.action == "pause 5 s" }.map { it.status } shouldContainExactly List(3) { StepStatus.PASSED }
+        }
+
+    @Test
+    fun `with an action gap the tester's requests are that far apart however fast the AI answers, typing is not slowed`() =
+        runTest {
+            val sent = mutableListOf<Pair<String, Long>>()
+            browser.onAction = { sent += it to testScheduler.currentTime }
+            val llm =
+                scripted(
+                    decision("navigate", """"url": "/login""""),
+                    decision("type", """"ref": 1, "text": "{self.email}""""),
+                    decision("type", """"ref": 2, "text": "{self.password}", "submit": true"""),
+                    decision("click", """"ref": 3"""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            loop(llm, timeSource = testScheduler.timeSource)
+                .execute(runtime, "Daxil ol", AgentTestData.step().copy(actionGap = 3.seconds))
+
+            sent.map { it.second } shouldContainExactly listOf(0L, 0L, 3_000L, 6_000L)
+        }
+
+    @Test
+    fun `when the site answers 429 the tester waits longer each time before going on, and the AI reads why`() =
+        runTest {
+            browser.onAction = { action ->
+                browser.pageHealth =
+                    if (action == "click 3") PageHealth(emptyList(), listOf("POST /api/login -> 429"), emptyList()) else PageHealth.NONE
+            }
+            val llm =
+                scripted(
+                    decision("click", """"ref": 3"""),
+                    decision("click", """"ref": 3"""),
+                    decision("type", """"ref": 1, "text": "x""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm)
+
+            // The first click got 429: the second waits 5 s first, got 429 again, so typing waits 10 s first.
+            currentTime shouldBe 15_000
+            llm.userTurn(1) shouldNotContain "429"
+            llm.userTurn(2) shouldContain "OK: clicked. The site answered 429 Too Many Requests; waited 5 s before this action."
+            llm.userTurn(3) shouldContain "OK: typed. The site answered 429 Too Many Requests; waited 10 s before this action."
         }
 
     private fun fillForm(

@@ -105,6 +105,10 @@ class JsonDecisionProtocol : DecisionProtocol {
                 AgentAction.WaitText(required(tool, fields, ARG_TEXT, "the text to wait for"), waitTimeout(fields))
             }
 
+            PAUSE -> {
+                AgentAction.Pause((fields.int(ARG_SECONDS) ?: DEFAULT_PAUSE_SECONDS).coerceIn(MIN_WAIT_SECONDS, MAX_WAIT_SECONDS).seconds)
+            }
+
             GET_EMAIL_CODE -> {
                 AgentAction.GetEmailCode
             }
@@ -259,6 +263,7 @@ class JsonDecisionProtocol : DecisionProtocol {
         const val FILL_FORM = "fill_form"
         const val READ_TEXT = "read_text"
         const val WAIT_TEXT = "wait_text"
+        const val PAUSE = "pause"
         const val GET_EMAIL_CODE = "get_email_code"
         const val GET_PHONE_CODE = "get_phone_code"
         const val DONE = "done"
@@ -266,11 +271,25 @@ class JsonDecisionProtocol : DecisionProtocol {
 
         /** Every tool the model may name, in the order the prompt lists them. */
         val TOOL_NAMES: List<String> =
-            listOf(NAVIGATE, CLICK, TYPE, SELECT, FILL_FORM, READ_TEXT, WAIT_TEXT, GET_EMAIL_CODE, GET_PHONE_CODE, DONE, REPORT_PROBLEM)
+            listOf(
+                NAVIGATE,
+                CLICK,
+                TYPE,
+                SELECT,
+                FILL_FORM,
+                READ_TEXT,
+                WAIT_TEXT,
+                PAUSE,
+                GET_EMAIL_CODE,
+                GET_PHONE_CODE,
+                DONE,
+                REPORT_PROBLEM,
+            )
 
         const val DEFAULT_WAIT_SECONDS = 10
         const val MIN_WAIT_SECONDS = 1
         const val MAX_WAIT_SECONDS = 60
+        const val DEFAULT_PAUSE_SECONDS = 5
 
         private const val REASON = "reason"
         private const val TOOL = "tool"
@@ -281,6 +300,7 @@ class JsonDecisionProtocol : DecisionProtocol {
         private const val ARG_OPTION = "option"
         private const val ARG_SUBMIT = "submit"
         private const val ARG_TIMEOUT_S = "timeout_s"
+        private const val ARG_SECONDS = "seconds"
         private const val ARG_SUMMARY = "summary"
         private const val ARG_SUCCESS = "success"
         private const val ARG_OBJECT_ID = "object_id"
@@ -308,6 +328,7 @@ class JsonDecisionProtocol : DecisionProtocol {
                     property(ARG_OPTION, "string", "select: label or value of the option to choose.")
                     property(ARG_SUBMIT, "boolean", "type: press Enter after typing (default false).")
                     property(ARG_TIMEOUT_S, "integer", "wait_text: seconds to wait, 1-60 (default 10).")
+                    property(ARG_SECONDS, "integer", "pause: seconds to wait, 1-60 (default 5).")
                     property(ARG_SUMMARY, "string", "done: short factual summary of the result.")
                     property(ARG_SUCCESS, "boolean", "done: whether the task was achieved (default true).")
                     property(ARG_OBJECT_ID, "string", "done: id of the object you created, when the page shows it.")
@@ -368,6 +389,7 @@ class JsonDecisionProtocol : DecisionProtocol {
             - $FILL_FORM(fields, submit_ref?): fill a whole form in one answer: fields is a list of {"ref", "text"} (at most ${AgentAction.FillForm.MAX_FIELDS}), typed in order, or chosen when the element is a select; submit_ref is clicked last. Prefer it to several type/select answers whenever a page has more than one field to fill.
             - $READ_TEXT(selector): read the text of the first element matching a CSS selector.
             - $WAIT_TEXT(text, timeout_s?): wait until text is visible on the page ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_WAIT_SECONDS).
+            - $PAUSE(seconds?): wait and do nothing else, when the site needs time ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_PAUSE_SECONDS); never wait_text for a text that will not come.
             - $GET_EMAIL_CODE(): fetch the newest verification code e-mailed to you; afterwards type {vars.email_code}.
             - $GET_PHONE_CODE(): fetch the newest verification code sent to your phone; afterwards type {vars.phone_code}.
             - $DONE(summary, success?, object_id?): finish the task; success defaults to true; object_id = id of the object you created when the page shows it.

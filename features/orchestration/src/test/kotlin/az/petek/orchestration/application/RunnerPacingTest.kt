@@ -80,6 +80,18 @@ class RunnerPacingTest {
         }
 
     @Test
+    fun `every tester's agent gets the campaign's action gap, also in a race`() =
+        runTest {
+            val f = fixture()
+
+            f.runner().run(oneStep(parallel = true).paced(Pacing(actionGap = 2.seconds)))
+
+            f.agents.calls
+                .map { it.context.actionGap }
+                .toSet() shouldBe setOf(2.seconds)
+        }
+
+    @Test
     fun `at most the configured number of actors act at once`() =
         runTest {
             val f = fixture()

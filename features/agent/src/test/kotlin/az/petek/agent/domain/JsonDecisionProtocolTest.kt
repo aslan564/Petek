@@ -68,6 +68,7 @@ class JsonDecisionProtocolTest {
                 "fill_form",
                 "read_text",
                 "wait_text",
+                "pause",
                 "get_email_code",
                 "get_phone_code",
                 "done",
@@ -93,6 +94,13 @@ class JsonDecisionProtocolTest {
     @Test
     fun `tool names are matched case-insensitively and trimmed`() {
         action("""{"reason": "because", "tool": " CLICK ", "ref": 3}""") shouldBe AgentAction.Click(3)
+    }
+
+    @Test
+    fun `a pause defaults to 5 seconds and is clamped to 1-60`() {
+        (action("""{"reason": "r", "tool": "pause"}""") as AgentAction.Pause).duration shouldBe 5.seconds
+        (action("""{"reason": "r", "tool": "pause", "seconds": 0}""") as AgentAction.Pause).duration shouldBe 1.seconds
+        (action("""{"reason": "r", "tool": "pause", "seconds": 600}""") as AgentAction.Pause).duration shouldBe 60.seconds
     }
 
     @Test
@@ -171,6 +179,7 @@ class JsonDecisionProtocolTest {
                 "option",
                 "submit",
                 "timeout_s",
+                "seconds",
                 "summary",
                 "success",
                 "object_id",
@@ -266,6 +275,7 @@ class JsonDecisionProtocolTest {
                     """{"reason": "because", "tool": "wait_text", "text": "Sabah 10:00", "timeout_s": 20}""",
                     AgentAction.WaitText("Sabah 10:00", 20.seconds),
                 ),
+                Arguments.of("""{"reason": "because", "tool": "pause", "seconds": 20}""", AgentAction.Pause(20.seconds)),
                 Arguments.of("""{"reason": "because", "tool": "get_email_code"}""", AgentAction.GetEmailCode),
                 Arguments.of("""{"reason": "because", "tool": "get_phone_code"}""", AgentAction.GetPhoneCode),
                 Arguments.of("""{"reason": "because", "tool": " GET_PHONE_CODE ", "ref": null}""", AgentAction.GetPhoneCode),

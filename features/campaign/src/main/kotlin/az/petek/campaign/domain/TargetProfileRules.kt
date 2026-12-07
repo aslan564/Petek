@@ -62,6 +62,13 @@ internal class TargetProfileRules(
         pacing.maxParallelActors?.takeIf { it < 1 }?.let {
             report("campaign.pacing.max_parallel_actors", "campaign.pacing.max_parallel_actors must be at least 1, was $it")
         }
+        val gap = pacing.actionGap
+        if (gap.isNegative() || gap > Pacing.MAX_ACTION_GAP) {
+            report(
+                "campaign.pacing.action_gap_ms",
+                "campaign.pacing.action_gap_ms must be zero or positive and at most ${Pacing.MAX_ACTION_GAP.inWholeSeconds} s, was $gap",
+            )
+        }
     }
 
     private fun checkApiPrefix() {

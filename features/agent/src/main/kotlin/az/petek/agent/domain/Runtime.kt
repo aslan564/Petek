@@ -128,6 +128,11 @@ data class StepContext(
     val timeout: Duration,
     /** Where this agent stands among the step's actors, for functions that share the step's work out (`share: pages`). */
     val share: ActorShare = ActorShare.ALONE,
+    /**
+     * `campaign.pacing.action_gap_ms`: the least time between two actions of this tester that can send the site a
+     * request (open a page, click, type and press Enter), however fast the AI answers. Zero: no gap.
+     */
+    val actionGap: Duration = Duration.ZERO,
 )
 
 /**

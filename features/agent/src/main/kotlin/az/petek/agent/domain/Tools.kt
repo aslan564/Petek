@@ -80,6 +80,16 @@ sealed interface AgentAction {
         override val toolName = "wait_text"
     }
 
+    /**
+     * Waits [duration] and does nothing else: the site needs time (a rate limit, a job that finishes later). A passed
+     * step, never a failure, and pausing again on the same page is not a loop.
+     */
+    data class Pause(
+        val duration: Duration,
+    ) : AgentAction {
+        override val toolName = "pause"
+    }
+
     /** Harness reads the newest verification e-mail for this agent and stores it as `{vars.email_code}`. */
     data object GetEmailCode : AgentAction {
         override val toolName = "get_email_code"

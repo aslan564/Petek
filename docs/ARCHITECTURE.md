@@ -104,7 +104,9 @@ sequenceDiagram
    - Each actor performs its `do` (LLM loop) or `run` (code). All actors of a step run concurrently. `parallel: true`
      additionally starts them at the same instant (a barrier), which race tests need. Otherwise `campaign.pacing`
      starts their actions `start_stagger_ms` apart in agent id order (measured from the step's start, so waiting for an
-     event is not paced) and at most `max_parallel_actors` at once, against the per-IP limits of a real site. A step
+     event is not paced) and at most `max_parallel_actors` at once, against the per-IP limits of a real site; within a
+     `do`, `action_gap_ms` keeps one tester's requests apart (per-user limits) and a `429` is waited out (5 s doubling
+     to 60 s) before the next decision. A step
      that only asserts (no `do` or `run`) sends nothing to the site and is not paced. A `parallel` step ignores the
      limit, so `petek plan`, `petek run` and the panel warn (never block) when one can start more actors than
      `max_parallel_actors` (`CampaignValidator.warnings`, Faza 24.15).
