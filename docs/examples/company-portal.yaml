@@ -16,7 +16,8 @@ campaign:
   registration: {invite: 15, company_code: 14}
   budget: {max_steps_per_agent: 60, max_minutes: 60}
   on_fail: continue
-  pacing: {start_stagger_ms: 1500}        # per-IP limits (50 sign-ins a minute): the actors of a step start 1.5 s apart
+  pacing: {start_stagger_ms: 1500, action_gap_ms: 700}  # per-IP limits (50 sign-ins a minute): actors start 1.5 s apart;
+                                                        # per-user limits (100 requests a minute): a tester's clicks 0.7 s apart
 
 target_profile:
   api_prefix: /api/v1                     # an API on its own host: the full address, e.g. https://api.portal.example/v1

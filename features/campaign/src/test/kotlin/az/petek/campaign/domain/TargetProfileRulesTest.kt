@@ -403,6 +403,8 @@ class TargetProfileRulesTest {
         issues(TargetProfile.DEFAULT, Pacing(1500.milliseconds, 3)).shouldBeEmpty()
         issues(TargetProfile.DEFAULT, Pacing((-1).milliseconds, 0)) shouldHaveSize 2
         issues(TargetProfile.DEFAULT, Pacing(Duration.INFINITE)).single().message shouldContain "start_stagger_ms"
+        issues(TargetProfile.DEFAULT, Pacing(actionGap = (-1).milliseconds)).single().message shouldContain "action_gap_ms"
+        issues(TargetProfile.DEFAULT, Pacing(actionGap = 61.seconds)).single().message shouldContain "at most 60 s"
     }
 
     @Test

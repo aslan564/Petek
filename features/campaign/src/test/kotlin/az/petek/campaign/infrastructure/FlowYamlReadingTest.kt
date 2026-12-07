@@ -362,10 +362,10 @@ class FlowYamlReadingTest {
     fun `pacing is read in milliseconds and is off by default`() {
         load(header).settings.pacing shouldBe Pacing.NONE
 
-        val pacing = "  departments: [IT]\n  pacing: {start_stagger_ms: 1500, max_parallel_actors: 4}"
+        val pacing = "  departments: [IT]\n  pacing: {start_stagger_ms: 1500, max_parallel_actors: 4, action_gap_ms: 2000}"
         val paced = load(header.replace("  departments: [IT]", pacing))
 
-        paced.settings.pacing shouldBe Pacing(startStagger = 1500.milliseconds, maxParallelActors = 4)
+        paced.settings.pacing shouldBe Pacing(startStagger = 1500.milliseconds, maxParallelActors = 4, actionGap = 2000.milliseconds)
     }
 
     @Test

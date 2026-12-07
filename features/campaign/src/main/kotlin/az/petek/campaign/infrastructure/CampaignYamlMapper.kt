@@ -187,6 +187,7 @@ internal class CampaignYamlMapper(
             Pacing(
                 startStagger = fields.long("start_stagger_ms", required = false)?.milliseconds ?: Pacing.NONE.startStagger,
                 maxParallelActors = fields.int("max_parallel_actors", required = false),
+                actionGap = fields.long("action_gap_ms", required = false)?.milliseconds ?: Pacing.NONE.actionGap,
             )
 
         private fun target(fields: YamlFields): URI? {
@@ -650,7 +651,7 @@ internal class CampaignYamlMapper(
         val ROLE_KEYS = linkedSetOf("admin", "manager", "employee")
         val REGISTRATION_KEYS = linkedSetOf("invite", "company_code")
         val BUDGET_KEYS = linkedSetOf("max_steps_per_agent", "max_minutes")
-        val PACING_KEYS = linkedSetOf("start_stagger_ms", "max_parallel_actors")
+        val PACING_KEYS = linkedSetOf("start_stagger_ms", "max_parallel_actors", "action_gap_ms")
         val TARGET_PROFILE_KEYS =
             linkedSetOf("paths", "selectors", "id_sources", "flows", "local_storage", "dismiss", "api_prefix", "visual")
         val VISUAL_KEYS = linkedSetOf("mask")

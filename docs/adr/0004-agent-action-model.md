@@ -10,7 +10,7 @@ fast and stable. Test credentials and one-time codes must not be sent to an exte
 
 ## Decision
 - An agent may only perform the actions of the sealed `AgentAction` type: navigate, click, type, select, fill_form,
-  read_text, wait_text, get_email_code, get_phone_code, done, report_problem. The model sees a numbered element
+  read_text, wait_text, pause, get_email_code, get_phone_code, done, report_problem. The model sees a numbered element
   snapshot, never raw HTML.
 - `fill_form` (added 2026-12-07, owner's decision): a slow AI (a command-line AI may take minutes per answer) made
   every form cost one answer per field. `fill_form` fills up to ten fields of one form and clicks an optional submit
@@ -18,6 +18,12 @@ fast and stable. Test credentials and one-time codes must not be sent to an exte
   the page, placeholders, the test team's contacts) before any runs, is typed or, on a `<select>`, chosen in, and is
   recorded as its own step with a screenshot; the first failure or a page that moves to another address stops the
   rest. It counts as one decision of the step budget.
+- `pause` (added 2026-12-07): a long test on a real site spent almost half its time on pauses made by waiting for a
+  text that never comes, each one recorded as a failed step and three of them on one page taken for a loop. `pause`
+  (1-60 s, default 5) only waits: a passed step, and not a loop. The harness also paces on its own:
+  `campaign.pacing.action_gap_ms` keeps a tester's actions that can send a request (navigate, click, type with Enter)
+  that far apart, and when the site answered `429 Too Many Requests` during an action the tester waits 5 s, doubling
+  up to 60 s while the 429s go on, before its next decision, and the model reads why.
 - Deterministic flows are `run` functions in code (`register_owner`, `register_and_login` for invitation or company
   code, `seed_company`, `login`, `verify_identity`, `read_email_code`). `do` is used only where judgement is being
   tested (e.g. the admin's UI sign-up, creating an announcement).

@@ -15,6 +15,7 @@ import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
 import java.net.URI
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** A validated campaign: who tests, against what, and which scenario steps they run. */
 data class Campaign(
@@ -77,12 +78,21 @@ data class CampaignSettings(
 data class Pacing(
     val startStagger: Duration = Duration.ZERO,
     val maxParallelActors: Int? = null,
+    /**
+     * `action_gap_ms`: the least time between two actions of one tester that can send the site a request (open a page,
+     * click, type and press Enter), however fast its AI answers, so a per-user limit such as 100 requests a minute is
+     * not hit. Applies in every step, races too (a racer's first action is not delayed). At most [MAX_ACTION_GAP].
+     */
+    val actionGap: Duration = Duration.ZERO,
 ) {
     /** Whether this pacing changes anything at all. */
-    val isNone: Boolean get() = startStagger == Duration.ZERO && maxParallelActors == null
+    val isNone: Boolean get() = startStagger == Duration.ZERO && maxParallelActors == null && actionGap == Duration.ZERO
 
     companion object {
         val NONE: Pacing = Pacing()
+
+        /** A longer gap would look like a stuck tester to the inactivity guard. */
+        val MAX_ACTION_GAP: Duration = 60.seconds
     }
 }
 

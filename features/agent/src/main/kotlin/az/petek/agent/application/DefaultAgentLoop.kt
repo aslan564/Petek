@@ -56,6 +56,8 @@ import java.net.URISyntaxException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private val logger = KotlinLogging.logger {}
 
@@ -107,6 +109,8 @@ class DefaultAgentLoop(
     private val resolver: PlaceholderResolver,
     clock: HarnessClock,
     ids: IdGenerator,
+    /** Measures the gap between a tester's requests (`campaign.pacing.action_gap_ms`); tests pass their virtual time. */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : AgentLoop {
     private val evidence = StepEvidence(recorder, artifacts, clock, ids)
 
@@ -139,6 +143,15 @@ class DefaultAgentLoop(
         private var turns = 0
         private var invalidStreak = 0
         private var failedActionStreak = 0
+
+        /** When this tester last did something that can send the site a request; the action gap counts from there. */
+        private var lastSend: TimeMark? = null
+
+        /** How long the last `429 Too Many Requests` was waited out; doubles while the site keeps answering 429. */
+        private var rateLimitWait = Duration.ZERO
+
+        /** Since when the site's answers have not been looked at for a 429 yet. */
+        private var rateLimitSince: HarnessTimestamp? = null
 
         /** The outcome of the turn that ended the loop, set before that turn's evidence is written. */
         private var concluded: ActionOutcome? = null
@@ -322,7 +335,8 @@ class DefaultAgentLoop(
                         }
 
                         is Preparation.Ready -> {
-                            if (detector.register(action, snapshot.fingerprint())) {
+                            // Waiting again on the same page is patience, not a loop.
+                            if (action !is AgentAction.Pause && detector.register(action, snapshot.fingerprint())) {
                                 loopDetected(described, reason)
                             } else {
                                 perform(action, preparation.typedText, described, reason)
@@ -501,7 +515,72 @@ class DefaultAgentLoop(
                 Turn(described, StepStatus.ERROR, "ERROR: ${describe(e)}", reason, validDecision = true, actionFailed = true)
             }
 
+        /**
+         * One action on the page. A [AgentAction.Pause] only waits. Before any other, the tester looks whether the site
+         * answered `429 Too Many Requests` since its last look (a page's request may be answered after the click that
+         * sent it returned): then it waits before it acts (5 s, doubling up to 60 s while the 429s go on) and the
+         * observation says so, so a rate limit slows the tester down instead of failing its task. An action that can
+         * send the site a request also keeps the campaign's action gap after the tester's previous one.
+         */
         private suspend fun act(
+            action: AgentAction,
+            typedText: String?,
+        ): Pair<StepStatus, String> {
+            if (action is AgentAction.Pause) {
+                delay(action.duration)
+                return StepStatus.PASSED to "OK: waited ${action.duration.inWholeSeconds} s."
+            }
+            val browser =
+                action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Type ||
+                    action is AgentAction.Select
+            val waited = if (browser) waitOutRateLimit() else null
+            val sends = sendsRequest(action)
+            if (sends) keepActionGap()
+            val result = browserAction(action, typedText)
+            if (sends) lastSend = timeSource.markNow()
+            return if (waited ==
+                null
+            ) {
+                result
+            } else {
+                result.first to
+                    "${result.second} $RATE_LIMITED_NOTE waited ${waited.inWholeSeconds} s before this action."
+            }
+        }
+
+        private fun sendsRequest(action: AgentAction): Boolean =
+            action is AgentAction.Navigate || action is AgentAction.Click || (action is AgentAction.Type && action.submit)
+
+        private suspend fun keepActionGap() {
+            val last = lastSend ?: return
+            val left = step.actionGap - last.elapsedNow()
+            if (left > Duration.ZERO) delay(left)
+        }
+
+        /** Waits when the site answered 429 since the last look; how long it waited, or null when it did not. */
+        private suspend fun waitOutRateLimit(): Duration? {
+            val since = rateLimitSince ?: turnStartedAt
+            rateLimitSince = evidence.now()
+            val session = runtime.session
+            val limited =
+                try {
+                    session.mutations(since).any { it.status == TOO_MANY_REQUESTS } ||
+                        session.health(since, Duration.INFINITE).failedRequests.any { it.endsWith("-> $TOO_MANY_REQUESTS") }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+            if (!limited) {
+                rateLimitWait = Duration.ZERO
+                return null
+            }
+            rateLimitWait = if (rateLimitWait == Duration.ZERO) FIRST_RATE_LIMIT_WAIT else minOf(rateLimitWait * 2, MAX_RATE_LIMIT_WAIT)
+            delay(rateLimitWait)
+            return rateLimitWait
+        }
+
+        private suspend fun browserAction(
             action: AgentAction,
             typedText: String?,
         ): Pair<StepStatus, String> {
@@ -546,7 +625,7 @@ class DefaultAgentLoop(
                 }
 
                 AgentAction.GetEmailCode, AgentAction.GetPhoneCode, is AgentAction.Done, is AgentAction.ReportProblem,
-                is AgentAction.FillForm,
+                is AgentAction.FillForm, is AgentAction.Pause,
                 -> {
                     error("${action.toolName} is not a single browser action")
                 }
@@ -895,6 +974,12 @@ class DefaultAgentLoop(
         /** Pause between two `get_phone_code` lookups: the site may publish the code a moment after asking for it. */
         val PHONE_CODE_RETRY_DELAY: Duration = 1.seconds
 
+        /** The first wait after a `429 Too Many Requests`; it doubles while the site keeps answering 429, up to the max. */
+        val FIRST_RATE_LIMIT_WAIT: Duration = 5.seconds
+        val MAX_RATE_LIMIT_WAIT: Duration = 60.seconds
+
+        private const val TOO_MANY_REQUESTS = 429
+        private const val RATE_LIMITED_NOTE = "The site answered 429 Too Many Requests;"
         private const val MAX_READ_CHARS = 500
         private const val MAX_ERROR_CHARS = 500
     }

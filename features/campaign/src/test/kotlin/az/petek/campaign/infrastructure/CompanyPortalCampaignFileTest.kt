@@ -117,7 +117,7 @@ class CompanyPortalCampaignFileTest {
         campaign.settings.name shouldBe "portal-real"
         campaign.settings.target shouldBe URI("https://staging.portal.example")
         campaign.settings.testers shouldBe 30
-        campaign.settings.pacing shouldBe Pacing(startStagger = 1500.milliseconds)
+        campaign.settings.pacing shouldBe Pacing(startStagger = 1500.milliseconds, actionGap = 700.milliseconds)
         target.apiPrefix shouldBe "/api/v1"
         target.localStorage["portal:domain_dialog_dismissed"] shouldBe "1"
         target.localStorage["portal:lang"] shouldBe "az"
