@@ -147,10 +147,13 @@ class DefaultAgentLoop(
         private var lastOnSite: String? = null
         private var returns = 0
 
+        /** When the current turn started: before its snapshot and its AI call, which its first record includes. */
+        private lateinit var turnStartedAt: HarnessTimestamp
+
         suspend fun run(): ActionOutcome {
             while (decisions < step.maxSteps) {
-                val startedAt = evidence.now()
-                conclude(nextTurn(), startedAt)?.let { return it }
+                turnStartedAt = evidence.now()
+                conclude(nextTurn(), turnStartedAt)?.let { return it }
             }
             return finishWithoutTurn("step limit", failed(FailureReason.STEP_LIMIT, "Task not finished within ${step.maxSteps} decisions."))
         }
@@ -308,6 +311,10 @@ class DefaultAgentLoop(
                     problem(action, described, reason)
                 }
 
+                is AgentAction.FillForm -> {
+                    fillForm(action, snapshot, described, reason)
+                }
+
                 else -> {
                     when (val preparation = prepare(action, snapshot)) {
                         is Preparation.Rejected -> {
@@ -367,6 +374,106 @@ class DefaultAgentLoop(
             }
         }
 
+        /**
+         * One decision, several fields: every field (and the submit element) is checked as its own `type` or `click`
+         * would be before any of them runs, so one bad field types nothing. The parts then run in order, a field shown
+         * as a `<select>` is chosen in, any other is typed into. Every part is recorded as its own evidence; the model
+         * reads one summary turn. A part that fails, or a page that moved to another address before the form was done,
+         * stops the rest, and the summary says how far the form got.
+         */
+        private suspend fun fillForm(
+            form: AgentAction.FillForm,
+            snapshot: PageSnapshot,
+            described: String,
+            reason: String,
+        ): Turn {
+            val parts = mutableListOf<FormPart>()
+            for (field in form.fields) {
+                when (val preparation = prepare(AgentAction.Type(field.ref, field.text, submit = false), snapshot)) {
+                    is Preparation.Rejected -> {
+                        return invalid(preparation.message, reason, described)
+                    }
+
+                    is Preparation.Ready -> {
+                        val text = requireNotNull(preparation.typedText)
+                        val select =
+                            snapshot.elements
+                                .firstOrNull { it.ref == field.ref }
+                                ?.tag
+                                .equals(SELECT_TAG, ignoreCase = true)
+                        parts +=
+                            if (select) {
+                                FormPart(AgentAction.Select(field.ref, field.text), text, field.ref)
+                            } else {
+                                FormPart(AgentAction.Type(field.ref, field.text, submit = false), text, field.ref)
+                            }
+                    }
+                }
+            }
+            form.submitRef?.let { ref ->
+                (prepare(AgentAction.Click(ref), snapshot) as? Preparation.Rejected)?.let { return invalid(it.message, reason, described) }
+                parts += FormPart(AgentAction.Click(ref), null, ref)
+            }
+            if (detector.register(form, snapshot.fingerprint())) return loopDetected(described, reason)
+            val fields = form.fields.size
+            val page = snapshot.url.substringBefore('#')
+            parts.forEachIndexed { index, part ->
+                val startedAt = if (index == 0) turnStartedAt else evidence.now()
+                val action = "fill_form ${index + 1}/${parts.size}: ${part.action.describe(snapshot)}"
+                val done = minOf(index, fields)
+                val observation =
+                    try {
+                        act(part.action, part.text).second
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val what = if (part.action is AgentAction.Click) "clicking [${part.ref}]" else "field [${part.ref}]"
+                        val rest = if (index == parts.lastIndex) "" else "; the rest was not done"
+                        return Turn(
+                            action,
+                            StepStatus.ERROR,
+                            "ERROR: filled $done of ${count(fields)}, then $what failed: ${describe(e)}$rest.",
+                            reason,
+                            validDecision = true,
+                            actionFailed = true,
+                            historyAction = described,
+                            startedAt = startedAt,
+                        )
+                    }
+                if (index == parts.lastIndex) {
+                    val clicked = form.submitRef?.let { " and clicked [$it]" }.orEmpty()
+                    return Turn(
+                        action,
+                        StepStatus.PASSED,
+                        "OK: filled ${count(fields)}$clicked.",
+                        reason,
+                        validDecision = true,
+                        actionFailed = false,
+                        historyAction = described,
+                        startedAt = startedAt,
+                    )
+                }
+                val now = runtime.session.currentUrl().substringBefore('#')
+                if (now != page) {
+                    val progress = "filled ${done + 1} of ${count(fields)}"
+                    return Turn(
+                        action,
+                        StepStatus.PASSED,
+                        "OK: $progress. The page changed to $now after field [${part.ref}]; the rest was not done.",
+                        reason,
+                        validDecision = true,
+                        actionFailed = false,
+                        historyAction = described,
+                        startedAt = startedAt,
+                    )
+                }
+                record(Turn(action, StepStatus.PASSED, observation, reason, validDecision = true, actionFailed = false), startedAt)
+            }
+            error("a form has at least one field")
+        }
+
+        private fun count(fields: Int) = if (fields == 1) "1 field" else "$fields fields"
+
         private suspend fun perform(
             action: AgentAction,
             typedText: String?,
@@ -416,7 +523,8 @@ class DefaultAgentLoop(
                 }
 
                 is AgentAction.Select -> {
-                    session.select(action.ref, action.option)
+                    // A select of a form is chosen with its resolved text; one of its own has none.
+                    session.select(action.ref, typedText ?: action.option)
                     StepStatus.PASSED to "OK: selected ${quote(action.option)}."
                 }
 
@@ -437,8 +545,10 @@ class DefaultAgentLoop(
                     }
                 }
 
-                AgentAction.GetEmailCode, AgentAction.GetPhoneCode, is AgentAction.Done, is AgentAction.ReportProblem -> {
-                    error("${action.toolName} is not a browser action")
+                AgentAction.GetEmailCode, AgentAction.GetPhoneCode, is AgentAction.Done, is AgentAction.ReportProblem,
+                is AgentAction.FillForm,
+                -> {
+                    error("${action.toolName} is not a single browser action")
                 }
             }
         }
@@ -626,7 +736,8 @@ class DefaultAgentLoop(
                         " ${it.key}"
                     } ?: ""}: ${outcome.summary}"
                 }
-            val stepId = evidence.record(runtime, step, StepKind.DO, turn.action, turn.reason, startedAt, turn.status, detail)
+            val stepId =
+                evidence.record(runtime, step, StepKind.DO, turn.action, turn.reason, turn.startedAt ?: startedAt, turn.status, detail)
             val last = outcome != null
             evidence.capture(
                 runtime,
@@ -634,9 +745,25 @@ class DefaultAgentLoop(
                 screenshot = turn.actionFailed != null || last,
                 accessibility = turns == 1 || last || turn.status != StepStatus.PASSED,
             )
-            history += ActionHistoryEntry(turns, runtime.redact(turn.action), runtime.redact(observation))
+            history += ActionHistoryEntry(turns, runtime.redact(turn.historyAction ?: turn.action), runtime.redact(observation))
             logger.debug { "$label turn $turns: ${runtime.redact(turn.action)} -> ${turn.status}" }
             return outcome
+        }
+
+        /**
+         * Records a part of a decision that went on (a `fill_form` field before the last): its evidence and screenshot,
+         * no history entry (the model reads the decision's one summary) and no guard (the decision is not over yet).
+         */
+        private suspend fun record(
+            turn: Turn,
+            startedAt: HarnessTimestamp,
+        ) {
+            turns++
+            failedActionStreak = 0
+            val detail = withNote(turn.observation, runtime.session.dialogNote())
+            val stepId = evidence.record(runtime, step, StepKind.DO, turn.action, turn.reason, startedAt, turn.status, detail)
+            evidence.capture(runtime, stepId, screenshot = true, accessibility = turns == 1)
+            logger.debug { "$label turn $turns: ${runtime.redact(turn.action)} -> ${turn.status}" }
         }
 
         private fun guardOutcome(turn: Turn): ActionOutcome? =
@@ -696,6 +823,17 @@ class DefaultAgentLoop(
         val actionFailed: Boolean? = null,
         /** Set when this turn ends the loop. */
         val outcome: ActionOutcome? = null,
+        /** What the model reads in its history instead of [action]: the whole decision a part of it ended. */
+        val historyAction: String? = null,
+        /** When the recorded part started, if not when the turn did (a later part of one decision). */
+        val startedAt: HarnessTimestamp? = null,
+    )
+
+    /** A checked part of a `fill_form`: [text] is the resolved text (it may hold the password), [ref] its element. */
+    private class FormPart(
+        val action: AgentAction,
+        val text: String?,
+        val ref: Int,
     )
 
     private sealed interface Preparation {
@@ -744,6 +882,8 @@ class DefaultAgentLoop(
 
         /** Consecutive failed browser or mail actions that end the loop. */
         const val MAX_FAILED_ACTIONS = 3
+
+        private const val SELECT_TAG = "select"
 
         /** How often `get_phone_code` asks the test API before telling the model there is no code. */
         const val PHONE_CODE_ATTEMPTS = 5

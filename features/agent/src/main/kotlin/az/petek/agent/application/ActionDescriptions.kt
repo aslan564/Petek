@@ -27,6 +27,7 @@ internal fun AgentAction.describe(snapshot: PageSnapshot?): String =
         is AgentAction.Click -> "click ${element(ref, snapshot)}"
         is AgentAction.Type -> "type ${element(ref, snapshot, named = false)} ${quote(text)}" + if (submit) " +submit" else ""
         is AgentAction.Select -> "select ${element(ref, snapshot, named = false)} ${quote(option)}"
+        is AgentAction.FillForm -> "fill_form ${formFields(this, snapshot)}"
         is AgentAction.ReadText -> "read_text $selector"
         is AgentAction.WaitText -> "wait_text ${quote(text)} ${timeout.inWholeSeconds}s"
         AgentAction.GetEmailCode -> "get_email_code"
@@ -34,6 +35,14 @@ internal fun AgentAction.describe(snapshot: PageSnapshot?): String =
         is AgentAction.Done -> "done success=$success ${quote(summary)}" + (objectId?.let { " object_id=$it" } ?: "")
         is AgentAction.ReportProblem -> "report_problem ${kind.key} ${quote(note)}"
     }
+
+/** `[3] (Ad), [4] (E-poçt) +submit [9] "Göndər"`: the form's elements, never the typed text. */
+private fun formFields(
+    form: AgentAction.FillForm,
+    snapshot: PageSnapshot?,
+): String =
+    form.fields.joinToString(", ") { element(it.ref, snapshot, named = false) } +
+        (form.submitRef?.let { " +submit ${element(it, snapshot)}" } ?: "")
 
 private fun element(
     ref: Int,

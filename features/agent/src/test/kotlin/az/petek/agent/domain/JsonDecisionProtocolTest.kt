@@ -65,6 +65,7 @@ class JsonDecisionProtocolTest {
                 "click",
                 "type",
                 "select",
+                "fill_form",
                 "read_text",
                 "wait_text",
                 "get_email_code",
@@ -175,6 +176,8 @@ class JsonDecisionProtocolTest {
                 "object_id",
                 "kind",
                 "note",
+                "fields",
+                "submit_ref",
             )
         properties.enumOf("tool") shouldContainExactly protocol.toolNames
         properties.enumOf("kind") shouldContainExactly ProblemKind.entries.map { it.key }
@@ -183,6 +186,13 @@ class JsonDecisionProtocolTest {
         properties.typeOf("submit") shouldBe "boolean"
         properties.typeOf("success") shouldBe "boolean"
         properties.typeOf("summary") shouldBe "string"
+        properties.typeOf("submit_ref") shouldBe "integer"
+        properties.typeOf("fields") shouldBe "array"
+        val field = properties["fields"]!!.jsonObject["items"]!!.jsonObject
+        field["additionalProperties"] shouldBe JsonPrimitive(false)
+        field["required"]!!.jsonArray.map { it.jsonPrimitive.content } shouldContainExactly listOf("ref", "text")
+        field["properties"]!!.jsonObject.typeOf("ref") shouldBe "integer"
+        field["properties"]!!.jsonObject.typeOf("text") shouldBe "string"
         schema.toString().let { text ->
             listOf("minimum", "maximum", "minLength", "maxLength", "oneOf", "pattern").forEach { keyword ->
                 text.contains("\"$keyword\"") shouldBe false
@@ -197,6 +207,31 @@ class JsonDecisionProtocolTest {
         reference shouldContain "{vars.email_code}"
         reference shouldContain "{vars.phone_code}"
         reference shouldContain "permission_denied"
+    }
+
+    @Test
+    fun `fill_form keeps the fields in order, verbatim, with an optional submit element`() {
+        action(
+            """{"reason": "r", "tool": "fill_form", "fields": [{"ref": "3", "text": " {self.name} "}, {"ref": 4, "text": ""}],
+               "submit_ref": "9"}""",
+        ) shouldBe AgentAction.FillForm(listOf(FormField(3, " {self.name} "), FormField(4, "")), submitRef = 9)
+        action("""{"reason": "r", "tool": "fill_form", "fields": [{"ref": 3, "text": "x"}], "submit_ref": null}""") shouldBe
+            AgentAction.FillForm(listOf(FormField(3, "x")), submitRef = null)
+    }
+
+    @Test
+    fun `fill_form takes at most the field limit`() {
+        val fields = (1..AgentAction.FillForm.MAX_FIELDS).joinToString { """{"ref": $it, "text": "x"}""" }
+        (action("""{"reason": "r", "tool": "fill_form", "fields": [$fields]}""") as AgentAction.FillForm).fields.size shouldBe
+            AgentAction.FillForm.MAX_FIELDS
+        val tooMany = (1..AgentAction.FillForm.MAX_FIELDS + 1).joinToString { """{"ref": $it, "text": "x"}""" }
+        error("""{"reason": "r", "tool": "fill_form", "fields": [$tooMany]}""") shouldContain
+            "'fields' must hold 1 to ${AgentAction.FillForm.MAX_FIELDS} fields"
+    }
+
+    @Test
+    fun `the tool reference tells the model to fill a form in one decision`() {
+        protocol.describeTools() shouldContain "- fill_form(fields, submit_ref?)"
     }
 
     private fun JsonObject.enumOf(name: String) = this[name]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content }
@@ -218,6 +253,11 @@ class JsonDecisionProtocolTest {
                 ),
                 Arguments.of("""{"reason": "because", "tool": "type", "ref": 5, "text": "Salam"}""", AgentAction.Type(5, "Salam", false)),
                 Arguments.of("""{"reason": "because", "tool": "select", "ref": 4, "option": "IT"}""", AgentAction.Select(4, "IT")),
+                Arguments.of(
+                    """{"reason": "because", "tool": "fill_form", "fields": [{"ref": 1, "text": "{self.email}"},""" +
+                        """ {"ref": 4, "text": "IT"}], "submit_ref": 3}""",
+                    AgentAction.FillForm(listOf(FormField(1, "{self.email}"), FormField(4, "IT")), submitRef = 3),
+                ),
                 Arguments.of(
                     """{"reason": "because", "tool": "read_text", "selector": "[data-testid=\"ticket-status\"]"}""",
                     AgentAction.ReadText("[data-testid=\"ticket-status\"]"),
@@ -258,6 +298,28 @@ class JsonDecisionProtocolTest {
                 ),
                 Arguments.of("""{"reason": "r", "tool": "select", "ref": 1}""", "Tool 'select' needs 'option'"),
                 Arguments.of("""{"reason": "r", "tool": "select", "option": "IT"}""", "Tool 'select' needs 'ref'"),
+                Arguments.of("""{"reason": "r", "tool": "fill_form"}""", "Tool 'fill_form' needs 'fields'"),
+                Arguments.of("""{"reason": "r", "tool": "fill_form", "fields": []}""", "'fields' must hold 1 to 10 fields"),
+                Arguments.of("""{"reason": "r", "tool": "fill_form", "fields": "a"}""", "'fields' must be a list"),
+                Arguments.of("""{"reason": "r", "tool": "fill_form", "fields": [3]}""", "fields[1] must be an object"),
+                Arguments.of("""{"reason": "r", "tool": "fill_form", "fields": [{"text": "x"}]}""", "fields[1] needs 'ref'"),
+                Arguments.of("""{"reason": "r", "tool": "fill_form", "fields": [{"ref": 2}]}""", "fields[1] needs 'text'"),
+                Arguments.of(
+                    """{"reason": "r", "tool": "fill_form", "fields": [{"ref": 1, "text": "x"}, {"ref": 0, "text": "y"}]}""",
+                    "fields[2]: 'ref' must be an element number ≥ 1",
+                ),
+                Arguments.of(
+                    """{"reason": "r", "tool": "fill_form", "fields": [{"ref": 1, "text": "x"}, {"ref": 1, "text": "y"}]}""",
+                    "Element [1] appears twice in 'fields'",
+                ),
+                Arguments.of(
+                    """{"reason": "r", "tool": "fill_form", "fields": [{"ref": 1, "text": "x"}], "submit_ref": 1}""",
+                    "'submit_ref' [1] is also one of the fields",
+                ),
+                Arguments.of(
+                    """{"reason": "r", "tool": "fill_form", "fields": [{"ref": 1, "text": "x"}], "submit_ref": 0}""",
+                    "'submit_ref' must be an element number ≥ 1",
+                ),
                 Arguments.of("""{"reason": "r", "tool": "read_text"}""", "Tool 'read_text' needs 'selector'"),
                 Arguments.of("""{"reason": "r", "tool": "wait_text"}""", "Tool 'wait_text' needs 'text'"),
                 Arguments.of("""{"reason": "r", "tool": "wait_text", "text": " "}""", "Tool 'wait_text' needs 'text'"),

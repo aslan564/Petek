@@ -21,7 +21,10 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
   `latency_max`, `http_status`, `only_one_succeeds` (from each actor's own mutating requests) and `oracle` (rule 2).
 - **Whitelist.** `features/agent` defines `AgentAction`; the model answers one structured JSON decision validated by
   `DecisionProtocol` against a JSON schema and the whitelist; anything else is rejected and retried, then failed
-  (rule 3). New operations are code changes, never prompt changes.
+  (rule 3). New operations are code changes, never prompt changes. One decision is one action, except `fill_form`:
+  up to ten fields of one form and an optional submit click in one answer, each field checked like its own `type`
+  before any runs, executed one by one, recorded as its own step with a screenshot, and stopped at the first failure
+  or page change. It still counts as one decision of `max_steps_per_agent` (2026-12-07).
 - **`run` vs `do`.** `RunFunction`s (`register_owner`, `seed_company`, `register_and_login`, …) execute the target's
   flows as data (`TargetProfile.flows`, `FlowRunner`) with no model involved (rule 6); `do` steps go through
   `AgentLoop` with a numbered page snapshot and a loop detector that keys each action by the page it was chosen on
@@ -39,7 +42,8 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
 
 ## Verification
 
-- `agent`: `JsonDecisionProtocolTest`, `DefaultAgentLoopTest` (rejected actions, loop detection, whitelist),
+- `agent`: `JsonDecisionProtocolTest`, `DefaultAgentLoopTest` (rejected actions, loop detection, whitelist,
+  `fill_form`: all-or-nothing checks, stop on failure or page change, one decision, evidence per field),
   `FlowRunnerTest` and run-function tests with `FakeBrowserSession` and `ScriptedLlmClient`.
 - `verification`: `DefaultAssertionEvaluatorTest`, `RaceVerdictTest`.
 - `core/domain`: clock tests with `FakeHarnessClock`.
