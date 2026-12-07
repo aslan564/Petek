@@ -36,6 +36,10 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.net.URI
 import java.time.Instant
+import java.util.Locale
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** [NOT_USED]: the part is switched off on purpose (e.g. no test API), so it neither passes nor fails the doctor. */
 enum class CheckStatus { OK, FAILED, SKIPPED, NOT_USED }
@@ -247,7 +251,9 @@ class Doctor(
         var client: LlmClient? = null
         return try {
             // Built inside the try: a provider that cannot even be constructed is a failed row, not a crashed doctor.
+            val started = TimeSource.Monotonic.markNow()
             val response = container.diagnosticLlm().also { client = it }.complete(PING)
+            val took = answerTime(started.elapsedNow())
             val passed = (client as? FallbackLlmClient)?.skipped.orEmpty()
             val answered =
                 client
@@ -257,7 +263,7 @@ class Doctor(
                     .orEmpty()
             val note = passed.takeIf { it.isNotEmpty() }?.joinToString("; ", prefix = "; passed over: ").orEmpty()
             if (response.output["ok"] == JsonPrimitive(true)) {
-                CheckResult(LLM, CheckStatus.OK, "$who answered a structured request$answered (model ${response.model})$why$note")
+                CheckResult(LLM, CheckStatus.OK, "$who answered a structured request$answered$took (model ${response.model})$why$note")
             } else {
                 CheckResult(LLM, CheckStatus.FAILED, "$who answered, but not as asked: ${response.output}")
             }
@@ -298,6 +304,25 @@ class Doctor(
     private fun skipped(name: String) = CheckResult(name, CheckStatus.SKIPPED, "not contacted: the target policy refuses the target")
 
     companion object {
+        /** An answer slower than this is called out: a `do` step waits about this long for every decision. */
+        private val SLOW_ANSWER = 30.seconds
+
+        /**
+         * How long the AI took over the doctor's one small question, e.g. ` in 1.2 s`. Above [SLOW_ANSWER] it adds what
+         * that means for a run, because a slow AI (a command-line bridge can take minutes) multiplies by the decisions.
+         */
+        fun answerTime(took: Duration): String {
+            val seconds = String.format(Locale.ROOT, "%.1f", took.inWholeMilliseconds / MILLIS_PER_SECOND)
+            val slow =
+                if (took < SLOW_ANSWER) {
+                    ""
+                } else {
+                    "; every AI decision of a do step waits about this long (an API provider or a local model answers faster)"
+                }
+            return " in $seconds s$slow"
+        }
+
+        private const val MILLIS_PER_SECOND = 1000.0
         private const val MAIL_PROBE_ADDRESS = "petek-doctor-probe@example.invalid"
         const val CONFIGURATION = "Configuration"
         const val POLICY = "Target policy"

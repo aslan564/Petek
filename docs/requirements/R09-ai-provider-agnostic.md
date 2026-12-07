@@ -40,7 +40,9 @@ is also what keeps the model cost off Pətək (R15).
   picks a vendor for the owner. A provider `auto` found by a key or a local server but without `PETEK_LLM_MODEL` stops
   nothing that needs no AI: an AI CLI on `PATH` is used instead, else `none`, and the reason says so; a provider the
   owner named without its model stays a configuration error.
-- `doctor` shows the provider, why it was chosen, the fallbacks, which one answered and which were passed over.
+- `doctor` shows the provider, why it was chosen, the fallbacks, which one answered and which were passed over, and how
+  long the answer took; an answer of 30 s or more is called out, because every AI decision of a `do` step waits about
+  that long (2026-12-07).
 - The panel's setup screen chooses the provider too (Faza 23): the choice goes to the configuration file, never only
   to memory, and the next calls use it without a restart (`AppContainer.refresh`, `SwitchableLlmClient`); a key typed
   there is written only to that file, a blank one keeps the file's, and an environment variable that would override
@@ -62,7 +64,7 @@ decorators. `app`: `LlmProviders`, `LlmProviderResolver`, `ConfigLoader`, `Docto
 - `app`: `LlmProviderResolverTest` (order, fallbacks, Grok and OpenRouter keys, `none`), `ConfigLoaderTest`,
   `AppContainerTest` (every registered provider builds; fallbacks wrap the chosen one; a refreshed configuration
   switches the AI of the next calls), `PanelAiChoiceTest` (the panel's choice: file, refresh, refusals),
-  `DoctorCommandTest`.
+  `DoctorCommandTest`, `DoctorAnswerTimeTest`.
 
 ## Open items
 
