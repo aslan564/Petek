@@ -10,7 +10,7 @@ fast and stable. Test credentials and one-time codes must not be sent to an exte
 
 ## Decision
 - An agent may only perform the actions of the sealed `AgentAction` type: navigate, click, type, select, fill_form,
-  read_text, wait_text, pause, get_email_code, get_phone_code, done, report_problem. The model sees a numbered element
+  upload_file, read_text, wait_text, pause, get_email_code, get_phone_code, done, report_problem. The model sees a numbered element
   snapshot, never raw HTML.
 - `fill_form` (added 2026-12-07, owner's decision): a slow AI (a command-line AI may take minutes per answer) made
   every form cost one answer per field. `fill_form` fills up to ten fields of one form and clicks an optional submit
@@ -24,6 +24,11 @@ fast and stable. Test credentials and one-time codes must not be sent to an exte
   `campaign.pacing.action_gap_ms` keeps a tester's actions that can send a request (navigate, click, type with Enter)
   that far apart, and when the site answered `429 Too Many Requests` during an action the tester waits 5 s, doubling
   up to 60 s while the 429s go on, before its next decision, and the model reads why.
+- `upload_file(ref, file)` (added 2026-12-07): testers could not attach a file to a form at all. The model names a
+  file of the test files folder (`PETEK_UPLOADS_DIR`), never a path: `UploadFolder` refuses an absolute path, a `..`
+  or a link that leaves the folder and anything unreadable, and the refusal lists the folder's files. So neither the
+  model nor a campaign can send the site a file of the machine (a key, a database). A flow's `upload: {selector, file}`
+  step goes through the same folder.
 - Deterministic flows are `run` functions in code (`register_owner`, `register_and_login` for invitation or company
   code, `seed_company`, `login`, `verify_identity`, `read_email_code`). `do` is used only where judgement is being
   tested (e.g. the admin's UI sign-up, creating an announcement).

@@ -100,6 +100,16 @@ class FakeBrowserSession(
 
     override suspend fun clickSelector(selector: String) = record("clickSelector $selector")
 
+    override suspend fun upload(
+        ref: Int,
+        file: Path,
+    ) = record("upload [$ref] ${file.fileName}")
+
+    override suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ) = record("uploadSelector $selector ${file.fileName}")
+
     override suspend fun fillSelector(
         selector: String,
         text: String,

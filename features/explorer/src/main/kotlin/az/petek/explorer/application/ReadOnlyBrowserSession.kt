@@ -81,6 +81,16 @@ internal class ReadOnlyBrowserSession(
 
     override suspend fun clickSelector(selector: String) = refuse("click")
 
+    override suspend fun upload(
+        ref: Int,
+        file: Path,
+    ) = refuse("attaching a file")
+
+    override suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ) = refuse("attaching a file")
+
     override suspend fun fillSelector(
         selector: String,
         text: String,

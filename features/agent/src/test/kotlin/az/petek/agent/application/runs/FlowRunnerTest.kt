@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.SharedRunState
+import az.petek.agent.domain.UploadFiles
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.agent.testing.ScriptedSite
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -706,6 +708,31 @@ class FlowRunnerTest {
             outcome.failureReason shouldBe FailureReason.FLOW_FAILED
             fixture.registry.find(FlowNames.SIGN_UP, fixture.runtime.target) shouldBe null
             fixture.registry.find("no_such_brick", fixture.runtime.target) shouldBe null
+        }
+
+    @Test
+    fun `a brick attaches a test file named by its args, and one outside the test files fails before the browser is touched`() =
+        runTest {
+            val photo = Path.of("/data/uploads/photo.png")
+            val uploads =
+                object : UploadFiles {
+                    override fun find(name: String) =
+                        if (name == "photo.png") UploadFiles.Lookup.Found(photo) else UploadFiles.Lookup.Refused("no test file '$name'")
+                }
+            val brick = Flow(listOf(Goto("/tickets/new"), FlowStep.Upload("#attachment", "{args.file}")), params = listOf("file"))
+            val target = TargetProfile.DEFAULT.copy(flows = TargetProfile.DEFAULT_FLOWS + ("attach" to brick))
+            val fixture =
+                RunFunctionFixture(employee, settings = RunFunctionSettings(uploads = uploads), target = target, contractSite = false)
+            ScriptedSite(fixture.browser).page("/tickets/new", "#attachment")
+
+            fixture.run("attach", args = mapOf("file" to "photo.png")).status shouldBe ActionStatus.SUCCEEDED
+            fixture.browser.actions shouldContain "uploadSelector #attachment photo.png"
+            fixture.actions("attach") shouldContain "attach: upload \"photo.png\" to #attachment"
+
+            val refused = fixture.run("attach", args = mapOf("file" to "../../etc/passwd"))
+            refused.failureReason shouldBe FailureReason.MISSING_PREREQUISITE
+            refused.summary shouldContain "no test file '../../etc/passwd'"
+            fixture.browser.actions.filter { it.startsWith("uploadSelector") } shouldHaveSize 1
         }
 
     private companion object {

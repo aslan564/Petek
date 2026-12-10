@@ -50,6 +50,17 @@ sealed interface AgentAction {
     }
 
     /**
+     * Attaches one of the test files ([UploadFiles], `PETEK_UPLOADS_DIR`) to the file field or upload button [ref]:
+     * [file] is its name in that folder, never a path of the machine.
+     */
+    data class UploadFile(
+        val ref: Int,
+        val file: String,
+    ) : AgentAction {
+        override val toolName = "upload_file"
+    }
+
+    /**
      * Fills several fields of one form in a single decision, so a form costs one AI answer instead of one per field.
      * Each field is typed into, or chosen in when the page shows it as a `<select>`, in order; [submitRef], when given,
      * is clicked last. The harness checks every field before it touches any, runs them one by one, records each as its

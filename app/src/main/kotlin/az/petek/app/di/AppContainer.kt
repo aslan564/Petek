@@ -18,9 +18,12 @@ import az.petek.agent.application.PlaceholderResolver
 import az.petek.agent.application.PromptBuilder
 import az.petek.agent.application.RunFunctionRegistry
 import az.petek.agent.application.TesterAgentFactory
+import az.petek.agent.application.UploadFolder
+import az.petek.agent.application.runs.RunFunctionSettings
 import az.petek.agent.application.runs.RunFunctions
 import az.petek.agent.domain.JsonDecisionProtocol
 import az.petek.agent.domain.RepeatedStateLoopDetector
+import az.petek.agent.domain.UploadFiles
 import az.petek.app.campaign.IdentitySpecs
 import az.petek.app.config.MailSource
 import az.petek.app.config.PetekConfig
@@ -398,8 +401,11 @@ class AppContainer(
     /** Evidence recorded by agents also proves they are alive (see [InactivityWatchdog]). */
     private val agentRecorder: EvidenceRecorder by lazy { ProgressTrackingRecorder(recorder, watchdog::progress) }
 
+    /** The test files testers may attach (`PETEK_UPLOADS_DIR`, default `uploads`). */
+    private val uploads: UploadFiles by lazy { config.uploadsDir?.let(::UploadFolder) ?: UploadFiles.NONE }
+
     val runFunctions: RunFunctionRegistry by lazy {
-        RunFunctions.standard(oracle, verification, agentRecorder, artifacts, clock, ids)
+        RunFunctions.standard(oracle, verification, agentRecorder, artifacts, clock, ids, RunFunctionSettings(uploads = uploads))
     }
 
     val agents: TesterAgentFactory by lazy {
@@ -417,6 +423,7 @@ class AppContainer(
                 resolver = PlaceholderResolver(),
                 clock = clock,
                 ids = ids,
+                uploads = uploads,
             )
         DefaultTesterAgentFactory(loop, runFunctions)
     }

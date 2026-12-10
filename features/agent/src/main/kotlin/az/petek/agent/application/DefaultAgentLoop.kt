@@ -24,6 +24,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.LoopDetector
 import az.petek.agent.domain.ProblemKind
 import az.petek.agent.domain.StepContext
+import az.petek.agent.domain.UploadFiles
 import az.petek.browser.domain.PageSnapshot
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
@@ -53,6 +54,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 import java.net.URISyntaxException
+import java.nio.file.Path
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -111,6 +113,8 @@ class DefaultAgentLoop(
     ids: IdGenerator,
     /** Measures the gap between a tester's requests (`campaign.pacing.action_gap_ms`); tests pass their virtual time. */
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** The test files `upload_file` may attach (`PETEK_UPLOADS_DIR`); none by default. */
+    private val uploads: UploadFiles = UploadFiles.NONE,
 ) : AgentLoop {
     private val evidence = StepEvidence(recorder, artifacts, clock, ids)
 
@@ -375,10 +379,18 @@ class DefaultAgentLoop(
                     is AgentAction.Click -> action.ref
                     is AgentAction.Type -> action.ref
                     is AgentAction.Select -> action.ref
+                    is AgentAction.UploadFile -> action.ref
                     else -> null
                 }
             if (ref != null && snapshot.elements.none { it.ref == ref }) {
                 return Preparation.Rejected("Element [$ref] is not on the current page. Use a ref from the Elements list.")
+            }
+            if (action is AgentAction.UploadFile) {
+                // The resolved path travels as the action's "typed text"; only a file of the test files folder.
+                return when (val found = uploads.find(action.file)) {
+                    is UploadFiles.Lookup.Found -> Preparation.Ready(found.path.toString())
+                    is UploadFiles.Lookup.Refused -> Preparation.Rejected("Cannot attach ${quote(action.file)}: ${found.reason}.")
+                }
             }
             if (action !is AgentAction.Type) return Preparation.Ready(null)
             contacts.refusal(action.text)?.let { return Preparation.Rejected(it) }
@@ -532,7 +544,7 @@ class DefaultAgentLoop(
             }
             val browser =
                 action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Type ||
-                    action is AgentAction.Select
+                    action is AgentAction.Select || action is AgentAction.UploadFile
             val waited = if (browser) waitOutRateLimit() else null
             val sends = sendsRequest(action)
             if (sends) keepActionGap()
@@ -605,6 +617,11 @@ class DefaultAgentLoop(
                     // A select of a form is chosen with its resolved text; one of its own has none.
                     session.select(action.ref, typedText ?: action.option)
                     StepStatus.PASSED to "OK: selected ${quote(action.option)}."
+                }
+
+                is AgentAction.UploadFile -> {
+                    session.upload(action.ref, Path.of(requireNotNull(typedText)))
+                    StepStatus.PASSED to "OK: attached ${quote(action.file)}."
                 }
 
                 is AgentAction.ReadText -> {

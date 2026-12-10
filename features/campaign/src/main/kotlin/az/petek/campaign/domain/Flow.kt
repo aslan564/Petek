@@ -96,6 +96,17 @@ sealed interface FlowStep {
         override val key: String get() = "select"
     }
 
+    /**
+     * Attaches the test file [file] (a name in `PETEK_UPLOADS_DIR`, a template such as `{args.file}`) to the file
+     * field [selector], or to the button [selector] that opens the file chooser.
+     */
+    data class Upload(
+        val selector: String,
+        val file: String,
+    ) : FlowStep {
+        override val key: String get() = "upload"
+    }
+
     /** Ticks a checkbox or radio: clicks it unless it is already checked (`aria-checked="true"` or `checked`). */
     data class Check(
         val selector: String,

@@ -257,6 +257,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 |---|---|---|
 | `PETEK_TARGET` | — | The system under test; replaces `campaign.target` of every campaign |
 | `PETEK_TARGETS_DIR` | `targets` | Target profiles, one `targets/<name>.yaml` per site (URL, `api_url`, production hosts, mail, `${VAR}` token and account references, sign-in order, campaign profile); `PETEK_TARGET` may name one, and the panel runs any site that has one (see `docs/examples/target-profile.yaml`) |
+| `PETEK_UPLOADS_DIR` | `uploads` | The only folder testers may attach files from: the AI's `upload_file` and a flow's `upload` step name a file in it (`report.pdf`); a path of the machine, `..` or a link that leaves the folder is refused |
 | `PETEK_PRODUCTION_HOSTS` | — (none) | Hosts refused as a target unless … |
 | `PETEK_ALLOW_PRODUCTION` | `false` | … this is `true` (rule 8); no tester page ever opens another production host or writes to it |
 | `PETEK_ALLOWED_HOSTS` | — (none) | Hosts besides the target's own that testers may open (a sign-in service, the host of an e-mail link); a page that leads to any other host is brought back. A target profile adds its own `allowed_hosts` |

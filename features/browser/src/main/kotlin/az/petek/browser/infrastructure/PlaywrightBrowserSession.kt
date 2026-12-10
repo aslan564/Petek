@@ -234,6 +234,32 @@ internal class PlaywrightBrowserSession private constructor(
         perform("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
     }
 
+    override suspend fun upload(
+        ref: Int,
+        file: Path,
+    ) {
+        perform("upload ${file.fileName} to [$ref]") { attach(elementByRef(ref), file) }
+    }
+
+    override suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ) {
+        perform("upload ${file.fileName} to $selector") { attach(page.locator(selector).first(), file) }
+    }
+
+    /** A file field gets [file] directly; any other element is clicked and the file chooser it opens gets [file]. */
+    private fun attach(
+        element: Locator,
+        file: Path,
+    ) {
+        if (element.evaluate(IS_FILE_FIELD) == true) {
+            element.setInputFiles(file)
+        } else {
+            page.waitForFileChooser { element.click() }.setFiles(file)
+        }
+    }
+
     override suspend fun readText(selector: String): String? =
         perform("read text of $selector") {
             val matches = page.locator(selector)
@@ -916,6 +942,9 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     companion object {
+        /** Whether an element is an `<input type="file">`, which takes a file without a chooser. */
+        private const val IS_FILE_FIELD = "e => e instanceof HTMLInputElement && e.type === 'file'"
+
         /** Methods whose request carries a body: a probe without data is sent with an empty form's content type. */
         private val FORM_METHODS = setOf("POST", "PUT", "PATCH")
 

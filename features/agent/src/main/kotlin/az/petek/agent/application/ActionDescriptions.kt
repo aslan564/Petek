@@ -27,6 +27,7 @@ internal fun AgentAction.describe(snapshot: PageSnapshot?): String =
         is AgentAction.Click -> "click ${element(ref, snapshot)}"
         is AgentAction.Type -> "type ${element(ref, snapshot, named = false)} ${quote(text)}" + if (submit) " +submit" else ""
         is AgentAction.Select -> "select ${element(ref, snapshot, named = false)} ${quote(option)}"
+        is AgentAction.UploadFile -> "upload ${quote(file)} to ${element(ref, snapshot, named = false)}"
         is AgentAction.FillForm -> "fill_form ${formFields(this, snapshot)}"
         is AgentAction.ReadText -> "read_text $selector"
         is AgentAction.WaitText -> "wait_text ${quote(text)} ${timeout.inWholeSeconds}s"

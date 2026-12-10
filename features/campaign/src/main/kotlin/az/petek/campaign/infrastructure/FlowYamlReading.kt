@@ -107,6 +107,7 @@ internal class FlowYamlReading(
             "if_visible" -> ifVisible(body, at)
             "journey" -> journey(body, at)
             "pause" -> pause(body, at)
+            "upload" -> upload(body, at)
             else -> reader.problem(at, "unknown flow step '$type' (steps: $STEP_KEYS)")
         }
     }
@@ -129,6 +130,16 @@ internal class FlowYamlReading(
     ): FlowStep? {
         if (body != null && reader.bool(body, path) != true) return reader.problem(path, "${displayPath(path)} takes no arguments")
         return bareStep(type, path)
+    }
+
+    private fun upload(
+        body: YamlNode?,
+        path: String,
+    ): FlowStep? {
+        val fields = reader.map(required(body, path), path, UPLOAD_KEYS) ?: return null
+        val selector = fields.text("selector", required = true)
+        val file = fields.text("file", required = true)
+        return if (selector != null && file != null) FlowStep.Upload(selector, file) else null
     }
 
     /** `- pause: 2` (seconds) or `- pause: {seconds: 2}`. */
@@ -363,7 +374,9 @@ internal class FlowYamlReading(
                 "assert_identity",
                 "journey",
                 "pause",
+                "upload",
             ).joinToString(", ")
+        val UPLOAD_KEYS = linkedSetOf("selector", "file")
         val FLOW_KEYS = linkedSetOf("params", "steps")
         val PAUSE_KEYS = linkedSetOf("seconds")
         val SELECTOR_KEYS = linkedSetOf("selector")

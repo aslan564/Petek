@@ -106,6 +106,8 @@ data class PetekConfig(
     val targets: List<ResolvedTarget> = emptyList(),
     /** Where target profiles live (`PETEK_TARGETS_DIR`); the panel adds accounts there. */
     val targetsDir: Path? = null,
+    /** `PETEK_UPLOADS_DIR`: the only folder testers may attach files from (`upload_file`, a flow's `upload`). */
+    val uploadsDir: Path? = null,
     /** `PETEK_CORRELATION_HEADER`: testers send `X-Petek-Correlation-Id` (the site's CORS must allow it). */
     val correlationHeader: Boolean = false,
     /** `PETEK_TRACE_LOG`: the target's log file, searched for the correlation ids of a finding's step. */

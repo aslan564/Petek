@@ -394,6 +394,7 @@ class FlowYamlReadingTest {
                 params = listOf("title", "file"),
             )
         flow("plain", "- pause: 3").params shouldBe emptyList()
+        flow("attach", "- upload: {selector: \"#file\", file: report.pdf}").steps shouldBe listOf(FlowStep.Upload("#file", "report.pdf"))
         issue(profile("target_profile:\n  flows:\n    b:\n      params: [x]"), "needs steps").line shouldBe 11
         issue(profile("target_profile:\n  flows:\n    b:\n      - pause: soon"), "must be a number of seconds").line shouldBe 12
     }

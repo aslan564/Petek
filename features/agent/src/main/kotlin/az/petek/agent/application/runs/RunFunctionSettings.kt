@@ -11,6 +11,7 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.agent.domain.UploadFiles
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -42,6 +43,8 @@ data class RunFunctionSettings(
     /** Attempts of the whole `register_and_login` flow before the agent is marked failed. */
     val registrationAttempts: Int = 3,
     val retryDelay: Duration = 2.seconds,
+    /** The test files a flow's `upload` step may attach (`PETEK_UPLOADS_DIR`); none by default. */
+    val uploads: UploadFiles = UploadFiles.NONE,
 ) {
     init {
         require(oracleAttempts >= 1) { "oracleAttempts must be at least 1, was $oracleAttempts" }

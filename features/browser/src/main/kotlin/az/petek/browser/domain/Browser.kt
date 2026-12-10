@@ -327,6 +327,21 @@ interface BrowserSession {
         option: String,
     )
 
+    /**
+     * Attaches [file] to the file field [ref], or to the button [ref] that opens the file chooser. Sessions that
+     * cannot attach files (read-only ones) refuse.
+     */
+    suspend fun upload(
+        ref: Int,
+        file: Path,
+    ): Unit = throw BrowserActionException("This browser session cannot attach files")
+
+    /** [upload] by selector, for flows: the first match, hidden or not (file fields are often hidden behind a button). */
+    suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ): Unit = throw BrowserActionException("This browser session cannot attach files")
+
     suspend fun readText(selector: String): String?
 
     suspend fun readAttribute(

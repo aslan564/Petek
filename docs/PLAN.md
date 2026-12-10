@@ -303,6 +303,7 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | `if_visible: {selector, then, timeout_s}` | şərti addımlar |
 | `journey: {label, until, pages, start, max_visits}` | saytın vəziyyətindən asılı səhifələr (kod, telefon, login...) `until` görünənə qədər |
 | `save_session`, `account_created`, `assert_identity: <selector>` | sessiyanı saxlayır; hesabın yarandığını qeyd edir; kimliyi yoxlayır |
+| `upload: {selector, file}` | `PETEK_UPLOADS_DIR`-dəki test faylını (`report.pdf`, `{args.file}`) fayl sahəsinə və ya fayl seçicisini açan düyməyə qoşur; maşının yolu, `..` rədd edilir |
 | `pause: <saniyə>` / `{seconds}` | heç nə etmədən gözləyir (0-dan çox, ≤ 60 s): limitli və ya fonda işləyən sayt üçün, uğursuz olmalı `wait_for` əvəzinə |
 
 **Kərpiclər** (2026-12-07): adı yuxarıdakı altı axından biri olmayan axın *kərpicdir*: ssenari addımı onu adı ilə
@@ -464,7 +465,7 @@ Hazır sayılır: `plan` iki dəfə çağırılanda eyni 30 kimliyi verir; eyni 
 **Faza 2 — Tək agent (ən vacib faza)**
 
 - [x] Brauzer (`features/browser`: `PlaywrightBrowserSession`, `BrowserServerProcess`, `BrowserServerPool`): context yaratma, accessibility snapshot (nömrələnmiş elementlər), screenshot, `storage_state`
-- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
+- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
   `fill_form(fields, submit_ref)` (bir formanın 10-a qədər sahəsi bir AI cavabında, hər sahə ayrıca yoxlanır və sübutlanır)
 - [x] Qərar: sxemlə yoxlanan strukturlu JSON (`JsonDecisionProtocol`, ADR-0003; tool calling yox), sistem promptu (`PromptBuilder`: rol, məqsəd, qaydalar), token sayğacı (`MeteredLlmClient`)
 - [x] Döngə (`DefaultAgentLoop`): gör → qərar → et → qeyd; addım limiti; dövrə = eyni səhifədə eyni əməliyyat son 6 qərarda 3 dəfə (`RepeatedStateLoopDetector`), dayandır
@@ -1030,6 +1031,7 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
 | `PETEK_MAIL_SOURCE` | `mailpit` | `mailpit`, `test-api` (Faza 8-də var), `imap`, `manual` (hədəf profili üstünlük alır) |
 | `PETEK_TEST_API_URL` | hədəf | `/test/...` API-nin ayrıca baza ünvanı (Faza 8-də var) |
 | `PETEK_TARGETS_DIR` | `targets` | hədəf profilləri qovluğu |
+| `PETEK_UPLOADS_DIR` | `uploads` | testerlərin fayl yükləyə biləcəyi yeganə qovluq (`upload_file`, flow-un `upload` addımı) |
 | `PETEK_HOME` | `~/.petek` | Pətəkin bu kompüterdəki qovluğu: başladıcının versiyaları və sahibin şəxsi iş qovluğu `workspace/` (layihədə `.env` olmayanda konfiqurasiya, sübutlar, ssenarilər, profillər) |
 
 ### Qərar gözləyən suallar (Pətək 2)
