@@ -440,6 +440,8 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   that a click or redirect took away is brought back before the model sees it (`off_site` when it keeps leaving), and
   every browser context answers a navigation to a production host with `204` (the tab stays) and aborts a write there
   (`SessionOptions.blockedHosts`). A typed e-mail address or phone number must be the test team's (`ContactPolicy`).
+  The AI's `press` takes only a named key or a Control/Alt/Meta shortcut (`PressKeys`), so that check cannot be
+  bypassed by pressing an address one character at a time.
 - **Dialogs.** A dialog's message is masked for secrets the session typed before it reaches the evidence or the LLM.
 - **AI command-line tools.** A tool is started via `ProcessBuilder` with an argument list (no shell) in an empty
   temporary directory; its arguments are the owner's (`PETEK_LLM_ARGS`), the code holds no vendor-specific flag.

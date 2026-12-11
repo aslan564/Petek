@@ -336,7 +336,11 @@ class JsonDecisionProtocol : DecisionProtocol {
                         put("description", "The one tool to use this turn.")
                     }
                     property(ARG_REF, "integer", "click/press/type/select/upload_file: element number from the Elements list.")
-                    property(ARG_KEY, "string", "press: the key to press, such as Enter or Control+A.")
+                    property(
+                        ARG_KEY,
+                        "string",
+                        "press: a named key such as Enter, Tab or Escape, or a shortcut such as Control+A; never text.",
+                    )
                     property(ARG_TEXT, "string", "type: text to enter (placeholders allowed); wait_text: text to wait for.")
                     property(ARG_URL, "string", "navigate: a path such as /tickets or an absolute http(s) URL of the same site.")
                     property(ARG_SELECTOR, "string", "read_text: CSS selector of the element to read.")

@@ -438,6 +438,9 @@ class DefaultAgentLoop(
                     is UploadFiles.Lookup.Refused -> Preparation.Rejected("Cannot attach ${quote(action.file)}: ${found.reason}.")
                 }
             }
+            if (action is AgentAction.Press && !PressKeys.allowed(action.key)) {
+                return Preparation.Rejected(PressKeys.REFUSAL)
+            }
             if (action !is AgentAction.Type) return Preparation.Ready(null)
             contacts.refusal(action.text)?.let { return Preparation.Rejected(it) }
             return when (val resolution = resolver.resolve(action.text, runtime)) {

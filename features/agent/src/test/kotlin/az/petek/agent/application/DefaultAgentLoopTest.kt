@@ -620,6 +620,25 @@ class DefaultAgentLoopTest {
         }
 
     @Test
+    fun `press takes a key or a shortcut, never text, so an outside address cannot be typed one key at a time`() =
+        runTest {
+            val llm =
+                scripted(
+                    decision("press", """"ref": 1, "key": "c""""),
+                    decision("press", """"ref": 1, "key": "Enter""""),
+                    decision("press", """"ref": 1, "key": "Shift+@""""),
+                    decision("press", """"ref": 1, "key": "Control+A""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.actions shouldContainExactly listOf("press 1=Enter", "press 1=Control+A")
+            llm.userTurn(1) shouldContain "INVALID: press takes a named key"
+            llm.userTurn(3) shouldContain "INVALID: press takes a named key"
+        }
+
+    @Test
     fun `on a blank page the site's own pages open by path or by address`() =
         runTest {
             browser.url = "about:blank"
