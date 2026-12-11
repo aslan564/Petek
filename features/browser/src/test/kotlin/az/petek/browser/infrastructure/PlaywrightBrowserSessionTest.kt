@@ -1240,6 +1240,31 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a link that answers with an attachment is a download, whatever its address looks like`() =
+        withSession { session ->
+            session.navigate("/export")
+
+            session.clickSelector("#report")
+
+            val note = session.takeDownloadNote()
+            note.shouldNotBeNull()
+            note shouldContain "report.xlsx"
+            note shouldContain "12 bytes"
+            session.currentUrl() shouldEndWith "/export"
+        }
+
+    @Test
+    fun `a link whose address ends in a file name but opens a page is followed, not waited on as a download`() =
+        withSession { session ->
+            session.navigate("/export")
+
+            session.clickSelector("#guide")
+
+            session.takeDownloadNote().shouldBeNull()
+            session.currentUrl() shouldEndWith "/guide.pdf"
+        }
+
+    @Test
     fun `a covered target reports the intercept without waiting out the timeout`() =
         withSession(defaultTimeout = 8.seconds) { session ->
             session.navigate("/covered")

@@ -858,10 +858,11 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     /**
-     * Clicks [element]. A link that downloads a file is saved and remembered for [takeDownloadNote], and the click
-     * does not wait for a navigation that will not come. A target covered by another element fails as soon as
-     * Playwright says so, instead of sitting out the session timeout; the reason keeps its tail. Every other click
-     * waits as before.
+     * Clicks [element]. A link with a `download` attribute is clicked by script and its file waited for, so the click
+     * does not wait for a navigation that will not come. Any other click that the server answers with a file (an
+     * attachment, whatever the address looks like) is noticed while the click runs. Either file is saved and
+     * remembered for [takeDownloadNote]. A target covered by another element fails as soon as Playwright says so,
+     * instead of sitting out the session timeout; the reason keeps its tail. Every other click waits as before.
      */
     private fun clickElement(element: Locator) {
         if (element.evaluate(DOWNLOAD_LINK) == true) {
@@ -881,14 +882,28 @@ internal class PlaywrightBrowserSession private constructor(
             val reason = PlaywrightFailures.reasonOf(e.message.orEmpty())
             if (COVERED.any { reason.contains(it, ignoreCase = true) }) throw e
         }
-        element.click()
+        var started: Download? = null
+        // One Consumer object, so offDownload removes the very listener onDownload added.
+        val listener = Consumer<Download> { download -> if (started == null) started = download }
+        page.onDownload(listener)
+        try {
+            element.click()
+        } catch (e: PlaywrightException) {
+            // A navigation that turned into a download is aborted; the click itself did what it should.
+            if (started == null) throw e
+        } finally {
+            page.offDownload(listener)
+        }
+        started?.let { downloadNote = rememberDownload(it) }
     }
 
     private fun rememberDownload(download: Download): String {
         val name = download.suggestedFilename().ifBlank { "download" }
         val path = Files.createTempFile("petek-", "-$name")
         download.saveAs(path)
-        return "downloaded $name (${Files.size(path)} bytes)"
+        // The type is guessed from the file name; an unknown one is left out rather than made up.
+        val type = runCatching { Files.probeContentType(path) }.getOrNull()?.let { ", $it" }.orEmpty()
+        return "downloaded $name (${Files.size(path)} bytes$type)"
     }
 
     private fun elementByRef(ref: Int): Locator {
@@ -1022,13 +1037,13 @@ internal class PlaywrightBrowserSession private constructor(
         /** Phrases Playwright puts at the end of a timeout when the target cannot take the click. */
         private val COVERED = listOf("intercepts pointer events")
 
-        /** True for an anchor that downloads a file instead of navigating. */
+        /**
+         * True for an anchor with a `download` attribute. An address that only looks like a file (`/guide.pdf`) is not
+         * enough: the server decides, and [clickElement] notices its answer.
+         */
         private const val DOWNLOAD_LINK =
             "el => { const tag = (el && el.tagName || '').toLowerCase();" +
-                " if (tag !== 'a') return false;" +
-                " if (el.hasAttribute('download')) return true;" +
-                " const href = el.getAttribute('href') || '';" +
-                " return /\\.(xlsx|xls|csv|pdf|zip|docx)(?:$|[?#])/i.test(href); }"
+                " return tag === 'a' && el.hasAttribute('download'); }"
 
         /** How often a wait re-checks the page: the resolution of every measured latency (t1). */
         const val PROBE_POLLING_INTERVAL_MS = 50.0
