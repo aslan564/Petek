@@ -267,7 +267,7 @@ steps:
 | `count` | `selector`, `equals` | elementlərin sayı |
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |
-| `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil |
+| `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil. `{last_id}` kimi yer tutucu SQL mətninə yapışdırılmır, parametr kimi bağlanır (`'{last_id}'` və `{last_id}` hər ikisi `?` olur); uzun mətnin içində (`'%{last_id}%'`) qəbul olunmur, `'%' \|\| {last_id} \|\| '%'` yazılır. Dırnaq içindəki söz (`'update'`) yazma sayılmır. Server bazası yalnız oxuma tranzaksiyasında soruşulur və geri qaytarılır |
 
 `{last_id}` və `{self.email}` kimi şablonlar orkestrator tərəfindən run vaxtı doldurulur: `last_id` = addımın öz hadisəsinin obyekt id-si — gözlədiyi hadisə, yoxlamalarında isə emit etdiyi (Faza 24.6); başqa addımın obyekti `{event.<ad>.id}` ilə adlanır.
 

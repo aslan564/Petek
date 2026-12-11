@@ -15,6 +15,7 @@ import az.petek.campaign.domain.AssertionSpec
 import az.petek.core.testing.FakeHarnessClock
 import az.petek.evidence.domain.Verdict
 import az.petek.oracle.testing.FakeTargetOracle
+import az.petek.verification.testing.DEFAULT_TEMPLATES
 import az.petek.verification.testing.FakeTemplateRenderer
 import az.petek.verification.testing.SimpleJsonFieldSelector
 import az.petek.verification.testing.assertionInput
@@ -29,7 +30,7 @@ class SqlAssertionTest {
     @Test
     fun `the first cell is compared with equals`() =
         runTest {
-            val result = evaluate(SqlProbe { "1" }, AssertionSpec.Sql("select count(*) from orders", "1"))
+            val result = evaluate(SqlProbe { _, _ -> "1" }, AssertionSpec.Sql("select count(*) from orders", "1"))
             result.verdict shouldBe Verdict.PASSED
             result.observed shouldBe "1"
         }
@@ -37,7 +38,7 @@ class SqlAssertionTest {
     @Test
     fun `a different cell fails`() =
         runTest {
-            val result = evaluate(SqlProbe { "0" }, AssertionSpec.Sql("select count(*) from orders", "1"))
+            val result = evaluate(SqlProbe { _, _ -> "0" }, AssertionSpec.Sql("select count(*) from orders", "1"))
             result.verdict shouldBe Verdict.FAILED
             result.observed shouldBe "0"
         }
@@ -56,7 +57,7 @@ class SqlAssertionTest {
             var asked = false
             val result =
                 evaluate(
-                    SqlProbe {
+                    SqlProbe { _, _ ->
                         asked = true
                         "1"
                     },
@@ -66,14 +67,60 @@ class SqlAssertionTest {
             asked shouldBe false
         }
 
+    @Test
+    fun `a value from the page is never pasted into the statement`() =
+        runTest {
+            var sent = ""
+            var values = emptyList<String>()
+            val probe =
+                SqlProbe { statement, parameters ->
+                    sent = statement
+                    values = parameters
+                    "open"
+                }
+            val input = assertionInput(null, templates = DEFAULT_TEMPLATES.copy(lastId = "1' or '1'='1"))
+
+            val result = evaluate(probe, AssertionSpec.Sql("select status from orders where id = '{last_id}'", "open"), input)
+
+            result.verdict shouldBe Verdict.PASSED
+            sent shouldBe "select status from orders where id = ?"
+            values shouldBe listOf("1' or '1'='1")
+        }
+
+    @Test
+    fun `a placeholder inside a longer quoted value is refused, because it cannot be bound`() =
+        runTest {
+            var asked = false
+            val probe =
+                SqlProbe { _, _ ->
+                    asked = true
+                    "1"
+                }
+
+            val result = evaluate(probe, AssertionSpec.Sql("select count(*) from notes where body like '%{last_id}%'", "1"))
+
+            result.verdict shouldBe Verdict.FAILED
+            result.note.orEmpty() shouldContain "alone"
+            asked shouldBe false
+        }
+
+    @Test
+    fun `a word inside a quoted value does not make a select a write`() =
+        runTest {
+            val result = evaluate(SqlProbe { _, _ -> "1" }, AssertionSpec.Sql("select count(*) from orders where status = 'update'", "1"))
+
+            result.verdict shouldBe Verdict.PASSED
+        }
+
     private suspend fun evaluate(
         probe: SqlProbe,
         spec: AssertionSpec.Sql,
+        input: AssertionInput = assertionInput(null),
     ) = DefaultAssertionEvaluator(
         FakeTargetOracle(),
         FakeTemplateRenderer(),
         SimpleJsonFieldSelector(),
         clock,
         probe,
-    ).evaluate(listOf(spec), assertionInput(null)).single()
+    ).evaluate(listOf(spec), input).single()
 }

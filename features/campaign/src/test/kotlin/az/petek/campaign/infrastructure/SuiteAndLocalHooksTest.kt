@@ -64,6 +64,15 @@ class SuiteAndLocalHooksTest {
     }
 
     @Test
+    fun `words and marks inside a quoted value are data, not statements`() {
+        ReadOnlySql.problem("select count(*) from orders where status = 'update'") shouldBe null
+        ReadOnlySql.problem("select count(*) from notes where body = 'a; b -- c'") shouldBe null
+        ReadOnlySql.problem("select count(*) from notes where body = 'it''s'") shouldBe null
+        ReadOnlySql.problem("select 1 from orders where id = 'x'; delete from orders") shouldContain "one statement"
+        ReadOnlySql.problem("select 1 from orders where id = 'x") shouldContain "quote"
+    }
+
+    @Test
     fun `a suite lists scenario files and their own before_run`() {
         val scenario = write(localCampaign, "register.yaml")
         val suite =

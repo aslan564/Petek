@@ -613,12 +613,22 @@ class DefaultAssertionEvaluator(
     ): AssertionResult {
         val rendered = spec.rendered(input)
         val expected = AssertionText.describe(rendered)
-        ReadOnlySql.problem(rendered.query)?.let { problem ->
+        val bound =
+            when (val binding = SqlParameters.bind(spec.query) { template(it, input) }) {
+                is SqlParameters.Binding.Refused -> {
+                    return result(spec, Verdict.FAILED, expected = expected, observed = null, note = binding.problem)
+                }
+
+                is SqlParameters.Binding.Bound -> {
+                    binding
+                }
+            }
+        ReadOnlySql.problem(bound.statement)?.let { problem ->
             return result(spec, Verdict.FAILED, expected = expected, observed = null, note = problem)
         }
         val cell =
             try {
-                sqlProbe.query(rendered.query)
+                sqlProbe.query(bound.statement, bound.values)
             } catch (e: SqlQueryException) {
                 return result(
                     spec,

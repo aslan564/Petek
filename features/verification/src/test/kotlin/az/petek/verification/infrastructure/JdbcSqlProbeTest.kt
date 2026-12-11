@@ -36,7 +36,23 @@ class JdbcSqlProbeTest {
                     statement.execute("insert into orders(n) values (1)")
                 }
             }
-            JdbcSqlProbe(Secret("jdbc:sqlite:$file")).query("select count(*) from orders") shouldBe "1"
+            JdbcSqlProbe(Secret("jdbc:sqlite:$file")).query("select count(*) from orders", emptyList()) shouldBe "1"
+        }
+
+    @Test
+    fun `a value is bound as a parameter, so quotes in it stay part of the value`() =
+        runTest {
+            val file = dir.resolve("orders.db")
+            DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("create table orders(id text, status text)")
+                    statement.execute("insert into orders values ('1', 'open')")
+                }
+            }
+            val probe = JdbcSqlProbe(Secret("jdbc:sqlite:$file"))
+
+            probe.query("select status from orders where id = ?", listOf("1")) shouldBe "open"
+            probe.query("select status from orders where id = ?", listOf("1' or '1'='1")) shouldBe ""
         }
 
     @Test
@@ -44,10 +60,10 @@ class JdbcSqlProbeTest {
         runTest {
             val file = dir.resolve("orders.db")
             shouldThrow<SqlQueryException> {
-                JdbcSqlProbe(Secret("jdbc:sqlite:$file")).query("delete from orders")
+                JdbcSqlProbe(Secret("jdbc:sqlite:$file")).query("delete from orders", emptyList())
             }.message shouldContain "select"
             shouldThrow<SqlQueryException> {
-                JdbcSqlProbe(Secret("jdbc:postgresql://db.example.com/app")).query("select 1")
+                JdbcSqlProbe(Secret("jdbc:postgresql://db.example.com/app")).query("select 1", emptyList())
             }.message shouldContain "private"
         }
 }

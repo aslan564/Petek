@@ -35,9 +35,11 @@ data class SuiteScenario(
 
 /**
  * A select the harness may send. Anything else (a write, a second statement, a comment that could hide one) is refused
- * before a connection is opened.
+ * before a connection is opened. Quoted values (`'update'`, `'a; b'`) are data and are not read as SQL.
  */
 object ReadOnlySql {
+    private val QUOTED = Regex("'(?:[^']|'')*'")
+
     private val FORBIDDEN =
         Regex(
             "\\b(insert|update|delete|drop|alter|create|attach|detach|replace|pragma|vacuum|reindex|grant|revoke|truncate|into|copy|call|execute)\\b",
@@ -45,8 +47,10 @@ object ReadOnlySql {
         )
 
     fun problem(query: String): String? {
-        val body = query.trim().trimEnd(';').trim()
-        if (body.isEmpty()) return "the query is empty"
+        val text = query.trim().trimEnd(';').trim()
+        if (text.isEmpty()) return "the query is empty"
+        val body = QUOTED.replace(text, "''")
+        if ('\'' in body.replace("''", "")) return "the query has a quote that is not closed"
         if (';' in body) return "the query must be one statement"
         if ("--" in body || "/*" in body) return "the query must not contain comments"
         val head =
