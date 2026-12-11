@@ -433,6 +433,9 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
 
 - **Secrets.** `.env` is git-ignored. Secrets are wrapped in `Secret` and never logged. The LLM never sees passwords
   or tokens: it types `{self.password}` and the harness substitutes it.
+  A typed secret is masked wherever a page shows it, in any field and in the text, so an account whose password is
+  its own login has that login masked too; `petek doctor` names such an account (by role and site) so the owner can
+  give it its own password.
 - **Target policy.** Hosts listed in `PETEK_PRODUCTION_HOSTS` are refused unless `PETEK_ALLOW_PRODUCTION=true`; the
   refusal names both variables. Oracle deletes require `is_test=true`.
 - **Testers stay on the site.** A tester may be only on the target's host and the hosts the owner allowed

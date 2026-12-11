@@ -31,9 +31,22 @@ class SecretRedactorTest {
             """
             - text: Şifrə
             - textbox "Şifrə": ******
-            - textbox "Ad": ab
+            - textbox "Ad": ******
             - paragraph: about
             """.trimIndent()
+    }
+
+    @Test
+    fun `a short password in a field with any label stays masked`() {
+        SecretRedactor.redactAriaSnapshot("- textbox \"PIN\": ab1", listOf("ab1")) shouldBe "- textbox \"PIN\": ******"
+        val field = PageElement(1, "textbox", "Gizli kod", "input", null, "ab1", enabled = true)
+        val snapshot = PageSnapshot("http://t/", "t", listOf(field), "")
+
+        SecretRedactor
+            .redactSnapshot(snapshot, listOf("ab1"))
+            .elements
+            .single()
+            .value shouldBe "******"
     }
 
     @Test
@@ -68,7 +81,7 @@ class SecretRedactorTest {
     }
 
     @Test
-    fun `a snapshot masks a password field however short and a longer secret wherever it is shown`() {
+    fun `a snapshot hides secrets in values names title url and text`() {
         val snapshot =
             PageSnapshot(
                 url = "http://t/echo/hunter22",
@@ -86,17 +99,17 @@ class SecretRedactorTest {
         val redacted = SecretRedactor.redactSnapshot(snapshot, listOf("hunter22", "ab"))
 
         redacted shouldBe
-            snapshot.copy(
+            PageSnapshot(
                 url = "http://t/echo/******",
                 title = "******",
-                visibleText = "Şifrəniz: ******",
                 elements =
                     listOf(
-                        snapshot.elements[0].copy(value = "******"),
-                        snapshot.elements[1].copy(name = "Göndər ******"),
-                        snapshot.elements[2].copy(value = "x ****** y"),
-                        snapshot.elements[3],
+                        PageElement(1, "textbox", "Şifrə", "input", null, "******", enabled = true),
+                        PageElement(2, "button", "Göndər ******", "button", null, null, enabled = true),
+                        PageElement(3, "textbox", "Ad", "input", null, "x ****** y", enabled = true),
+                        PageElement(4, "textbox", "Şəhər", "input", null, "Bakı", enabled = true),
                     ),
+                visibleText = "Şifrəniz: ******",
             )
     }
 
