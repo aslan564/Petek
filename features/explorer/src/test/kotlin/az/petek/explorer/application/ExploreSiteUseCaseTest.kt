@@ -798,6 +798,39 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `the page of an object the trial touch created is read as every role, so what they may do with it is learnt`() =
+        runTest {
+            loggedInSite()
+            site.creates["[data-testid=\"announcement-submit\"]"] = "/announcements/a1" to true
+            site.creates["[data-testid=\"ticket-submit\"]"] = "/tickets/t9" to false
+            site.page("/tickets/t9", "Müraciət", view = "admin") {
+                form("/tickets/t9/approve") { submit("Təsdiqlə", testId = "ticket-approve") }
+                link("Müraciətlər", "/tickets")
+            }
+            site.page("/tickets/t9", "Müraciət", view = "employee") {
+                link("Müraciətlər", "/tickets")
+            }
+            val admin = site.session("admin")
+            val employee = site.session("employee")
+            val confirmed = TestTargetCheck { TestTargetVerdict.Confirmed("company c1 is_test=true") }
+
+            val result =
+                useCase(check = confirmed).execute(
+                    request(phases = setOf(ExplorationPhase.ROLE_BASED, ExplorationPhase.TRIAL_TOUCH), allowWrites = true),
+                    mapOf("admin" to admin, "employee" to employee),
+                    observer = observer,
+                )
+
+            result.model.pageByPattern("/tickets/{id}")!!.reachableBy shouldBe setOf("admin", "employee")
+            val approve = result.model.action("ticket-approve")!!
+            approve.kind shouldBe ActionKind.APPROVE
+            approve.allowedRoles shouldBe setOf("admin")
+            approve.forbiddenRoles shouldBe setOf("employee")
+            // Looking is all it does there: the approval itself is never clicked.
+            (admin.actions + employee.actions).none { "ticket-approve" in it } shouldBe true
+        }
+
+    @Test
     fun `the trial touch asks the test API about what it created, as the role that created it`() =
         runTest {
             loggedInSite()
@@ -880,9 +913,10 @@ class ExploreSiteUseCaseTest {
                     observer = observer,
                 )
 
-            // The object page was never walked, so its one delete button is found on the page itself and clicked by ref.
+            // The object's page was read once the object existed, so its own delete action is known and is the one clicked.
             val opened = admin.actions.lastIndexOf("navigate https://portal.test/announcements/a1")
-            admin.actions.drop(opened + 1).first { !it.startsWith("request") } shouldStartWith "click "
+            admin.actions.drop(opened + 1).first { !it.startsWith("request") } shouldBe
+                "clickSelector [data-testid=\"announcement-remove\"]"
             admin.actions shouldNotContain "clickSelector [data-testid=\"announcement-delete\"]"
             val notes = result.record.summary!!.notes
             notes.single { it.startsWith("Trial touch deleted its object") } shouldContain "/announcements/{id}"

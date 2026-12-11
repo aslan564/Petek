@@ -24,8 +24,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **npm dərcini tokensiz yola keçirmək** (2027-ci ilin yanvarına qədər). `release.yml` `npx petek` paketini
   `NPM_TOKEN` (2FA-nı keçən granular token) ilə dərc edir; npm bu cür tokenlə birbaşa dərci 2027-ci ilin yanvarında
   bağlayır. Yol: paket bir dəfə dərc olunur, sahib npmjs.com-da paketin **Settings → Trusted publishing** bölməsində
-  GitHub Actions-ı (`aslan564` / `Petek` / `release.yml`) qeyd edir, workflow `id-token: write` icazəsi və npm 11.5.1+
-  ilə tokensiz dərc edir, sonra token silinir.
+  GitHub Actions-ı (`aslan564` / `Petek` / `release.yml`, əl ilə dərc üçün `npm-publish.yml` də) qeyd edir, workflow
+  `id-token: write` icazəsi və npm 11.5.1+ ilə tokensiz dərc edir, sonra token silinir. `npm-publish.yml` artıq
+  `id-token: write` və `--provenance` ilə işləyir; `release.yml`-ə hələ əlavə olunmayıb.
 
 ## Adi prioritet
 

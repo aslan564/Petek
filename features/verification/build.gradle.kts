@@ -24,4 +24,5 @@ dependencies {
     testImplementation(testFixtures(project(":features:browser")))
     testImplementation(testFixtures(project(":features:oracle")))
     testImplementation(testFixtures(project(":features:evidence")))
+    testImplementation(libs.sqlite.jdbc)
 }

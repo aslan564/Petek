@@ -91,6 +91,7 @@ internal object RunPlans {
             is AssertionSpec.HttpStatus -> "http_status ${assertion.method} ${assertion.path} = ${assertion.equals}"
             is AssertionSpec.Count -> "count ${assertion.selector} = ${assertion.equals}"
             is AssertionSpec.LatencyMax -> "latency_max ${assertion.max}"
+            is AssertionSpec.Sql -> "sql ${assertion.query} = ${assertion.equals}"
             is AssertionSpec.OnlyOneSucceeds -> "only_one_succeeds" + (assertion.request?.let { " ${it.describe()}" } ?: "")
         }
 

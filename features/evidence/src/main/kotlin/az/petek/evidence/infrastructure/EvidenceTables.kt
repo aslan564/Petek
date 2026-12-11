@@ -106,6 +106,8 @@ internal object StepTable : Table("step") {
     val status = enumName<StepStatus>("status")
     val detail = text("detail").nullable()
     val correlationId = text("correlation_id").transform(::CorrelationId, CorrelationId::value)
+    val snapshotHash = text("snapshot_hash").nullable()
+    val snapshotVersion = integer("snapshot_version").nullable()
 
     override val primaryKey = PrimaryKey(seq)
 

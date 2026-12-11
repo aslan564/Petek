@@ -109,16 +109,22 @@ internal class FlowRunner(
         private val progress: FlowProgress,
         private val defaultReason: FailureReason,
         private val company: String,
-        args: Map<String, String>,
+        private val args: Map<String, String>,
     ) {
         private val runtime get() = trace.runtime
         private val templates = FlowTemplates(trace, flowName, company, settings, args)
 
-        suspend fun steps(steps: List<FlowStep>) {
-            steps.forEach { step(it) }
+        suspend fun steps(
+            steps: List<FlowStep>,
+            calling: Set<String> = setOf(flowName),
+        ) {
+            steps.forEach { step(it, calling) }
         }
 
-        private suspend fun step(step: FlowStep) {
+        private suspend fun step(
+            step: FlowStep,
+            calling: Set<String>,
+        ) {
             dismissOverlays()
             when (step) {
                 is FlowStep.Goto -> goto(step)
@@ -126,6 +132,8 @@ internal class FlowRunner(
                 is FlowStep.Select -> trace.select(ref(step.selector), templates.render(step.option))
                 is FlowStep.Check -> check(ref(step.selector))
                 is FlowStep.Click -> trace.click(ref(step.selector))
+                is FlowStep.Press -> trace.press(ref(step.selector), templates.render(step.chord))
+                is FlowStep.Call -> callFlow(step, calling)
                 is FlowStep.ClickIfVisible -> clickIfVisible(ref(step.selector))
                 is FlowStep.WaitFor -> waitFor(step)
                 is FlowStep.ExpectUrl -> expectUrl(step)
@@ -134,11 +142,11 @@ internal class FlowRunner(
                 is FlowStep.PhoneCode -> phoneCode(ref(step.selector), step.submit?.let { ref(it) })
                 is FlowStep.Read -> read(step)
                 is FlowStep.SetShared -> setShared(step)
-                is FlowStep.IfVisible -> ifVisible(step)
+                is FlowStep.IfVisible -> ifVisible(step, calling)
                 is FlowStep.SaveSession -> saveSession()
                 is FlowStep.AccountCreated -> progress.accountCreated = true
                 is FlowStep.AssertIdentity -> progress.identityShown = flows.verifyIdentity(trace, ref(step.selector))
-                is FlowStep.Journey -> Journey(step).run()
+                is FlowStep.Journey -> Journey(step, calling).run()
                 is FlowStep.Pause -> pause(step)
                 is FlowStep.Upload -> upload(step)
             }
@@ -174,6 +182,20 @@ internal class FlowRunner(
             trace.act("upload ${quoted(name)} to ${trace.describe(selector)}") {
                 runtime.session.uploadSelector(trace.selector(selector), file)
             }
+        }
+
+        private suspend fun callFlow(
+            step: FlowStep.Call,
+            calling: Set<String>,
+        ) {
+            val name = templates.render(step.name).trim()
+            if (name in calling) {
+                throw RunFailure(defaultReason, "Flow '$name' is already running; a flow cannot call itself.")
+            }
+            val called =
+                runtime.target.flow(name)
+                    ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "The target profile has no flow '$name'.")
+            Execution(trace, name, progress, defaultReason, company, args).steps(called.steps, calling + name)
         }
 
         private suspend fun pause(step: FlowStep.Pause) {
@@ -397,11 +419,14 @@ internal class FlowRunner(
             )
         }
 
-        private suspend fun ifVisible(step: FlowStep.IfVisible) {
+        private suspend fun ifVisible(
+            step: FlowStep.IfVisible,
+            calling: Set<String>,
+        ) {
             val selector = ref(step.selector)
             val visible = step.timeout?.let { anyVisibleWithin(listOf(selector), it) } ?: trace.isVisible(selector)
             trace.note("if ${trace.describe(selector)} is visible", StepStatus.PASSED, if (visible) "visible" else "not visible, skipped")
-            if (visible) steps(step.then)
+            if (visible) steps(step.then, calling)
         }
 
         private suspend fun saveSession() {
@@ -485,6 +510,7 @@ internal class FlowRunner(
         /** A [FlowStep.Journey]: see its KDoc for the rules this enforces. */
         private inner class Journey(
             private val journey: FlowStep.Journey,
+            private val calling: Set<String>,
         ) {
             private val until = journey.until
 
@@ -502,7 +528,7 @@ internal class FlowRunner(
                     if (visit > journey.maxVisits) {
                         throw RunFailure(reasonOf(page.reason), "The site asked for ${page.label} $visit times (${trace.currentUrl()}).")
                     }
-                    steps(page.steps)
+                    steps(page.steps, calling)
                     val next = leave(page)
                     if (next == State.On(page)) page.stuck?.let { fail(it, journey.key, "still on ${page.label}") }
                     state = next

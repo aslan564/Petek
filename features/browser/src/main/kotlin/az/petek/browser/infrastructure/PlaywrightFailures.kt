@@ -38,6 +38,9 @@ internal inline fun <T> translatingFailures(
 internal object PlaywrightFailures {
     private const val MAX_REASON_CHARS = 400
 
+    /** How much of a shortened reason is taken from the end, where Playwright names what blocked the action. */
+    private const val TAIL_CHARS = 160
+
     /** A header as an HTTP call's log writes it: an RFC 9110 token, a colon and the value. */
     private val HEADER_LINE = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+: .*")
 
@@ -92,9 +95,19 @@ internal object PlaywrightFailures {
             }
         return when {
             reason.isBlank() -> "unknown browser error"
-            reason.length > MAX_REASON_CHARS -> reason.take(MAX_REASON_CHARS - 1) + "…"
+            reason.length > MAX_REASON_CHARS -> keepTail(reason)
             else -> reason
         }
+    }
+
+    /**
+     * The useful part of a Playwright timeout sits at the end (`intercepts pointer events`, a download). Keeping only
+     * the head drops it. The head stays so the timeout itself is still visible.
+     */
+    private fun keepTail(reason: String): String {
+        val tail = minOf(TAIL_CHARS, MAX_REASON_CHARS - 2)
+        val head = MAX_REASON_CHARS - 1 - tail
+        return reason.take(head) + "…" + reason.takeLast(tail)
     }
 
     private fun oneLine(text: String): String =

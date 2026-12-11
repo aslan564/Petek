@@ -210,6 +210,8 @@ internal class TargetProfileRules(
             is FlowStep.Select -> checkSelectorAndText(step.selector, step.option, at, TextKind.PLAIN)
             is FlowStep.Check -> checkSelector(step.selector, at)
             is FlowStep.Click -> checkSelector(step.selector, at)
+            is FlowStep.Press -> checkPress(step, at)
+            is FlowStep.Call -> checkCall(step, at)
             is FlowStep.ClickIfVisible -> checkSelector(step.selector, at)
             is FlowStep.WaitFor -> checkWaitFor(step, at)
             is FlowStep.ExpectUrl -> checkExpectUrl(step, at)
@@ -224,6 +226,23 @@ internal class TargetProfileRules(
             is FlowStep.Pause -> checkPause(step, at)
             is FlowStep.Upload -> checkUpload(step, at)
             FlowStep.SaveSession, FlowStep.AccountCreated -> Unit
+        }
+    }
+
+    private fun checkPress(
+        step: FlowStep.Press,
+        at: String,
+    ) {
+        checkSelector(step.selector, at)
+        if (step.chord.isBlank()) report(at, "$at needs a key")
+    }
+
+    private fun checkCall(
+        step: FlowStep.Call,
+        at: String,
+    ) {
+        if (!Flow.NAME_PATTERN.matches(step.name)) {
+            report(at, "$at must name a flow with lower-case letters, digits and '_', was '${step.name}'")
         }
     }
 

@@ -122,6 +122,9 @@ exactly as before.
 `npx petek dev`: it waits for your app's health URL (`health_url` in `.petek/petek.yaml`) and opens the panel next to
 it. The AI is whatever your project already uses (`PETEK_LLM_PROVIDER=auto`).
 
+**npm.** `npx petek` works after a release publishes the package (the release workflow, when `NPM_TOKEN` is set). Until
+that package is on npm, use a release bundle, or from a checkout of this repository: `cd launcher && npm install -g .`.
+
 **From a release (no build, no JDK).** Download the bundle for your machine from the
 [releases page](https://github.com/aslan564/Petek/releases): `petek-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`,
 `-mac-arm64.tar.gz` or `-win-x64.zip` (each carries its own Java runtime and Chromium driver; `SHA256SUMS` lists the

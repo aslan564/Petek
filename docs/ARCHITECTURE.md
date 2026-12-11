@@ -22,10 +22,10 @@ ordered by number everywhere.
 | `features/ownership` | Proof that the site under test is the owner's (ADR-0012): the code to publish, the file and DNS probes, loopback/private exemption, a 30-day ledger | `SiteOwnership`, `OwnershipProbe`, `HostLocality`, `OwnershipLedger` | HTTP file probe, JNDI DNS probe, SQLite ledger |
 | `features/mail` | Verification codes and invitation links (also by a site's own link pattern) from the test inbox | `Mailbox`, `VerificationExtractor`, `AwaitVerificationUseCase` | Mailpit REST client, the target's test API (`GET /test/emails`) (Ktor) |
 | `features/oracle` | Target test API (source of truth "C") | `TargetOracle`, `JsonFieldSelector` | Ktor client with `X-Test-Token`, `is_test` guard |
-| `features/browser` | Isolated browser sessions, snapshots for the LLM, real-time transport detection, accepted-and-recorded JavaScript dialogs, localStorage seeded before page scripts, the mutating requests each page sends to the target (race evidence), the credential headers the page itself sends the target (`PageCredentials`: its token for `http_status` probes, masked everywhere) | `BrowserEngine`, `BrowserSessionFactory`, `BrowserSession` | Playwright (browser servers sharded by load, thread-confined sessions) |
+| `features/browser` | Isolated browser sessions, snapshots for the LLM, real-time transport detection, accepted-and-recorded JavaScript dialogs, localStorage seeded before page scripts, the mutating requests each page sends to the target (race evidence), the credential headers the page itself sends the target (`PageCredentials`: its token for `http_status` probes, masked everywhere), a click the server answers with a file (a `download` link or any attachment) saved and told to the agent as `downloaded <name> (<size>, <type>)` | `BrowserEngine`, `BrowserSessionFactory`, `BrowserSession` | Playwright (browser servers sharded by load, thread-confined sessions) |
 | `features/llm` | Structured-output LLM calls, retries, concurrency limit, usage metering; open provider keys (`LlmProviderKey`) | `LlmClient` | Command-line AI agents through one `CliAgentLlmClient` with a profile each (any tool the owner describes in `.env`, `codex exec`, `gemini -p`, `opencode run`), the Anthropic Java SDK, and one Ktor `OpenAiCompatibleLlmClient` (OpenAI, Ollama, Groq, Mistral, OpenRouter, LM Studio; strict `json_schema` → `json_object` → schema in the prompt) |
 | `features/agent` | Tool whitelist, decision protocol, agent loop, deterministic `run` functions that execute the target's flows | `DecisionProtocol`, `LoopDetector`, `AgentLoop`, `RunFunction`, `TesterAgent` | — |
-| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence` | — |
+| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds, sql), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe` | JDBC for `sql`, drivers already on the classpath |
 | `features/orchestration` | Run lifecycle, actor resolution, event bus, scheduler with pacing, watchdog, teardown, repeat, live board, the orchestrator's task plan for live views | `EventBus`, `ActorResolver`, `MonitorView`, `CampaignRunner`, `RunFinalizer` | in-process bus, Mordant board |
 | `features/reporting` | Three-source judge, stability analysis, Markdown + HTML report | `Judge`, `ReportWriter` | kotlinx.html |
 | `features/capacity` | Recommends (never enforces) the maximum number of testers for this machine | `HostResourceProbe`, `SessionCostProbe`, `CapacityAdvisor` | `/proc` + cgroup v2 memory, measured browser sessions |
@@ -221,7 +221,7 @@ by name; the `run` functions execute them through the agent's `FlowRunner`:
 
 The defaults (`TargetProfile.DEFAULT_FLOWS`) are the contract flows, written against the profile's selector keys, so the
 fake target needs no flows and a campaign that overrides a selector changes them too. A flow is a list of steps
-(`goto`, `fill`, `select`, `check`, `click`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
+(`goto`, `fill`, `select`, `check`, `click`, `press`, `flow`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
 `phone_code`, `read`, `set_shared`, `if_visible`, `save_session`, `account_created`, `assert_identity` and `journey`, a
 small state machine for sites whose next page depends on the account: e-mail code, phone code, login page; and `pause`,
 a plain wait of at most 60 s; and `upload`, a file of `PETEK_UPLOADS_DIR` attached to a file field or the button that
@@ -387,7 +387,9 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   owner's "Sınaq toxunuşu" and a target the `TestTargetCheck` confirms as test data (`OracleTestTargetCheck`: the test
   company is `is_test`; on a site without companies `ExplorerAccountTestCheck`: the explorer's own account, signed up in
   this exploration, on the configured site whose ownership is proved or local; 2026-09-30), and never touches login, sign-up,
-  verification, password or file forms. Without sessions the last two phases are skipped and the screen says why. The
+  verification, password or file forms. The pages of the objects it created are then read as every role
+  (`CrawlPass.look`, read only): approving, rejecting or assigning is offered only on an object that exists, and the
+  lists were empty while the roles walked. Without sessions the last two phases are skipped and the screen says why. The
   site's kind (`SiteKinds`) and its gate (`GateMaps.of`) are read from the visitor's pages only, whatever the roles saw
   inside.
 - **Reading a page.** Code first: `HtmlScanner` (links, forms, fields, buttons), `PageHeuristics`, `FormClassifier` and
@@ -399,8 +401,10 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   boundary, idempotency); `GenerateScenarioUseCase` with `ScenarioComposer` writes a campaign (`CampaignYamlWriter`:
   fixed setup, then the ideas as steps, `target_profile` paths, selectors and id sources, no flows) that must pass the
   campaign validator and is stored as a `DRAFT` in the scenario catalog for the owner's review. A draft writes the
-  `maxIdeas` (8) most important action ideas; sign-up and sign-in ideas take none of those places (the setup does
-  them), and every idea the limit cut is kept with the draft as skipped and named in its `coverage`, so the run's
+  `maxIdeas` (10) most important action ideas, dealt in rounds over the site's subjects (`IdeaSelection`: `/tickets`
+  and `/tickets/{id}` are one subject, and a subject gives an idea of a pattern it has not given yet first), so one
+  page's many ideas do not take every place; an idea the composer cannot write gives its place to the next one.
+  Sign-up and sign-in ideas take none of those places (the setup does them), and every idea the limit cut is kept with the draft as skipped and named in its `coverage`, so the run's
   report says what was not checked.
 - **Findings.** `ExplorationFinding` (`FindingKind`, `Severity`) records what the walk itself noticed, e.g. leaked error
   text, and is shown with the model.
@@ -429,6 +433,9 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
 
 - **Secrets.** `.env` is git-ignored. Secrets are wrapped in `Secret` and never logged. The LLM never sees passwords
   or tokens: it types `{self.password}` and the harness substitutes it.
+  A typed secret is masked wherever a page shows it, in any field and in the text, so an account whose password is
+  its own login has that login masked too; `petek doctor` names such an account (by role and site) so the owner can
+  give it its own password.
 - **Target policy.** Hosts listed in `PETEK_PRODUCTION_HOSTS` are refused unless `PETEK_ALLOW_PRODUCTION=true`; the
   refusal names both variables. Oracle deletes require `is_test=true`.
 - **Testers stay on the site.** A tester may be only on the target's host and the hosts the owner allowed
@@ -436,6 +443,8 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   that a click or redirect took away is brought back before the model sees it (`off_site` when it keeps leaving), and
   every browser context answers a navigation to a production host with `204` (the tab stays) and aborts a write there
   (`SessionOptions.blockedHosts`). A typed e-mail address or phone number must be the test team's (`ContactPolicy`).
+  The AI's `press` takes only a named key or a Control/Alt/Meta shortcut (`PressKeys`), so that check cannot be
+  bypassed by pressing an address one character at a time.
 - **Dialogs.** A dialog's message is masked for secrets the session typed before it reaches the evidence or the LLM.
 - **AI command-line tools.** A tool is started via `ProcessBuilder` with an argument list (no shell) in an empty
   temporary directory; its arguments are the owner's (`PETEK_LLM_ARGS`), the code holds no vendor-specific flag.

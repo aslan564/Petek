@@ -33,6 +33,7 @@ import az.petek.app.diagnostics.HttpTargetReachability
 import az.petek.app.diagnostics.TargetReachability
 import az.petek.app.logging.MdcDiagnosticContext
 import az.petek.app.runs.RunLock
+import az.petek.app.runtime.ProcessLocalCommands
 import az.petek.app.telemetry.CountingCampaignRunner
 import az.petek.app.telemetry.LocalFileUsageSink
 import az.petek.browser.domain.BrowserEngine
@@ -160,6 +161,9 @@ import az.petek.scenarios.infrastructure.SqliteTriageRepository
 import az.petek.verification.application.RecordingVerifyStepUseCase
 import az.petek.verification.application.VerifyStepUseCase
 import az.petek.verification.domain.DefaultAssertionEvaluator
+import az.petek.verification.domain.SqlProbe
+import az.petek.verification.domain.UnavailableSqlProbe
+import az.petek.verification.infrastructure.JdbcSqlProbe
 import com.github.ajalt.mordant.terminal.Terminal
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.runBlocking
@@ -428,9 +432,11 @@ class AppContainer(
         DefaultTesterAgentFactory(loop, runFunctions)
     }
 
+    private val sqlProbe: SqlProbe by lazy { config.sqlUrl?.let { JdbcSqlProbe(it) } ?: UnavailableSqlProbe }
+
     val verifyStep: VerifyStepUseCase by lazy {
         RecordingVerifyStepUseCase(
-            DefaultAssertionEvaluator(oracle, templateRenderer, fieldSelector, clock),
+            DefaultAssertionEvaluator(oracle, templateRenderer, fieldSelector, clock, sqlProbe),
             recorder,
             artifacts,
             ids,
@@ -584,6 +590,8 @@ class AppContainer(
             sharedStateFactory = ::InMemorySharedRunState,
             watchdog = watchdog,
             diagnostics = MdcDiagnosticContext,
+            spentUsd = { usageMeter.total().costUsd },
+            localCommands = ProcessLocalCommands(),
         )
 
     fun repeatRunner(runner: CampaignRunner): RepeatRunner = DefaultRepeatRunner(runner, ids)

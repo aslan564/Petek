@@ -14,6 +14,7 @@ package az.petek.reporting.infrastructure
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
 import az.petek.reporting.domain.StepRow
+import az.petek.reporting.domain.causeTally
 import java.nio.file.Path
 
 /**
@@ -57,6 +58,10 @@ class JUnitReportWriter : ReportWriter {
             property("findings", model.findings.size.toString())
             // Checks whose evidence could not decide them (Faza 24.12): the run is not PASSED because of them.
             property("inconclusive", model.summary.assertionsInconclusive.toString())
+            val causes = causeTally(rows)
+            property("site_failures", causes.site.toString())
+            property("agent_failures", causes.agent.toString())
+            property("environment_failures", causes.environment.toString())
             append("    </properties>\n")
             rows.forEach { row -> testCase(model, row) }
             append("  </testsuite>\n</testsuites>\n")

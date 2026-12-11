@@ -26,6 +26,7 @@ import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
 import az.petek.browser.domain.SessionOptions
+import az.petek.browser.domain.TargetPaths
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
@@ -33,6 +34,7 @@ import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import com.google.gson.JsonObject
 import com.microsoft.playwright.BrowserContext
+import com.microsoft.playwright.Download
 import com.microsoft.playwright.Locator
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.Playwright
@@ -129,6 +131,10 @@ internal class PlaywrightBrowserSession private constructor(
     /** Text this session typed into secret fields; masked in everything read back later. Session thread only. */
     private val typedSecrets = LinkedHashSet<String>()
 
+    /** The last file a click saved, cleared when [takeDownloadNote] reads it. Written on the session thread. */
+    @Volatile
+    private var downloadNote: String? = null
+
     /** What is masked in everything read back: typed secrets and the page's own credentials. Session thread only. */
     private fun masked(): Set<String> = typedSecrets + credentials.secrets()
 
@@ -147,10 +153,17 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun navigate(pathOrUrl: String) {
         requireWebAddress(pathOrUrl)
-        perform("navigate to $pathOrUrl") {
-            restoreSessionStorage(pathOrUrl)
-            page.navigate(pathOrUrl)
+        val bound = TargetPaths.bind(options.baseUrl, pathOrUrl)
+        perform("navigate to $bound") {
+            restoreSessionStorage(bound)
+            page.navigate(bound)
         }
+    }
+
+    override fun takeDownloadNote(): String? {
+        val note = downloadNote
+        downloadNote = null
+        return note
     }
 
     /**
@@ -194,7 +207,7 @@ internal class PlaywrightBrowserSession private constructor(
         }
 
     override suspend fun click(ref: Int) {
-        perform("click [$ref]") { elementByRef(ref).click() }
+        perform("click [$ref]") { clickElement(elementByRef(ref)) }
     }
 
     override suspend fun fill(
@@ -217,7 +230,21 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     override suspend fun clickSelector(selector: String) {
-        perform("click $selector") { firstVisible(selector).click() }
+        perform("click $selector") { clickElement(firstVisible(selector)) }
+    }
+
+    override suspend fun press(
+        ref: Int,
+        key: String,
+    ) {
+        perform("press $key [$ref]") { elementByRef(ref).press(key) }
+    }
+
+    override suspend fun pressSelector(
+        selector: String,
+        key: String,
+    ) {
+        perform("press $key $selector") { firstVisible(selector).press(key) }
     }
 
     override suspend fun fillSelector(
@@ -423,11 +450,12 @@ internal class PlaywrightBrowserSession private constructor(
             }
             // The page's own token goes with it, as the page sends it (never elsewhere, never written down). An address
             // the URI parser cannot read gets none; Playwright then says what is wrong with it.
-            val own = runCatching { options.baseUrl.resolve(path.trim()) }.getOrNull()?.let(credentials::headersFor).orEmpty()
+            val bound = TargetPaths.bind(options.baseUrl, path.trim())
+            val own = runCatching { options.baseUrl.resolve(bound) }.getOrNull()?.let(credentials::headersFor).orEmpty()
             own.forEach { (name, value) -> request.setHeader(name, value) }
             val response =
                 try {
-                    handles.context.request().fetch(path, request)
+                    handles.context.request().fetch(bound, request)
                 } catch (e: PlaywrightException) {
                     // The call's log names every header it sent: never let the page's own token or the cookies out.
                     throw PlaywrightFailures.describe("${method.uppercase()} $path", e, null, masked() + own.values, keepCause = false)
@@ -829,6 +857,55 @@ internal class PlaywrightBrowserSession private constructor(
         throw BrowserActionException("cannot open \"$pathOrUrl\": only http(s) addresses and paths are allowed")
     }
 
+    /**
+     * Clicks [element]. A link with a `download` attribute is clicked by script and its file waited for, so the click
+     * does not wait for a navigation that will not come. Any other click that the server answers with a file (an
+     * attachment, whatever the address looks like) is noticed while the click runs. Either file is saved and
+     * remembered for [takeDownloadNote]. A target covered by another element fails as soon as Playwright says so,
+     * instead of sitting out the session timeout; the reason keeps its tail. Every other click waits as before.
+     */
+    private fun clickElement(element: Locator) {
+        if (element.evaluate(DOWNLOAD_LINK) == true) {
+            val download =
+                page.waitForDownload(
+                    Page.WaitForDownloadOptions().setTimeout(options.defaultTimeout.inWholeMilliseconds.toDouble()),
+                ) {
+                    // A script click starts the download without Playwright waiting for a navigation that never comes.
+                    element.evaluate("el => el.click()")
+                }
+            downloadNote = rememberDownload(download)
+            return
+        }
+        try {
+            element.click(Locator.ClickOptions().setTrial(true).setTimeout(COVER_TRIAL_MS))
+        } catch (e: PlaywrightException) {
+            val reason = PlaywrightFailures.reasonOf(e.message.orEmpty())
+            if (COVERED.any { reason.contains(it, ignoreCase = true) }) throw e
+        }
+        var started: Download? = null
+        // One Consumer object, so offDownload removes the very listener onDownload added.
+        val listener = Consumer<Download> { download -> if (started == null) started = download }
+        page.onDownload(listener)
+        try {
+            element.click()
+        } catch (e: PlaywrightException) {
+            // A navigation that turned into a download is aborted; the click itself did what it should.
+            if (started == null) throw e
+        } finally {
+            page.offDownload(listener)
+        }
+        started?.let { downloadNote = rememberDownload(it) }
+    }
+
+    private fun rememberDownload(download: Download): String {
+        val name = download.suggestedFilename().ifBlank { "download" }
+        val path = Files.createTempFile("petek-", "-$name")
+        download.saveAs(path)
+        // The type is guessed from the file name; an unknown one is left out rather than made up.
+        val type = runCatching { Files.probeContentType(path) }.getOrNull()?.let { ", $it" }.orEmpty()
+        return "downloaded $name (${Files.size(path)} bytes$type)"
+    }
+
     private fun elementByRef(ref: Int): Locator {
         val element = page.locator("[$REF_ATTRIBUTE=\"$ref\"]")
         if (element.count() == 0) throw BrowserActionException("element $ref not found, take a new snapshot")
@@ -953,6 +1030,20 @@ internal class PlaywrightBrowserSession private constructor(
 
         /** Attribute the snapshot writes on every numbered element. */
         const val REF_ATTRIBUTE = "data-petek-ref"
+
+        /** How long a trial click waits to learn that another element covers the target. */
+        private const val COVER_TRIAL_MS = 1_000.0
+
+        /** Phrases Playwright puts at the end of a timeout when the target cannot take the click. */
+        private val COVERED = listOf("intercepts pointer events")
+
+        /**
+         * True for an anchor with a `download` attribute. An address that only looks like a file (`/guide.pdf`) is not
+         * enough: the server decides, and [clickElement] notices its answer.
+         */
+        private const val DOWNLOAD_LINK =
+            "el => { const tag = (el && el.tagName || '').toLowerCase();" +
+                " return tag === 'a' && el.hasAttribute('download'); }"
 
         /** How often a wait re-checks the page: the resolution of every measured latency (t1). */
         const val PROBE_POLLING_INTERVAL_MS = 50.0

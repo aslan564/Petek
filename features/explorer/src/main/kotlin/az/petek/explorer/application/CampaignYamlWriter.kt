@@ -192,6 +192,10 @@ internal object CampaignYamlWriter {
                 "latency_max: {ms: ${spec.max.inWholeMilliseconds}}"
             }
 
+            is AssertionSpec.Sql -> {
+                "sql: {query: ${quote(spec.query)}, equals: ${quote(spec.equals)}}"
+            }
+
             is AssertionSpec.OnlyOneSucceeds -> {
                 val fields =
                     listOfNotNull(
