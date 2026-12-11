@@ -26,8 +26,11 @@ internal object ObservationDiff {
     ): String? {
         if (before.url.substringBefore('#') != after.url.substringBefore('#')) return null
         if (before.title == after.title && before.visibleText == after.visibleText) return null
-        val appeared = lines(after.visibleText).filter { it !in before.visibleText }.take(MAX_LINES)
-        val gone = lines(before.visibleText).filter { it !in after.visibleText }.take(MAX_LINES)
+        // Whole lines are compared, so "English" counts as new when the old page only had "Switch to English".
+        val beforeLines = lines(before.visibleText).toSet()
+        val afterLines = lines(after.visibleText).toSet()
+        val appeared = lines(after.visibleText).filter { it !in beforeLines }.distinct().take(MAX_LINES)
+        val gone = lines(before.visibleText).filter { it !in afterLines }.distinct().take(MAX_LINES)
         return buildString {
             append("The address stayed the same.")
             if (before.title != after.title) append(" Title changed from \"${before.title}\" to \"${after.title}\".")
