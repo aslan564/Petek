@@ -96,6 +96,13 @@ internal class RestoringBrowserSession(
 
     override suspend fun click(ref: Int) = guarded { it.click(ref) }
 
+    override suspend fun press(
+        ref: Int,
+        key: String,
+    ) = guarded { it.press(ref, key) }
+
+    override fun takeDownloadNote(): String? = current.takeDownloadNote()
+
     override suspend fun fill(
         ref: Int,
         text: String,
@@ -118,6 +125,11 @@ internal class RestoringBrowserSession(
         selector: String,
         file: Path,
     ) = guarded { it.uploadSelector(selector, file) }
+
+    override suspend fun pressSelector(
+        selector: String,
+        key: String,
+    ) = guarded { it.pressSelector(selector, key) }
 
     override suspend fun fillSelector(
         selector: String,

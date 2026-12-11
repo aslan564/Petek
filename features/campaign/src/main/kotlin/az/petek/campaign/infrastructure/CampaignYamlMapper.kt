@@ -20,6 +20,7 @@ import az.petek.campaign.domain.CampaignSettings
 import az.petek.campaign.domain.CampaignValidationException
 import az.petek.campaign.domain.EmitSpec
 import az.petek.campaign.domain.IdSource
+import az.petek.campaign.domain.LocalCommand
 import az.petek.campaign.domain.OnFail
 import az.petek.campaign.domain.OracleCondition
 import az.petek.campaign.domain.Pacing
@@ -133,7 +134,55 @@ internal class CampaignYamlMapper(
                 pacing = pacing,
                 tenant = tenant,
                 waveSize = fields.int("wave_size", required = false),
+                beforeRun = commands(fields, "before_run"),
+                afterRun = commands(fields, "after_run"),
             )
+        }
+
+        private fun commands(
+            fields: YamlFields,
+            key: String,
+        ): List<LocalCommand> {
+            val node = fields.get(key) ?: return emptyList()
+            if (node is YamlScalar) {
+                val program = node.content.trim()
+                if (program.isEmpty()) {
+                    reader.problem(fields.pathOf(key), "${fields.pathOf(key)} is empty")
+                    return emptyList()
+                }
+                return listOf(LocalCommand(listOf(program)))
+            }
+            val items = reader.list(node, fields.pathOf(key)) ?: return emptyList()
+            return items.mapNotNull(::command)
+        }
+
+        private fun command(item: YamlItem): LocalCommand? {
+            val node = item.node ?: return reader.problem(item.path, "${item.path} has no value")
+            val argv =
+                when (node) {
+                    is YamlScalar -> {
+                        listOf(node.content)
+                    }
+
+                    is YamlList -> {
+                        node.items.map { element ->
+                            val scalar = element.plain() as? YamlScalar
+                            if (scalar == null) {
+                                reader.problem(item.path, "${item.path} arguments are single values")
+                                return null
+                            }
+                            scalar.content
+                        }
+                    }
+
+                    else -> {
+                        return reader.problem(item.path, "${item.path} is a program or a list of arguments")
+                    }
+                }
+            if (argv.isEmpty() || argv.any { it.isBlank() }) {
+                return reader.problem(item.path, "${item.path} needs a program")
+            }
+            return LocalCommand(argv)
         }
 
         private fun tenant(fields: YamlFields): Tenant {
@@ -238,7 +287,8 @@ internal class CampaignYamlMapper(
             val budget = fields.map("budget", BUDGET_KEYS, required = true) ?: return null
             val maxSteps = budget.int("max_steps_per_agent", required = true)
             val maxMinutes = budget.int("max_minutes", required = true)
-            return Budget(maxSteps ?: return null, maxMinutes ?: return null)
+            val maxCost = budget.double("max_cost_usd")
+            return Budget(maxSteps ?: return null, maxMinutes ?: return null, maxCost)
         }
 
         private fun onFail(fields: YamlFields): OnFail? {
@@ -518,6 +568,7 @@ internal class CampaignYamlMapper(
                 "count" -> count(body, path)
                 "latency_max" -> latencyMax(body, path)
                 "only_one_succeeds" -> onlyOneSucceeds(body, path)
+                "sql" -> sql(body, path)
                 else -> reader.problem(path, "unknown assertion '$type' (known: ${ASSERTION_TYPES.joinToString(", ")})")
             }
         }
@@ -597,6 +648,16 @@ internal class CampaignYamlMapper(
             return fields.int("ms", required = true)?.let { AssertionSpec.LatencyMax(it.milliseconds) }
         }
 
+        private fun sql(
+            node: YamlNode?,
+            path: String,
+        ): AssertionSpec? {
+            val fields = body(node, path, SQL_KEYS) ?: return null
+            val query = fields.text("query", required = true)
+            val equals = fields.text("equals", required = true)
+            return if (query != null && equals != null) AssertionSpec.Sql(query, equals) else null
+        }
+
         /** `true`, or the map `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (both optional). */
         private fun onlyOneSucceeds(
             node: YamlNode?,
@@ -635,6 +696,8 @@ internal class CampaignYamlMapper(
             linkedSetOf(
                 "name",
                 "target",
+                "before_run",
+                "after_run",
                 "testers",
                 "seed",
                 "names",
@@ -650,7 +713,7 @@ internal class CampaignYamlMapper(
         val GATE_KEYS = linkedSetOf("self", "login", "guest")
         val ROLE_KEYS = linkedSetOf("admin", "manager", "employee")
         val REGISTRATION_KEYS = linkedSetOf("invite", "company_code")
-        val BUDGET_KEYS = linkedSetOf("max_steps_per_agent", "max_minutes")
+        val BUDGET_KEYS = linkedSetOf("max_steps_per_agent", "max_minutes", "max_cost_usd")
         val PACING_KEYS = linkedSetOf("start_stagger_ms", "max_parallel_actors", "action_gap_ms")
         val TARGET_PROFILE_KEYS =
             linkedSetOf("paths", "selectors", "id_sources", "flows", "local_storage", "dismiss", "api_prefix", "visual")
@@ -663,7 +726,7 @@ internal class CampaignYamlMapper(
         val EMITS_KEYS = linkedSetOf("event", "id_from", "request")
         val WAIT_FOR_KEYS = linkedSetOf("event", "timeout_s")
         val ASSERTION_TYPES =
-            listOf("visible_text", "not_visible", "oracle", "http_status", "count", "latency_max", "only_one_succeeds")
+            listOf("visible_text", "not_visible", "oracle", "http_status", "count", "latency_max", "only_one_succeeds", "sql")
         val VISIBLE_TEXT_KEYS = linkedSetOf("text", "within_s")
         val NOT_VISIBLE_KEYS = linkedSetOf("text", "selector")
         val ORACLE_KEYS = linkedSetOf("path", "field", "equals", "contains")
@@ -671,6 +734,7 @@ internal class CampaignYamlMapper(
         val COUNT_KEYS = linkedSetOf("selector", "equals")
         val LATENCY_KEYS = linkedSetOf("ms")
         val ONLY_ONE_SUCCEEDS_KEYS = linkedSetOf("request", "oracle")
+        val SQL_KEYS = linkedSetOf("query", "equals")
         val RACE_ORACLE_KEYS = linkedSetOf("path", "field", "equals")
         const val RACE_FORM = "request (\"<METHOD> <path regex>\") and/or oracle ({path, field, equals})"
     }

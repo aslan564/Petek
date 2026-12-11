@@ -79,6 +79,9 @@ internal class TestSite : AutoCloseable {
                     call.respondText(HOME_PAGE, ContentType.Text.Html)
                 }
                 get("/form") { call.respondText(FORM_PAGE, ContentType.Text.Html) }
+                get("/export") { call.respondText(EXPORT_PAGE, ContentType.Text.Html) }
+                get("/files/export.xlsx") { call.respondText("export-bytes") }
+                get("/covered") { call.respondText(COVERED_PAGE, ContentType.Text.Html) }
                 get("/session-login") { call.respondText(SESSION_LOGIN_PAGE, ContentType.Text.Html) }
                 get("/session-me") { call.respondText(SESSION_ME_PAGE, ContentType.Text.Html) }
                 get("/health") { call.respondText(HEALTH_PAGE, ContentType.Text.Html) }
@@ -555,6 +558,23 @@ internal class TestSite : AutoCloseable {
             <script>
               function answer(text) { document.getElementById('answer').textContent = text; }
             </script>
+            </body></html>
+            """.trimIndent()
+
+        val EXPORT_PAGE =
+            """
+            <!doctype html>
+            <html><head><title>İxrac</title></head><body>
+            <a id="export" href="/files/export.xlsx" download>Export</a>
+            </body></html>
+            """.trimIndent()
+
+        val COVERED_PAGE =
+            """
+            <!doctype html>
+            <html><head><title>Örtük</title></head><body>
+            <button id="under">Bas</button>
+            <div id="cover" style="position:fixed;inset:0;background:rgba(0,0,0,.2)"></div>
             </body></html>
             """.trimIndent()
 

@@ -168,6 +168,19 @@ class GenericCliProfileTest {
         }
 
     @Test
+    fun `a native tool refusal is invalid output so the caller retries`() =
+        runTest {
+            val runner =
+                FakeProcessRunner.answering(
+                    """{"action":"report_problem","result":"No such tool available: read_text"}""",
+                )
+
+            val error = shouldThrow<LlmException.InvalidOutput> { client(config("-p"), runner).complete(request) }
+
+            error.message.orEmpty() shouldContain "native tool"
+        }
+
+    @Test
     fun `text without the required fields is invalid output, not an answer`() =
         runTest {
             val runner = FakeProcessRunner.answering("""{"thinking":"hmm"}""")

@@ -173,6 +173,8 @@ private fun ResultRow.toStepRecord() =
         status = this[StepTable.status],
         detail = this[StepTable.detail],
         correlationId = this[StepTable.correlationId],
+        snapshotHash = this[StepTable.snapshotHash],
+        snapshotVersion = this[StepTable.snapshotVersion],
     )
 
 private fun ResultRow.toArtifactRecord() =

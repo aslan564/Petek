@@ -18,9 +18,9 @@ import az.petek.browser.domain.PageSnapshot
  * Needed because Playwright's ARIA snapshot prints every textbox value, password fields included
  * (`- textbox "Şifrə": hunter2`).
  *
- * Two passes: textbox lines of an ARIA snapshot whose value *is* a secret get the value masked, however short;
- * elsewhere, every occurrence of a secret of at least [MIN_FREE_TEXT_LENGTH] characters is masked. The length floor
- * keeps a one- or two-character value from shredding unrelated text.
+ * A password field whose value is a secret is masked however short the value is. A value that merely equals the
+ * password (an e-mail, a name, the page title) stays. [redactText] still masks a secret inside a request or response
+ * body. The length floor keeps a one- or two-character secret from shredding that body.
  */
 internal object SecretRedactor {
     const val MASK = "******"
@@ -34,18 +34,21 @@ internal object SecretRedactor {
     ): String {
         val wanted = secrets.filter { it.isNotEmpty() }.toSet()
         if (wanted.isEmpty()) return yaml
-        val maskedValues =
+        val fields =
             yaml.lines().joinToString("\n") { line ->
                 val match = textboxLine.matchEntire(line) ?: return@joinToString line
                 val (prefix, value) = match.destructured
-                if (unquoted(value) in wanted) prefix + MASK else line
+                if (unquoted(value) in wanted && passwordField(prefix)) prefix + MASK else line
             }
-        return redactText(maskedValues, wanted)
+        return redactText(fields, wanted)
     }
 
     /**
-     * Masks [secrets] in everything a snapshot shows the agent: an element value that *is* a secret, however short,
-     * and longer secrets anywhere in names, values, the title, the URL and the visible text.
+     * Masks [secrets] in everything a snapshot shows the agent. A password field is masked however short its value is.
+     * A secret of [MIN_FREE_TEXT_LENGTH] or more is masked in the address, the title, names, other values and the
+     * visible text, so a typed password that the page echoes or puts in the URL does not reach the model. A shorter
+     * secret stays outside its password field, so a value that merely equals it (an e-mail of one or two characters)
+     * is left as written.
      */
     fun redactSnapshot(
         snapshot: PageSnapshot,
@@ -56,14 +59,20 @@ internal object SecretRedactor {
         return snapshot.copy(
             url = redactText(snapshot.url, wanted),
             title = redactText(snapshot.title, wanted),
+            visibleText = redactText(snapshot.visibleText, wanted),
             elements =
                 snapshot.elements.map { element ->
+                    val value = element.value
                     element.copy(
                         name = redactText(element.name, wanted),
-                        value = element.value?.let { value -> if (value in wanted) MASK else redactText(value, wanted) },
+                        value =
+                            when {
+                                value != null && value in wanted && passwordField(element.name) -> MASK
+                                value != null -> redactText(value, wanted)
+                                else -> null
+                            },
                     )
                 },
-            visibleText = redactText(snapshot.visibleText, wanted),
         )
     }
 
@@ -75,6 +84,11 @@ internal object SecretRedactor {
             .filter { it.length >= MIN_FREE_TEXT_LENGTH }
             .sortedByDescending { it.length }
             .fold(text) { redacted, secret -> redacted.replace(secret, MASK) }
+
+    /** A password field, by its accessible name. Other fields keep a value even when it equals the password. */
+    private fun passwordField(label: String): Boolean = PASSWORD_FIELD.containsMatchIn(label)
+
+    private val PASSWORD_FIELD = Regex("password|parol|şifrə|sifrə|şifre", RegexOption.IGNORE_CASE)
 
     /** YAML double-quoted scalars escape `"` and `\`; plain scalars are taken as they are. */
     private fun unquoted(value: String): String =

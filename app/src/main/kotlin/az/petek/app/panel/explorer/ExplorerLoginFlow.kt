@@ -66,7 +66,7 @@ internal class ExplorerLoginFlow(
         val values = Values(account)
         missing(flow.steps, values)?.let { return Outcome.Unsupported(it) }
         return try {
-            steps(session, flow.steps, values)
+            steps(session, flow.steps, values, setOf(FlowNames.LOGIN))
             Outcome.Played
         } catch (e: StepFailed) {
             Outcome.Failed(e.message.orEmpty())
@@ -81,6 +81,7 @@ internal class ExplorerLoginFlow(
         session: BrowserSession,
         steps: List<FlowStep>,
         values: Values,
+        stack: Set<String>,
     ) {
         for (step in steps) {
             dismiss(session)
@@ -105,6 +106,18 @@ internal class ExplorerLoginFlow(
                     session.clickSelector(selector(step.selector, values))
                 }
 
+                is FlowStep.Press -> {
+                    session.pressSelector(selector(step.selector, values), values.render(step.chord))
+                }
+
+                is FlowStep.Call -> {
+                    if (step.name in stack) throw StepFailed("flow '${step.name}' is already running")
+                    val called =
+                        profile.flow(step.name)
+                            ?: throw StepFailed("the target profile has no flow '${step.name}'")
+                    steps(session, called.steps, values, stack + step.name)
+                }
+
                 is FlowStep.ClickIfVisible -> {
                     clickIfVisible(session, selector(step.selector, values))
                 }
@@ -118,7 +131,9 @@ internal class ExplorerLoginFlow(
                 }
 
                 is FlowStep.IfVisible -> {
-                    if (visibleWithin(session, selector(step.selector, values), step.timeout)) steps(session, step.then, values)
+                    if (visibleWithin(session, selector(step.selector, values), step.timeout)) {
+                        steps(session, step.then, values, stack)
+                    }
                 }
 
                 is FlowStep.AssertIdentity -> {
@@ -232,9 +247,11 @@ internal class ExplorerLoginFlow(
                 is FlowStep.IfVisible -> unsupported(step.then)
 
                 is FlowStep.Goto, is FlowStep.Fill, is FlowStep.Select, is FlowStep.Check, is FlowStep.Click,
-                is FlowStep.ClickIfVisible, is FlowStep.WaitFor, is FlowStep.ExpectUrl, is FlowStep.AssertIdentity,
-                FlowStep.SaveSession,
+                is FlowStep.Press, is FlowStep.ClickIfVisible, is FlowStep.WaitFor, is FlowStep.ExpectUrl,
+                is FlowStep.AssertIdentity, FlowStep.SaveSession,
                 -> null
+
+                is FlowStep.Call -> profile.flow(step.name)?.let { unsupported(it.steps) } ?: step.key
 
                 else -> step.key
             }
@@ -260,6 +277,8 @@ internal class ExplorerLoginFlow(
             is FlowStep.Select -> listOf(step.selector, step.option)
             is FlowStep.Check -> listOf(step.selector)
             is FlowStep.Click -> listOf(step.selector)
+            is FlowStep.Press -> listOf(step.selector, step.chord)
+            is FlowStep.Call -> listOf(step.name)
             is FlowStep.ClickIfVisible -> listOf(step.selector)
             is FlowStep.WaitFor -> step.selectors + listOfNotNull(step.text)
             is FlowStep.IfVisible -> listOf(step.selector) + step.then.flatMap(::templates)

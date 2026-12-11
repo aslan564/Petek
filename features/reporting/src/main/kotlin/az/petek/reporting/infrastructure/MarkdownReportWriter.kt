@@ -14,6 +14,7 @@ package az.petek.reporting.infrastructure
 import az.petek.evidence.domain.FindingRecord
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
+import az.petek.reporting.domain.causeTally
 import az.petek.reporting.infrastructure.ReportFormat.NONE
 import java.nio.file.Path
 
@@ -71,6 +72,7 @@ class MarkdownReportWriter : ReportWriter {
             listOf(
                 listOf("Keçən addımlar", s.stepsPassed.toString()),
                 listOf("Keçməyən addımlar", s.stepsFailed.toString()),
+                listOf("Səbəb", causeTally(model.steps).line()),
                 listOf(
                     "Assertlər",
                     "${s.assertionsPassed} keçdi · ${s.assertionsFailed} keçmədi · ${s.assertionsSkipped} ötürüldü" +

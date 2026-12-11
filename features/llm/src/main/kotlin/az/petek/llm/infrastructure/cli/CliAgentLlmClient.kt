@@ -59,7 +59,15 @@ internal class CliAgentLlmClient(
                 withScratchDirectory { scratch ->
                     val call = profile.call(request, scratch)
                     val spec = prepare(scratch, call, environment)
-                    profile.parse(execute(spec, request.label), scratch, environment, request.label)
+                    val output = execute(spec, request.label)
+                    if (NATIVE_TOOL_REFUSAL in output.stdout || NATIVE_TOOL_REFUSAL in output.stderr) {
+                        throw LlmException.InvalidOutput(
+                            "The command-line agent called a native tool and was told it is not available. " +
+                                "Answer with one JSON object naming a tool from the schema. Do not call native tools.",
+                            raw = (output.stdout + "\n" + output.stderr).take(MAX_REFUSAL_CHARS),
+                        )
+                    }
+                    profile.parse(output, scratch, environment, request.label)
                 }
             }
         logger.debug {
@@ -152,5 +160,7 @@ internal class CliAgentLlmClient(
         const val MAX_STDOUT_BYTES = 16 * 1024 * 1024
         const val MAX_STDERR_BYTES = 16 * 1024
         val MISSING_EXECUTABLE_MARKERS = listOf("error=2,", "No such file")
+        const val NATIVE_TOOL_REFUSAL = "No such tool available"
+        const val MAX_REFUSAL_CHARS = 2_000
     }
 }

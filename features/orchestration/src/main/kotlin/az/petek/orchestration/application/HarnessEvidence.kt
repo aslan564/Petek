@@ -163,6 +163,7 @@ internal class HarnessEvidence(
                 is AssertionSpec.HttpStatus -> "http_status ${spec.method} ${spec.path} == ${spec.equals}"
                 is AssertionSpec.Count -> "count ${spec.selector} == ${spec.equals}"
                 is AssertionSpec.LatencyMax -> "latency_max ${spec.max}"
+                is AssertionSpec.Sql -> "sql ${spec.query} == ${spec.equals}"
                 is AssertionSpec.OnlyOneSucceeds -> "only_one_succeeds" + (spec.request?.let { " ${it.describe()}" } ?: "")
             }
     }

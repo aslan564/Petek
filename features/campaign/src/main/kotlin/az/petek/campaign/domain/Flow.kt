@@ -120,6 +120,24 @@ sealed interface FlowStep {
         override val key: String get() = "click"
     }
 
+    /** Presses [chord] (for example `Enter` or `Control+A`) on [selector]. */
+    data class Press(
+        val selector: String,
+        val chord: String,
+    ) : FlowStep {
+        override val key: String get() = "press"
+    }
+
+    /**
+     * Runs another flow of the same target profile by [name]. A flow already on the call stack is a failure, so a
+     * flow cannot call itself.
+     */
+    data class Call(
+        val name: String,
+    ) : FlowStep {
+        override val key: String get() = "flow"
+    }
+
     /** Clicks [selector] when it is visible right now and does nothing otherwise (optional banners, "skip" buttons). */
     data class ClickIfVisible(
         val selector: String,
