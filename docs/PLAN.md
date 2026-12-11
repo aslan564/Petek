@@ -276,7 +276,7 @@ yazıla bilməyən test ideyaları və səbəbi (kəşfiyyatçının draftları 
 yazır və hesabatın xülasəsi göstərir ("Bu ssenarinin yoxlamadıqları"), ki keçən run "hər şey yoxlandı" kimi oxunmasın
 (sahibin qərarı, 2026-09-30). Sətirlər şablon deyil, heç vaxt doldurulmur.
 
-`budget`-ə istəyə bağlı `max_cost_usd` yazıla bilər: qeydə alınmış model xərci bu həddə çatanda agentlər dayanır.
+`budget`-ə istəyə bağlı `max_cost_usd` yazıla bilər: qeydə alınmış model xərci bu həddə çatanda agentlər dayanır. `petek plan` run başlamazdan əvvəl təxmini xərci yazır: AI `do` addımlarının sayı (hər `do` addımı seçdiyi hər tester üçün bir dəfə) vurulsun son 10 run-un bir `do` addımına düşən orta xərcinə; yalnız AI-nin özünün bildirdiyi xərc sayılır, heç biri yoxdursa "no estimate" yazılır, qiymət uydurulmur.
 
 `campaign.before_run` və `campaign.after_run` bu maşında proqram işlədir (arqument siyahısı, shell yoxdur; iş qovluğu
 ssenari faylının qovluğudur). Yalnız loopback və ya özəl hədəfdə. `before_run` sıfırdan fərqli çıxış kodu ilə run
