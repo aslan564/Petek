@@ -81,6 +81,10 @@ class JsonDecisionProtocol : DecisionProtocol {
                 AgentAction.Click(ref(tool, fields))
             }
 
+            PRESS -> {
+                AgentAction.Press(ref(tool, fields), required(tool, fields, ARG_KEY, "the key to press, such as Enter"))
+            }
+
             TYPE -> {
                 AgentAction.Type(
                     ref = ref(tool, fields),
@@ -258,6 +262,7 @@ class JsonDecisionProtocol : DecisionProtocol {
     companion object {
         const val NAVIGATE = "navigate"
         const val CLICK = "click"
+        const val PRESS = "press"
         const val TYPE = "type"
         const val SELECT = "select"
         const val FILL_FORM = "fill_form"
@@ -274,6 +279,7 @@ class JsonDecisionProtocol : DecisionProtocol {
             listOf(
                 NAVIGATE,
                 CLICK,
+                PRESS,
                 TYPE,
                 SELECT,
                 FILL_FORM,
@@ -294,6 +300,7 @@ class JsonDecisionProtocol : DecisionProtocol {
         private const val REASON = "reason"
         private const val TOOL = "tool"
         private const val ARG_REF = "ref"
+        private const val ARG_KEY = "key"
         private const val ARG_TEXT = "text"
         private const val ARG_URL = "url"
         private const val ARG_SELECTOR = "selector"
@@ -321,7 +328,8 @@ class JsonDecisionProtocol : DecisionProtocol {
                         putJsonArray("enum") { TOOL_NAMES.forEach { add(it) } }
                         put("description", "The one tool to use this turn.")
                     }
-                    property(ARG_REF, "integer", "click/type/select: element number from the Elements list.")
+                    property(ARG_REF, "integer", "click/press/type/select: element number from the Elements list.")
+                    property(ARG_KEY, "string", "press: the key to press, such as Enter or Control+A.")
                     property(ARG_TEXT, "string", "type: text to enter (placeholders allowed); wait_text: text to wait for.")
                     property(ARG_URL, "string", "navigate: a path such as /tickets or an absolute http(s) URL of the same site.")
                     property(ARG_SELECTOR, "string", "read_text: CSS selector of the element to read.")
@@ -384,6 +392,7 @@ class JsonDecisionProtocol : DecisionProtocol {
             Tools:
             - $NAVIGATE(url): open a page of the site by path, e.g. "/tickets", or by an absolute http(s) URL of the same site.
             - $CLICK(ref): click element [ref] of the Elements list.
+            - $PRESS(ref, key): press a key on element [ref], such as Enter or Control+A.
             - $TYPE(ref, text, submit?): replace the content of input [ref] with text; submit=true presses Enter afterwards.
             - $SELECT(ref, option): choose the option with this label or value in select [ref].
             - $FILL_FORM(fields, submit_ref?): fill a whole form in one answer: fields is a list of {"ref", "text"} (at most ${AgentAction.FillForm.MAX_FIELDS}), typed in order, or chosen when the element is a select; submit_ref is clicked last. Prefer it to several type/select answers whenever a page has more than one field to fill.

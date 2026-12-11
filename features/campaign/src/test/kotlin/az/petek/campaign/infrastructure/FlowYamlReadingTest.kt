@@ -94,6 +94,8 @@ class FlowYamlReadingTest {
                 - select: {selector: "#reg-country", option: Azərbaycan}
                 - check: {selector: "role=radio[name='Hibrid']"}
                 - click: {selector: login.submit}
+                - press: {selector: "#q", key: Enter}
+                - flow: login
                 - click_if_visible: {selector: "#skip"}
                 - wait_for:
                     any: [session.user_name, login.error]
@@ -119,6 +121,8 @@ class FlowYamlReadingTest {
                 FlowStep.Select("#reg-country", "Azərbaycan"),
                 FlowStep.Check("role=radio[name='Hibrid']"),
                 FlowStep.Click("login.submit"),
+                FlowStep.Press("#q", "Enter"),
+                FlowStep.Call("login"),
                 FlowStep.ClickIfVisible("#skip"),
                 FlowStep.WaitFor(
                     listOf("session.user_name", "login.error"),

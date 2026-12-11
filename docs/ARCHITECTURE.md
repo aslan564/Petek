@@ -25,7 +25,7 @@ ordered by number everywhere.
 | `features/browser` | Isolated browser sessions, snapshots for the LLM, real-time transport detection, accepted-and-recorded JavaScript dialogs, localStorage seeded before page scripts, the mutating requests each page sends to the target (race evidence), the credential headers the page itself sends the target (`PageCredentials`: its token for `http_status` probes, masked everywhere) | `BrowserEngine`, `BrowserSessionFactory`, `BrowserSession` | Playwright (browser servers sharded by load, thread-confined sessions) |
 | `features/llm` | Structured-output LLM calls, retries, concurrency limit, usage metering; open provider keys (`LlmProviderKey`) | `LlmClient` | Command-line AI agents through one `CliAgentLlmClient` with a profile each (any tool the owner describes in `.env`, `codex exec`, `gemini -p`, `opencode run`), the Anthropic Java SDK, and one Ktor `OpenAiCompatibleLlmClient` (OpenAI, Ollama, Groq, Mistral, OpenRouter, LM Studio; strict `json_schema` → `json_object` → schema in the prompt) |
 | `features/agent` | Tool whitelist, decision protocol, agent loop, deterministic `run` functions that execute the target's flows | `DecisionProtocol`, `LoopDetector`, `AgentLoop`, `RunFunction`, `TesterAgent` | — |
-| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence` | — |
+| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds, sql), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe` | JDBC for `sql`, drivers already on the classpath |
 | `features/orchestration` | Run lifecycle, actor resolution, event bus, scheduler with pacing, watchdog, teardown, repeat, live board, the orchestrator's task plan for live views | `EventBus`, `ActorResolver`, `MonitorView`, `CampaignRunner`, `RunFinalizer` | in-process bus, Mordant board |
 | `features/reporting` | Three-source judge, stability analysis, Markdown + HTML report | `Judge`, `ReportWriter` | kotlinx.html |
 | `features/capacity` | Recommends (never enforces) the maximum number of testers for this machine | `HostResourceProbe`, `SessionCostProbe`, `CapacityAdvisor` | `/proc` + cgroup v2 memory, measured browser sessions |
@@ -221,7 +221,7 @@ by name; the `run` functions execute them through the agent's `FlowRunner`:
 
 The defaults (`TargetProfile.DEFAULT_FLOWS`) are the contract flows, written against the profile's selector keys, so the
 fake target needs no flows and a campaign that overrides a selector changes them too. A flow is a list of steps
-(`goto`, `fill`, `select`, `check`, `click`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
+(`goto`, `fill`, `select`, `check`, `click`, `press`, `flow`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
 `phone_code`, `read`, `set_shared`, `if_visible`, `save_session`, `account_created`, `assert_identity` and `journey`, a
 small state machine for sites whose next page depends on the account: e-mail code, phone code, login page; and `pause`,
 a plain wait of at most 60 s). A flow whose name is none of the six above is a *brick*: a scenario step runs it by name

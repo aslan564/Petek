@@ -18,6 +18,7 @@ import az.petek.reporting.application.ReportLayout
 import az.petek.reporting.domain.LatencyStats
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
+import az.petek.reporting.domain.causeTally
 import az.petek.reporting.infrastructure.ReportFormat.NONE
 import kotlinx.html.FlowContent
 import kotlinx.html.HEAD
@@ -150,6 +151,7 @@ class HtmlReportWriter : ReportWriter {
             div("tiles") {
                 tile("Keçən addımlar", s.stepsPassed.toString(), "ok")
                 tile("Keçməyən addımlar", s.stepsFailed.toString(), if (s.stepsFailed > 0) "bad" else null)
+                tile("Səbəb", causeTally(model.steps).line())
                 tile(
                     "Assertlər",
                     "${s.assertionsPassed} / ${s.assertionsFailed} / ${s.assertionsSkipped}",

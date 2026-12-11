@@ -34,6 +34,14 @@ sealed interface AgentAction {
         override val toolName = "click"
     }
 
+    /** Presses [key] (for example `Enter` or `Control+A`) on element [ref]. */
+    data class Press(
+        val ref: Int,
+        val key: String,
+    ) : AgentAction {
+        override val toolName = "press"
+    }
+
     data class Type(
         val ref: Int,
         val text: String,

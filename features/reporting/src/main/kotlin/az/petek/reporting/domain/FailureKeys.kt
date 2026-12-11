@@ -90,6 +90,9 @@ object FailureKeys {
             "identity_mismatch",
             "loop_detected",
             "step_limit",
+            "cost_limit",
+            "before_run",
+            "after_run",
             "timeout",
             "problem_reported",
             PERMISSION_DENIED,
@@ -115,7 +118,7 @@ object FailureKeys {
      * target turning down a racer's own request.
      */
     private val SITE_KEYS: Set<String> =
-        setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, FORBIDDEN_ACCEPTED, MAIL_TIMEOUT, REQUEST_FAILED)
+        setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, FORBIDDEN_ACCEPTED, MAIL_TIMEOUT, REQUEST_FAILED, "after_run")
 
     /**
      * Keys of the run's surroundings rather than of the site or the tester's agent: the test inbox, a shared IP, the AI
@@ -132,6 +135,7 @@ object FailureKeys {
             "emitter_absent",
             // A tester the run went on without: a gap of Pətək itself, never of the site or the tester's agent.
             NotReached.NEVER_REACHED,
+            "before_run",
         )
 
     /** Keys of a check that code made on the site and the site failed, while the tester did all of its own work. */
@@ -223,3 +227,35 @@ object FailureKeys {
 
 /** Who a failure is on (Faza 24.13): the site, the tester's agent (its model), or the run's surroundings. */
 enum class FailureCause { SITE, AGENT, ENVIRONMENT }
+
+/** How many failed steps of one run fall on the site, the agent and the surroundings. */
+data class CauseTally(
+    val site: Int,
+    val agent: Int,
+    val environment: Int,
+) {
+    fun line(): String = "sayt $site · agent $agent · mühit $environment"
+}
+
+/**
+ * Counts a single run's failed steps by [FailureCause]. A lost race and an expected refusal are not failures.
+ * A blocked step with no key of its own counts as [FailureKeys.BLOCKED].
+ */
+fun causeTally(steps: List<StepRow>): CauseTally {
+    var site = 0
+    var agent = 0
+    var environment = 0
+    steps.forEach { row ->
+        if (row.lostRace || row.refused) return@forEach
+        if (row.status !in FAILING) return@forEach
+        val key = FailureKeys.find(row.detail) ?: FailureKeys.BLOCKED.takeIf { row.status == "BLOCKED" }
+        when (FailureKeys.causeOf(key)) {
+            FailureCause.SITE -> site++
+            FailureCause.AGENT -> agent++
+            FailureCause.ENVIRONMENT -> environment++
+        }
+    }
+    return CauseTally(site, agent, environment)
+}
+
+private val FAILING = setOf("FAILED", "ERROR", "BLOCKED")

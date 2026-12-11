@@ -118,6 +118,8 @@ data class PetekConfig(
     val proxies: List<BrowserProxy> = emptyList(),
     val keepData: Boolean = false,
     val overCapacity: Boolean = false,
+    /** `PETEK_SQL_URL`: read-only checks. A secret; only a local file or a loopback/private host is opened. */
+    val sqlUrl: Secret? = null,
 ) {
     init {
         require(llmConcurrency >= 1) { "llmConcurrency must be at least 1, was $llmConcurrency" }

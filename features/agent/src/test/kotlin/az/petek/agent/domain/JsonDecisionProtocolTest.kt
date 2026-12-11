@@ -63,6 +63,7 @@ class JsonDecisionProtocolTest {
             listOf(
                 "navigate",
                 "click",
+                "press",
                 "type",
                 "select",
                 "fill_form",
@@ -173,6 +174,7 @@ class JsonDecisionProtocolTest {
                 "reason",
                 "tool",
                 "ref",
+                "key",
                 "text",
                 "url",
                 "selector",
@@ -256,6 +258,7 @@ class JsonDecisionProtocolTest {
                     AgentAction.Navigate("/announcements"),
                 ),
                 Arguments.of("""{"reason": "because", "tool": "click", "ref": 12}""", AgentAction.Click(12)),
+                Arguments.of("""{"reason": "because", "tool": "press", "ref": 12, "key": "Enter"}""", AgentAction.Press(12, "Enter")),
                 Arguments.of(
                     """{"reason": "because", "tool": "type", "ref": 5, "text": "{self.password}", "submit": true}""",
                     AgentAction.Type(5, "{self.password}", true),
@@ -295,6 +298,7 @@ class JsonDecisionProtocolTest {
                 Arguments.of("""{"reason": "r", "tool": "navigate"}""", "Tool 'navigate' needs 'url'"),
                 Arguments.of("""{"reason": "r", "tool": "navigate", "url": "  "}""", "Tool 'navigate' needs 'url'"),
                 Arguments.of("""{"reason": "r", "tool": "click"}""", "Tool 'click' needs 'ref'"),
+                Arguments.of("""{"reason": "r", "tool": "press", "ref": 2}""", "Tool 'press' needs 'key'"),
                 Arguments.of("""{"reason": "r", "tool": "click", "ref": 0}""", "'ref' must be an element number ≥ 1"),
                 Arguments.of("""{"reason": "r", "tool": "click", "ref": -3}""", "'ref' must be an element number ≥ 1"),
                 Arguments.of("""{"reason": "r", "tool": "click", "ref": "abc"}""", "'ref' must be an integer, was \"abc\""),

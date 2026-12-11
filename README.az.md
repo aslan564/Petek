@@ -121,6 +121,9 @@ gözləyən layihə kimi. Layihənin öz
 `npx petek dev`: tətbiqin health ünvanını (`.petek/petek.yaml`-da `health_url`) gözləyir və paneli yanında açır. AI
 layihənizin artıq istifadə etdiyidir (`PETEK_LLM_PROVIDER=auto`).
 
+**npm.** `npx petek` paket dərc olunandan sonra işləyir (Release workflow, `NPM_TOKEN` olanda). Paket npm-də olmayana
+qədər buraxılış paketini işlədin, ya da bu repozitoriyanın nüsxəsindən: `cd launcher && npm install -g .`.
+
 **Buraxılışdan (build də, JDK də lazım deyil).** [Releases](https://github.com/aslan564/Petek/releases) səhifəsindən
 maşınınıza uyğun bundle-ı endirin: `petek-<versiya>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`, `-mac-arm64.tar.gz` və ya
 `-win-x64.zip` (hər biri öz Java runtime-ını və Chromium driver-ini daşıyır; `SHA256SUMS` yoxlama cəmləridir), başqa

@@ -156,6 +156,17 @@ class DefaultAgentLoop(
         /** The outcome of the turn that ended the loop, set before that turn's evidence is written. */
         private var concluded: ActionOutcome? = null
 
+        /** The page fingerprint written in the same step row as the status. A later mismatch is logged and the step continues. */
+        private var announcedHash: String? = null
+        private var announcedVersion: Int? = null
+        private var snapshotSeq = 0
+
+        private fun announce(snapshot: PageSnapshot) {
+            snapshotSeq += 1
+            announcedHash = snapshot.fingerprint()
+            announcedVersion = snapshotSeq
+        }
+
         /** The last page of the site under test the agent was on: where a page that left the site is brought back to. */
         private var lastOnSite: String? = null
         private var returns = 0
@@ -165,6 +176,7 @@ class DefaultAgentLoop(
 
         suspend fun run(): ActionOutcome {
             while (decisions < step.maxSteps) {
+                overBudget()?.let { return finishWithoutTurn("cost limit", it) }
                 turnStartedAt = evidence.now()
                 conclude(nextTurn(), turnStartedAt)?.let { return it }
             }
@@ -200,6 +212,39 @@ class DefaultAgentLoop(
         }
 
         private val PageSnapshot.hasContent: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
+
+        /** Stops the agent when recorded model cost has reached the campaign cap. Null cost never stops a run. */
+        private fun overBudget(): ActionOutcome? {
+            val cap = step.maxCostUsd ?: return null
+            val spent = step.spentUsd() ?: return null
+            if (spent < cap) return null
+            return failed(FailureReason.COST_LIMIT, "Recorded model cost $$spent reached the cap of $$cap.")
+        }
+
+        /**
+         * When the address stayed and the visible page changed, the next decision reads that difference. The loop
+         * detector still sees the page it already fingerprinted.
+         */
+        private suspend fun withChange(
+            before: PageSnapshot,
+            observation: String,
+        ): String {
+            val after =
+                try {
+                    runtime.session.snapshot()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return observation
+                }
+            val live = after.fingerprint()
+            val announced = before.fingerprint()
+            if (live != announced) {
+                logger.info { "snapshot mismatch announced=$announced live=$live reaction=log-and-continue" }
+            }
+            val sentence = ObservationDiff.sentence(before, after) ?: return observation
+            return "$observation $sentence"
+        }
 
         private suspend fun nextTurn(): Turn {
             val snapshot =
@@ -339,7 +384,7 @@ class DefaultAgentLoop(
                             if (action !is AgentAction.Pause && detector.register(action, snapshot.fingerprint())) {
                                 loopDetected(described, reason)
                             } else {
-                                perform(action, preparation.typedText, described, reason)
+                                perform(action, preparation.typedText, described, reason, snapshot)
                             }
                         }
                     }
@@ -373,6 +418,7 @@ class DefaultAgentLoop(
             val ref =
                 when (action) {
                     is AgentAction.Click -> action.ref
+                    is AgentAction.Press -> action.ref
                     is AgentAction.Type -> action.ref
                     is AgentAction.Select -> action.ref
                     else -> null
@@ -401,6 +447,7 @@ class DefaultAgentLoop(
             described: String,
             reason: String,
         ): Turn {
+            announce(snapshot)
             val parts = mutableListOf<FormPart>()
             for (field in form.fields) {
                 when (val preparation = prepare(AgentAction.Type(field.ref, field.text, submit = false), snapshot)) {
@@ -493,8 +540,10 @@ class DefaultAgentLoop(
             typedText: String?,
             described: String,
             reason: String,
+            seen: PageSnapshot,
         ): Turn =
             try {
+                announce(seen)
                 when (action) {
                     AgentAction.GetEmailCode -> {
                         fetchEmailCode(described, reason)
@@ -506,7 +555,8 @@ class DefaultAgentLoop(
 
                     else -> {
                         val (status, observation) = act(action, typedText)
-                        Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
+                        val noted = if (status == StepStatus.PASSED) withChange(seen, observation) else observation
+                        Turn(described, status, noted, reason, validDecision = true, actionFailed = false)
                     }
                 }
             } catch (e: CancellationException) {
@@ -531,8 +581,8 @@ class DefaultAgentLoop(
                 return StepStatus.PASSED to "OK: waited ${action.duration.inWholeSeconds} s."
             }
             val browser =
-                action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Type ||
-                    action is AgentAction.Select
+                action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Press ||
+                    action is AgentAction.Type || action is AgentAction.Select
             val waited = if (browser) waitOutRateLimit() else null
             val sends = sendsRequest(action)
             if (sends) keepActionGap()
@@ -549,7 +599,8 @@ class DefaultAgentLoop(
         }
 
         private fun sendsRequest(action: AgentAction): Boolean =
-            action is AgentAction.Navigate || action is AgentAction.Click || (action is AgentAction.Type && action.submit)
+            action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Press ||
+                (action is AgentAction.Type && action.submit)
 
         private suspend fun keepActionGap() {
             val last = lastSend ?: return
@@ -593,7 +644,13 @@ class DefaultAgentLoop(
 
                 is AgentAction.Click -> {
                     session.click(action.ref)
-                    StepStatus.PASSED to "OK: clicked."
+                    val download = session.takeDownloadNote()
+                    StepStatus.PASSED to if (download == null) "OK: clicked." else "OK: clicked. $download"
+                }
+
+                is AgentAction.Press -> {
+                    session.press(action.ref, action.key)
+                    StepStatus.PASSED to "OK: pressed ${quote(action.key)}."
                 }
 
                 is AgentAction.Type -> {
@@ -816,7 +873,18 @@ class DefaultAgentLoop(
                     } ?: ""}: ${outcome.summary}"
                 }
             val stepId =
-                evidence.record(runtime, step, StepKind.DO, turn.action, turn.reason, turn.startedAt ?: startedAt, turn.status, detail)
+                evidence.record(
+                    runtime,
+                    step,
+                    StepKind.DO,
+                    turn.action,
+                    turn.reason,
+                    turn.startedAt ?: startedAt,
+                    turn.status,
+                    detail,
+                    announcedHash,
+                    announcedVersion,
+                )
             val last = outcome != null
             evidence.capture(
                 runtime,
@@ -840,7 +908,19 @@ class DefaultAgentLoop(
             turns++
             failedActionStreak = 0
             val detail = withNote(turn.observation, runtime.session.dialogNote())
-            val stepId = evidence.record(runtime, step, StepKind.DO, turn.action, turn.reason, startedAt, turn.status, detail)
+            val stepId =
+                evidence.record(
+                    runtime,
+                    step,
+                    StepKind.DO,
+                    turn.action,
+                    turn.reason,
+                    startedAt,
+                    turn.status,
+                    detail,
+                    announcedHash,
+                    announcedVersion,
+                )
             evidence.capture(runtime, stepId, screenshot = true, accessibility = turns == 1)
             logger.debug { "$label turn $turns: ${runtime.redact(turn.action)} -> ${turn.status}" }
         }
@@ -873,7 +953,19 @@ class DefaultAgentLoop(
         ): ActionOutcome {
             val result = outcome.copy(stepsTaken = decisions)
             val detail = withNote(result.summary, runtime.session.dialogNote())
-            val stepId = evidence.record(runtime, step, StepKind.DO, action, null, evidence.now(), StepStatus.FAILED, detail)
+            val stepId =
+                evidence.record(
+                    runtime,
+                    step,
+                    StepKind.DO,
+                    action,
+                    null,
+                    evidence.now(),
+                    StepStatus.FAILED,
+                    detail,
+                    announcedHash,
+                    announcedVersion,
+                )
             evidence.capture(runtime, stepId, screenshot = true, accessibility = true)
             return result
         }

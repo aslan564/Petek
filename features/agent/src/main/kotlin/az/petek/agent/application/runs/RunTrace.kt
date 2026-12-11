@@ -166,7 +166,12 @@ internal class RunTrace(
         value: String,
     ) = act("fill ${describe(ref)} \"***\"") { session.fillSelector(selector(ref), value) }
 
-    suspend fun click(ref: String) = act("click ${describe(ref)}") { session.clickSelector(selector(ref)) }
+    suspend fun click(ref: String) = act("click ${describe(ref)}", { session.takeDownloadNote() }) { session.clickSelector(selector(ref)) }
+
+    suspend fun press(
+        ref: String,
+        key: String,
+    ) = act("press ${describe(ref)} ${quote(key)}") { session.pressSelector(selector(ref), key) }
 
     suspend fun select(
         ref: String,

@@ -205,24 +205,87 @@ internal class TargetProfileRules(
     ) {
         val at = "$path.${step.key}"
         when (step) {
-            is FlowStep.Goto -> checkGoto(step.path, at)
-            is FlowStep.Fill -> checkSelectorAndText(step.selector, step.value, at, TextKind.TYPED)
-            is FlowStep.Select -> checkSelectorAndText(step.selector, step.option, at, TextKind.PLAIN)
-            is FlowStep.Check -> checkSelector(step.selector, at)
-            is FlowStep.Click -> checkSelector(step.selector, at)
-            is FlowStep.ClickIfVisible -> checkSelector(step.selector, at)
-            is FlowStep.WaitFor -> checkWaitFor(step, at)
-            is FlowStep.ExpectUrl -> checkExpectUrl(step, at)
-            is FlowStep.EmailLink -> checkEmailLink(step, at)
-            is FlowStep.EmailCode -> checkCodeStep(step.selector, step.submit, at)
-            is FlowStep.PhoneCode -> checkCodeStep(step.selector, step.submit, at)
-            is FlowStep.Read -> checkRead(step, at)
-            is FlowStep.SetShared -> checkSetShared(step, at)
-            is FlowStep.IfVisible -> checkIfVisible(step, at)
-            is FlowStep.AssertIdentity -> checkSelector(step.selector, at)
-            is FlowStep.Journey -> checkJourney(step, at)
-            is FlowStep.Pause -> checkPause(step, at)
-            FlowStep.SaveSession, FlowStep.AccountCreated -> Unit
+            is FlowStep.Goto -> {
+                checkGoto(step.path, at)
+            }
+
+            is FlowStep.Fill -> {
+                checkSelectorAndText(step.selector, step.value, at, TextKind.TYPED)
+            }
+
+            is FlowStep.Select -> {
+                checkSelectorAndText(step.selector, step.option, at, TextKind.PLAIN)
+            }
+
+            is FlowStep.Check -> {
+                checkSelector(step.selector, at)
+            }
+
+            is FlowStep.Click -> {
+                checkSelector(step.selector, at)
+            }
+
+            is FlowStep.Press -> {
+                checkSelector(step.selector, at)
+                if (step.chord.isBlank()) report(at, "$at needs a key")
+            }
+
+            is FlowStep.Call -> {
+                if (!Flow.NAME_PATTERN.matches(step.name)) {
+                    report(at, "$at must name a flow with lower-case letters, digits and '_', was '${step.name}'")
+                }
+            }
+
+            is FlowStep.ClickIfVisible -> {
+                checkSelector(step.selector, at)
+            }
+
+            is FlowStep.WaitFor -> {
+                checkWaitFor(step, at)
+            }
+
+            is FlowStep.ExpectUrl -> {
+                checkExpectUrl(step, at)
+            }
+
+            is FlowStep.EmailLink -> {
+                checkEmailLink(step, at)
+            }
+
+            is FlowStep.EmailCode -> {
+                checkCodeStep(step.selector, step.submit, at)
+            }
+
+            is FlowStep.PhoneCode -> {
+                checkCodeStep(step.selector, step.submit, at)
+            }
+
+            is FlowStep.Read -> {
+                checkRead(step, at)
+            }
+
+            is FlowStep.SetShared -> {
+                checkSetShared(step, at)
+            }
+
+            is FlowStep.IfVisible -> {
+                checkIfVisible(step, at)
+            }
+
+            is FlowStep.AssertIdentity -> {
+                checkSelector(step.selector, at)
+            }
+
+            is FlowStep.Journey -> {
+                checkJourney(step, at)
+            }
+
+            is FlowStep.Pause -> {
+                checkPause(step, at)
+            }
+
+            FlowStep.SaveSession, FlowStep.AccountCreated -> {
+            }
         }
     }
 

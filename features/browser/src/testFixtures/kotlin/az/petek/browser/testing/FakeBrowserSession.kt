@@ -87,6 +87,11 @@ class FakeBrowserSession(
 
     override suspend fun click(ref: Int) = record("click $ref")
 
+    override suspend fun press(
+        ref: Int,
+        key: String,
+    ) = record("press $ref=$key")
+
     override suspend fun fill(
         ref: Int,
         text: String,
@@ -99,6 +104,11 @@ class FakeBrowserSession(
     ) = record("select $ref=$option")
 
     override suspend fun clickSelector(selector: String) = record("clickSelector $selector")
+
+    override suspend fun pressSelector(
+        selector: String,
+        key: String,
+    ) = record("pressSelector $selector=$key")
 
     override suspend fun fillSelector(
         selector: String,

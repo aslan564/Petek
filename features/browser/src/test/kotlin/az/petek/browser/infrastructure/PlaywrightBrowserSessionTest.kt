@@ -1213,6 +1213,47 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a leading slash stays under the target path`() =
+        withSession { session ->
+            val nested = site.baseUrl.resolve("/nested/")
+            val rooted = sessions.open(SessionOptions("rooted", nested, defaultTimeout = 5.seconds))
+            try {
+                rooted.navigate("/form")
+                rooted.currentUrl() shouldBe "${site.baseUrl}/nested/form"
+            } finally {
+                rooted.close()
+            }
+        }
+
+    @Test
+    fun `a download link is recorded and the page stays`() =
+        withSession { session ->
+            session.navigate("/export")
+
+            session.clickSelector("#export")
+
+            val note = session.takeDownloadNote()
+            note.shouldNotBeNull()
+            note shouldContain "export.xlsx"
+            session.currentUrl() shouldEndWith "/export"
+            session.takeDownloadNote().shouldBeNull()
+        }
+
+    @Test
+    fun `a covered target reports the intercept without waiting out the timeout`() =
+        withSession(defaultTimeout = 8.seconds) { session ->
+            session.navigate("/covered")
+
+            val elapsed =
+                measureTime {
+                    val failure = shouldThrow<BrowserActionException> { session.clickSelector("#under") }
+                    failure.message shouldContain "intercepts pointer events"
+                }
+
+            elapsed shouldBeLessThan 4.seconds
+        }
+
+    @Test
     fun `navigation failures are reported as browser action failures`() =
         withSession { session ->
             val closedPort = ServerSocket(0).use { it.localPort }

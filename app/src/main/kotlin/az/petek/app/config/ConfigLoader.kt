@@ -192,6 +192,7 @@ class ConfigLoader(
                     proxies = proxies,
                     keepData = keepData,
                     overCapacity = overCapacity,
+                    sqlUrl = token(Keys.SQL_URL),
                 )
             // PETEK_TARGET naming a profile takes that profile's settings; a URL keeps the .env ones.
             return if (named != null) TargetProfileConfig.apply(loaded, named) else loaded
@@ -562,6 +563,7 @@ class ConfigLoader(
         const val LLM_TIMEOUT = "PETEK_LLM_TIMEOUT"
         const val KEEP_DATA = "PETEK_KEEP_DATA"
         const val OVER_CAPACITY = "PETEK_OVER_CAPACITY"
+        const val SQL_URL = "PETEK_SQL_URL"
         const val LANGUAGE = "PETEK_LANGUAGE"
         const val ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY"
         const val BROWSER_HEADLESS = "PETEK_BROWSER_HEADLESS"

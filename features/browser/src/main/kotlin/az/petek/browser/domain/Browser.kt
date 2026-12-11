@@ -295,13 +295,25 @@ data class SlowResponse(
 interface BrowserSession {
     val label: String
 
-    /** Absolute URL or a path relative to [SessionOptions.baseUrl]. */
+    /** Absolute URL or a path relative to [SessionOptions.baseUrl]. A leading slash stays under the target's own path. */
     suspend fun navigate(pathOrUrl: String)
+
+    /**
+     * The file the last click saved, then forgotten. Null when that click saved nothing. Adapters that do not
+     * download keep the default.
+     */
+    fun takeDownloadNote(): String? = null
 
     suspend fun snapshot(): PageSnapshot
 
     // Agent (LLM) actions address elements by snapshot ref.
     suspend fun click(ref: Int)
+
+    /** Presses [key] on element [ref]. Adapters that cannot press keep the default. */
+    suspend fun press(
+        ref: Int,
+        key: String,
+    ): Unit = throw BrowserActionException("press is not implemented for this session")
 
     suspend fun fill(
         ref: Int,
@@ -316,6 +328,12 @@ interface BrowserSession {
 
     // Deterministic `run` functions address elements by selector.
     suspend fun clickSelector(selector: String)
+
+    /** Presses [key] on the element [selector] names. Adapters that cannot press keep the default. */
+    suspend fun pressSelector(
+        selector: String,
+        key: String,
+    ): Unit = throw BrowserActionException("press is not implemented for this session")
 
     suspend fun fillSelector(
         selector: String,

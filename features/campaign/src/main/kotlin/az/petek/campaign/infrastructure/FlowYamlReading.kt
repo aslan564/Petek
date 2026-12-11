@@ -95,6 +95,8 @@ internal class FlowYamlReading(
             "select" -> select(body, at)
             "check" -> selectorOnly(body, at)?.let { FlowStep.Check(it) }
             "click" -> selectorOnly(body, at)?.let { FlowStep.Click(it) }
+            "press" -> press(body, at)
+            "flow" -> selectorOnly(body, at)?.let { FlowStep.Call(it) }
             "click_if_visible" -> selectorOnly(body, at)?.let { FlowStep.ClickIfVisible(it) }
             "assert_identity" -> selectorOnly(body, at)?.let { FlowStep.AssertIdentity(it) }
             "wait_for" -> waitFor(body, at)
@@ -156,6 +158,16 @@ internal class FlowYamlReading(
         val node = required(body, path) ?: return null
         if (node is YamlScalar) return node.content
         return reader.map(node, path, SELECTOR_KEYS)?.text("selector", required = true)
+    }
+
+    private fun press(
+        body: YamlNode?,
+        path: String,
+    ): FlowStep? {
+        val fields = reader.map(required(body, path), path, PRESS_KEYS) ?: return null
+        val selector = fields.text("selector", required = true)
+        val chord = fields.text("key", required = true)
+        return if (selector != null && chord != null) FlowStep.Press(selector, chord) else null
     }
 
     private fun fill(
@@ -349,6 +361,8 @@ internal class FlowYamlReading(
                 "select",
                 "check",
                 "click",
+                "press",
+                "flow",
                 "click_if_visible",
                 "wait_for",
                 "expect_url",
@@ -367,6 +381,7 @@ internal class FlowYamlReading(
         val FLOW_KEYS = linkedSetOf("params", "steps")
         val PAUSE_KEYS = linkedSetOf("seconds")
         val SELECTOR_KEYS = linkedSetOf("selector")
+        val PRESS_KEYS = linkedSetOf("selector", "key")
         val FILL_KEYS = linkedSetOf("selector", "value")
         val SELECT_KEYS = linkedSetOf("selector", "option")
         val WAIT_FOR_KEYS = linkedSetOf("selector", "any", "text", "timeout_s", "fail")
