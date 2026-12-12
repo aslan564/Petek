@@ -1,15 +1,18 @@
-# petek (launcher)
+# @aslanovaslan/petek (launcher)
 
 The npm launcher of [Pətək](https://github.com/aslan564/Petek), the multi-agent AI test platform: many AI tester
 agents test a web application at once, each in its own browser session, and report with evidence.
 
 ```bash
-npx petek init --target https://staging.example.com   # .env, .petek/, skill pack and MCP entry for your AI agent
-npx petek doctor                                         # target policy, target, Chromium, inbox, test API, AI provider
-npx petek panel                                          # the web panel at http://127.0.0.1:7070
+npx @aslanovaslan/petek init --target https://staging.example.com   # .env, .petek/, skill pack and MCP entry for your AI agent
+npx @aslanovaslan/petek doctor                                         # target policy, target, Chromium, inbox, test API, AI provider
+npx @aslanovaslan/petek panel                                          # the web panel at http://127.0.0.1:7070
 ```
 
-`npx petek` needs the package on npm. A release publishes it when `NPM_TOKEN` is set; a version that was released
+Or install it once with `npm install -g @aslanovaslan/petek` and run `petek …`. The package is scoped (`@aslanovaslan/`)
+because npm refused the bare name `petek` as too close to another package; the command it installs is still `petek`.
+
+The package needs to be on npm. A release publishes it when `NPM_TOKEN` is set; a version that was released
 without it is published by hand with Actions → Publish npm launcher (`npm-publish.yml`, branch `main`, the version).
 Until then, from a checkout: `cd launcher && npm install -g .`. A release bundle does not need this package.
 

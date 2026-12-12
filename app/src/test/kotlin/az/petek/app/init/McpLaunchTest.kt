@@ -34,7 +34,7 @@ class McpLaunchTest {
         val launch = McpLaunch.of(npm, "/home/owner/.petek/versions/0.3.1/petek") { false }
 
         launch.command shouldBe "npx"
-        launch.args shouldContainExactly listOf("-y", "petek@0.3.1", "mcp")
+        launch.args shouldContainExactly listOf("-y", "@aslanovaslan/petek@0.3.1", "mcp")
     }
 
     @Test

@@ -107,7 +107,7 @@ campaign you write yourself runs the same way (`petek run scenarios/<campaign>.y
 
 ## Quick start
 
-**One command.** Install once (a release bundle or `npx petek`, below), then run `petek` with no arguments from
+**One command.** Install once (a release bundle or `npx @aslanovaslan/petek`, below), then run `petek` with no arguments from
 anywhere. The first time, the browser asks which site to test and keeps the answer in your own workspace
 (`~/.petek/workspace/.env`), so later a bare `petek` in any directory opens the panel for it. The panel opens on
 **Quraşdırma** (setup): the site answers, its ownership (with the proof line to copy and a "check" button), the AI
@@ -117,13 +117,15 @@ While the testers run, the explorer goes on from what it knew; what it finds new
 draft waiting for your approval. A project's own `.env` (or `--env-file`, or `PETEK_TARGET` in the environment, as CI sets it) always comes first,
 exactly as before.
 
-**In five minutes, next to your app.** With Node.js: `npx petek init --target https://staging.example.com` (writes
-`.env`, `.petek/`, the skill pack and your AI's MCP entry), `npx petek verify` (proves the staging site is yours), then
-`npx petek dev`: it waits for your app's health URL (`health_url` in `.petek/petek.yaml`) and opens the panel next to
+**In five minutes, next to your app.** With Node.js: `npx @aslanovaslan/petek init --target https://staging.example.com` (writes
+`.env`, `.petek/`, the skill pack and your AI's MCP entry), `npx @aslanovaslan/petek verify` (proves the staging site is yours), then
+`npx @aslanovaslan/petek dev`: it waits for your app's health URL (`health_url` in `.petek/petek.yaml`) and opens the panel next to
 it. The AI is whatever your project already uses (`PETEK_LLM_PROVIDER=auto`).
 
-**npm.** `npx petek` works after a release publishes the package (the release workflow, when `NPM_TOKEN` is set). Until
-that package is on npm, use a release bundle, or from a checkout of this repository: `cd launcher && npm install -g .`.
+**npm.** The package is `@aslanovaslan/petek` (npm refused the bare name `petek` as too close to another package):
+`npx @aslanovaslan/petek <command>`, or `npm install -g @aslanovaslan/petek` once and then `petek <command>`. A release
+publishes it (the release workflow, when `NPM_TOKEN` is set). Until a version is on npm, use a release bundle, or from a
+checkout of this repository: `cd launcher && npm install -g .`.
 
 **From a release (no build, no JDK).** Download the bundle for your machine from the
 [releases page](https://github.com/aslan564/Petek/releases): `petek-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`,
@@ -141,14 +143,14 @@ cp ../petek-0.5.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PE
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
 
-**With Node.js (`npx`).** The `petek` npm package is a launcher only: it downloads the bundle above once into
+**With Node.js (`npx`).** The `@aslanovaslan/petek` npm package is a launcher only: it downloads the bundle above once into
 `~/.petek/versions/<version>`, checks its checksum and runs it, so nothing else is installed.
 
 ```bash
 cd my-site
-npx petek init --target https://staging.example.com   # .env, .petek/, skill pack + MCP entry for your AI agent
-npx petek doctor
-npx petek panel
+npx @aslanovaslan/petek init --target https://staging.example.com   # .env, .petek/, skill pack + MCP entry for your AI agent
+npx @aslanovaslan/petek doctor
+npx @aslanovaslan/petek panel
 ```
 
 **In Docker.** `ghcr.io/aslan564/petek:<version>` (linux/amd64 and linux/arm64) is the Linux bundle on Playwright's
@@ -211,7 +213,7 @@ interrupted.
 ## Use it on your own site
 
 Pətək is a **sidecar, not a library**: you do not add it to your site's Maven, npm or Composer build. It is installed
-like a tool (a release bundle or `npx petek`, see R15), started next to the site, and pointed at the site's URL.
+like a tool (a release bundle or `npx @aslanovaslan/petek`, see R15), started next to the site, and pointed at the site's URL.
 `petek init` prepares the project in one step: it writes `.env` from the template (never touched again), the profile
 `.petek/petek.yaml`, the skill pack `.petek/SKILL.md` (roles: explorer, scenario author, judge, root-cause), and for
 the AI coding agents it detects in the repository (or `--ai agents,cursor,gemini,copilot|all`) a marked fragment in
@@ -399,7 +401,7 @@ path, so it can look for the cause in your code.
 The same use cases have two more faces for a host AI (ADR-0009, R10). `petek mcp` is a Model Context Protocol server
 over stdio (hand-rolled JSON-RPC, no extra dependency; `initialize`, `ping`, `tools/list`, `tools/call`), which
 `petek init` registers as the `petek` server in the project's MCP file, started the way Pətək was (`petek` on PATH,
-`npx -y petek@<version> mcp` after `npx petek init`, else the bundle's own launcher). Tools: `list_targets`, `get_capacity`,
+`npx -y @aslanovaslan/petek@<version> mcp` after `npx @aslanovaslan/petek init`, else the bundle's own launcher). Tools: `list_targets`, `get_capacity`,
 `test_site` (the main path, with `wait`: explore, draft from what was found, approve and run), `get_test`,
 `cancel_test`, `explore_site` (with `wait`), `get_exploration`, `cancel_exploration`, `list_unknowns`, `answer_unknown`,
 `compare_explorations`, `generate_scenario`, `list_scenarios`, `get_scenario`, `diff_scenarios`, `get_run_plan`,
