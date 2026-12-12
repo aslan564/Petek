@@ -48,7 +48,7 @@ destroying a customer's data.
   is tested. A target that answers only with a CDN's error or challenge page (`CdnErrorPage`: Cloudflare's
   `error code: 1000`-style pages and `cf-mitigated` challenges, CloudFront, Akamai, Sucuri, Imperva) counts as not
   answering, with the CDN's reason. Without a configuration `petek panel` serves one question in the browser
-  (`SetupServer` over `PanelSetup`: loopback only, the page's token on the POST): the site to test must answer, is then
+  (`SetupServer` over `PanelSetup`: loopback only, the printed link's secret on every request and the page's token on the POST): the site to test must answer, is then
   written to `.env` from the template (never over an existing file, `rw-------`) and the panel opens for it; nothing
   else starts before the answer. `petek mcp` still answers the
   handshake but serves `UnavailablePanelBackend(NO_TARGET)`, so every tool tells the host AI to ask the owner which

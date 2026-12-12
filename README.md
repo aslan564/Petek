@@ -136,7 +136,7 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 tar xzf petek-0.5.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
 cp ../petek-0.5.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
 ../petek-0.5.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.5.0-linux-x64/bin/petek panel               # opens the web panel at http://127.0.0.1:7070
+../petek-0.5.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.

@@ -80,8 +80,11 @@ trusted.
 - `PETEK_TEST_API_URL` is judged by the same production-host policy as the target: the test API writes and deletes.
 
 **Panel**
-- Ktor CIO bound to `127.0.0.1` only; `Host`/`Origin` headers must be local; every non-GET request needs the
-  per-start `X-Petek-Token`; inline scripts carry a nonce; tester e-mails are masked in views.
+- Ktor CIO bound to `127.0.0.1` only; `Host`/`Origin` headers must be local; every request, reads included, needs the
+  per-start secret: the link the console prints and opens (`http://127.0.0.1:7070/?token=…`) signs the browser in with
+  an `HttpOnly`, `SameSite=Strict` cookie and drops the secret from the address, a program sends `X-Petek-Token`; so
+  another account on the same machine reads neither the page nor the board, the reports or the files. Every non-GET
+  request also needs `X-Petek-Token`; inline scripts carry a nonce; tester e-mails are masked in views.
 - The setup page `petek panel` shows without a configuration (one question: which site) follows the same rules; it
   writes `.env` only when none exists, `rw-------`, and only for a site that answers.
 
