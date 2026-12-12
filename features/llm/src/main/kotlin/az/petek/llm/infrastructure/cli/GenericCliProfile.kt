@@ -84,11 +84,7 @@ internal class GenericCliProfile(
     }
 
     override fun environment(inherited: Map<String, String>): Map<String, String> =
-        inherited.filterKeys { name ->
-            config.unsetEnvironment.none { pattern ->
-                if (pattern.endsWith("*")) name.startsWith(pattern.dropLast(1)) else name == pattern
-            }
-        }
+        CliEnvironment.unset(CliEnvironment.withoutPetek(inherited), config.unsetEnvironment)
 
     override fun parse(
         output: ProcessOutput,

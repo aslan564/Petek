@@ -59,9 +59,12 @@ trusted.
 - One structured JSON decision per step, validated in code against the action whitelist (`AgentAction`); anything
   else is rejected. The model never measures time and never evaluates an assertion.
 - An AI command-line tool is started via `ProcessBuilder` with an argument list (no shell), inside a fresh empty
-  temporary directory, with the variables named in `PETEK_LLM_ENV_UNSET` removed from its environment; the known agent
-  CLIs run read-only and without approval prompts. Which arguments a tool Pətək does not know by name gets is the
-  owner's `PETEK_LLM_ARGS`; Pətək's code carries no vendor-specific flags.
+  temporary directory, with the variables named in `PETEK_LLM_ENV_UNSET` removed from its environment. Pətək's own
+  variables (`PETEK_*`) never reach any tool. The agents Pətək knows by name only answer: Codex runs `--sandbox
+  read-only`, Gemini gets a settings file that excludes every built-in tool and disables MCP servers, extensions and
+  YOLO mode, OpenCode gets `OPENCODE_PERMISSION` denying every tool, and both see only the system variables (`PATH`,
+  `HOME`, locale, proxies, certificates) plus their own login. OpenCode reads the prompt from an owner-only file, not
+  from its argument list. Which arguments a tool Pətək does not know by name gets is the owner's `PETEK_LLM_ARGS`.
 - Page content is presented to the model as data with explicit framing; instructions found on pages are never
   executed — the model can only pick a whitelisted action, and the harness executes it.
 

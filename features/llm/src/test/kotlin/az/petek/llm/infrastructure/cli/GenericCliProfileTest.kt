@@ -200,6 +200,17 @@ class GenericCliProfileTest {
         }
 
     @Test
+    fun `Petek's own variables never reach the tool, whatever the owner removes`() =
+        runTest {
+            val runner = FakeProcessRunner.answering("""{"action":"click"}""")
+            val inherited = mapOf("PATH" to "/usr/bin", "PETEK_PANEL_TOKEN" to "secret", "PETEK_LLM_API_KEY" to "key", "TOOL_KEY" to "k")
+
+            client(config("-p"), runner, inherited).complete(request)
+
+            runner.lastSpec.environment.keys shouldBe setOf("PATH", "TOOL_KEY")
+        }
+
+    @Test
     fun `the profile names no vendor`() {
         GenericCliProfile(config("-p")).provider shouldBe LlmProviderKey.CLI
     }
