@@ -21,7 +21,7 @@ import java.nio.file.Path
 
 /**
  * How the project's AI coding agent starts Pətək's MCP server (`petek mcp` over stdio) from the agent's MCP file. A
- * bare `petek` works only where it is on PATH: after `npx petek init` nothing is, and neither is a bundle extracted
+ * bare `petek` works only where it is on PATH: after `npx @aslanovaslan/petek init` nothing is, and neither is a bundle extracted
  * anywhere, so the agent could not start the server at all. [note] tells the owner when the entry is this machine's
  * only.
  */
@@ -41,12 +41,12 @@ data class McpLaunch(
         /** `petek mcp` from PATH: the same on every machine that installed Pətək. */
         val ON_PATH = McpLaunch("petek", listOf("mcp"))
 
-        /** Set by the npm launcher (`npx petek`, or a global npm install) for the bundle it starts: `npm@<version>`. */
+        /** Set by the npm launcher (`npx @aslanovaslan/petek`, or a global npm install) for the bundle it starts: `npm@<version>`. */
         const val LAUNCHER = "PETEK_LAUNCHER"
 
         /**
          * How this Pətək was started, from the process [environment] and its bundle's directory [home] (the
-         * `-Dpetek.home` of the bundle's launcher): `petek` when it is on PATH ([onPath]); `npx -y petek@<version> mcp`
+         * `-Dpetek.home` of the bundle's launcher): `petek` when it is on PATH ([onPath]); `npx -y @aslanovaslan/petek@<version> mcp`
          * when the npm launcher started it; else the bundle's own launcher by its absolute path (this machine only);
          * `petek` again when none is known (run from source).
          */
@@ -57,7 +57,7 @@ data class McpLaunch(
         ): McpLaunch {
             if (onPath(COMMAND)) return ON_PATH
             val npm = environment[LAUNCHER]?.takeIf { it.startsWith(NPM) }?.removePrefix(NPM)?.takeIf { it.isNotBlank() }
-            if (npm != null) return McpLaunch("npx", listOf("-y", "petek@$npm", "mcp"))
+            if (npm != null) return McpLaunch("npx", listOf("-y", "$PACKAGE@$npm", "mcp"))
             val bundle = home?.takeIf { it.isNotBlank() } ?: return ON_PATH
             val windows = System.getProperty("os.name").orEmpty().startsWith("Windows")
             val launcher = Path.of(bundle, "bin", if (windows) "petek.cmd" else COMMAND).toAbsolutePath().normalize()
@@ -82,5 +82,8 @@ data class McpLaunch(
 
         private const val COMMAND = "petek"
         private const val NPM = "npm@"
+
+        /** The npm launcher's package (`launcher/package.json`); npm refused the bare name `petek` as too close to another. */
+        const val PACKAGE = "@aslanovaslan/petek"
     }
 }

@@ -21,7 +21,7 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Müddətli
 
-- **npm dərcini tokensiz yola keçirmək** (2027-ci ilin yanvarına qədər). `release.yml` `npx petek` paketini
+- **npm dərcini tokensiz yola keçirmək** (2027-ci ilin yanvarına qədər). `release.yml` `npx @aslanovaslan/petek` paketini
   `NPM_TOKEN` (2FA-nı keçən granular token) ilə dərc edir; npm bu cür tokenlə birbaşa dərci 2027-ci ilin yanvarında
   bağlayır. Yol: paket bir dəfə dərc olunur, sahib npmjs.com-da paketin **Settings → Trusted publishing** bölməsində
   GitHub Actions-ı (`aslan564` / `Petek` / `release.yml`, əl ilə dərc üçün `npm-publish.yml` də) qeyd edir, workflow
