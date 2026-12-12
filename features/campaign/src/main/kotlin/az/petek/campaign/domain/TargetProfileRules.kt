@@ -210,6 +210,8 @@ internal class TargetProfileRules(
             is FlowStep.Select -> checkSelectorAndText(step.selector, step.option, at, TextKind.PLAIN)
             is FlowStep.Check -> checkSelector(step.selector, at)
             is FlowStep.Click -> checkSelector(step.selector, at)
+            is FlowStep.Press -> checkPress(step, at)
+            is FlowStep.Call -> checkCall(step, at)
             is FlowStep.ClickIfVisible -> checkSelector(step.selector, at)
             is FlowStep.WaitFor -> checkWaitFor(step, at)
             is FlowStep.ExpectUrl -> checkExpectUrl(step, at)
@@ -222,7 +224,47 @@ internal class TargetProfileRules(
             is FlowStep.AssertIdentity -> checkSelector(step.selector, at)
             is FlowStep.Journey -> checkJourney(step, at)
             is FlowStep.Pause -> checkPause(step, at)
+            is FlowStep.Upload -> checkUpload(step, at)
             FlowStep.SaveSession, FlowStep.AccountCreated -> Unit
+        }
+    }
+
+    private fun checkPress(
+        step: FlowStep.Press,
+        at: String,
+    ) {
+        checkSelector(step.selector, at)
+        if (step.chord.isBlank()) report(at, "$at needs a key")
+    }
+
+    private fun checkCall(
+        step: FlowStep.Call,
+        at: String,
+    ) {
+        if (!Flow.NAME_PATTERN.matches(step.name)) {
+            report(at, "$at must name a flow with lower-case letters, digits and '_', was '${step.name}'")
+        }
+    }
+
+    /** A file of the test files folder: a relative name, never a path of the machine (the run checks the folder too). */
+    private fun checkUpload(
+        step: FlowStep.Upload,
+        at: String,
+    ) {
+        checkSelectorAndText(step.selector, step.file, at, TextKind.PLAIN)
+        val file = step.file.trim()
+        when {
+            file.isEmpty() -> {
+                report(at, "$at.file must name a test file")
+            }
+
+            file.startsWith("/") || file.startsWith("\\") || Regex("^[A-Za-z]:").containsMatchIn(file) -> {
+                report(at, "$at.file must be a name in the test files folder (PETEK_UPLOADS_DIR), not a path of the machine")
+            }
+
+            file.split('/', '\\').any { it == ".." } -> {
+                report(at, "$at.file must not leave the test files folder with '..'")
+            }
         }
     }
 

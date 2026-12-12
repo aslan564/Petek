@@ -11,6 +11,7 @@
 
 package az.petek.app.cli
 
+import az.petek.app.campaign.CostEstimate
 import az.petek.app.campaign.CoverageWarnings
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.DefaultCampaignValidator
@@ -88,6 +89,14 @@ class PlanCommand : PetekSubcommand("plan") {
                 "Campaign '${campaign.settings.name}' (seed ${campaign.settings.seed}) against ${container.config.targetLabel}: " +
                     "${plan.identities.size} identities, plan $runId, tag ${plan.runTag}.",
             )
+            // From the AI's reported cost of recent runs; the cap (budget.max_cost_usd) is what the run enforces.
+            val cost =
+                CostEstimate.line(
+                    CostEstimate.doExecutions(campaign, plan.identities),
+                    CostEstimate.perStep(CostEstimate.history(container.runs, container.evidenceQuery)),
+                    campaign.settings.budget.maxCostUsd,
+                )
+            echo(cost)
             echo(identityTable(plan.identities))
             val notStored = if (ownAccounts > 0) ", except the $ownAccounts that sign in with the owner's accounts" else ""
             echo("Stored in ${container.config.dbPath}$notStored. Nothing was executed against the target.")

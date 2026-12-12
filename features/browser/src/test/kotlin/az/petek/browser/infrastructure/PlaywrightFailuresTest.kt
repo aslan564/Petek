@@ -100,11 +100,12 @@ class PlaywrightFailuresTest {
     }
 
     @Test
-    fun `very long reasons are shortened`() {
-        val reason = PlaywrightFailures.reasonOf("x".repeat(1_000))
+    fun `very long reasons keep the tail Playwright uses to name the blocker`() {
+        val tail = "intercepts pointer events"
+        val reason = PlaywrightFailures.reasonOf("x".repeat(1_000) + tail)
 
         reason.length shouldBe 400
-        reason shouldEndWith "…"
+        reason shouldEndWith tail
     }
 
     @Test

@@ -656,6 +656,8 @@ internal class StepExecutor(
                 timeout = remainingBudget(),
                 share = actor.share,
                 actionGap = run.campaign.settings.pacing.actionGap,
+                maxCostUsd = run.campaign.settings.budget.maxCostUsd,
+                spentUsd = run.spentUsd,
             )
         return try {
             services.watchdog.guard(actor.agentId, run.options.inactivityTimeout) { actor.agent.perform(action, context) }

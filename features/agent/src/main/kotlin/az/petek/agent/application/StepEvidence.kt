@@ -66,6 +66,8 @@ internal class StepEvidence(
         startedAt: HarnessTimestamp,
         status: StepStatus,
         detail: String?,
+        snapshotHash: String? = null,
+        snapshotVersion: Int? = null,
     ): StepId {
         val endedAt = clock.now()
         val stepId = ids.stepId()
@@ -84,6 +86,8 @@ internal class StepEvidence(
                 status = status,
                 detail = detail?.let { runtime.redact(it).clip(MAX_DETAIL_CHARS) },
                 correlationId = step.correlationId,
+                snapshotHash = snapshotHash,
+                snapshotVersion = snapshotVersion,
             ),
         )
         return stepId

@@ -1,0 +1,74 @@
+name: Publish npm launcher
+
+# Publishes the npm launcher (`npx petek`) for a version that is already released on GitHub. release.yml publishes it
+# with a new release when NPM_TOKEN is set; this workflow is for a release that went out without it (v0.5.0), so its
+# tag already exists and release.yml refuses it. Only by hand (Actions → Publish npm launcher → Run workflow, branch
+# main, the version): no push runs Actions (AGENTS.md). Nothing is published unless the GitHub Release of that version
+# has its SHA256SUMS (the launcher downloads and checks the bundle from there), the launcher's tests pass and npm does
+# not have that version yet.
+#
+# Sign-in to npm, either:
+# - Trusted publishing (no secret): on npmjs.com, the package's Settings → Trusted publishing names this repository and
+#   this workflow file. It needs the package to exist, so the very first version goes with the token below.
+# - NPM_TOKEN: an npm access token that may publish `petek`, as a repository secret (Settings → Secrets and variables →
+#   Actions). It is passed to npm only, never printed.
+# Either way npm adds provenance: a signed note that this repository and workflow built the package.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (must equal `version` in launcher/package.json and have a GitHub Release, e.g. 0.5.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish petek to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Check the version, the branch, the GitHub Release and npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [ "${GITHUB_REF}" = "refs/heads/main" ] || { echo "the npm launcher is published from main, not ${GITHUB_REF_NAME}"; exit 1; }
+          NPM_VERSION=$(node -p "require('./launcher/package.json').version")
+          [ "$VERSION" = "$NPM_VERSION" ] || { echo "version '$VERSION' but launcher/package.json says '$NPM_VERSION'"; exit 1; }
+          gh release view "v${VERSION}" --json assets --jq '.assets[].name' > assets.txt \
+            || { echo "there is no GitHub Release v${VERSION}; run Actions → Release first"; exit 1; }
+          grep -qx 'SHA256SUMS' assets.txt || { echo "the GitHub Release v${VERSION} has no SHA256SUMS"; exit 1; }
+          if npm view "petek@${VERSION}" version > /dev/null 2>&1; then
+            echo "petek@${VERSION} is already on npm; bump the version to publish again"
+            exit 1
+          fi
+          npm --version
+
+      - name: Test the launcher
+        working-directory: launcher
+        run: npm test
+
+      - name: Publish
+        working-directory: launcher
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public

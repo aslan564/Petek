@@ -29,5 +29,6 @@ val AssertionSpec.isGroupLevel: Boolean
             is AssertionSpec.HttpStatus,
             is AssertionSpec.Count,
             is AssertionSpec.LatencyMax,
+            is AssertionSpec.Sql,
             -> false
         }

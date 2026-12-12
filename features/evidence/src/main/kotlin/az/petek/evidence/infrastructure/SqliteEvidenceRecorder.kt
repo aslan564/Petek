@@ -54,6 +54,8 @@ internal class SqliteEvidenceRecorder(
                 it[status] = record.status
                 it[detail] = record.detail
                 it[correlationId] = record.correlationId
+                it[snapshotHash] = record.snapshotHash
+                it[snapshotVersion] = record.snapshotVersion
             }
         }
     }

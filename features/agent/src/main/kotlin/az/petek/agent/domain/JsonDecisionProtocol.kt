@@ -81,12 +81,20 @@ class JsonDecisionProtocol : DecisionProtocol {
                 AgentAction.Click(ref(tool, fields))
             }
 
+            PRESS -> {
+                AgentAction.Press(ref(tool, fields), required(tool, fields, ARG_KEY, "the key to press, such as Enter"))
+            }
+
             TYPE -> {
                 AgentAction.Type(
                     ref = ref(tool, fields),
                     text = fields.string(ARG_TEXT) ?: missing(tool, ARG_TEXT, "the text to type"),
                     submit = fields.boolean(ARG_SUBMIT) ?: false,
                 )
+            }
+
+            UPLOAD_FILE -> {
+                AgentAction.UploadFile(ref(tool, fields), required(tool, fields, ARG_FILE, "the name of a test file"))
             }
 
             SELECT -> {
@@ -258,9 +266,11 @@ class JsonDecisionProtocol : DecisionProtocol {
     companion object {
         const val NAVIGATE = "navigate"
         const val CLICK = "click"
+        const val PRESS = "press"
         const val TYPE = "type"
         const val SELECT = "select"
         const val FILL_FORM = "fill_form"
+        const val UPLOAD_FILE = "upload_file"
         const val READ_TEXT = "read_text"
         const val WAIT_TEXT = "wait_text"
         const val PAUSE = "pause"
@@ -274,9 +284,11 @@ class JsonDecisionProtocol : DecisionProtocol {
             listOf(
                 NAVIGATE,
                 CLICK,
+                PRESS,
                 TYPE,
                 SELECT,
                 FILL_FORM,
+                UPLOAD_FILE,
                 READ_TEXT,
                 WAIT_TEXT,
                 PAUSE,
@@ -294,10 +306,12 @@ class JsonDecisionProtocol : DecisionProtocol {
         private const val REASON = "reason"
         private const val TOOL = "tool"
         private const val ARG_REF = "ref"
+        private const val ARG_KEY = "key"
         private const val ARG_TEXT = "text"
         private const val ARG_URL = "url"
         private const val ARG_SELECTOR = "selector"
         private const val ARG_OPTION = "option"
+        private const val ARG_FILE = "file"
         private const val ARG_SUBMIT = "submit"
         private const val ARG_TIMEOUT_S = "timeout_s"
         private const val ARG_SECONDS = "seconds"
@@ -321,11 +335,17 @@ class JsonDecisionProtocol : DecisionProtocol {
                         putJsonArray("enum") { TOOL_NAMES.forEach { add(it) } }
                         put("description", "The one tool to use this turn.")
                     }
-                    property(ARG_REF, "integer", "click/type/select: element number from the Elements list.")
+                    property(ARG_REF, "integer", "click/press/type/select/upload_file: element number from the Elements list.")
+                    property(
+                        ARG_KEY,
+                        "string",
+                        "press: a named key such as Enter, Tab or Escape, or a shortcut such as Control+A; never text.",
+                    )
                     property(ARG_TEXT, "string", "type: text to enter (placeholders allowed); wait_text: text to wait for.")
                     property(ARG_URL, "string", "navigate: a path such as /tickets or an absolute http(s) URL of the same site.")
                     property(ARG_SELECTOR, "string", "read_text: CSS selector of the element to read.")
                     property(ARG_OPTION, "string", "select: label or value of the option to choose.")
+                    property(ARG_FILE, "string", "upload_file: name of one of the test files.")
                     property(ARG_SUBMIT, "boolean", "type: press Enter after typing (default false).")
                     property(ARG_TIMEOUT_S, "integer", "wait_text: seconds to wait, 1-60 (default 10).")
                     property(ARG_SECONDS, "integer", "pause: seconds to wait, 1-60 (default 5).")
@@ -384,9 +404,11 @@ class JsonDecisionProtocol : DecisionProtocol {
             Tools:
             - $NAVIGATE(url): open a page of the site by path, e.g. "/tickets", or by an absolute http(s) URL of the same site.
             - $CLICK(ref): click element [ref] of the Elements list.
+            - $PRESS(ref, key): press a key on element [ref], such as Enter or Control+A.
             - $TYPE(ref, text, submit?): replace the content of input [ref] with text; submit=true presses Enter afterwards.
             - $SELECT(ref, option): choose the option with this label or value in select [ref].
             - $FILL_FORM(fields, submit_ref?): fill a whole form in one answer: fields is a list of {"ref", "text"} (at most ${AgentAction.FillForm.MAX_FIELDS}), typed in order, or chosen when the element is a select; submit_ref is clicked last. Prefer it to several type/select answers whenever a page has more than one field to fill.
+            - $UPLOAD_FILE(ref, file): attach the test file with this name (not a path) to the file field or upload button [ref].
             - $READ_TEXT(selector): read the text of the first element matching a CSS selector.
             - $WAIT_TEXT(text, timeout_s?): wait until text is visible on the page ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_WAIT_SECONDS).
             - $PAUSE(seconds?): wait and do nothing else, when the site needs time ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_PAUSE_SECONDS); never wait_text for a text that will not come.

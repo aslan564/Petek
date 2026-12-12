@@ -186,12 +186,14 @@ class ConfigLoader(
                     telemetry = telemetry,
                     targets = targets,
                     targetsDir = path(Keys.TARGETS_DIR, DEFAULT_TARGETS_DIR),
+                    uploadsDir = path(Keys.UPLOADS_DIR, DEFAULT_UPLOADS_DIR),
                     correlationHeader = flag(Keys.CORRELATION_HEADER, default = false),
                     traceLog = if (text(Keys.TRACE_LOG) != null) path(Keys.TRACE_LOG, default = null) else null,
                     oracle = oracle,
                     proxies = proxies,
                     keepData = keepData,
                     overCapacity = overCapacity,
+                    sqlUrl = token(Keys.SQL_URL),
                 )
             // PETEK_TARGET naming a profile takes that profile's settings; a URL keeps the .env ones.
             return if (named != null) TargetProfileConfig.apply(loaded, named) else loaded
@@ -535,6 +537,7 @@ class ConfigLoader(
         const val MAIL_DOMAIN = "PETEK_MAIL_DOMAIN"
         const val MAIL_INBOX = "PETEK_MAIL_INBOX"
         const val TARGETS_DIR = "PETEK_TARGETS_DIR"
+        const val UPLOADS_DIR = "PETEK_UPLOADS_DIR"
         const val CORRELATION_HEADER = "PETEK_CORRELATION_HEADER"
         const val TRACE_LOG = "PETEK_TRACE_LOG"
         const val IMAP_HOST = "PETEK_IMAP_HOST"
@@ -562,6 +565,7 @@ class ConfigLoader(
         const val LLM_TIMEOUT = "PETEK_LLM_TIMEOUT"
         const val KEEP_DATA = "PETEK_KEEP_DATA"
         const val OVER_CAPACITY = "PETEK_OVER_CAPACITY"
+        const val SQL_URL = "PETEK_SQL_URL"
         const val LANGUAGE = "PETEK_LANGUAGE"
         const val ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY"
         const val BROWSER_HEADLESS = "PETEK_BROWSER_HEADLESS"
@@ -581,6 +585,7 @@ class ConfigLoader(
         const val MAX_PORT = 65_535
         val PROXY_SCHEMES = setOf("http", "https", "socks5")
         const val DEFAULT_TARGETS_DIR = "targets"
+        const val DEFAULT_UPLOADS_DIR = "uploads"
         val MAILBOX = Regex("[a-z0-9._-]{1,48}@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
         const val AUTO = "auto"
 

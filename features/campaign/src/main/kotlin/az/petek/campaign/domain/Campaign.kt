@@ -66,6 +66,13 @@ data class CampaignSettings(
      * tester emits reaches only its own wave) and closes them before the next wave starts. Null: everyone at once.
      */
     val waveSize: Int? = null,
+    /**
+     * Programs run on this machine before the testers start (`campaign.before_run`). A non-zero exit aborts the run.
+     * Only a loopback or private target may name them.
+     */
+    val beforeRun: List<LocalCommand> = emptyList(),
+    /** Programs run after the steps and before teardown (`campaign.after_run`). A non-zero exit fails the run. */
+    val afterRun: List<LocalCommand> = emptyList(),
 )
 
 /**
@@ -193,6 +200,8 @@ data class RegistrationQuota(
 data class Budget(
     val maxStepsPerAgent: Int,
     val maxMinutes: Int,
+    /** Recorded model cost that stops further agent decisions. Null means no money cap. */
+    val maxCostUsd: Double? = null,
 )
 
 enum class OnFail { CONTINUE, ABORT }
@@ -354,6 +363,17 @@ sealed interface AssertionSpec {
 
         /** The requests that decide: [request], or any mutating request to the target. */
         val effectiveRequest: RequestPattern get() = request ?: RequestPattern.ANY_MUTATION
+    }
+
+    /**
+     * A read-only query against `PETEK_SQL_URL`. The first cell of the first row must equal [equals]. Only a loopback
+     * or private target may use it, and only a single select (see [ReadOnlySql]).
+     */
+    data class Sql(
+        val query: String,
+        val equals: String,
+    ) : AssertionSpec {
+        override val type = "sql"
     }
 }
 

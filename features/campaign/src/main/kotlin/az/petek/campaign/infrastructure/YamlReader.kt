@@ -102,6 +102,14 @@ internal class YamlReader(
         path: String,
     ): Int? = text(node, path)?.let { it.trim().toIntOrNull() ?: problem(path, "${displayPath(path)} must be an integer, was '$it'") }
 
+    fun double(
+        node: YamlNode?,
+        path: String,
+    ): Double? =
+        text(node, path)?.let {
+            it.trim().toDoubleOrNull() ?: problem(path, "${displayPath(path)} must be a number, was '$it'")
+        }
+
     fun long(
         node: YamlNode?,
         path: String,

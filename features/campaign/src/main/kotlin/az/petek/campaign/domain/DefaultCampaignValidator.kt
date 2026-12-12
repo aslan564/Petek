@@ -13,6 +13,7 @@ package az.petek.campaign.domain
 
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
+import az.petek.core.security.LocalHosts
 import java.net.URI
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
@@ -247,6 +248,30 @@ class DefaultCampaignValidator(
             }
             if (settings.budget.maxMinutes <= 0) {
                 report("campaign.budget.max_minutes", "campaign.budget.max_minutes must be positive, was ${settings.budget.maxMinutes}")
+            }
+            settings.budget.maxCostUsd?.takeIf { it <= 0.0 }?.let {
+                report("campaign.budget.max_cost_usd", "campaign.budget.max_cost_usd must be positive, was $it")
+            }
+            val localOnly =
+                settings.beforeRun.isNotEmpty() ||
+                    settings.afterRun.isNotEmpty() ||
+                    campaign.allSteps.any { step -> step.assertions.any { it is AssertionSpec.Sql } }
+            if (localOnly && !LocalHosts.isLocal(settings.target.host.orEmpty())) {
+                report(
+                    "campaign.target",
+                    "before_run, after_run and sql run only when campaign.target is a loopback or private host",
+                )
+            }
+            settings.beforeRun.forEachIndexed { index, command -> checkCommand("campaign.before_run[$index]", command) }
+            settings.afterRun.forEachIndexed { index, command -> checkCommand("campaign.after_run[$index]", command) }
+        }
+
+        private fun checkCommand(
+            path: String,
+            command: LocalCommand,
+        ) {
+            if (command.argv.isEmpty() || command.argv.any { it.isBlank() }) {
+                report(path, "$path needs a program and arguments that are not blank")
             }
         }
 
@@ -711,6 +736,13 @@ class DefaultCampaignValidator(
                         )
                     }
 
+                    is AssertionSpec.Sql -> {
+                        listOfNotNull(
+                            ReadOnlySql.problem(assertion.query),
+                            "equals must not be blank".takeIf { assertion.equals.isBlank() },
+                        )
+                    }
+
                     is AssertionSpec.OnlyOneSucceeds -> {
                         listOfNotNull(
                             (
@@ -775,6 +807,7 @@ class DefaultCampaignValidator(
                 is AssertionSpec.HttpStatus -> listOf(assertion.path)
                 is AssertionSpec.Count -> listOf(assertion.selector)
                 is AssertionSpec.LatencyMax -> emptyList()
+                is AssertionSpec.Sql -> listOf(assertion.query, assertion.equals)
                 is AssertionSpec.OnlyOneSucceeds -> listOfNotNull(assertion.oracle?.path, assertion.oracle?.equals)
             }
 

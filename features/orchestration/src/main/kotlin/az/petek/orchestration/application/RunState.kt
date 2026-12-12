@@ -74,6 +74,9 @@ internal class RunState(
 
     val budget: Duration = campaign.settings.budget.maxMinutes.minutes
 
+    /** Recorded model cost of this process, read before each agent decision. Null when no cost has been reported. */
+    var spentUsd: () -> Double? = { null }
+
     /** The events setup steps published, in order: every wave's bus starts with them (Faza 24.11). */
     val setupEvents: MutableList<PublishedEvent> = CopyOnWriteArrayList()
 

@@ -118,4 +118,13 @@ interface ArtifactStore {
     fun resolve(record: ArtifactRecord): Path
 
     fun runDirectory(runId: RunId): Path
+
+    /**
+     * A sibling of the run directory named with the campaign, so the run can be found by the scenario name.
+     * The run directory itself stays the run id.
+     */
+    fun label(
+        runId: RunId,
+        campaignName: String,
+    ) {}
 }

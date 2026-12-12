@@ -98,7 +98,7 @@ object VisitorRun {
         step.assertions.forEach { assertion ->
             val writesOrAsksTheTestApi =
                 when (assertion) {
-                    is AssertionSpec.Oracle, is AssertionSpec.OnlyOneSucceeds -> true
+                    is AssertionSpec.Oracle, is AssertionSpec.OnlyOneSucceeds, is AssertionSpec.Sql -> true
                     is AssertionSpec.HttpStatus -> !assertion.method.equals("GET", ignoreCase = true)
                     is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count, is AssertionSpec.LatencyMax -> false
                 }

@@ -49,6 +49,30 @@ class FileSystemArtifactStoreTest {
     private fun store() = FileSystemArtifactStore(root, SequentialIdGenerator())
 
     @Test
+    fun `a run folder is labelled with its scenario, by a name file and a readable link`() {
+        val store = store()
+
+        store.label(run, "Reports Regression")
+        store.label(run, "Reports Regression")
+
+        val directory = store.runDirectory(run)
+        Files.readString(directory.resolve("campaign.name")) shouldBe "Reports Regression"
+        val link = root.resolve("${run.value}_reports_regression")
+        Files.isSymbolicLink(link) shouldBe true
+        Files.isSameFile(link, directory) shouldBe true
+    }
+
+    @Test
+    fun `a scenario name with no safe letters gets the name file and no link`() {
+        val store = store()
+
+        store.label(run, "ƏƏƏ")
+
+        Files.readString(store.runDirectory(run).resolve("campaign.name")) shouldBe "ƏƏƏ"
+        root.listDirectoryEntries().map { it.name } shouldContainExactly listOf(run.value)
+    }
+
+    @Test
     fun `writes the bytes under run and owner and describes them with hash and size`() =
         runTest {
             val record = store().write(run, step, "a07", ArtifactType.SCREENSHOT, "hello".toByteArray())

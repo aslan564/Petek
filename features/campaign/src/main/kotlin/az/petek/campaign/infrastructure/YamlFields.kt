@@ -61,6 +61,11 @@ internal class YamlFields(
         required: Boolean,
     ): Int? = node(key, required)?.let { reader.int(it, pathOf(key)) }
 
+    fun double(
+        key: String,
+        required: Boolean = false,
+    ): Double? = node(key, required)?.let { reader.double(it, pathOf(key)) }
+
     fun long(
         key: String,
         required: Boolean,

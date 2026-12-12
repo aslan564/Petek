@@ -19,9 +19,11 @@ import az.petek.app.di.AppContainer
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignValidationException
 import az.petek.campaign.domain.DefaultCampaignValidator
+import az.petek.campaign.domain.LocalCommand
 import az.petek.campaign.domain.ValidationIssue
 import az.petek.campaign.domain.VisitorRun
 import az.petek.campaign.domain.apiOriginInUse
+import az.petek.campaign.infrastructure.YamlSuiteSource
 import az.petek.capacity.application.RecommendCapacityUseCase
 import az.petek.evidence.domain.ReleaseNames
 import az.petek.identity.domain.Identity
@@ -102,95 +104,150 @@ class RunCommand : PetekSubcommand("run") {
 
     override suspend fun execute(): Int =
         withContainer { container ->
-            val config = container.config
-            TargetGuard.requireAllowed(config.targetPolicy, config.target)
-            val loaded = withContext(Dispatchers.IO) { container.campaigns.execute(session.resolve(file), container.knownRunFunctions) }
-            val campaign = agents?.let { scaled(container, loaded, it) } ?: loaded
-            TargetGuard.requireAllowed(config.targetPolicy, campaign.settings.target)
-            // The site that was given must answer before a single tester starts (rule 12): a site that is down or
-            // blocked is reported as such, never tested against something else.
-            container.reachability.require(campaign.settings.target)
-            // A run signs up and writes: only on a site whose owner proved it is theirs (ADR-0012), or a local one. A
-            // visitor run only looks, with as many visitors as the owner chose, and needs no proof.
-            val ownership = container.ownership.check(campaign.settings.target)
-            if (ownership is OwnershipStatus.Unverified) {
-                val problems = VisitorRun.problems(campaign)
-                if (problems.isNotEmpty()) throw OwnershipRequiredException(ownership, notAVisitorRun(problems))
-                if (!json) {
-                    echo(
-                        "${ownership.host} has not proved its ownership, so '${campaign.settings.name}' runs as a visitor run: " +
-                            "${campaign.settings.testers} visitor(s) that only read; nothing is sent to the site.",
-                    )
+            val path = session.resolve(file)
+            if (YamlSuiteSource.isSuite(path)) {
+                val suite = withContext(Dispatchers.IO) { YamlSuiteSource().load(path) }
+                if (!json) echo("Suite '${suite.name}': ${suite.scenarios.size} scenarios, in order.")
+                runAll(container, suite.scenarios.map { it.file to it.beforeRun }, suite.name)
+            } else {
+                runAll(container, listOf(path to emptyList()), suiteName = null)
+            }
+        }
+
+    private suspend fun runAll(
+        container: AppContainer,
+        scenarios: List<Pair<Path, List<LocalCommand>>>,
+        suiteName: String?,
+    ): Int {
+        val config = container.config
+        val summaries = mutableListOf<RunSummary>()
+        val sections = mutableListOf<SuiteReport.Section>()
+        val held = container.runLock.acquire("petek run")
+        var suiteReport: Path? = null
+        try {
+            for ((path, extraBefore) in scenarios) {
+                val ran = runOne(container, config, path, extraBefore)
+                summaries += ran
+                ran.forEach { summary ->
+                    sections +=
+                        SuiteReport.Section(
+                            path.fileName.toString(),
+                            summary.outcome.name,
+                            summary.reportDirectory?.let { Path.of(it).resolve(HTML_REPORT).toString() },
+                        )
                 }
-                // Separate IPs only for the owner's own site (Faza 21): nobody spreads load over many addresses elsewhere.
-                if (config.proxies.isNotEmpty()) {
-                    echo("Warning: PETEK_PROXIES is not used here: every visitor goes out from this machine's IP.", err = true)
+                if (ran.any { it.outcome == RunOutcome.ABORTED }) break
+            }
+        } finally {
+            held.close()
+            container.closeMonitor()
+            if (suiteName != null) {
+                suiteReport = SuiteReport.write(config.evidenceDir, suiteName, sections)
+            }
+        }
+        if (json) {
+            emitJson(summariesJson(summaries, suiteReport))
+        } else {
+            summaries.forEach { printSummary(it, config.logDirectory.resolve(LOG_FILE)) }
+            suiteReport?.let { echo("Suite report: $it") }
+        }
+        if (ci) ciOutputs(summaries)
+        return exitCodeOf(summaries)
+    }
+
+    private suspend fun runOne(
+        container: AppContainer,
+        config: PetekConfig,
+        path: Path,
+        extraBefore: List<LocalCommand>,
+    ): List<RunSummary> {
+        TargetGuard.requireAllowed(config.targetPolicy, config.target)
+        val loaded = withContext(Dispatchers.IO) { container.campaigns.execute(path, container.knownRunFunctions) }
+        val scaled = agents?.let { scaled(container, loaded, it) } ?: loaded
+        val campaign =
+            if (extraBefore.isEmpty()) {
+                scaled
+            } else {
+                scaled.copy(settings = scaled.settings.copy(beforeRun = extraBefore + scaled.settings.beforeRun)).also { merged ->
+                    val issues = DefaultCampaignValidator(container.templateRenderer).validate(merged, container.knownRunFunctions)
+                    if (issues.isNotEmpty()) throw CampaignValidationException(issues)
                 }
             }
-            // The site's API on its own host (a full api_prefix, 2026-09-30) is checked like the target: allowed, and
-            // proved as the owner's, so no one's verified site can point Pətək's checks at somebody else's server.
-            campaign.apiOriginInUse?.let { api ->
-                TargetGuard.requireAllowed(config.targetPolicy, api)
-                val apiOwnership = container.ownership.check(api)
-                if (apiOwnership is OwnershipStatus.Unverified) {
-                    throw OwnershipRequiredException(
-                        apiOwnership,
-                        "Its http_status checks call the site's API at ${apiOwnership.host} (target_profile.api_prefix), " +
-                            "so that host proves its ownership too.",
-                    )
-                }
-            }
-            if (swapAccounts && campaign.settings.waveSize != null) {
-                echo("Warning: --swap-accounts is not done in a campaign with campaign.wave_size; the run says so too.", err = true)
-            }
-            // The registry the run will plan, with the owner's accounts its `login` testers sign in with.
-            val identities = container.previewIdentities(campaign)
-            // Steps nobody would perform, waits and races the waves break: said on every run, scaled or not.
-            CoverageWarnings.of(campaign, identities, testers = agents).forEach { echo("Warning: $it", err = true) }
-            warnAboutCapacity(campaign, identities, container, allowsOverCapacity(config))
-            // Every tester's code typed by hand is for the explorer's few sessions, not for a swarm (R07).
-            if (config.mailSource == MailSource.MANUAL && campaign.settings.testers > MANUAL_MAIL_TESTERS) {
-                echo(
-                    "Warning: PETEK_MAIL_SOURCE=manual: you type every tester's e-mail code in the panel, " +
-                        "${campaign.settings.testers} of them; a test inbox (mailpit, test-api or imap) suits a swarm.",
-                    err = true,
-                )
-            }
-            // Valid, but likely not what was meant (Faza 24.15); never blocks the run.
-            DefaultCampaignValidator(container.templateRenderer).warnings(campaign).forEach { echo("Warning: $it", err = true) }
-            val runner = container.campaignRunner(headless = config.browserHeadless && !headful)
-            val keepsData = keepData || config.keepData
+        TargetGuard.requireAllowed(config.targetPolicy, campaign.settings.target)
+        // The site that was given must answer before a single tester starts (rule 12): a site that is down or
+        // blocked is reported as such, never tested against something else.
+        container.reachability.require(campaign.settings.target)
+        // A run signs up and writes: only on a site whose owner proved it is theirs (ADR-0012), or a local one. A
+        // visitor run only looks, with as many visitors as the owner chose, and needs no proof.
+        val ownership = container.ownership.check(campaign.settings.target)
+        if (ownership is OwnershipStatus.Unverified) {
+            val problems = VisitorRun.problems(campaign)
+            if (problems.isNotEmpty()) throw OwnershipRequiredException(ownership, notAVisitorRun(problems))
             if (!json) {
                 echo(
-                    "Running '${campaign.settings.name}' with ${campaign.settings.testers} agents against ${config.targetLabel}" +
-                        (if (repeat > 1) ", $repeat times" else "") + (if (keepsData) ", keeping the test data" else "") + ".",
+                    "${ownership.host} has not proved its ownership, so '${campaign.settings.name}' runs as a visitor run: " +
+                        "${campaign.settings.testers} visitor(s) that only read; nothing is sent to the site.",
                 )
             }
-            val options =
-                RunOptions(
-                    keepData = keepsData,
-                    swapAccounts = swapAccounts,
-                    ownSite = ownership !is OwnershipStatus.Unverified,
-                    release = release?.trim()?.takeIf { it.isNotEmpty() },
-                    overCapacity = allowsOverCapacity(config),
-                )
-            // One run at a time over this evidence store: a panel of the same workspace may be running one already.
-            val held = container.runLock.acquire("petek run")
-            val summaries =
-                try {
-                    if (repeat == 1) {
-                        listOf(runner.run(campaign, options))
-                    } else {
-                        container.repeatRunner(runner).repeat(campaign, repeat, options)
-                    }
-                } finally {
-                    held.close()
-                    container.closeMonitor()
-                }
-            if (json) emitJson(summariesJson(summaries)) else summaries.forEach { printSummary(it, config.logDirectory.resolve(LOG_FILE)) }
-            if (ci) ciOutputs(summaries)
-            exitCodeOf(summaries)
+            // Separate IPs only for the owner's own site (Faza 21): nobody spreads load over many addresses elsewhere.
+            if (config.proxies.isNotEmpty()) {
+                echo("Warning: PETEK_PROXIES is not used here: every visitor goes out from this machine's IP.", err = true)
+            }
         }
+        // The site's API on its own host (a full api_prefix, 2026-09-30) is checked like the target: allowed, and
+        // proved as the owner's, so no one's verified site can point Pətək's checks at somebody else's server.
+        campaign.apiOriginInUse?.let { api ->
+            TargetGuard.requireAllowed(config.targetPolicy, api)
+            val apiOwnership = container.ownership.check(api)
+            if (apiOwnership is OwnershipStatus.Unverified) {
+                throw OwnershipRequiredException(
+                    apiOwnership,
+                    "Its http_status checks call the site's API at ${apiOwnership.host} (target_profile.api_prefix), " +
+                        "so that host proves its ownership too.",
+                )
+            }
+        }
+        if (swapAccounts && campaign.settings.waveSize != null) {
+            echo("Warning: --swap-accounts is not done in a campaign with campaign.wave_size; the run says so too.", err = true)
+        }
+        // The registry the run will plan, with the owner's accounts its `login` testers sign in with.
+        val identities = container.previewIdentities(campaign)
+        // Steps nobody would perform, waits and races the waves break: said on every run, scaled or not.
+        CoverageWarnings.of(campaign, identities, testers = agents).forEach { echo("Warning: $it", err = true) }
+        warnAboutCapacity(campaign, identities, container, allowsOverCapacity(config))
+        // Every tester's code typed by hand is for the explorer's few sessions, not for a swarm (R07).
+        if (config.mailSource == MailSource.MANUAL && campaign.settings.testers > MANUAL_MAIL_TESTERS) {
+            echo(
+                "Warning: PETEK_MAIL_SOURCE=manual: you type every tester's e-mail code in the panel, " +
+                    "${campaign.settings.testers} of them; a test inbox (mailpit, test-api or imap) suits a swarm.",
+                err = true,
+            )
+        }
+        // Valid, but likely not what was meant (Faza 24.15); never blocks the run.
+        DefaultCampaignValidator(container.templateRenderer).warnings(campaign).forEach { echo("Warning: $it", err = true) }
+        val runner = container.campaignRunner(headless = config.browserHeadless && !headful)
+        val keepsData = keepData || config.keepData
+        if (!json) {
+            echo(
+                "Running '${campaign.settings.name}' with ${campaign.settings.testers} agents against ${config.targetLabel}" +
+                    (if (repeat > 1) ", $repeat times" else "") + (if (keepsData) ", keeping the test data" else "") + ".",
+            )
+        }
+        val options =
+            RunOptions(
+                keepData = keepsData,
+                swapAccounts = swapAccounts,
+                ownSite = ownership !is OwnershipStatus.Unverified,
+                release = release?.trim()?.takeIf { it.isNotEmpty() },
+                overCapacity = allowsOverCapacity(config),
+                campaignDirectory = path.parent,
+            )
+        return if (repeat == 1) {
+            listOf(runner.run(campaign, options))
+        } else {
+            container.repeatRunner(runner).repeat(campaign, repeat, options)
+        }
+    }
 
     /** What could have started without the proof, and why this campaign did not qualify. */
     private fun notAVisitorRun(problems: List<String>): String =
@@ -294,28 +351,31 @@ class RunCommand : PetekSubcommand("run") {
             }
     }
 
-    private fun summariesJson(summaries: List<RunSummary>) =
-        buildJsonObject {
-            put("exitCode", exitCodeOf(summaries))
-            putJsonArray("runs") {
-                summaries.forEach { summary ->
-                    addJsonObject {
-                        put("runId", summary.runId.value)
-                        put("outcome", summary.outcome.name)
-                        put("durationMs", summary.durationMs)
-                        put("stepsPassed", summary.stepsPassed)
-                        put("stepsFailed", summary.stepsFailed)
-                        put("assertionsFailed", summary.assertionsFailed)
-                        put("assertionsInconclusive", summary.assertionsInconclusive)
-                        put("failedAgents", summary.failedAgents)
-                        val directory = summary.reportDirectory?.let { Path.of(it).toAbsolutePath() }
-                        put("report", directory?.resolve(HTML_REPORT)?.toString())
-                        put("junit", directory?.resolve(JUNIT_REPORT)?.toString())
-                        put("sarif", directory?.resolve(SARIF_REPORT)?.toString())
-                    }
+    private fun summariesJson(
+        summaries: List<RunSummary>,
+        suiteReport: Path? = null,
+    ) = buildJsonObject {
+        put("exitCode", exitCodeOf(summaries))
+        suiteReport?.let { put("suiteReport", it.toAbsolutePath().toString()) }
+        putJsonArray("runs") {
+            summaries.forEach { summary ->
+                addJsonObject {
+                    put("runId", summary.runId.value)
+                    put("outcome", summary.outcome.name)
+                    put("durationMs", summary.durationMs)
+                    put("stepsPassed", summary.stepsPassed)
+                    put("stepsFailed", summary.stepsFailed)
+                    put("assertionsFailed", summary.assertionsFailed)
+                    put("assertionsInconclusive", summary.assertionsInconclusive)
+                    put("failedAgents", summary.failedAgents)
+                    val directory = summary.reportDirectory?.let { Path.of(it).toAbsolutePath() }
+                    put("report", directory?.resolve(HTML_REPORT)?.toString())
+                    put("junit", directory?.resolve(JUNIT_REPORT)?.toString())
+                    put("sarif", directory?.resolve(SARIF_REPORT)?.toString())
                 }
             }
         }
+    }
 
     private fun seconds(millis: Long): String = String.format(Locale.ROOT, "%.1f s", millis / MILLIS_PER_SECOND)
 

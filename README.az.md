@@ -121,6 +121,9 @@ gözləyən layihə kimi. Layihənin öz
 `npx petek dev`: tətbiqin health ünvanını (`.petek/petek.yaml`-da `health_url`) gözləyir və paneli yanında açır. AI
 layihənizin artıq istifadə etdiyidir (`PETEK_LLM_PROVIDER=auto`).
 
+**npm.** `npx petek` paket dərc olunandan sonra işləyir (Release workflow, `NPM_TOKEN` olanda). Paket npm-də olmayana
+qədər buraxılış paketini işlədin, ya da bu repozitoriyanın nüsxəsindən: `cd launcher && npm install -g .`.
+
 **Buraxılışdan (build də, JDK də lazım deyil).** [Releases](https://github.com/aslan564/Petek/releases) səhifəsindən
 maşınınıza uyğun bundle-ı endirin: `petek-<versiya>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`, `-mac-arm64.tar.gz` və ya
 `-win-x64.zip` (hər biri öz Java runtime-ını və Chromium driver-ini daşıyır; `SHA256SUMS` yoxlama cəmləridir), başqa
@@ -255,6 +258,7 @@ məcburidir.
 |---|---|---|
 | `PETEK_TARGET` | — | Test olunan sistem; hər kampaniyanın `campaign.target`-ini əvəz edir |
 | `PETEK_TARGETS_DIR` | `targets` | Hədəf profilləri, hər sayta bir `targets/<ad>.yaml` (URL, `api_url`, production hostlar, poçt, `${VAR}` token və hesab referansları, giriş sırası, kampaniya profili); `PETEK_TARGET` profilin adı ola bilər, panel profili olan istənilən saytda run edir (bax `docs/examples/target-profile.yaml`) |
+| `PETEK_UPLOADS_DIR` | `uploads` | Testerlərin fayl yükləyə biləcəyi yeganə qovluq: AI-nın `upload_file` aləti və flow-un `upload` addımı buradakı faylı adı ilə göstərir (`report.pdf`); maşının yolu, `..` və qovluqdan çıxan link rədd edilir |
 | `PETEK_PRODUCTION_HOSTS` | — (yoxdur) | Hədəf kimi rədd edilən hostlar, əgər … |
 | `PETEK_ALLOW_PRODUCTION` | `false` | … bu `true` deyilsə (qayda 8); testerin səhifəsi başqa production hostunu heç vaxt açmır və ora yazmır |
 | `PETEK_ALLOWED_HOSTS` | — (yoxdur) | Hədəfin öz hostundan başqa testerlərin aça biləcəyi hostlar (giriş xidməti, e-poçt linkinin hostu); başqa hosta aparan səhifə geri qaytarılır. Hədəf profili öz `allowed_hosts`-unu əlavə edir |

@@ -17,6 +17,7 @@ import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.WaitOutcome
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.OracleCondition
+import az.petek.campaign.domain.ReadOnlySql
 import az.petek.campaign.domain.TemplateException
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.core.time.HarnessClock
@@ -64,6 +65,7 @@ class DefaultAssertionEvaluator(
     private val renderer: TemplateRenderer,
     fields: JsonFieldSelector,
     private val clock: HarnessClock,
+    private val sqlProbe: SqlProbe = UnavailableSqlProbe,
 ) : AssertionEvaluator {
     private val matcher = OracleMatcher(fields)
 
@@ -96,6 +98,10 @@ class DefaultAssertionEvaluator(
 
                 is AssertionSpec.HttpStatus -> {
                     guarded(spec, input) { httpStatus(spec, input) }
+                }
+
+                is AssertionSpec.Sql -> {
+                    guarded(spec, input) { sql(spec, input) }
                 }
 
                 is AssertionSpec.OnlyOneSucceeds -> {
@@ -571,6 +577,8 @@ class DefaultAssertionEvaluator(
     private fun AssertionSpec.HttpStatus.rendered(input: AssertionInput) =
         copy(path = pathTemplate(path, input), method = method.trim().uppercase())
 
+    private fun AssertionSpec.Sql.rendered(input: AssertionInput) = copy(query = template(query, input), equals = template(equals, input))
+
     /** `expected` for a result whose check could not run: rendered when possible, the raw templates otherwise. */
     private fun describeBestEffort(
         spec: AssertionSpec,
@@ -584,6 +592,7 @@ class DefaultAssertionEvaluator(
                     is AssertionSpec.Count -> spec.rendered(input)
                     is AssertionSpec.Oracle -> spec.rendered(input)
                     is AssertionSpec.HttpStatus -> spec.rendered(input)
+                    is AssertionSpec.Sql -> spec.rendered(input)
                     is AssertionSpec.LatencyMax, is AssertionSpec.OnlyOneSucceeds -> spec
                 }
             } catch (e: CancellationException) {
@@ -596,6 +605,49 @@ class DefaultAssertionEvaluator(
     }
 
     // --- failures and result building ---------------------------------------------------------------------------------
+
+    /** The first cell of a read-only query. A missing or unsafe connection cannot decide the check. */
+    private suspend fun sql(
+        spec: AssertionSpec.Sql,
+        input: AssertionInput,
+    ): AssertionResult {
+        val rendered = spec.rendered(input)
+        val expected = AssertionText.describe(rendered)
+        val bound =
+            when (val binding = SqlParameters.bind(spec.query) { template(it, input) }) {
+                is SqlParameters.Binding.Refused -> {
+                    return result(spec, Verdict.FAILED, expected = expected, observed = null, note = binding.problem)
+                }
+
+                is SqlParameters.Binding.Bound -> {
+                    binding
+                }
+            }
+        ReadOnlySql.problem(bound.statement)?.let { problem ->
+            return result(spec, Verdict.FAILED, expected = expected, observed = null, note = problem)
+        }
+        val cell =
+            try {
+                sqlProbe.query(bound.statement, bound.values)
+            } catch (e: SqlQueryException) {
+                return result(
+                    spec,
+                    Verdict.INCONCLUSIVE,
+                    expected = expected,
+                    observed = null,
+                    note = e.message,
+                    rawEvidence = rendered.query,
+                )
+            }
+        val verdict = if (cell == rendered.equals) Verdict.PASSED else Verdict.FAILED
+        return result(
+            spec,
+            verdict,
+            expected = expected,
+            observed = AssertionText.clip(cell),
+            rawEvidence = "${rendered.query}\n$cell",
+        )
+    }
 
     /**
      * Runs one check and turns any failure into a FAILED result with a note. A [CancellationException] propagates only
@@ -697,7 +749,7 @@ class DefaultAssertionEvaluator(
     private fun sourceOf(spec: AssertionSpec): EvidenceSource =
         when (spec) {
             is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count -> EvidenceSource.RECEIVER
-            is AssertionSpec.Oracle, is AssertionSpec.HttpStatus -> EvidenceSource.ORACLE
+            is AssertionSpec.Oracle, is AssertionSpec.HttpStatus, is AssertionSpec.Sql -> EvidenceSource.ORACLE
             is AssertionSpec.LatencyMax -> EvidenceSource.HARNESS
             is AssertionSpec.OnlyOneSucceeds -> EvidenceSource.SENDER
         }

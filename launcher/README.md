@@ -9,6 +9,10 @@ npx petek doctor                                         # target policy, target
 npx petek panel                                          # the web panel at http://127.0.0.1:7070
 ```
 
+`npx petek` needs the package on npm. A release publishes it when `NPM_TOKEN` is set; a version that was released
+without it is published by hand with Actions → Publish npm launcher (`npm-publish.yml`, branch `main`, the version).
+Until then, from a checkout: `cd launcher && npm install -g .`. A release bundle does not need this package.
+
 The first run downloads the release bundle for this machine (Linux x64/arm64, macOS Apple silicon, Windows x64;
 each carries its own Java runtime, so no JDK is needed) into `~/.petek/versions/<version>`, checks its SHA-256
 against the release's `SHA256SUMS`, and every run after that starts it directly. The launcher itself has no

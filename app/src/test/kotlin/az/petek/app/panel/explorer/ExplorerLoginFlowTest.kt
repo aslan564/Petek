@@ -115,6 +115,43 @@ class ExplorerLoginFlowTest {
         }
 
     @Test
+    fun `a login flow that calls another flow the player can play is played, not left to a tester`() =
+        runBlocking<Unit> {
+            val page = page()
+            val profile =
+                profile(listOf(FlowStep.Call("sign_in"))).let {
+                    it.copy(flows = it.flows + ("sign_in" to Flow(companyLogin)))
+                }
+
+            ExplorerLoginFlow(profile).play(page, account) shouldBe ExplorerLoginFlow.Outcome.Played
+        }
+
+    @Test
+    fun `a login flow that calls itself fails instead of overflowing the stack`() =
+        runBlocking<Unit> {
+            val page = page()
+            val steps = companyLogin.dropLast(1) + FlowStep.Call(FlowNames.LOGIN)
+
+            val outcome = ExplorerLoginFlow(profile(steps)).play(page, account)
+
+            outcome.shouldBeInstanceOf<ExplorerLoginFlow.Outcome.Failed>().reason shouldContain "already running"
+        }
+
+    @Test
+    fun `two flows that call each other fail instead of overflowing the stack`() =
+        runBlocking<Unit> {
+            val page = page()
+            val profile =
+                profile(listOf(FlowStep.Call("sign_in"))).let {
+                    it.copy(flows = it.flows + ("sign_in" to Flow(companyLogin.dropLast(1) + FlowStep.Call(FlowNames.LOGIN))))
+                }
+
+            val outcome = ExplorerLoginFlow(profile).play(page, account)
+
+            outcome.shouldBeInstanceOf<ExplorerLoginFlow.Outcome.Failed>().reason shouldContain "already running"
+        }
+
+    @Test
     fun `the contract's default login is left to the plain form`() =
         runBlocking<Unit> {
             ExplorerLoginFlow(TargetProfile.DEFAULT).play(page(), account) shouldBe ExplorerLoginFlow.Outcome.ContractDefault

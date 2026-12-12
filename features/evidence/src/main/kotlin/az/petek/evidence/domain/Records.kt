@@ -276,6 +276,10 @@ data class StepRecord(
     val status: StepStatus,
     val detail: String?,
     val correlationId: CorrelationId,
+    /** The page fingerprint announced with [status], in the same row. Null when the step had no page. */
+    val snapshotHash: String? = null,
+    /** How many page fingerprints this agent had announced when [snapshotHash] was written. */
+    val snapshotVersion: Int? = null,
 )
 
 data class EventRecord(

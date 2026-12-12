@@ -36,6 +36,7 @@ internal object AssertionText {
             is AssertionSpec.HttpStatus -> "${spec.method} ${spec.path} -> ${spec.equals}"
             is AssertionSpec.Count -> "count of `${spec.selector}` = ${spec.equals}"
             is AssertionSpec.LatencyMax -> "latency <= ${ms(spec.max)}"
+            is AssertionSpec.Sql -> "sql `${spec.query}` = ${quote(spec.equals)}"
             is AssertionSpec.OnlyOneSucceeds -> describeRace(spec)
         }
 

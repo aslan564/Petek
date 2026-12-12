@@ -63,7 +63,8 @@ private val logger = KotlinLogging.logger {}
  *
  * After submitting it looks at what happened: the marker on the submitter's page (accepted), an error-like message
  * (rejected), and whether the other viewpoints' open pages ([watchers], the visitor included) showed the marker live
- * within [ExplorerSettings.liveEffectTimeout].
+ * within [ExplorerSettings.liveEffectTimeout]. The page an object opened on is then handed to [objectPages], so the
+ * explorer learns what each role is offered on it.
  */
 internal class TrialToucher(
     private val context: ExplorationContext,
@@ -73,6 +74,11 @@ internal class TrialToucher(
     private val testApi: TestApiProbe = TestApiProbe.NONE,
     /** The e-mail each writer is signed in with, to ask the test API for what it created. */
     private val accounts: Map<String, String> = emptyMap(),
+    /**
+     * Called once with the pages of the objects the touches created, one per kind of page, while the objects are still
+     * there (before they are deleted again): the explorer looks at them as every role.
+     */
+    private val objectPages: suspend (List<URI>) -> Unit = {},
 ) {
     private var touched = 0
 
@@ -113,6 +119,11 @@ internal class TrialToucher(
                 logger.warn { "Trial touch of ${action.id} failed: ${e.message}" }
                 context.notes += "Trial touch of '${action.name}' on ${page.urlPattern} failed: ${e.message}"
             }
+            context.modelUpdated()
+        }
+        val pages = created.map { it.url }.distinctBy(UrlPatterns::of)
+        if (pages.isNotEmpty()) {
+            objectPages(pages)
             context.modelUpdated()
         }
         cleanUp()

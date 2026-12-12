@@ -85,6 +85,32 @@ class FileSystemArtifactStore(
 
     override fun runDirectory(runId: RunId): Path = root.resolve(ArtifactPaths.requireSafeRunId(runId))
 
+    override fun label(
+        runId: RunId,
+        campaignName: String,
+    ) {
+        val id = ArtifactPaths.requireSafeRunId(runId)
+        val directory = root.resolve(id)
+        Files.createDirectories(directory)
+        Files.writeString(directory.resolve("campaign.name"), campaignName)
+        val slug =
+            campaignName
+                .lowercase()
+                .replace(UNSAFE_NAME, "_")
+                .trim('_')
+                .take(MAX_SLUG)
+        if (slug.isEmpty()) return
+        val alias = "${id}_$slug"
+        if (!ALIAS.matches(alias)) return
+        val link = root.resolve(alias)
+        if (Files.exists(link, LinkOption.NOFOLLOW_LINKS)) return
+        try {
+            Files.createSymbolicLink(link, directory.toAbsolutePath())
+        } catch (_: Exception) {
+            // The name file inside the run directory still names the scenario.
+        }
+    }
+
     /**
      * The next sequence number whose file name is still free. An atomic move silently replaces an existing target
      * on POSIX, so a name that is already taken (by another store over the same root, or by an owner directory that
@@ -129,4 +155,10 @@ class FileSystemArtifactStore(
     }
 
     private fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+
+    private companion object {
+        val UNSAFE_NAME = Regex("[^a-z0-9_.-]")
+        val ALIAS = Regex("[A-Za-z0-9][A-Za-z0-9_.-]*")
+        const val MAX_SLUG = 40
+    }
 }

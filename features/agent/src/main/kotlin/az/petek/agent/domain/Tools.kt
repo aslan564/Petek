@@ -34,6 +34,14 @@ sealed interface AgentAction {
         override val toolName = "click"
     }
 
+    /** Presses [key] (for example `Enter` or `Control+A`) on element [ref]. */
+    data class Press(
+        val ref: Int,
+        val key: String,
+    ) : AgentAction {
+        override val toolName = "press"
+    }
+
     data class Type(
         val ref: Int,
         val text: String,
@@ -47,6 +55,17 @@ sealed interface AgentAction {
         val option: String,
     ) : AgentAction {
         override val toolName = "select"
+    }
+
+    /**
+     * Attaches one of the test files ([UploadFiles], `PETEK_UPLOADS_DIR`) to the file field or upload button [ref]:
+     * [file] is its name in that folder, never a path of the machine.
+     */
+    data class UploadFile(
+        val ref: Int,
+        val file: String,
+    ) : AgentAction {
+        override val toolName = "upload_file"
     }
 
     /**

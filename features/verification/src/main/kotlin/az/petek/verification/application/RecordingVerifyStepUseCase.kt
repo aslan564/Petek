@@ -253,7 +253,7 @@ class RecordingVerifyStepUseCase(
 
     private fun rawEvidenceType(spec: AssertionSpec): ArtifactType =
         when (spec) {
-            is AssertionSpec.Oracle -> ArtifactType.ORACLE
+            is AssertionSpec.Oracle, is AssertionSpec.Sql -> ArtifactType.ORACLE
             is AssertionSpec.HttpStatus -> ArtifactType.HTTP
             else -> ArtifactType.LOG
         }

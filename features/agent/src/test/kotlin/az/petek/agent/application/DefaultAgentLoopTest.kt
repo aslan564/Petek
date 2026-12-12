@@ -18,6 +18,7 @@ import az.petek.agent.domain.AgentVariableKeys
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.JsonDecisionProtocol
 import az.petek.agent.domain.RepeatedStateLoopDetector
+import az.petek.agent.domain.UploadFiles
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.FakeVerification
 import az.petek.browser.domain.BrowserActionException
@@ -68,6 +69,7 @@ import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.nio.file.Path
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -138,6 +140,7 @@ class DefaultAgentLoopTest {
         mail: AwaitVerificationUseCase = verification,
         testApi: TargetOracle = oracle,
         timeSource: TimeSource = TimeSource.Monotonic,
+        uploads: UploadFiles = UploadFiles.NONE,
     ) = DefaultAgentLoop(
         llm = llm,
         protocol = protocol,
@@ -151,6 +154,7 @@ class DefaultAgentLoopTest {
         clock = clock,
         ids = ids,
         timeSource = timeSource,
+        uploads = uploads,
     )
 
     private suspend fun execute(
@@ -220,6 +224,34 @@ class DefaultAgentLoopTest {
             browser.actions.shouldBeEmpty()
             llm.userTurn(1) shouldContain "OK: waited 5 s."
             evidence.stepList.filter { it.action == "pause 5 s" }.map { it.status } shouldContainExactly List(3) { StepStatus.PASSED }
+        }
+
+    @Test
+    fun `upload_file attaches a test file by its name, and a file outside the test files is never attached`() =
+        runTest {
+            val report = Path.of("/data/uploads/report.pdf")
+            val uploads =
+                object : UploadFiles {
+                    override fun find(name: String) =
+                        if (name == "report.pdf") {
+                            UploadFiles.Lookup.Found(report)
+                        } else {
+                            UploadFiles.Lookup.Refused("there is no test file '$name' (test files: report.pdf)")
+                        }
+                }
+            val llm =
+                scripted(
+                    decision("upload_file", """"ref": 1, "file": "/home/me/.ssh/id_rsa""""),
+                    decision("upload_file", """"ref": 1, "file": "report.pdf""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            val outcome = loop(llm, uploads = uploads).execute(runtime, "Hesabatı yüklə", AgentTestData.step())
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            browser.actions shouldContainExactly listOf("upload [1] report.pdf")
+            llm.userTurn(1) shouldContain "Cannot attach \"/home/me/.ssh/id_rsa\": there is no test file"
+            llm.userTurn(2) shouldContain "OK: attached \"report.pdf\"."
         }
 
     @Test
@@ -585,6 +617,25 @@ class DefaultAgentLoopTest {
 
             browser.actions.none { "company.example" in it } shouldBe true
             llm.userTurn(1) shouldContain "INVALID: Only e-mail addresses and phone numbers of the test team can be typed"
+        }
+
+    @Test
+    fun `press takes a key or a shortcut, never text, so an outside address cannot be typed one key at a time`() =
+        runTest {
+            val llm =
+                scripted(
+                    decision("press", """"ref": 1, "key": "c""""),
+                    decision("press", """"ref": 1, "key": "Enter""""),
+                    decision("press", """"ref": 1, "key": "Shift+@""""),
+                    decision("press", """"ref": 1, "key": "Control+A""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.actions shouldContainExactly listOf("press 1=Enter", "press 1=Control+A")
+            llm.userTurn(1) shouldContain "INVALID: press takes a named key"
+            llm.userTurn(3) shouldContain "INVALID: press takes a named key"
         }
 
     @Test

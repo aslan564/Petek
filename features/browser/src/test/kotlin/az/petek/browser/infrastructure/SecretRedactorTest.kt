@@ -37,6 +37,19 @@ class SecretRedactorTest {
     }
 
     @Test
+    fun `a short password in a field with any label stays masked`() {
+        SecretRedactor.redactAriaSnapshot("- textbox \"PIN\": ab1", listOf("ab1")) shouldBe "- textbox \"PIN\": ******"
+        val field = PageElement(1, "textbox", "Gizli kod", "input", null, "ab1", enabled = true)
+        val snapshot = PageSnapshot("http://t/", "t", listOf(field), "")
+
+        SecretRedactor
+            .redactSnapshot(snapshot, listOf("ab1"))
+            .elements
+            .single()
+            .value shouldBe "******"
+    }
+
+    @Test
     fun `quoted YAML values and textbox attributes are understood`() {
         val yaml =
             """

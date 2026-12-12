@@ -133,6 +133,10 @@ data class StepContext(
      * request (open a page, click, type and press Enter), however fast the AI answers. Zero: no gap.
      */
     val actionGap: Duration = Duration.ZERO,
+    /** Recorded model cost that stops further decisions; null means the campaign set no money cap. */
+    val maxCostUsd: Double? = null,
+    /** Cost recorded so far, or null when the provider has not reported one. */
+    val spentUsd: () -> Double? = { null },
 )
 
 /**
@@ -174,6 +178,7 @@ enum class FailureReason(
     IDENTITY_MISMATCH("identity_mismatch"),
     LOOP_DETECTED("loop_detected"),
     STEP_LIMIT("step_limit"),
+    COST_LIMIT("cost_limit"),
     TIMEOUT("timeout"),
     PROBLEM_REPORTED("problem_reported"),
     PERMISSION_DENIED("permission_denied"),

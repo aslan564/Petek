@@ -122,6 +122,9 @@ exactly as before.
 `npx petek dev`: it waits for your app's health URL (`health_url` in `.petek/petek.yaml`) and opens the panel next to
 it. The AI is whatever your project already uses (`PETEK_LLM_PROVIDER=auto`).
 
+**npm.** `npx petek` works after a release publishes the package (the release workflow, when `NPM_TOKEN` is set). Until
+that package is on npm, use a release bundle, or from a checkout of this repository: `cd launcher && npm install -g .`.
+
 **From a release (no build, no JDK).** Download the bundle for your machine from the
 [releases page](https://github.com/aslan564/Petek/releases): `petek-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`,
 `-mac-arm64.tar.gz` or `-win-x64.zip` (each carries its own Java runtime and Chromium driver; `SHA256SUMS` lists the
@@ -257,6 +260,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 |---|---|---|
 | `PETEK_TARGET` | — | The system under test; replaces `campaign.target` of every campaign |
 | `PETEK_TARGETS_DIR` | `targets` | Target profiles, one `targets/<name>.yaml` per site (URL, `api_url`, production hosts, mail, `${VAR}` token and account references, sign-in order, campaign profile); `PETEK_TARGET` may name one, and the panel runs any site that has one (see `docs/examples/target-profile.yaml`) |
+| `PETEK_UPLOADS_DIR` | `uploads` | The only folder testers may attach files from: the AI's `upload_file` and a flow's `upload` step name a file in it (`report.pdf`); a path of the machine, `..` or a link that leaves the folder is refused |
 | `PETEK_PRODUCTION_HOSTS` | — (none) | Hosts refused as a target unless … |
 | `PETEK_ALLOW_PRODUCTION` | `false` | … this is `true` (rule 8); no tester page ever opens another production host or writes to it |
 | `PETEK_ALLOWED_HOSTS` | — (none) | Hosts besides the target's own that testers may open (a sign-in service, the host of an e-mail link); a page that leads to any other host is brought back. A target profile adds its own `allowed_hosts` |

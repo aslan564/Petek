@@ -96,6 +96,17 @@ sealed interface FlowStep {
         override val key: String get() = "select"
     }
 
+    /**
+     * Attaches the test file [file] (a name in `PETEK_UPLOADS_DIR`, a template such as `{args.file}`) to the file
+     * field [selector], or to the button [selector] that opens the file chooser.
+     */
+    data class Upload(
+        val selector: String,
+        val file: String,
+    ) : FlowStep {
+        override val key: String get() = "upload"
+    }
+
     /** Ticks a checkbox or radio: clicks it unless it is already checked (`aria-checked="true"` or `checked`). */
     data class Check(
         val selector: String,
@@ -107,6 +118,24 @@ sealed interface FlowStep {
         val selector: String,
     ) : FlowStep {
         override val key: String get() = "click"
+    }
+
+    /** Presses [chord] (for example `Enter` or `Control+A`) on [selector]. */
+    data class Press(
+        val selector: String,
+        val chord: String,
+    ) : FlowStep {
+        override val key: String get() = "press"
+    }
+
+    /**
+     * Runs another flow of the same target profile by [name]. A flow already on the call stack is a failure, so a
+     * flow cannot call itself.
+     */
+    data class Call(
+        val name: String,
+    ) : FlowStep {
+        override val key: String get() = "flow"
     }
 
     /** Clicks [selector] when it is visible right now and does nothing otherwise (optional banners, "skip" buttons). */

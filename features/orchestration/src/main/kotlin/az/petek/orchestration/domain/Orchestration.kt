@@ -18,6 +18,7 @@ import az.petek.core.ids.EventId
 import az.petek.core.ids.RunId
 import az.petek.core.time.HarnessTimestamp
 import az.petek.identity.domain.Identity
+import java.nio.file.Path
 import kotlin.time.Duration
 
 /**
@@ -258,6 +259,8 @@ data class RunOptions(
     val memoryCapacity: Int? = null,
     /** The owner allows a run over [memoryCapacity] (`--over-capacity`, `PETEK_OVER_CAPACITY=true`). */
     val overCapacity: Boolean = false,
+    /** Directory of the campaign file. Local `before_run` and `after_run` programs run there. */
+    val campaignDirectory: Path? = null,
 )
 
 enum class RunOutcome { PASSED, FAILED, ABORTED }

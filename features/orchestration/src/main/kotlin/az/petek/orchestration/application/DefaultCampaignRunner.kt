@@ -24,6 +24,7 @@ import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.SessionOptions
 import az.petek.campaign.domain.Campaign
+import az.petek.campaign.domain.LocalCommand
 import az.petek.campaign.domain.OnFail
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
@@ -35,6 +36,7 @@ import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTags
 import az.petek.core.model.RegistrationMode
+import az.petek.core.security.LocalHosts
 import az.petek.core.time.HarnessClock
 import az.petek.evidence.domain.ABORT_ACTION
 import az.petek.evidence.domain.AbortDetail
@@ -136,7 +138,7 @@ class DefaultCampaignRunner(
     private val identities: IdentityRepository,
     private val runs: RunRepository,
     private val recorder: EvidenceRecorder,
-    artifacts: ArtifactStore,
+    private val artifacts: ArtifactStore,
     private val browser: BrowserEngine,
     private val browserConfig: BrowserEngineConfig,
     private val agents: TesterAgentFactory,
@@ -154,6 +156,11 @@ class DefaultCampaignRunner(
     private val watchdog: InactivityWatchdog = InactivityWatchdog(),
     private val busFactory: () -> EventBus = { InProcessEventBus(clock, ids) },
     private val diagnostics: DiagnosticContext = DiagnosticContext.NONE,
+    private val spentUsd: () -> Double? = { null },
+    private val localCommands: LocalCommands =
+        LocalCommands { _, _ ->
+            LocalCommandResult(127, "local commands are not wired")
+        },
 ) : CampaignRunner {
     private val evidence = HarnessEvidence(recorder, artifacts, ids, clock)
     private val objectIds = ObjectIdReader(oracle, fields, renderer)
@@ -181,7 +188,8 @@ class DefaultCampaignRunner(
                 release = options.release,
             ),
         )
-        val run = RunState(runId, campaign, options, startedAt, busFactory(), sharedStateFactory())
+        val run = RunState(runId, campaign, options, startedAt, busFactory(), sharedStateFactory()).also { it.spentUsd = spentUsd }
+        runCatching { artifacts.label(runId, campaign.settings.name) }
         val board = AgentBoard(monitor, clock)
         val tasks = TaskBoard(monitor, clock)
         lateinit var summary: RunSummary
@@ -214,6 +222,7 @@ class DefaultCampaignRunner(
         if (run.campaign.coverage.isNotEmpty()) {
             evidence.system(run, null, COVERAGE_ACTION, StepStatus.SKIPPED, run.campaign.coverage.joinToString("\n"))
         }
+        if (!localHooks(run, run.campaign.settings.beforeRun, BEFORE_RUN, abortOnFailure = true)) return
         val completed =
             withTimeoutOrNull(run.budget) {
                 planIdentities(run)
@@ -798,6 +807,54 @@ class DefaultCampaignRunner(
         }
     }
 
+    /**
+     * Runs local programs. [abortOnFailure] is the before-run case: the testers do not start. After-run records a
+     * failed assertion and leaves the outcome to the tally.
+     */
+    private suspend fun localHooks(
+        run: RunState,
+        commands: List<LocalCommand>,
+        key: String,
+        abortOnFailure: Boolean,
+    ): Boolean {
+        if (commands.isEmpty()) return true
+        val host = run.campaign.settings.target.host
+        if (host == null || !LocalHosts.isLocal(host)) {
+            val detail = "$key: refused because the target is not a loopback or private host"
+            evidence.system(run, null, key, StepStatus.FAILED, detail, tally = Tally.FAIL)
+            if (abortOnFailure) run.abort(detail)
+            return false
+        }
+        val directory = run.options.campaignDirectory
+        if (directory == null) {
+            val detail = "$key: the campaign file's directory is not known, so a local command cannot run"
+            evidence.system(run, null, key, StepStatus.FAILED, detail, tally = Tally.FAIL)
+            if (abortOnFailure) run.abort(detail)
+            return false
+        }
+        for (command in commands) {
+            val result =
+                try {
+                    localCommands.run(command, directory)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    LocalCommandResult(127, e.message ?: e.javaClass.simpleName)
+                }
+            val shown = result.output.trim().take(MAX_COMMAND_OUTPUT)
+            val detail =
+                "$key: ${command.argv.joinToString(" ")} exited ${result.exitCode}" +
+                    if (shown.isEmpty()) "" else "\n$shown"
+            if (result.exitCode != 0) {
+                evidence.system(run, null, key, StepStatus.FAILED, detail, tally = Tally.FAIL)
+                if (abortOnFailure) run.abort(detail.lineSequence().first())
+                return false
+            }
+            evidence.system(run, null, key, StepStatus.PASSED, detail)
+        }
+        return true
+    }
+
     // --- 4. conclusion --------------------------------------------------------------------------------------------
 
     private suspend fun conclude(
@@ -823,6 +880,11 @@ class DefaultCampaignRunner(
         safely(run, "company registration") {
             registerCompany(run)
             discoverCompany(run)
+        }
+        if (run.abortedBecause == null || run.startedSteps.isNotEmpty()) {
+            safely(run, "after_run") {
+                localHooks(run, run.campaign.settings.afterRun, AFTER_RUN, abortOnFailure = false)
+            }
         }
         if (!run.options.keepData) safely(run, "teardown") { tearDown(run, board) }
         closeSessions(run)
@@ -998,6 +1060,10 @@ class DefaultCampaignRunner(
         }
 
     companion object {
+        private const val BEFORE_RUN = "before_run"
+        private const val AFTER_RUN = "after_run"
+        private const val MAX_COMMAND_OUTPUT = 4000
+
         /** `action` of the SYSTEM step that carries a session's detected real-time transports. */
         const val NETWORK_OBSERVATION = "network_observation"
 

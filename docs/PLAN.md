@@ -267,6 +267,7 @@ steps:
 | `count` | `selector`, `equals` | elementlərin sayı |
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |
+| `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil. `{last_id}` kimi yer tutucu SQL mətninə yapışdırılmır, parametr kimi bağlanır (`'{last_id}'` və `{last_id}` hər ikisi `?` olur); uzun mətnin içində (`'%{last_id}%'`) qəbul olunmur, `'%' \|\| {last_id} \|\| '%'` yazılır. Dırnaq içindəki söz (`'update'`) yazma sayılmır. Server bazası yalnız oxuma tranzaksiyasında soruşulur və geri qaytarılır |
 
 `{last_id}` və `{self.email}` kimi şablonlar orkestrator tərəfindən run vaxtı doldurulur: `last_id` = addımın öz hadisəsinin obyekt id-si — gözlədiyi hadisə, yoxlamalarında isə emit etdiyi (Faza 24.6); başqa addımın obyekti `{event.<ad>.id}` ilə adlanır.
 
@@ -274,6 +275,15 @@ steps:
 yazıla bilməyən test ideyaları və səbəbi (kəşfiyyatçının draftları onu özü yazır). Run onu başlanğıcda sübut bazasına
 yazır və hesabatın xülasəsi göstərir ("Bu ssenarinin yoxlamadıqları"), ki keçən run "hər şey yoxlandı" kimi oxunmasın
 (sahibin qərarı, 2026-09-30). Sətirlər şablon deyil, heç vaxt doldurulmur.
+
+`budget`-ə istəyə bağlı `max_cost_usd` yazıla bilər: qeydə alınmış model xərci bu həddə çatanda agentlər dayanır. `petek plan` run başlamazdan əvvəl təxmini xərci yazır: AI `do` addımlarının sayı (hər `do` addımı seçdiyi hər tester üçün bir dəfə) vurulsun son 10 run-un bir `do` addımına düşən orta xərcinə; yalnız AI-nin özünün bildirdiyi xərc sayılır, heç biri yoxdursa "no estimate" yazılır, qiymət uydurulmur.
+
+`campaign.before_run` və `campaign.after_run` bu maşında proqram işlədir (arqument siyahısı, shell yoxdur; iş qovluğu
+ssenari faylının qovluğudur). Yalnız loopback və ya özəl hədəfdə. `before_run` sıfırdan fərqli çıxış kodu ilə run
+başlamaz (mühit). `after_run` sıfırdan fərqli çıxış kodu keçməyən yoxlamadır. Çıxış və kod sübuta yazılır.
+
+Suite faylı (`suite.name` və `scenarios`) ssenariləri yazıldığı ardıcıllıqla işlədir. Bir HTML hesabat hər ssenariyə
+bir bölmə verir. Hər run-un qovluğu run id-dir; yanında `run_<id>_<ssenari>` adlı keçid də olur.
 
 ### Hədəf axınları (`target_profile.flows`)
 
@@ -294,7 +304,8 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | Addım | Nə edir |
 |---|---|
 | `goto: <path>` | səhifəni açır (path açarı, `/path` və ya `{vars.link}` kimi şablon) |
-| `fill: {selector, value}`, `select: {selector, option}`, `check`, `click`, `click_if_visible` | forma əməliyyatları |
+| `fill: {selector, value}`, `select: {selector, option}`, `check`, `click`, `click_if_visible`, `press: {selector, key}` | forma əməliyyatları; `press` düyməni basır (`Enter`, `Control+A`) |
+| `flow: <ad>` | eyni profilin başqa axınını çağırır; artıq işləyən axın özünü çağıra bilməz |
 | `wait_for: <selector>` / `{selector \| any: [...] \| text, timeout_s, fail}` | element və ya mətn görünənə qədər gözləyir |
 | `expect_url: {regex, timeout_s, fail}` | URL uyğun gələnə qədər gözləyir |
 | `email_link: {purpose: verify\|invite\|any, pattern, open, into}` | test poçtundan linki götürür (dəvət üçün əvvəl `seed_company`-nin paylaşdığı link), saxlayır, açır |
@@ -303,6 +314,7 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | `if_visible: {selector, then, timeout_s}` | şərti addımlar |
 | `journey: {label, until, pages, start, max_visits}` | saytın vəziyyətindən asılı səhifələr (kod, telefon, login...) `until` görünənə qədər |
 | `save_session`, `account_created`, `assert_identity: <selector>` | sessiyanı saxlayır; hesabın yarandığını qeyd edir; kimliyi yoxlayır |
+| `upload: {selector, file}` | `PETEK_UPLOADS_DIR`-dəki test faylını (`report.pdf`, `{args.file}`) fayl sahəsinə və ya fayl seçicisini açan düyməyə qoşur; maşının yolu, `..` rədd edilir |
 | `pause: <saniyə>` / `{seconds}` | heç nə etmədən gözləyir (0-dan çox, ≤ 60 s): limitli və ya fonda işləyən sayt üçün, uğursuz olmalı `wait_for` əvəzinə |
 
 **Kərpiclər** (2026-12-07): adı yuxarıdakı altı axından biri olmayan axın *kərpicdir*: ssenari addımı onu adı ilə
@@ -464,7 +476,7 @@ Hazır sayılır: `plan` iki dəfə çağırılanda eyni 30 kimliyi verir; eyni 
 **Faza 2 — Tək agent (ən vacib faza)**
 
 - [x] Brauzer (`features/browser`: `PlaywrightBrowserSession`, `BrowserServerProcess`, `BrowserServerPool`): context yaratma, accessibility snapshot (nömrələnmiş elementlər), screenshot, `storage_state`
-- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
+- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
   `fill_form(fields, submit_ref)` (bir formanın 10-a qədər sahəsi bir AI cavabında, hər sahə ayrıca yoxlanır və sübutlanır)
 - [x] Qərar: sxemlə yoxlanan strukturlu JSON (`JsonDecisionProtocol`, ADR-0003; tool calling yox), sistem promptu (`PromptBuilder`: rol, məqsəd, qaydalar), token sayğacı (`MeteredLlmClient`)
 - [x] Döngə (`DefaultAgentLoop`): gör → qərar → et → qeyd; addım limiti; dövrə = eyni səhifədə eyni əməliyyat son 6 qərarda 3 dəfə (`RepeatedStateLoopDetector`), dayandır
@@ -1030,6 +1042,7 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
 | `PETEK_MAIL_SOURCE` | `mailpit` | `mailpit`, `test-api` (Faza 8-də var), `imap`, `manual` (hədəf profili üstünlük alır) |
 | `PETEK_TEST_API_URL` | hədəf | `/test/...` API-nin ayrıca baza ünvanı (Faza 8-də var) |
 | `PETEK_TARGETS_DIR` | `targets` | hədəf profilləri qovluğu |
+| `PETEK_UPLOADS_DIR` | `uploads` | testerlərin fayl yükləyə biləcəyi yeganə qovluq (`upload_file`, flow-un `upload` addımı) |
 | `PETEK_HOME` | `~/.petek` | Pətəkin bu kompüterdəki qovluğu: başladıcının versiyaları və sahibin şəxsi iş qovluğu `workspace/` (layihədə `.env` olmayanda konfiqurasiya, sübutlar, ssenarilər, profillər) |
 
 ### Qərar gözləyən suallar (Pətək 2)
