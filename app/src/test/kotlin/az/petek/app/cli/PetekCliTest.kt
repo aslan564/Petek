@@ -73,7 +73,9 @@ class PetekCliTest {
                 Files.exists(dir.resolve(".env")) shouldBe false
                 Files.exists(cli.evidenceDir) shouldBe false
 
-                val page = http.send(get(question), BodyHandlers.ofString()).body()
+                // The opened link signs the browser in and moves it to the page without the secret in the address.
+                http.send(get(question), BodyHandlers.discarding()).statusCode() shouldBe 303
+                val page = http.send(signedIn(question), BodyHandlers.ofString()).body()
                 val token = TOKEN.find(page).shouldNotBeNull().groupValues[1]
                 val answer = http.send(setup(question, token, "http://127.0.0.1:9"), BodyHandlers.ofString())
 
@@ -87,9 +89,10 @@ class PetekCliTest {
                 // The answer is kept in the owner's workspace, not in whatever directory the panel was started from.
                 EnvFile.load(cli.workspace.resolve(".env"))["PETEK_TARGET"] shouldBe "http://127.0.0.1:9"
                 Files.exists(dir.resolve(".env")) shouldBe false
-                http.send(get(panel), BodyHandlers.ofString()).statusCode() shouldBe 200
+                http.send(signedIn(panel), BodyHandlers.ofString()).statusCode() shouldBe 200
+                http.send(get(URI(panel).resolve("/").toString()), BodyHandlers.discarding()).statusCode() shouldBe 403
                 http
-                    .send(get(question), BodyHandlers.discarding())
+                    .send(signedIn(question), BodyHandlers.discarding())
                     .headers()
                     .firstValue("Location")
                     .orElse(null) shouldBe panel
@@ -101,6 +104,14 @@ class PetekCliTest {
     private val http: HttpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
 
     private fun get(url: String): HttpRequest = HttpRequest.newBuilder(URI(url)).GET().build()
+
+    /** `/` of the page whose own [link] (`…/?token=…`) was opened, sent with the link's secret as a program sends it. */
+    private fun signedIn(link: String): HttpRequest =
+        HttpRequest
+            .newBuilder(URI(link).resolve("/"))
+            .header("X-Petek-Token", URI(link).query.substringAfter("token="))
+            .GET()
+            .build()
 
     private fun setup(
         question: String,

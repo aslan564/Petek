@@ -21,14 +21,17 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.sqlite.SQLiteConnection
 import java.nio.file.Files
 import java.nio.file.Path
+import java.sql.Connection
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -133,6 +136,44 @@ class SqliteDatabaseTest {
             attempts.get() shouldBe 1
         }
     }
+
+    @Test
+    fun `reads and writes reuse their connections instead of opening the file again each time`(
+        @TempDir dir: Path,
+    ) = runBlocking<Unit> {
+        SqliteDatabase.open(dir.resolve("petek.db")).use { db ->
+            db.createMissing(Items)
+
+            val readers = (1..3).map { db.read { physical() } }
+            val writers = (1..3).map { db.write { physical() } }
+
+            readers.distinct().size shouldBe 1
+            writers.distinct().size shouldBe 1
+            // A reused connection keeps its settings: the write lock is still taken up front, foreign keys still on.
+            db.read { pragma("foreign_keys") } shouldBe "1"
+            db.write { pragma("foreign_keys") } shouldBe "1"
+        }
+    }
+
+    @Test
+    fun `closing the database closes the connections it kept`(
+        @TempDir dir: Path,
+    ) = runBlocking<Unit> {
+        val db = SqliteDatabase.open(dir.resolve("petek.db"))
+        db.createMissing(Items)
+        val reader = db.read { physical() }
+        val writer = db.write { physical() }
+
+        db.close()
+
+        reader.isClosed shouldBe true
+        writer.isClosed shouldBe true
+    }
+
+    private fun JdbcTransaction.physical(): SQLiteConnection = (connection.connection as Connection).unwrap(SQLiteConnection::class.java)
+
+    private fun JdbcTransaction.pragma(name: String): String? =
+        exec("PRAGMA $name") { rows -> if (rows.next()) rows.getString(1) else null }
 
     @Test
     fun `creating tables twice is harmless`(

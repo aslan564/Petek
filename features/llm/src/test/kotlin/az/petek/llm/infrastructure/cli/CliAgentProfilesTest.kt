@@ -19,6 +19,7 @@ import az.petek.llm.domain.LlmRole
 import az.petek.llm.domain.TokenUsage
 import az.petek.llm.infrastructure.SchemaPrompt
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -27,12 +28,18 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.time.Duration.Companion.seconds
 
 /** The Codex, Gemini and OpenCode profiles over [CliAgentLlmClient], each with a fake process. */
@@ -43,7 +50,8 @@ class CliAgentProfilesTest {
     private fun TestScope.client(
         profile: CliAgentProfile,
         runner: ProcessRunner,
-    ) = CliAgentLlmClient(profile, 30.seconds, runner, { mapOf("PATH" to "/usr/bin") }, StandardTestDispatcher(testScheduler))
+        environment: Map<String, String> = mapOf("PATH" to "/usr/bin"),
+    ) = CliAgentLlmClient(profile, 30.seconds, runner, { environment }, StandardTestDispatcher(testScheduler))
 
     // --- Codex -----------------------------------------------------------------------------------------------------
 
@@ -140,7 +148,19 @@ class CliAgentProfilesTest {
             val response = client(profile, runner).complete(request)
 
             runner.lastSpec.command shouldContainExactly
-                listOf("gemini", "-p", GeminiCliProfile.INSTRUCTION, "--output-format", "json", "-m", "gemini-2.5-flash")
+                listOf(
+                    "gemini",
+                    "-p",
+                    GeminiCliProfile.INSTRUCTION,
+                    "--output-format",
+                    "json",
+                    "--approval-mode",
+                    "default",
+                    "-e",
+                    "none",
+                    "-m",
+                    "gemini-2.5-flash",
+                )
             val stdin = runner.lastProcess.stdinText
             stdin shouldStartWith "SYSTEM:\nYou are a careful web tester."
             stdin shouldContain SchemaPrompt.INSTRUCTION
@@ -148,6 +168,57 @@ class CliAgentProfilesTest {
             response.output shouldBe buildJsonObject { put("action", "click") }
             response.usage shouldBe TokenUsage(inputTokens = 300, outputTokens = 30, cacheReadTokens = 200)
             response.model shouldBe "gemini-2.5-flash"
+        }
+
+    @Test
+    fun `gemini runs with every built-in tool, extension and MCP server switched off by its own settings file`() =
+        runTest {
+            var settings = ""
+            val runner =
+                FakeProcessRunner { spec ->
+                    settings = Files.readString(Path.of(spec.environment.getValue("GEMINI_CLI_SYSTEM_SETTINGS_PATH")))
+                    FakeProcess(stdout = """{"response":"{\"action\":\"click\"}"}""")
+                }
+
+            client(GeminiCliProfile(CliAgentConfig("gemini")), runner).complete(request)
+
+            val json = Json.parseToJsonElement(settings).jsonObject
+            val excluded =
+                json
+                    .getValue("tools")
+                    .jsonObject
+                    .getValue("exclude")
+                    .jsonArray
+                    .map { it.jsonPrimitive.content }
+            excluded shouldContainAll
+                listOf("run_shell_command", "read_file", "write_file", "web_fetch", "google_web_search", "exit_plan_mode")
+            json.getValue("admin").jsonObject["secureModeEnabled"] shouldBe JsonPrimitive(true)
+            json
+                .getValue("admin")
+                .jsonObject
+                .getValue("mcp")
+                .jsonObject["enabled"] shouldBe JsonPrimitive(false)
+            json
+                .getValue("admin")
+                .jsonObject
+                .getValue("extensions")
+                .jsonObject["enabled"] shouldBe JsonPrimitive(false)
+            Path
+                .of(
+                    runner.lastSpec.environment.getValue("GEMINI_CLI_SYSTEM_SETTINGS_PATH"),
+                ).startsWith(runner.lastSpec.workingDirectory) shouldBe
+                false
+        }
+
+    @Test
+    fun `gemini gets only the system variables and its own login, never Petek's or other secrets`() =
+        runTest {
+            val runner = FakeProcessRunner.answering("""{"response":"{\"action\":\"click\"}"}""")
+
+            client(GeminiCliProfile(CliAgentConfig("gemini")), runner, INHERITED + ("GEMINI_API_KEY" to "g")).complete(request)
+
+            runner.lastSpec.environment.keys shouldBe
+                setOf("PATH", "HOME", "LANG", "HTTPS_PROXY", "GEMINI_API_KEY", "GEMINI_CLI_SYSTEM_SETTINGS_PATH")
         }
 
     @Test
@@ -185,11 +256,60 @@ class CliAgentProfilesTest {
             val response = client(profile, runner).complete(request)
 
             val command = runner.lastSpec.command
-            command.take(6) shouldContainExactly listOf("opencode", "run", "--format", "json", "-m", "vendor/model-x")
-            command.last() shouldContain SchemaPrompt.INSTRUCTION
+            command.take(7) shouldContainExactly
+                listOf("opencode", "run", OpenCodeCliProfile.INSTRUCTION, "--format", "json", "-m", "vendor/model-x")
             response.output shouldBe buildJsonObject { put("action", "click") }
             response.usage shouldBe TokenUsage(inputTokens = 700, outputTokens = 25, cacheReadTokens = 50)
             response.costUsd shouldBe 0.002
+        }
+
+    @Test
+    fun `opencode reads the prompt from a private file outside its working directory, never from the argument list`() =
+        runTest {
+            var attached = ""
+            var permission = ""
+            var private = true
+            val runner =
+                FakeProcessRunner { spec ->
+                    val file = Path.of(spec.command[spec.command.indexOf("--file") + 1])
+                    attached = Files.readString(file)
+                    file.startsWith(spec.workingDirectory) shouldBe false
+                    if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+                        private = Files.getPosixFilePermissions(file) == PosixFilePermissions.fromString("rw-------")
+                    }
+                    permission = spec.environment.getValue("OPENCODE_PERMISSION")
+                    FakeProcess(stdout = """{"type":"text","part":{"type":"text","text":"{\"action\":\"click\"}"}}""")
+                }
+
+            client(OpenCodeCliProfile(CliAgentConfig("opencode")), runner).complete(request)
+
+            attached shouldContain SchemaPrompt.INSTRUCTION
+            attached shouldContain "Click the publish button"
+            runner.lastSpec.command.none { "Click the publish button" in it } shouldBe true
+            private shouldBe true
+            Json.parseToJsonElement(permission) shouldBe buildJsonObject { put("*", "deny") }
+        }
+
+    @Test
+    fun `opencode gets the system variables and model provider logins, never Petek's or other secrets`() =
+        runTest {
+            val runner = FakeProcessRunner.answering("""{"type":"text","part":{"type":"text","text":"{\"action\":\"click\"}"}}""")
+            val inherited = INHERITED + mapOf("OPENAI_API_KEY" to "o", "OPENCODE_CONFIG" to "/c.json")
+
+            client(OpenCodeCliProfile(CliAgentConfig("opencode")), runner, inherited).complete(request)
+
+            runner.lastSpec.environment.keys shouldBe
+                setOf(
+                    "PATH",
+                    "HOME",
+                    "LANG",
+                    "HTTPS_PROXY",
+                    "OPENAI_API_KEY",
+                    "OPENCODE_CONFIG",
+                    "OPENCODE_PERMISSION",
+                    "OPENCODE_DISABLE_PROJECT_CONFIG",
+                    "OPENCODE_DISABLE_CLAUDE_CODE",
+                )
         }
 
     @Test
@@ -214,6 +334,19 @@ class CliAgentProfilesTest {
     }
 
     private companion object {
+        val INHERITED =
+            mapOf(
+                "PATH" to "/usr/bin",
+                "HOME" to "/home/owner",
+                "LANG" to "C.UTF-8",
+                "HTTPS_PROXY" to "http://proxy:3128",
+                "PETEK_PANEL_TOKEN" to "panel",
+                "PETEK_LLM_API_KEY" to "petek",
+                "STRIPE_SECRET_KEY" to "sk",
+                "GITHUB_TOKEN" to "gh",
+                "DATABASE_URL" to "postgres://secret",
+            )
+
         val CODEX_EVENTS =
             listOf(
                 """{"type":"thread.started","thread_id":"t1"}""",

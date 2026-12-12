@@ -14,11 +14,15 @@ package az.petek.agent.application
 import az.petek.agent.domain.UploadFiles.Lookup
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
+import java.io.UncheckedIOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.stream.Stream
 
 /** The test files folder (`PETEK_UPLOADS_DIR`): a tester attaches a file of it by name, and nothing else. */
 class UploadFolderTest {
@@ -59,6 +63,32 @@ class UploadFolderTest {
         Files.createSymbolicLink(link, dir.resolve("secret.key"))
 
         refusal("key.txt") shouldContain "points outside the test files folder"
+    }
+
+    @Test
+    fun `a hidden file, a file in a hidden folder and a link to a hidden file are never attached nor listed`() {
+        folder.let { Files.createDirectories(dir.resolve("uploads/.git")) }
+        Files.writeString(dir.resolve("uploads/.env"), "API_KEY=secret")
+        Files.writeString(dir.resolve("uploads/.git/config"), "token")
+        Files.createSymbolicLink(dir.resolve("uploads/notes.txt"), dir.resolve("uploads/.env"))
+
+        refusal(".env") shouldContain "is hidden"
+        refusal("tickets/../.env") shouldContain "is hidden"
+        refusal(".git/config") shouldContain "is hidden"
+        val linked = refusal("notes.txt")
+        linked shouldContain "is hidden"
+        linked shouldContain "test files: report.pdf, tickets/photo.png"
+        linked shouldNotContain ".git"
+    }
+
+    @Test
+    fun `a folder that cannot be read half-way through is a refusal, not a crash`() {
+        val failing =
+            UploadFolder(dir) { _, _ ->
+                Stream.of(dir).map<Path> { throw UncheckedIOException(IOException("Permission denied")) }
+            }
+
+        failing.find("missing.pdf").shouldBeInstanceOf<Lookup.Refused>().reason shouldContain "has no files"
     }
 
     @Test

@@ -117,7 +117,8 @@ sequenceDiagram
    - In a step whose assertions test a refusal with `http_status` 401/403, the runner reads the actor's own requests
      after the action: a matching write the site accepted (status < 400) fails the step with `forbidden_accepted`, a
      defect of the site whatever the agent said, with a screenshot of the page (`StepExecutor.refusalBreached`,
-     Faza 24.2).
+     Faza 24.2). The scenario's path is rendered with encoded values, like the probe's, and both paths are compared in
+     one canonical form (`TargetPath.canonical`), so a value with a space, `+` or `ə` still matches.
    - `on_fail: abort` stops the run; `continue` goes on.
    - With `--swap-accounts` (Faza 18) the testers who finished the main steps pass their accounts on in a ring: each
      account opens in a fresh browser with its saved session, on the target's home page (`swap_open` evidence, where

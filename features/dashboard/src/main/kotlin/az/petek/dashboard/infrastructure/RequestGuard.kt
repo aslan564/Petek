@@ -23,8 +23,8 @@ import java.util.Base64
  * Who may talk to the panel. The server listens on the loopback interface only; on top of that:
  * - the `Host` header must name a loopback host, so a web page elsewhere cannot reach the panel through DNS rebinding;
  * - a browser `Origin` (sent with every cross-origin request and every POST) must be a loopback origin too;
- * - every mutating request carries [token] in [TOKEN_HEADER]. The token is random per process and only written into
- *   the page itself, which other origins cannot read (no CORS), so no other site can start or change anything.
+ * - every request proves it holds [token] (random per process): the page's own link `/?token=…` signs a browser in
+ *   with a cookie, a program sends [TOKEN_HEADER]; every mutating request carries [TOKEN_HEADER] too. See [PanelAccess].
  */
 internal class RequestGuard(
     host: String,
@@ -64,12 +64,24 @@ internal class RequestGuard(
 
     companion object {
         const val TOKEN_HEADER = "X-Petek-Token"
+
+        /** The query parameter of the page's own link that signs a browser in (see [PanelAccess]). */
+        const val TOKEN_PARAMETER = "token"
         private const val TOKEN_BYTES = 32
 
         fun newToken(): String {
             val bytes = ByteArray(TOKEN_BYTES).also(SecureRandom()::nextBytes)
             return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         }
+
+        /** The sign-in cookie of the page on [port]; one per port, since browsers share cookies across ports. */
+        fun cookieName(port: Int): String = "petek_$port"
+
+        /** The page's own link: [base] (`http://host:port/`) with the secret that signs a browser in. */
+        fun openUri(
+            base: URI,
+            token: String,
+        ): URI = URI("$base?$TOKEN_PARAMETER=$token")
 
         /** Whether [host] (a name or an address, IPv6 with or without brackets) is the loopback interface. */
         fun isLoopback(host: String): Boolean =

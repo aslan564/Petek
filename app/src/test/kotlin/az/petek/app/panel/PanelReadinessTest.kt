@@ -141,7 +141,14 @@ class PanelReadinessTest {
 
             val answer =
                 http.send(
-                    HttpRequest.newBuilder(URI(panel.panel.url.toString()).resolve("/api/readiness")).GET().build(),
+                    HttpRequest
+                        .newBuilder(URI(panel.panel.url.toString()).resolve("/api/readiness"))
+                        .header(
+                            "X-Petek-Token",
+                            panel.panel.url.query
+                                .substringAfter("token="),
+                        ).GET()
+                        .build(),
                     BodyHandlers.ofString(),
                 )
 

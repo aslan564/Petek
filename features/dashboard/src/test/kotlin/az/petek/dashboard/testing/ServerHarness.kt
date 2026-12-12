@@ -17,6 +17,7 @@ import az.petek.dashboard.domain.PanelBackend
 import az.petek.dashboard.infrastructure.DashboardServer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -26,6 +27,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.Socket
@@ -51,12 +53,15 @@ class ServerHarness(
         }
     val uri: URI = server.start()
     val base: String = uri.toString().removeSuffix("/")
-    val client =
-        HttpClient(CIO) {
-            install(SSE)
-            expectSuccess = false
-            followRedirects = false
-        }
+
+    /** The per-process secret, as the page's own link ([DashboardServer.openUri]) carries it. */
+    val secret: String = server.openUri.query.substringAfter("token=")
+
+    /** A client signed in like the owner's browser: it opened the page's own link and keeps the cookie it got. */
+    val client = client(signedIn = true)
+
+    /** A client that sends no secret (and keeps no cookie), as another account on the machine would. */
+    val anonymous = client(signedIn = false)
 
     /** The per-process token the page carries in its `<meta name="petek-token">`. */
     suspend fun token(): String {
@@ -77,17 +82,19 @@ class ServerHarness(
             setBody(json)
         }
 
-    /** Status code and body of a GET sent exactly as written, with an optional Host header. */
+    /** Status code and body of a GET sent exactly as written, with an optional Host header and, unless not [signedIn], the cookie. */
     fun raw(
         path: String,
         host: String? = "127.0.0.1:${uri.port}",
         extraHeaders: List<String> = emptyList(),
+        signedIn: Boolean = true,
     ): Pair<Int, String> =
         Socket(uri.host, uri.port).use { socket ->
             val request =
                 buildString {
                     append("GET $path HTTP/1.1\r\n")
                     if (host != null) append("Host: $host\r\n")
+                    if (signedIn) append("Cookie: petek_${uri.port}=$secret\r\n")
                     extraHeaders.forEach { append(it).append("\r\n") }
                     append("Connection: close\r\n\r\n")
                 }
@@ -100,8 +107,17 @@ class ServerHarness(
 
     override fun close() {
         client.close()
+        anonymous.close()
         server.stop()
     }
+
+    private fun client(signedIn: Boolean) =
+        HttpClient(CIO) {
+            install(SSE)
+            install(HttpCookies)
+            expectSuccess = false
+            followRedirects = false
+        }.also { if (signedIn) runBlocking { it.get(server.openUri.toString()) } }
 
     private companion object {
         val TOKEN = Regex("""<meta name="petek-token" content="([A-Za-z0-9_-]+)">""")

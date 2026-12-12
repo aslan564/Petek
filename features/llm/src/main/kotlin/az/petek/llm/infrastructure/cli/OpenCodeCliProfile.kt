@@ -21,12 +21,21 @@ import az.petek.llm.infrastructure.StructuredJson
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import java.nio.file.FileSystems
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 
 /**
- * `opencode run --format json` with the schema in the prompt ([SchemaPrompt]). OpenCode takes the message as its
- * argument (passed as an argument vector, never through a shell) and prints JSON events: `text` parts carry the answer,
- * `step_finish` parts the tokens and cost. Unknown event types are ignored.
+ * `opencode run --format json` with the schema in the prompt ([SchemaPrompt]). The prompt is a file readable by the
+ * owner only, in the call's scratch directory and attached with `--file`; the message argument is a short fixed
+ * instruction, so the page text never shows in the process list and a large page cannot overflow the argument list.
+ * OpenCode prints JSON events: `text` parts carry the answer, `step_finish` parts the tokens and cost. Unknown event
+ * types are ignored.
+ *
+ * The model only has to answer: `OPENCODE_PERMISSION` denies every tool (shell, file reads and edits, web fetches,
+ * MCP), the working directory's project config and Claude Code files are not loaded, and the child sees only the
+ * system variables and model provider logins ([CliEnvironment]).
  */
 internal class OpenCodeCliProfile(
     private val config: CliAgentConfig,
@@ -40,16 +49,43 @@ internal class OpenCodeCliProfile(
         request: LlmRequest,
         scratch: Path,
     ): CliCall {
+        val prompt = privateFile(scratch.resolve(PROMPT_FILE))
+        Files.writeString(prompt, CliTranscripts.withSystem(SchemaPrompt.system(request.system, request.responseSchema), request.messages))
         val command =
             buildList {
                 add(config.executable)
                 add("run")
+                add(INSTRUCTION)
                 addAll(listOf("--format", "json"))
                 config.model?.let { addAll(listOf("-m", it)) }
-                add(CliTranscripts.withSystem(SchemaPrompt.system(request.system, request.responseSchema), request.messages))
+                // Last, so the variadic option cannot swallow the message.
+                addAll(listOf("--file", prompt.toString()))
             }
-        return CliCall(command, stdin = "")
+        return CliCall(
+            command = command,
+            stdin = "",
+            environment =
+                mapOf(
+                    "OPENCODE_PERMISSION" to DENY_EVERYTHING,
+                    "OPENCODE_DISABLE_PROJECT_CONFIG" to "1",
+                    "OPENCODE_DISABLE_CLAUDE_CODE" to "1",
+                ),
+        )
     }
+
+    override fun environment(inherited: Map<String, String>): Map<String, String> =
+        CliEnvironment.unset(CliEnvironment.minimal(inherited, ::isLogin), config.unsetEnvironment)
+
+    /** OpenCode talks to many providers; each reads its own key, URL or cloud credentials. */
+    private fun isLogin(name: String): Boolean = LOGIN_PREFIXES.any { name.startsWith(it) } || LOGIN_SUFFIXES.any { name.endsWith(it) }
+
+    /** Readable by the owner only where the file system knows permissions; the scratch directory is private already. */
+    private fun privateFile(path: Path): Path =
+        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            Files.createFile(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+        } else {
+            Files.createFile(path)
+        }
 
     override fun parse(
         output: ProcessOutput,
@@ -99,5 +135,13 @@ internal class OpenCodeCliProfile(
 
     companion object {
         const val LOGIN_HINT = "Run `opencode auth login` and choose your provider."
+        const val INSTRUCTION = "Do the task in the attached file and answer with only the JSON object it asks for."
+        private const val PROMPT_FILE = "prompt.md"
+
+        /** OpenCode's own permission setting: every tool denied, so the model can only answer. */
+        private const val DENY_EVERYTHING = """{"*":"deny"}"""
+        private val LOGIN_PREFIXES =
+            listOf("OPENCODE_", "OPENAI_", "ANTHROPIC_", "OPENROUTER_", "AWS_", "AZURE_", "GOOGLE_", "VERTEX", "OLLAMA_")
+        private val LOGIN_SUFFIXES = listOf("_API_KEY", "_BASE_URL")
     }
 }

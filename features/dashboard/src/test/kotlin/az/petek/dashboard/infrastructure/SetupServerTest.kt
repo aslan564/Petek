@@ -22,6 +22,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -53,9 +54,10 @@ class SetupServerTest {
     private val base = server.start().toString().removeSuffix("/")
     private val client =
         HttpClient(CIO) {
+            install(HttpCookies)
             expectSuccess = false
             followRedirects = false
-        }
+        }.also { runBlocking { it.get(server.openUri.toString()) } }
 
     @AfterEach
     fun stop() {

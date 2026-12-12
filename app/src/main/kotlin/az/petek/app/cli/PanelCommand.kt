@@ -90,7 +90,8 @@ class PanelCommand : PetekSubcommand(NAME) {
         for (candidate in WebPanel.portCandidates(port)) {
             val server = SetupServer(setup, port = candidate)
             try {
-                return server to server.start()
+                server.start()
+                return server to server.openUri
             } catch (e: IllegalStateException) {
                 server.close()
                 last = e
