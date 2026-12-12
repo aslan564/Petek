@@ -224,6 +224,11 @@ internal class PanelRunsAdapter(
     /** The history row of [runId]; null for an unknown run. */
     suspend fun summary(runId: RunId): RunSummaryView? = container.runs.find(runId)?.let { summary(it, scenarios.versionsByHash()) }
 
+    override suspend fun runSummary(runId: RunId): RunSummaryView? = summary(runId)
+
+    /** One row of the runs table: what a caller waiting for the run's end asks every second. */
+    override suspend fun runResult(runId: RunId): RunResult? = container.runs.find(runId)?.result
+
     /** Whether a run is going. */
     fun busy(): Boolean = synchronized(lock) { current?.isActive == true }
 

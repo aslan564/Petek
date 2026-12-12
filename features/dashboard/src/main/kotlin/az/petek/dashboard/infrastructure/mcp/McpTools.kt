@@ -516,10 +516,11 @@ internal class McpTools(
         )
     }
 
+    /** Polls only the run's result (one row), not the history with every run's counts; the summary is read once at the end. */
     private suspend fun waitForRun(runId: RunId): JsonElement {
         val ended =
             withTimeoutOrNull(RUN_WAIT) {
-                while (backend.runs().firstOrNull { it.runId == runId }?.let { it.result == RunResult.RUNNING } != false) {
+                while (backend.runResult(runId).let { it == null || it == RunResult.RUNNING }) {
                     delay(RUN_POLL)
                 }
                 true
@@ -531,7 +532,7 @@ internal class McpTools(
         runId: RunId,
         ended: Boolean? = null,
     ): JsonElement {
-        val run = backend.runs().firstOrNull { it.runId == runId } ?: throw PanelNotFoundException("Run tapılmadı.")
+        val run = backend.runSummary(runId) ?: throw PanelNotFoundException("Run tapılmadı.")
         val summary = (PanelJson.runs(listOf(run)) as JsonArray).single() as JsonObject
         val report = backend.reportDirectory(runId)?.toAbsolutePath()?.toString()
         return JsonObject(
