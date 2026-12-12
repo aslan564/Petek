@@ -25,7 +25,9 @@ destroying a customer's data.
   `PETEK_ALLOWED_HOSTS`: a sign-in service, the host of an e-mail link). An absolute URL elsewhere is refused before
   the browser moves, a page a click or redirect took elsewhere is brought back before the model sees it (`off_site`
   when it keeps leaving), and each browser context refuses to open a production host or write to one
-  (`SessionOptions.blockedHosts`), the target itself excepted when it was allowed.
+  (`SessionOptions.blockedHosts`), the target itself excepted when it was allowed. Hosts are compared by
+  `ProductionHosts` (case, a trailing dot and the IDN form do not matter) and the block fails closed: a web address
+  whose host cannot be read counts as production.
 - **Test API guard.** `HttpTargetOracle` sends `X-Test-Token` only to the configured test API base and never follows
   redirects; company lookups and teardown refuse companies without `is_test=true`; the explorer's trial touch requires
   the owner's `allowWrites` and a `TestTargetCheck` that confirms test data: the test company through the API

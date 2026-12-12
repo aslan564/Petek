@@ -35,6 +35,14 @@ class TargetPolicyTest {
     }
 
     @Test
+    fun `a production host written with a trailing dot, on either side, is still refused`() {
+        guarded.verify(URI("https://portal.example./login")).shouldBeInstanceOf<TargetVerdict.Refused>()
+        TargetPolicy(setOf("portal.example."), allowProduction = false)
+            .verify(URI("https://portal.example/login"))
+            .shouldBeInstanceOf<TargetVerdict.Refused>()
+    }
+
+    @Test
     fun `a production host is allowed when production is allowed explicitly`() {
         guarded.copy(allowProduction = true).verify(URI("https://portal.example")) shouldBe TargetVerdict.Allowed
     }

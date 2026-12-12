@@ -37,6 +37,7 @@ import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTags
 import az.petek.core.model.RegistrationMode
 import az.petek.core.security.LocalHosts
+import az.petek.core.security.ProductionHosts
 import az.petek.core.time.HarnessClock
 import az.petek.evidence.domain.ABORT_ACTION
 import az.petek.evidence.domain.AbortDetail
@@ -634,8 +635,8 @@ class DefaultCampaignRunner(
                     proxy = proxy,
                     // No tester page opens a production host or writes to one; the target and its API only when allowed.
                     blockedHosts =
-                        settings.productionHosts(target).map { it.trim().lowercase() }.toSet() -
-                            setOfNotNull(targetHost, api?.host?.lowercase()),
+                        ProductionHosts(settings.productionHosts(target)).names -
+                            setOfNotNull(targetHost, api?.host).map(ProductionHosts::normalize).toSet(),
                     apiOrigin = api,
                 )
             val stored = storageStatePath(run.runId, agentId)
