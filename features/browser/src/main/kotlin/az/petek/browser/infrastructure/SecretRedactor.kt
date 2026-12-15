@@ -64,6 +64,7 @@ internal object SecretRedactor {
                     )
                 },
             visibleText = redactText(snapshot.visibleText, wanted),
+            dialogText = redactText(snapshot.dialogText, wanted),
         )
     }
 

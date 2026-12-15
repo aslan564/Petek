@@ -20,6 +20,7 @@ import az.petek.dashboard.domain.PanelBackend
 import az.petek.dashboard.domain.PanelInstructions
 import az.petek.dashboard.domain.RunRequest
 import az.petek.dashboard.domain.RunStartView
+import az.petek.dashboard.domain.RunSummaryView
 import az.petek.dashboard.domain.TestFlowView
 import az.petek.dashboard.domain.TestStage
 import az.petek.dashboard.testing.TempDirArtifactStore
@@ -54,6 +55,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Path
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The MCP contract over stdio: handshake, tool listing, tool calls, refusals and protocol errors, on the demo backend. */
 class McpServerTest {
@@ -234,6 +236,41 @@ class McpServerTest {
             compared shouldBe listOf(RunId("run_new") to null)
             answers["2"]!!.text() shouldContain "run_old"
             answers["3"]!!.result()["isError"]!!.jsonPrimitive.boolean shouldBe true
+        }
+
+    @Test
+    fun `waiting for a run asks only for that run's result, never for the whole run history`() =
+        runBlocking<Unit> {
+            val demo = backend()
+            val polls = AtomicInteger()
+            val histories = AtomicInteger()
+            val runId = RunId("run_wait")
+
+            fun current(): RunResult = if (polls.incrementAndGet() < 3) RunResult.RUNNING else RunResult.PASSED
+
+            val template = demo.runs().first().copy(runId = runId, result = RunResult.PASSED)
+            val backend =
+                object : PanelBackend by demo {
+                    override suspend fun startRun(request: RunRequest) = RunStartView(runId, request.scenarioId, 1)
+
+                    override suspend fun runs(): List<RunSummaryView> {
+                        histories.incrementAndGet()
+                        return listOf(template.copy(result = current()))
+                    }
+
+                    override suspend fun runResult(runId: RunId): RunResult = current()
+
+                    override suspend fun runSummary(runId: RunId): RunSummaryView = template
+                }
+
+            val answer =
+                exchange(call(1, "run_campaign", """{"scenarioId":"scn_1","wait":true}"""), allowWrites = true, backend = backend)["1"]!!
+
+            Json
+                .parseToJsonElement(answer.text())
+                .jsonObject["result"]!!
+                .jsonPrimitive.content shouldBe "PASSED"
+            histories.get() shouldBe 0
         }
 
     @Test

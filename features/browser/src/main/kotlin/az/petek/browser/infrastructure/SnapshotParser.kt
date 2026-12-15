@@ -21,6 +21,7 @@ internal data class SnapshotLimits(
     val maxNameChars: Int = 80,
     val maxValueChars: Int = 200,
     val maxTextChars: Int = 6000,
+    val maxDialogChars: Int = 1500,
 ) {
     /** The argument object handed to [BundledScripts.pageIndexer]. */
     fun asScriptArgument(): Map<String, Int> =
@@ -29,6 +30,7 @@ internal data class SnapshotLimits(
             "maxNameChars" to maxNameChars,
             "maxValueChars" to maxValueChars,
             "maxTextChars" to maxTextChars,
+            "maxDialogChars" to maxDialogChars,
         )
 }
 
@@ -45,6 +47,7 @@ internal object SnapshotParser {
             title = root.text("title"),
             elements = elements,
             visibleText = root.text("visibleText"),
+            dialogText = root.text("dialogText"),
         )
     }
 
@@ -58,6 +61,8 @@ internal object SnapshotParser {
             testId = fields["testId"] as? String,
             value = fields["value"] as? String,
             enabled = fields["enabled"] as? Boolean ?: true,
+            inDialog = fields["inDialog"] as? Boolean ?: false,
+            inView = fields["inView"] as? Boolean ?: false,
         )
     }
 

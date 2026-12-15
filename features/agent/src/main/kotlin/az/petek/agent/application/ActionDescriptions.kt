@@ -30,6 +30,7 @@ internal fun AgentAction.describe(snapshot: PageSnapshot?): String =
         is AgentAction.Select -> "select ${element(ref, snapshot, named = false)} ${quote(option)}"
         is AgentAction.UploadFile -> "upload ${quote(file)} to ${element(ref, snapshot, named = false)}"
         is AgentAction.FillForm -> "fill_form ${formFields(this, snapshot)}"
+        is AgentAction.FindElement -> "find_element ${quote(text)}"
         is AgentAction.ReadText -> "read_text $selector"
         is AgentAction.WaitText -> "wait_text ${quote(text)} ${timeout.inWholeSeconds}s"
         is AgentAction.Pause -> "pause ${duration.inWholeSeconds} s"

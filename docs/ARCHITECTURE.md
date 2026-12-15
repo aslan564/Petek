@@ -32,8 +32,8 @@ ordered by number everywhere.
 | `features/scenarios` | Versioned scenarios reviewed by the owner (draft, approve, freeze), YAML diff, triage of a run's surprises into system bug / model gap / scenario bug with v2 proposals (Faza 7) | `ScenarioRepository`, `TriageRepository`, `ScenarioValidator`, `ScenarioFiles`, `TextRedactor` | SQLite repositories (immutability enforced by triggers), campaign-loader validator, file system |
 | `features/dashboard` | Local web panel: live agent board, instructions ("Test et"), explorer, scenarios, orchestrator task matrix, reports; the MCP face of the same use cases (`infrastructure/mcp`: stdio JSON-RPC server, 30 tools, write gating) | `PanelBackend` (`PanelCapacity`, `PanelExplorer`, `PanelScenarios`, `PanelRuns`, `PanelReadiness`, `PanelTestFlow`, `PanelSites`, ...); `LiveDashboard` is a `MonitorView` | Ktor CIO server + SSE, one self-contained page (vanilla JS); MCP over stdio |
 | `features/explorer` | Explorer agent (PLAN.md Faza 6–7): learns a site model, records findings, generates campaign drafts, diffs model versions | `ExplorationRepository`, `ExplorationObserver`, `TestTargetCheck` | SQLite repository |
-| `app` | CLI (`init`, `test`, `plan`, `run`, `report`, `compare`, `teardown`, `smoke`, `doctor`, `capacity`, `probe`, `panel`, `mcp`, `verify`, `findings`, `dev`; `--json` on doctor/init/verify/test/plan/run/report/compare/findings/teardown/capacity/probe/smoke), `.env` config, composition root, logging, the web panel's backend (`PanelCore` = the object graph, `WebPanel` = served over HTTP, `McpCommand` = served over MCP); `init` (`app/init`) writes a project's `.env`, `.petek/` profile and skill pack, per-agent instruction fragments and MCP entries; the platform bundles (`bundle` task: jlink runtime + one Playwright driver) | — | Clikt, logback |
-| `launcher/` | The `petek` npm package: `npx petek` downloads the release bundle for the machine once (SHA-256 checked) and runs it; no dependencies, tested with `node --test` against a local stand-in release | — | Node 18+ |
+| `app` | CLI (`init`, `test`, `plan`, `run`, `report`, `compare`, `teardown`, `smoke`, `doctor`, `capacity`, `probe`, `panel`, `mcp`, `verify`, `findings`, `dev`; `--json` on doctor/init/verify/test/plan/run/report/compare/findings/teardown/capacity/probe/smoke), `.env` config, composition root, logging, the web panel's backend (`PanelCore` = the object graph, `WebPanel` = served over HTTP, `McpCommand` = served over MCP); `init` (`app/init`) writes a project's `.env`, `.petek/` profile, skill pack and testing guide, per-agent instruction fragments and MCP entries; the platform bundles (`bundle` task: jlink runtime + one Playwright driver) | — | Clikt, logback |
+| `launcher/` | The `@aslanovaslan/petek` npm package: `npx @aslanovaslan/petek` downloads the release bundle for the machine once (SHA-256 checked) and runs it; no dependencies, tested with `node --test` against a local stand-in release | — | Node 18+ |
 | `docker/` | The image `ghcr.io/aslan564/petek`: the Linux bundle on Playwright's official image (Chromium inside), one build for amd64 and arm64; `prepare-context.sh` lays a bundle out for it | — | Docker buildx |
 | `testing/fake-target` | A small portal-like site + Mailpit-compatible API + test API, implementing `docs/TARGET_CONTRACT.md` | — | Ktor server + SSE |
 | `e2e` | Architecture rules (Konsist) and end-to-end runs against the fake target with real Chromium | — | — |
@@ -117,7 +117,8 @@ sequenceDiagram
    - In a step whose assertions test a refusal with `http_status` 401/403, the runner reads the actor's own requests
      after the action: a matching write the site accepted (status < 400) fails the step with `forbidden_accepted`, a
      defect of the site whatever the agent said, with a screenshot of the page (`StepExecutor.refusalBreached`,
-     Faza 24.2).
+     Faza 24.2). The scenario's path is rendered with encoded values, like the probe's, and both paths are compared in
+     one canonical form (`TargetPath.canonical`), so a value with a space, `+` or `ə` still matches.
    - `on_fail: abort` stops the run; `continue` goes on.
    - With `--swap-accounts` (Faza 18) the testers who finished the main steps pass their accounts on in a ring: each
      account opens in a fresh browser with its saved session, on the target's home page (`swap_open` evidence, where
@@ -204,6 +205,15 @@ views may ignore them; the methods have no-op defaults):
   `PASSED` | `FAILED` | `BLOCKED` | `LOST_RACE`, or `SKIPPED` (agent failed earlier, run aborted, never reached).
 - `eventPublished(PublishedEvent)` and `eventReceived(event, agent, latencyMs, received)` for the event timeline.
 
+## What a tester sees of a page
+
+`page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
+those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
+first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
+page and its start, with every gap counted. The loop detector compares the whole page, so a change the list leaves out
+is progress too. `PETEK_SCREENSHOTS` (`ScreenshotPolicy`) decides which turns of a `do` step leave a screenshot; the last
+turn and those that did not pass always do.
+
 ## Target flows
 
 A site's sign-up, login and invitation are data, not code, so Pətək fits any site (a real site usually differs from
@@ -214,7 +224,7 @@ by name; the `run` functions execute them through the agent's `FlowRunner`:
 |---|---|
 | `register_owner` | `register_owner`, then (test API) the company id and code published for everyone; `login` when the page shows nobody signed in; `verify_identity` unless a flow asserted the identity; the storage state saved unless a flow saved it |
 | `register_and_login` | `join_by_invite` or `join_by_code` by the identity's registration mode, then as above; up to 3 attempts, and once the flow passed `account_created` a retry signs in with `login` instead of registering again. On a site without companies the tester's gate decides: `self` follows `sign_up` (name, e-mail, password), `login` signs in with the owner's account it was given, `guest` only opens the home page |
-| `login` / `verify_identity` | `login` / `verify_identity` |
+| `login` / `verify_identity` | `login` / `verify_identity`. `login` with `expect: refused` (and an optional `message`) passes only when the page shows its sign-in error (the flow's `fail.error`) and no request of it was answered with a 5xx; a sign-in that goes through is `access_not_refused`, and either way the tester is not marked active |
 | `site_health` | no flow: blind checks decided by code from what the browser saw (links, console/network errors, slow requests, back button, phone width, session expiry, then `login` again) over `pages`, and `perf`, which never fails a step: each page's own timing as the browser measured it (first byte, DOM ready, load, largest contentful paint, layout shift) is recorded per page and screen (`page_timing` table) for the report's "Səhifə sürəti" and `petek compare`; `look`, only when named and never failing a step either, takes each page's look on its screen by code (settled, at the top, CSS scale down to `look_max_height`, a second load; masks measured, never painted: `target_profile.visual.mask`, `look_mask`, `data-petek-mask`, embeds, date/time texts, the run's own texts) as `VISUAL` frames and a `page_look` row (`BrowserSession.look`, `look-settle.js`, `look-read.js`) for `petek compare`'s "Görünüş" (`CompareLooks`: the `RasterCodec` port, `ImageIoRasterCodec` in reporting infrastructure, pictures and `visual.json` under `report/visual/<baseline>/`; ADR-0014); `share: pages` deals the pages out among the step's testers, `share: links` has each tester check every page but ask about only its share of the links |
 | `page_checks` | no flow: what a visitor sees on each page, checked by code (in-page anchors, broken images, alt texts, title, one `h1`, description and language, duplicate titles, links to other sites asked once, language versions: each `hreflang` version answers, says its language and names the page back, lists: a list the explorer saw the visitor shown still shows an object, on the desktop) over `pages`; `share` as for `site_health` |
 | `direct_url` | no flow: opens someone else's object by its `path`; passes when the site refuses (401/403/404, another page, or the object's `text` not shown). Drafts write it only for objects the visitor never saw, or for a draft (`Drafts`, Faza 19) |
@@ -357,7 +367,9 @@ on. `{last_id}` is the step's own object only: the one the actor waited for and,
 never an object a colleague created concurrently in the same step and never another step's object; with no id it is a
 template error, not a fallback (Faza 24.6). Another step's object is `{event.<name>.id}`. `{pass}` marks a text with
 the execution of the steps it belongs to (`<run tag>-<n>`: the first pass, a later wave, the account swap), following
-the step's own event like `{last_id}`, so a text published again is never taken for the earlier one. The campaign validator lets
+the step's own event like `{last_id}`, so a text published again is never taken for the earlier one. `{date.today}`, `{date.plus_<n>}` and `{date.minus_<n>}`
+are ISO dates counted in days from the day the run started (`RunState.today`: the harness clock in this machine's time
+zone, read once, so a run that goes past midnight keeps one date); flows get them through their arguments. The campaign validator lets
 only the admin run `register_owner` and `seed_company`, requires exactly one emitting step per event name, refuses
 `{last_id}` in a step without an event of its own, and lets several testers emit an event others depend on only in a
 race. Evidence, events

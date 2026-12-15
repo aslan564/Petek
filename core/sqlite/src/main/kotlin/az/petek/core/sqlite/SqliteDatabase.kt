@@ -22,15 +22,18 @@ import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.sqlite.SQLiteConfig
 import org.sqlite.SQLiteDataSource
+import org.sqlite.javax.SQLiteConnectionPoolDataSource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
 import java.util.concurrent.Executors
+import javax.sql.DataSource
 
 /**
  * One SQLite database file shared by the feature repositories of a process.
  * Writes are serialized on a single dedicated thread (SQLite allows one writer); reads run on [Dispatchers.IO]
- * and see a consistent snapshot thanks to WAL mode.
+ * and see a consistent snapshot thanks to WAL mode. Both keep their connections open between transactions
+ * ([SqliteConnectionPool]: a few for reads, one or two for writes) instead of opening the file for each one.
  *
  * Write transactions open with `BEGIN IMMEDIATE`: the write lock is taken before the first statement, so a
  * transaction that reads and then writes (numbering a version, checking a row exists) never holds a snapshot that a
@@ -45,6 +48,8 @@ class SqliteDatabase private constructor(
     private val writable: Database,
     /** Where [writable] takes its connections; [vacuum] takes one of its own, outside any transaction. */
     private val writableSource: SQLiteDataSource,
+    /** The connections [database] and [writable] keep open; closed with the database. */
+    private val pools: List<SqliteConnectionPool>,
 ) : AutoCloseable {
     private val writerExecutor =
         Executors.newSingleThreadExecutor { runnable ->
@@ -125,28 +130,38 @@ class SqliteDatabase private constructor(
 
     override fun close() {
         writer.close()
+        pools.forEach { it.close() }
     }
 
     companion object {
         /** How long a connection waits for the write lock before giving up. */
         const val BUSY_TIMEOUT_MILLIS = 10_000
 
+        /** Read connections kept open; more concurrent readers open extra ones for the moment. */
+        private const val IDLE_READERS = 4
+
+        /** Write connections kept open: the writer thread's, and one for a [setUp] on another thread. */
+        private const val IDLE_WRITERS = 2
+
         fun open(path: Path): SqliteDatabase {
             path.toAbsolutePath().parent?.let { Files.createDirectories(it) }
             val url = "jdbc:sqlite:${path.toAbsolutePath()}"
             val writableSource = dataSource(url, SQLiteConfig.TransactionMode.IMMEDIATE)
+            val readers = SqliteConnectionPool(dataSource(url, SQLiteConfig.TransactionMode.DEFERRED), IDLE_READERS)
+            val writers = SqliteConnectionPool(writableSource, IDLE_WRITERS)
             return SqliteDatabase(
                 path,
-                database = connect(dataSource(url, SQLiteConfig.TransactionMode.DEFERRED)),
-                writable = connect(writableSource),
+                database = connect(readers),
+                writable = connect(writers),
                 writableSource = writableSource,
+                pools = listOf(readers, writers),
             )
         }
 
         private fun dataSource(
             url: String,
             mode: SQLiteConfig.TransactionMode,
-        ): SQLiteDataSource {
+        ): SQLiteConnectionPoolDataSource {
             val config =
                 SQLiteConfig().apply {
                     setJournalMode(SQLiteConfig.JournalMode.WAL)
@@ -155,10 +170,10 @@ class SqliteDatabase private constructor(
                     setSynchronous(SQLiteConfig.SynchronousMode.NORMAL)
                     setTransactionMode(mode)
                 }
-            return SQLiteDataSource(config).apply { setUrl(url) }
+            return SQLiteConnectionPoolDataSource(config).apply { setUrl(url) }
         }
 
-        private fun connect(source: SQLiteDataSource): Database =
+        private fun connect(source: DataSource): Database =
             Database.connect(
                 datasource = source,
                 databaseConfig =

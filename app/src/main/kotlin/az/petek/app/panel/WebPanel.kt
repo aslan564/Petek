@@ -110,7 +110,7 @@ internal class PanelCore private constructor(
 internal class WebPanel private constructor(
     private val core: PanelCore,
     private val server: DashboardServer,
-    /** Where the page is served, e.g. `http://127.0.0.1:7070/`. */
+    /** The page's own link with its per-process secret, e.g. `http://127.0.0.1:7070/?token=…` ([DashboardServer.openUri]). */
     val url: URI,
 ) : AutoCloseable {
     val dashboard: LiveDashboard get() = core.dashboard
@@ -169,7 +169,8 @@ internal class WebPanel private constructor(
                         defaultTarget = container.config.target.toString(),
                     )
                 try {
-                    return server to server.start()
+                    server.start()
+                    return server to server.openUri
                 } catch (e: Exception) {
                     runCatching { server.close() }
                     last = e

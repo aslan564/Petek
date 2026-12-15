@@ -107,7 +107,7 @@ campaign you write yourself runs the same way (`petek run scenarios/<campaign>.y
 
 ## Quick start
 
-**One command.** Install once (a release bundle or `npx petek`, below), then run `petek` with no arguments from
+**One command.** Install once (a release bundle or `npx @aslanovaslan/petek`, below), then run `petek` with no arguments from
 anywhere. The first time, the browser asks which site to test and keeps the answer in your own workspace
 (`~/.petek/workspace/.env`), so later a bare `petek` in any directory opens the panel for it. The panel opens on
 **Quraşdırma** (setup): the site answers, its ownership (with the proof line to copy and a "check" button), the AI
@@ -117,13 +117,15 @@ While the testers run, the explorer goes on from what it knew; what it finds new
 draft waiting for your approval. A project's own `.env` (or `--env-file`, or `PETEK_TARGET` in the environment, as CI sets it) always comes first,
 exactly as before.
 
-**In five minutes, next to your app.** With Node.js: `npx petek init --target https://staging.example.com` (writes
-`.env`, `.petek/`, the skill pack and your AI's MCP entry), `npx petek verify` (proves the staging site is yours), then
-`npx petek dev`: it waits for your app's health URL (`health_url` in `.petek/petek.yaml`) and opens the panel next to
+**In five minutes, next to your app.** With Node.js: `npx @aslanovaslan/petek init --target https://staging.example.com` (writes
+`.env`, `.petek/`, the skill pack and your AI's MCP entry), `npx @aslanovaslan/petek verify` (proves the staging site is yours), then
+`npx @aslanovaslan/petek dev`: it waits for your app's health URL (`health_url` in `.petek/petek.yaml`) and opens the panel next to
 it. The AI is whatever your project already uses (`PETEK_LLM_PROVIDER=auto`).
 
-**npm.** `npx petek` works after a release publishes the package (the release workflow, when `NPM_TOKEN` is set). Until
-that package is on npm, use a release bundle, or from a checkout of this repository: `cd launcher && npm install -g .`.
+**npm.** The package is `@aslanovaslan/petek` (npm refused the bare name `petek` as too close to another package):
+`npx @aslanovaslan/petek <command>`, or `npm install -g @aslanovaslan/petek` once and then `petek <command>`. A release
+publishes it (the release workflow, when `NPM_TOKEN` is set). Until a version is on npm, use a release bundle, or from a
+checkout of this repository: `cd launcher && npm install -g .`.
 
 **From a release (no build, no JDK).** Download the bundle for your machine from the
 [releases page](https://github.com/aslan564/Petek/releases): `petek-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`,
@@ -133,22 +135,22 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.5.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.5.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.5.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.5.0-linux-x64/bin/petek panel               # opens the web panel at http://127.0.0.1:7070
+tar xzf petek-0.6.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.6.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.6.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.6.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
 
-**With Node.js (`npx`).** The `petek` npm package is a launcher only: it downloads the bundle above once into
+**With Node.js (`npx`).** The `@aslanovaslan/petek` npm package is a launcher only: it downloads the bundle above once into
 `~/.petek/versions/<version>`, checks its checksum and runs it, so nothing else is installed.
 
 ```bash
 cd my-site
-npx petek init --target https://staging.example.com   # .env, .petek/, skill pack + MCP entry for your AI agent
-npx petek doctor
-npx petek panel
+npx @aslanovaslan/petek init --target https://staging.example.com   # .env, .petek/, skill pack + MCP entry for your AI agent
+npx @aslanovaslan/petek doctor
+npx @aslanovaslan/petek panel
 ```
 
 **In Docker.** `ghcr.io/aslan564/petek:<version>` (linux/amd64 and linux/arm64) is the Linux bundle on Playwright's
@@ -157,9 +159,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.5.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.5.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.5.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.6.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.6.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.6.0 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -211,7 +213,7 @@ interrupted.
 ## Use it on your own site
 
 Pətək is a **sidecar, not a library**: you do not add it to your site's Maven, npm or Composer build. It is installed
-like a tool (a release bundle or `npx petek`, see R15), started next to the site, and pointed at the site's URL.
+like a tool (a release bundle or `npx @aslanovaslan/petek`, see R15), started next to the site, and pointed at the site's URL.
 `petek init` prepares the project in one step: it writes `.env` from the template (never touched again), the profile
 `.petek/petek.yaml`, the skill pack `.petek/SKILL.md` (roles: explorer, scenario author, judge, root-cause), and for
 the AI coding agents it detects in the repository (or `--ai agents,cursor,gemini,copilot|all`) a marked fragment in
@@ -260,7 +262,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 |---|---|---|
 | `PETEK_TARGET` | — | The system under test; replaces `campaign.target` of every campaign |
 | `PETEK_TARGETS_DIR` | `targets` | Target profiles, one `targets/<name>.yaml` per site (URL, `api_url`, production hosts, mail, `${VAR}` token and account references, sign-in order, campaign profile); `PETEK_TARGET` may name one, and the panel runs any site that has one (see `docs/examples/target-profile.yaml`) |
-| `PETEK_UPLOADS_DIR` | `uploads` | The only folder testers may attach files from: the AI's `upload_file` and a flow's `upload` step name a file in it (`report.pdf`); a path of the machine, `..` or a link that leaves the folder is refused |
+| `PETEK_UPLOADS_DIR` | `uploads` | The only folder testers may attach files from: the AI's `upload_file` and a flow's `upload` step name a file in it (`report.pdf`); a path of the machine, `..`, a link that leaves the folder and a hidden file (`.env`, `.git/…`) are refused |
 | `PETEK_PRODUCTION_HOSTS` | — (none) | Hosts refused as a target unless … |
 | `PETEK_ALLOW_PRODUCTION` | `false` | … this is `true` (rule 8); no tester page ever opens another production host or writes to it |
 | `PETEK_ALLOWED_HOSTS` | — (none) | Hosts besides the target's own that testers may open (a sign-in service, the host of an e-mail link); a page that leads to any other host is brought back. A target profile adds its own `allowed_hosts` |
@@ -277,7 +279,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_LLM_MODEL` | the tool's own | The model; empty keeps the one the tool or provider is configured for; required for `anthropic-api` and `openai-compat` |
 | `PETEK_LLM_BIN` | — | The AI command-line tool to run (`cli`), or another binary for `codex-cli`, `gemini-cli`, `opencode-cli` |
 | `PETEK_LLM_ARGS` | — | `cli` only: its arguments, with `{model}`, `{effort}`, `{system}`, `{schema}`, `{schema_file}`; the conversation goes to STDIN |
-| `PETEK_LLM_ENV_UNSET` | — | Variables removed from the AI tool's environment, `NAME` or `PREFIX*` |
+| `PETEK_LLM_ENV_UNSET` | — | Variables removed from the AI tool's environment, `NAME` or `PREFIX*`. `PETEK_*` never reaches a tool; Gemini and OpenCode see only system variables and their own login |
 | `PETEK_LLM_BASE_URL` | — | An OpenAI-compatible endpoint: OpenAI, Ollama (`http://localhost:11434/v1`), Groq, Mistral, OpenRouter, LM Studio |
 | `PETEK_LLM_API_KEY` | — | Key of `anthropic-api` / `openai-compat`; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` are aliases |
 | `PETEK_LLM_STRUCTURED` | `schema` | `schema`, `json_object`, `prompt`; a rejected mode steps down by itself |
@@ -293,6 +295,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_KEEP_DATA` | `false` | `true` keeps the test company after every run (`petek run` and the panel), as `--keep-data` does; `petek teardown --run` removes it later |
 | `PETEK_OVER_CAPACITY` | `false` | `true` lets every run (`petek run` and the panel) start with more testers at once than this machine's memory carries (`petek capacity`), as `--over-capacity` does; otherwise such a run stops before a browser opens, so the machine does not run out of memory (`campaign.wave_size` runs testers in smaller waves) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Where evidence, reports, logs and the database live |
+| `PETEK_SCREENSHOTS` | `every_action` | Screenshots of `do` steps: after every action, or with `step_end` only at the end of a step and of actions that did not pass (far less disk in a large pass) |
 
 ## Scenarios
 
@@ -399,7 +402,7 @@ path, so it can look for the cause in your code.
 The same use cases have two more faces for a host AI (ADR-0009, R10). `petek mcp` is a Model Context Protocol server
 over stdio (hand-rolled JSON-RPC, no extra dependency; `initialize`, `ping`, `tools/list`, `tools/call`), which
 `petek init` registers as the `petek` server in the project's MCP file, started the way Pətək was (`petek` on PATH,
-`npx -y petek@<version> mcp` after `npx petek init`, else the bundle's own launcher). Tools: `list_targets`, `get_capacity`,
+`npx -y @aslanovaslan/petek@<version> mcp` after `npx @aslanovaslan/petek init`, else the bundle's own launcher). Tools: `list_targets`, `get_capacity`,
 `test_site` (the main path, with `wait`: explore, draft from what was found, approve and run), `get_test`,
 `cancel_test`, `explore_site` (with `wait`), `get_exploration`, `cancel_exploration`, `list_unknowns`, `answer_unknown`,
 `compare_explorations`, `generate_scenario`, `list_scenarios`, `get_scenario`, `diff_scenarios`, `get_run_plan`,
@@ -478,6 +481,7 @@ Phases 0–7 (MVP, explorer, triage, web panel) are implemented. The "Pətək 2"
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, dependency rules, run lifecycle, agent loop, target flows, explorer, panel, security notes |
 | [docs/requirements](docs/requirements) | One architecture document per requirement with traceability to modules, tests and ADRs |
 | [docs/adr](docs/adr) | Architecture decision records 0001–0011 |
+| [docs/TESTER_GUIDE.md](docs/TESTER_GUIDE.md) · [AZ](docs/TESTER_GUIDE.az.md) | How to test properly: fast, reliable, large passes and the mistakes to avoid; `petek init` puts it in your project as `.petek/TESTING.md` |
 | [docs/TARGET_CONTRACT.md](docs/TARGET_CONTRACT.md) | What a target offers in test mode |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) | Security policy; how to contribute; the rules AI coding agents follow in this repository |
 

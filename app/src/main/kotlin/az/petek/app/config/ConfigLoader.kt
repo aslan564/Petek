@@ -11,6 +11,7 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.app.di.LlmProviders
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
@@ -56,7 +57,8 @@ class ConfigLoader(
     /** Loads [envFile] (absent = empty) under the environment and validates the result. */
     fun load(envFile: Path?): PetekConfig {
         val fileValues = envFile?.let { EnvFile.load(workingDirectory.resolve(it)) }.orEmpty()
-        return fromValues(fileValues + environment)
+        val config = fromValues(fileValues + environment)
+        return config.copy(warnings = EnvKeys.warnings(fileValues.keys, config.targets.map { it.spec }))
     }
 
     /** Validates already merged values (`.env` + environment). */
@@ -147,9 +149,16 @@ class ConfigLoader(
             val dbPath = if (text(Keys.DB) != null) path(Keys.DB, default = null) else evidenceDir?.resolve(PetekConfig.DEFAULT_DB_FILE)
             val identitySecret = identitySecret()
             val telemetry = telemetry()
+            val screenshots = screenshots()
             val oracle = oracle()
             val proxies = proxies()
-            if (problems.isNotEmpty()) throw ConfigException(problems.toList())
+            val targetsDir = path(Keys.TARGETS_DIR, DEFAULT_TARGETS_DIR)
+            val uploadsDir = path(Keys.UPLOADS_DIR, DEFAULT_UPLOADS_DIR)
+            val correlationHeader = flag(Keys.CORRELATION_HEADER, default = false)
+            val traceLog = if (text(Keys.TRACE_LOG) != null) path(Keys.TRACE_LOG, default = null) else null
+            val sqlUrl = token(Keys.SQL_URL)
+            // Every value is read above this line, so no problem is found too late to be reported.
+            if (problems.isNotEmpty()) throw ConfigException(problems.distinct())
             val loaded =
                 PetekConfig(
                     target = checkNotNull(target),
@@ -185,15 +194,16 @@ class ConfigLoader(
                     dbPath = checkNotNull(dbPath),
                     telemetry = telemetry,
                     targets = targets,
-                    targetsDir = path(Keys.TARGETS_DIR, DEFAULT_TARGETS_DIR),
-                    uploadsDir = path(Keys.UPLOADS_DIR, DEFAULT_UPLOADS_DIR),
-                    correlationHeader = flag(Keys.CORRELATION_HEADER, default = false),
-                    traceLog = if (text(Keys.TRACE_LOG) != null) path(Keys.TRACE_LOG, default = null) else null,
+                    targetsDir = targetsDir,
+                    uploadsDir = uploadsDir,
+                    screenshots = screenshots,
+                    correlationHeader = correlationHeader,
+                    traceLog = traceLog,
                     oracle = oracle,
                     proxies = proxies,
                     keepData = keepData,
                     overCapacity = overCapacity,
-                    sqlUrl = token(Keys.SQL_URL),
+                    sqlUrl = sqlUrl,
                 )
             // PETEK_TARGET naming a profile takes that profile's settings; a URL keeps the .env ones.
             return if (named != null) TargetProfileConfig.apply(loaded, named) else loaded
@@ -505,6 +515,13 @@ class ConfigLoader(
                 else -> false.also { problems += "${Keys.TELEMETRY} must be off or local, was '$raw'" }
             }
 
+        private fun screenshots(): ScreenshotPolicy {
+            val raw = text(Keys.SCREENSHOTS) ?: return ScreenshotPolicy.EVERY_ACTION
+            return ScreenshotPolicy.fromKey(raw) ?: ScreenshotPolicy.EVERY_ACTION.also {
+                problems += "${Keys.SCREENSHOTS} must be ${ScreenshotPolicy.entries.joinToString(" or ") { it.key }}, was '$raw'"
+            }
+        }
+
         private fun identitySecret(): Secret? {
             val explicit = values[Keys.IDENTITY_SECRET]?.trim().orEmpty()
             if (explicit.isNotEmpty()) {
@@ -538,6 +555,7 @@ class ConfigLoader(
         const val MAIL_INBOX = "PETEK_MAIL_INBOX"
         const val TARGETS_DIR = "PETEK_TARGETS_DIR"
         const val UPLOADS_DIR = "PETEK_UPLOADS_DIR"
+        const val SCREENSHOTS = "PETEK_SCREENSHOTS"
         const val CORRELATION_HEADER = "PETEK_CORRELATION_HEADER"
         const val TRACE_LOG = "PETEK_TRACE_LOG"
         const val IMAP_HOST = "PETEK_IMAP_HOST"

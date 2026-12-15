@@ -1254,6 +1254,17 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a link the server answers with nothing stays on the page and is not taken for a download`() =
+        withSession { session ->
+            session.navigate("/export")
+
+            session.clickSelector("#nothing")
+
+            session.takeDownloadNote().shouldBeNull()
+            session.currentUrl() shouldEndWith "/export"
+        }
+
+    @Test
     fun `a link whose address ends in a file name but opens a page is followed, not waited on as a download`() =
         withSession { session ->
             session.navigate("/export")
@@ -1497,4 +1508,25 @@ class PlaywrightBrowserSessionTest {
                 Triple("/late-shadow", "Kölgədən gələn elan", "#stamp"),
             )
     }
+
+    @Test
+    fun `a dialog opened at the end of a very long page is in the snapshot and shown first`() =
+        withSession { session ->
+            session.navigate("/long")
+            val before = session.snapshot()
+            before.elements.size shouldBe 1000
+            before.elements.first().inView shouldBe true
+            before.elements.last().inView shouldBe false
+            before.dialogText shouldBe ""
+
+            session.click(before.elements.first { it.name == "Recall 1" }.ref)
+            val after = session.snapshot()
+
+            after.elements.size shouldBe 1000
+            after.elements.filter { it.inDialog }.map { it.name } shouldContainExactly listOf("Keep it", "Confirm the recall")
+            after.dialogText shouldContain "Recall the leave?"
+            after.dialogText shouldNotContain "Never shown"
+            after.render() shouldContain "button \"Confirm the recall\""
+            session.click(after.elements.first { it.name == "Confirm the recall" }.ref)
+        }
 }

@@ -36,7 +36,7 @@ class DoctorCommand : PetekSubcommand("doctor") {
     override suspend fun execute(): Int {
         val rows =
             try {
-                val config = session.loadConfig()
+                val config = loadConfig()
                 session.configureLogging(config, interactive = terminal.terminalInfo.outputInteractive)
                 session.runtime.containers(config).use { container ->
                     HttpProbe().use { http -> listOf(Doctor.configurationValid(config)) + Doctor(container, http).run() }

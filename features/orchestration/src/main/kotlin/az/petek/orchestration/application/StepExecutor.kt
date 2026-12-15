@@ -61,6 +61,7 @@ import az.petek.verification.domain.ActorResult
 import az.petek.verification.domain.AssertionInput
 import az.petek.verification.domain.EventTime
 import az.petek.verification.domain.RaceEvidence
+import az.petek.verification.domain.TargetPath
 import az.petek.verification.domain.WatchedText
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -688,12 +689,14 @@ internal class StepExecutor(
         templates: TemplateContext,
     ): List<ForbiddenRequest> {
         if (step.phase != StepPhase.MAIN || !step.expectsRefusal) return emptyList()
+        // Built like the probe's own path; [ForbiddenRequest.matches] compares it with the browser's encoded one canonically.
+        val encoded = TargetPath.encodeValues(templates)
         return step.assertions
             .filterIsInstance<AssertionSpec.HttpStatus>()
             .filter { it.expectsRefusal && it.method.uppercase() in RequestPattern.MUTATING_METHODS }
             .mapNotNull { spec ->
                 try {
-                    ForbiddenRequest(spec.method.uppercase(), services.renderer.render(spec.path, templates).substringBefore('?'))
+                    ForbiddenRequest(spec.method.uppercase(), services.renderer.render(spec.path, encoded).substringBefore('?'))
                 } catch (_: TemplateException) {
                     null
                 }
@@ -1295,6 +1298,7 @@ internal class StepExecutor(
             eventIds = latestEventIds(),
             testers = testers,
             pass = run.passMark(pass),
+            today = run.today,
         )
 
     /**
@@ -1450,7 +1454,9 @@ internal class StepExecutor(
         fun matches(
             sentMethod: String,
             sentPath: String,
-        ): Boolean = sentMethod.equals(method, ignoreCase = true) && sentPath.trimEnd('/') == path.trimEnd('/')
+        ): Boolean =
+            sentMethod.equals(method, ignoreCase = true) &&
+                TargetPath.canonical(sentPath).trimEnd('/') == TargetPath.canonical(path).trimEnd('/')
     }
 
     private class ActionRecord(

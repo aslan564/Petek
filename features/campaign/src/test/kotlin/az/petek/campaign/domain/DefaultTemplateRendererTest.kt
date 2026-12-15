@@ -17,6 +17,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 
 class DefaultTemplateRendererTest {
     private val renderer = DefaultTemplateRenderer()
@@ -36,6 +37,7 @@ class DefaultTemplateRendererTest {
             eventIds = mapOf("announcement_created" to "17", "ticket_created" to "99"),
             testers = mapOf("manager.1" to mapOf("name" to "Sahil Quliyev", "email" to "sahil.k7x2.a02@test.portal.example")),
             pass = "k7x2-2",
+            today = LocalDate.of(2026, 12, 30),
         )
 
     @Test
@@ -69,6 +71,14 @@ class DefaultTemplateRendererTest {
         renderer.render("Həftəlik xəbər {pass}", context) shouldBe "Həftəlik xəbər k7x2-2"
         shouldThrow<TemplateException> { renderer.render("Həftəlik xəbər {pass}", context.copy(pass = null)) }.message shouldContain
             "not rendered within a run"
+    }
+
+    @Test
+    fun `dates count from the day the run started, and only a run has one`() {
+        renderer.render("{date.today} {date.plus_7} {date.minus_3}", context) shouldBe "2026-12-30 2027-01-06 2026-12-27"
+        val outside = shouldThrow<TemplateException> { renderer.render("Leave from {date.plus_7}", context.copy(today = null)) }
+        outside.message shouldContain "Placeholder {date.plus_7} cannot be resolved: this text is not rendered within a run"
+        outside.missingObject shouldBe false
     }
 
     @Test

@@ -271,6 +271,12 @@ steps:
 
 `{last_id}` və `{self.email}` kimi şablonlar orkestrator tərəfindən run vaxtı doldurulur: `last_id` = addımın öz hadisəsinin obyekt id-si — gözlədiyi hadisə, yoxlamalarında isə emit etdiyi (Faza 24.6); başqa addımın obyekti `{event.<ad>.id}` ilə adlanır.
 
+Tarixlər run-ın başladığı günə nisbətən yazılır: `{date.today}`, `{date.plus_<n>}`, `{date.minus_<n>}` (n gün, 1–36500,
+sıfırla başlamır), dəyəri ISO tarixdir (`2026-12-15`). Gün harness saatından, bu maşının saat qurşağı ilə bir dəfə
+oxunur və run boyu dəyişmir (gecə yarısını keçsə də). Addımların bütün mətnlərində işləyir (`do`, `run` arqumentləri,
+yoxlamalar); axınlar (`target_profile.flows`) tarixi yalnız arqumentlə alır: `args: {from: "{date.plus_7}"}`, axında
+`{args.from}`.
+
 İstəyə bağlı `coverage:` (sətirlər siyahısı) ssenarinin yoxlamadıqlarını adlandırır: kəşfiyyatçının görmədiyi rollar,
 yazıla bilməyən test ideyaları və səbəbi (kəşfiyyatçının draftları onu özü yazır). Run onu başlanğıcda sübut bazasına
 yazır və hesabatın xülasəsi göstərir ("Bu ssenarinin yoxlamadıqları"), ki keçən run "hər şey yoxlandı" kimi oxunmasın
@@ -283,7 +289,9 @@ ssenari faylının qovluğudur). Yalnız loopback və ya özəl hədəfdə. `bef
 başlamaz (mühit). `after_run` sıfırdan fərqli çıxış kodu keçməyən yoxlamadır. Çıxış və kod sübuta yazılır.
 
 Suite faylı (`suite.name` və `scenarios`) ssenariləri yazıldığı ardıcıllıqla işlədir. Bir HTML hesabat hər ssenariyə
-bir bölmə verir. Hər run-un qovluğu run id-dir; yanında `run_<id>_<ssenari>` adlı keçid də olur.
+bir bölmə verir. Bütün fayllar ilk run-dan əvvəl yoxlanır: birində səhv varsa heç nə başlamır. Run dayandırılanda və ya
+ssenari başlaya bilməyəndə suite dayanır, əvvəlki nəticələr qalır, hesabat işlənməyən ssenariləri də adı ilə göstərir;
+davam: `petek run suite.yaml --from <ssenari>`. `petek plan suite.yaml` bütün ssenariləri yoxlayıb göstərir. Hər run-un qovluğu run id-dir; yanında `run_<id>_<ssenari>` adlı keçid də olur.
 
 ### Hədəf axınları (`target_profile.flows`)
 
@@ -295,7 +303,7 @@ Pətək istənilən sayta uyğunlaşmalıdır: real saytların axınları çox v
 |---|---|
 | `register_owner` | `register_owner`; test API varsa şirkət id/kodu paylaşılır; sessiya açılmayıbsa `login`, sonra `verify_identity` |
 | `register_and_login` | kimliyin rejiminə görə `join_by_invite`, `join_by_code` və ya (şirkətsiz saytda, `self`) `sign_up`; `login` testeri yalnız `login`; sessiya açılmayıbsa `login`; `verify_identity`; 3 cəhd (hesab yarandıqdan sonra təkrar cəhd `login` ilə) |
-| `login` | `login` |
+| `login` | `login`; `args: {expect: refused, message: "..."}` ilə addım saytın girişi **rədd etməsini** yoxlayır: yalnız səhifə öz giriş xətasını (axının `fail.error`-u) göstərəndə keçir, `message` verilibsə xəta onu saxlamalıdır; `message` yazılmayıbsa `petek plan` xəbərdarlıq edir (səhv parol da rədd edilir); giriş alınarsa `access_not_refused`, 5xx cavabı isə rədd sayılmır |
 | `verify_identity` | `verify_identity` (`assert_identity` addımı məcburidir) |
 
 Default axınlar `docs/TARGET_CONTRACT.md`-dəki kontraktdır (fake target üçün heç nə yazmaq lazım deyil); kampaniya eyni
@@ -314,7 +322,7 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | `if_visible: {selector, then, timeout_s}` | şərti addımlar |
 | `journey: {label, until, pages, start, max_visits}` | saytın vəziyyətindən asılı səhifələr (kod, telefon, login...) `until` görünənə qədər |
 | `save_session`, `account_created`, `assert_identity: <selector>` | sessiyanı saxlayır; hesabın yarandığını qeyd edir; kimliyi yoxlayır |
-| `upload: {selector, file}` | `PETEK_UPLOADS_DIR`-dəki test faylını (`report.pdf`, `{args.file}`) fayl sahəsinə və ya fayl seçicisini açan düyməyə qoşur; maşının yolu, `..` rədd edilir |
+| `upload: {selector, file}` | `PETEK_UPLOADS_DIR`-dəki test faylını (`report.pdf`, `{args.file}`) fayl sahəsinə və ya fayl seçicisini açan düyməyə qoşur; maşının yolu, `..` rədd edilir; fayl qovluqda yoxdursa `petek plan` və `petek run` bunu əvvəlcədən xəbərdarlıq kimi deyir |
 | `pause: <saniyə>` / `{seconds}` | heç nə etmədən gözləyir (0-dan çox, ≤ 60 s): limitli və ya fonda işləyən sayt üçün, uğursuz olmalı `wait_for` əvəzinə |
 
 **Kərpiclər** (2026-12-07): adı yuxarıdakı altı axından biri olmayan axın *kərpicdir*: ssenari addımı onu adı ilə
@@ -476,7 +484,7 @@ Hazır sayılır: `plan` iki dəfə çağırılanda eyni 30 kimliyi verir; eyni 
 **Faza 2 — Tək agent (ən vacib faza)**
 
 - [x] Brauzer (`features/browser`: `PlaywrightBrowserSession`, `BrowserServerProcess`, `BrowserServerPool`): context yaratma, accessibility snapshot (nömrələnmiş elementlər), screenshot, `storage_state`
-- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
+- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `find_element(text)` (2026-12-15: uzun səhifədə siyahıya düşməyən elementi adı ilə tapır, səhifəni dəyişmir), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
   `fill_form(fields, submit_ref)` (bir formanın 10-a qədər sahəsi bir AI cavabında, hər sahə ayrıca yoxlanır və sübutlanır)
 - [x] Qərar: sxemlə yoxlanan strukturlu JSON (`JsonDecisionProtocol`, ADR-0003; tool calling yox), sistem promptu (`PromptBuilder`: rol, məqsəd, qaydalar), token sayğacı (`MeteredLlmClient`)
 - [x] Döngə (`DefaultAgentLoop`): gör → qərar → et → qeyd; addım limiti; dövrə = eyni səhifədə eyni əməliyyat son 6 qərarda 3 dəfə (`RepeatedStateLoopDetector`), dayandır
@@ -1043,6 +1051,7 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
 | `PETEK_TEST_API_URL` | hədəf | `/test/...` API-nin ayrıca baza ünvanı (Faza 8-də var) |
 | `PETEK_TARGETS_DIR` | `targets` | hədəf profilləri qovluğu |
 | `PETEK_UPLOADS_DIR` | `uploads` | testerlərin fayl yükləyə biləcəyi yeganə qovluq (`upload_file`, flow-un `upload` addımı) |
+| `PETEK_SCREENSHOTS` | `every_action` | `do` addımlarının screenshot-ları: `every_action` və ya `step_end` (addımın sonu və keçməyən əməliyyatlar) |
 | `PETEK_HOME` | `~/.petek` | Pətəkin bu kompüterdəki qovluğu: başladıcının versiyaları və sahibin şəxsi iş qovluğu `workspace/` (layihədə `.env` olmayanda konfiqurasiya, sübutlar, ssenarilər, profillər) |
 
 ### Qərar gözləyən suallar (Pətək 2)

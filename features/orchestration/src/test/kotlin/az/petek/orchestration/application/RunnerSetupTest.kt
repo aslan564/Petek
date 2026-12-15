@@ -187,6 +187,7 @@ class RunnerSetupTest {
                             setupStep("seed", admin(), StepAction.Run("seed_company")),
                             setupStep("prepare", employees(), StepAction.Run("read_email_code")),
                             setupStep("login", employees("IT"), StepAction.Run("login")),
+                            setupStep("suspended", employees("HR"), StepAction.Run("login", mapOf("expect" to "refused"))),
                         ),
                 )
 
