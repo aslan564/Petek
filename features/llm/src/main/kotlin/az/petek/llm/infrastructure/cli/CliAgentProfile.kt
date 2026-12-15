@@ -44,8 +44,11 @@ internal interface CliAgentProfile {
         scratch: Path,
     ): CliCall
 
-    /** The child's complete environment, derived from the inherited one (e.g. without an enclosing session's markers). */
-    fun environment(inherited: Map<String, String>): Map<String, String> = inherited
+    /**
+     * The child's complete environment, derived from the inherited one: never Pətək's own variables, and for an agent
+     * Pətək knows by name only what it needs ([CliEnvironment]). [CliCall.environment] is added on top.
+     */
+    fun environment(inherited: Map<String, String>): Map<String, String> = CliEnvironment.withoutPetek(inherited)
 
     /** Turns what the process left behind into a response or the [az.petek.llm.domain.LlmException] to throw. */
     fun parse(
@@ -60,9 +63,12 @@ internal interface CliAgentProfile {
 internal data class CliCall(
     val command: List<String>,
     val stdin: String,
+    /** Variables this one call sets for the child (e.g. a settings file in its scratch directory), over [CliAgentProfile.environment]. */
+    val environment: Map<String, String> = emptyMap(),
 ) {
     /** Arguments may carry prompts; the executable name is enough for logs and errors. */
-    override fun toString(): String = "CliCall(executable=${command.firstOrNull()}, args=${command.size - 1})"
+    override fun toString(): String =
+        "CliCall(executable=${command.firstOrNull()}, args=${command.size - 1}, environment=${environment.keys})"
 }
 
 /** Transcript helpers shared by the profiles. */

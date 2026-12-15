@@ -52,8 +52,9 @@ private val logger = KotlinLogging.logger {}
 
 /**
  * The page `petek panel` serves when no configuration names a site to test (AGENTS.md rule 12): one question, which
- * site, answered by [setup]. Bound to the loopback interface behind the panel's own guard ([RequestGuard]): local
- * `Host` and `Origin` only, the page's per-process token on every POST, no CORS, and a Content-Security-Policy that
+ * site, answered by [setup]. Bound to the loopback interface behind the panel's own gate ([PanelAccess]): local
+ * `Host` and `Origin` only, the per-process secret on every request ([openUri] signs the browser in) and in the header of
+ * every POST, no CORS, and a Content-Security-Policy that
  * allows the page's own nonce-carrying style and script only.
  *
  * Endpoints: `GET /` the question, or a redirect to the panel once the site is set up; `POST /api/setup` with
@@ -72,6 +73,7 @@ class SetupServer(
     }
 
     private val guard = RequestGuard(host)
+    private val access = PanelAccess(guard, "səhifənin")
     private val template: String =
         requireNotNull(SetupServer::class.java.getResource(PAGE)) { "missing $PAGE" }.readText().also { page ->
             check(NONCE_MARK in page && TOKEN_MARK in page) { "the setup page misses its $NONCE_MARK or $TOKEN_MARK placeholder" }
@@ -80,6 +82,13 @@ class SetupServer(
     private val lock = Any()
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private var stopped = false
+    private var address: URI? = null
+
+    /** The page's own link (`http://127.0.0.1:7070/?token=…`), the address to print and open. Only valid after [start]. */
+    val openUri: URI get() =
+        synchronized(
+            lock,
+        ) { RequestGuard.openUri(checkNotNull(address) { "SetupServer is not running" }, guard.token) }
 
     /** Where the panel runs once the owner's answer was accepted; the page then sends everyone there. */
     @Volatile
@@ -104,7 +113,7 @@ class SetupServer(
                         .port
                 }
             val name = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
-            URI("http://$name:$boundPort/")
+            URI("http://$name:$boundPort/").also { address = it }
         }
 
     /** Stops listening. Idempotent. */
@@ -112,6 +121,7 @@ class SetupServer(
         val current =
             synchronized(lock) {
                 stopped = true
+                address = null
                 server.also { server = null }
             } ?: return
         current.stop(GRACE_MILLIS, TIMEOUT_MILLIS)
@@ -121,32 +131,7 @@ class SetupServer(
 
     private fun Application.module() {
         intercept(ApplicationCallPipeline.Plugins) {
-            val call = context
-            call.response.header("X-Content-Type-Options", "nosniff")
-            call.response.header("X-Frame-Options", "DENY")
-            call.response.header("Referrer-Policy", "no-referrer")
-            val refusal =
-                when {
-                    !guard.hostAllowed(call.request.headers[HttpHeaders.Host]) -> {
-                        "Yalnız lokal ünvandan açıla bilər."
-                    }
-
-                    !guard.originAllowed(call.request.headers[HttpHeaders.Origin]) -> {
-                        "Başqa saytdan gələn sorğu qəbul edilmir."
-                    }
-
-                    call.request.httpMethod !in SAFE_METHODS && !guard.tokenValid(call.request.headers[RequestGuard.TOKEN_HEADER]) -> {
-                        "Sorğu səhifənin öz açarı olmadan göndərilib."
-                    }
-
-                    else -> {
-                        null
-                    }
-                }
-            if (refusal != null) {
-                call.respondText(PanelJson.error(refusal), ContentType.Application.Json, HttpStatusCode.Forbidden)
-                finish()
-            }
+            if (!access.admit(context)) finish()
         }
         routing {
             get("/") {
@@ -217,7 +202,6 @@ class SetupServer(
         const val GRACE_MILLIS = 100L
         const val TIMEOUT_MILLIS = 2_000L
         const val NO_STORE = "no-store"
-        val SAFE_METHODS = setOf(HttpMethod.Get, HttpMethod.Head)
 
         fun isLocalPanel(url: String): Boolean =
             runCatching { URI(url) }

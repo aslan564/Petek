@@ -15,7 +15,8 @@ import java.net.URI
 
 /**
  * Guards against pointing test agents at production by accident (AGENTS.md rule 8).
- * A target whose host exactly matches an entry of [productionHosts] is refused unless [allowProduction] is set explicitly.
+ * A target whose host matches an entry of [productionHosts] (compared as [ProductionHosts.normalize] does: case, a
+ * trailing dot and the IDN form do not matter) is refused unless [allowProduction] is set explicitly.
  * The refusal names the `.env` variables (`PETEK_PRODUCTION_HOSTS`, `PETEK_ALLOW_PRODUCTION`), so the user knows
  * exactly which switch decides it.
  */
@@ -26,7 +27,7 @@ data class TargetPolicy(
     fun verify(target: URI): TargetVerdict {
         val host = target.host?.lowercase() ?: return TargetVerdict.Refused("Target URL has no host: $target")
         if (target.scheme !in setOf("http", "https")) return TargetVerdict.Refused("Only http(s) targets are supported: $target")
-        val isProduction = productionHosts.any { host == it.trim().lowercase() }
+        val isProduction = ProductionHosts(productionHosts).contains(host)
         return when {
             !isProduction -> {
                 TargetVerdict.Allowed

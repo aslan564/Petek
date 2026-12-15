@@ -25,7 +25,7 @@ import java.net.URI
  * must then be a plain path on the target ([problem]): it starts with a single `/` (no absolute or protocol-relative
  * URL that would bypass the target policy), has no `.`/`..` segments, backslashes, spaces or control characters.
  */
-internal object TargetPath {
+object TargetPath {
     /** Characters kept as they are: RFC 3986 unreserved plus `@`, which is legal in paths and queries (e-mails). */
     private const val KEPT = "-._~@"
 
@@ -57,6 +57,59 @@ internal object TargetPath {
                 }
             }
         }
+
+    /**
+     * [path] in one form whatever wrote it (RFC 3986 normalization): an escape of a character that may stand as it is
+     * in a path (unreserved, sub-delims, `:`, `@`) becomes the character, every other escape gets upper-case hex, and
+     * a character that may not stand in a path (a space, `ə`, a stray `%`) is escaped as UTF-8. `/`, `?` and `#`
+     * keep their meaning: an escaped `%2F` stays escaped. A browser's request path and a scenario's rendered path
+     * compare equal in this form when they address the same resource.
+     */
+    fun canonical(path: String): String =
+        buildString {
+            var index = 0
+            while (index < path.length) {
+                val char = path[index]
+                val escaped = if (char == '%') hexByte(path, index + 1) else null
+                when {
+                    escaped != null -> {
+                        val decoded = escaped.toChar()
+                        if (escaped < 0x80 && decoded.isPathChar()) append(decoded) else appendEscape(escaped)
+                        index += 3
+                    }
+
+                    char.code < 0x80 && (char.isPathChar() || char == '/' || char == '?' || char == '#') -> {
+                        append(char)
+                        index++
+                    }
+
+                    else -> {
+                        val end = if (char.isHighSurrogate() && index + 1 < path.length) index + 2 else index + 1
+                        path.substring(index, end).toByteArray(Charsets.UTF_8).forEach { appendEscape(it.toInt() and 0xff) }
+                        index = end
+                    }
+                }
+            }
+        }
+
+    private fun hexByte(
+        text: String,
+        at: Int,
+    ): Int? {
+        if (at + 1 >= text.length) return null
+        val high = Character.digit(text[at], 16)
+        val low = Character.digit(text[at + 1], 16)
+        return if (high < 0 || low < 0) null else high * 16 + low
+    }
+
+    private fun StringBuilder.appendEscape(code: Int) {
+        append('%').append(HEX[code shr 4]).append(HEX[code and 0x0f])
+    }
+
+    /** Characters that may stand unescaped in a path segment: unreserved, sub-delims, `:` and `@`. */
+    private fun Char.isPathChar(): Boolean = code < 0x80 && (isLetterOrDigit() || this in PATH_KEPT)
+
+    private const val PATH_KEPT = "-._~!$&'()*+,;=:@"
 
     /**
      * Why [path] must not be requested, or null when it is a plain path on the target, or on the site's API host

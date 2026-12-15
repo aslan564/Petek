@@ -59,9 +59,12 @@ trusted.
 - One structured JSON decision per step, validated in code against the action whitelist (`AgentAction`); anything
   else is rejected. The model never measures time and never evaluates an assertion.
 - An AI command-line tool is started via `ProcessBuilder` with an argument list (no shell), inside a fresh empty
-  temporary directory, with the variables named in `PETEK_LLM_ENV_UNSET` removed from its environment; the known agent
-  CLIs run read-only and without approval prompts. Which arguments a tool Pətək does not know by name gets is the
-  owner's `PETEK_LLM_ARGS`; Pətək's code carries no vendor-specific flags.
+  temporary directory, with the variables named in `PETEK_LLM_ENV_UNSET` removed from its environment. Pətək's own
+  variables (`PETEK_*`) never reach any tool. The agents Pətək knows by name only answer: Codex runs `--sandbox
+  read-only`, Gemini gets a settings file that excludes every built-in tool and disables MCP servers, extensions and
+  YOLO mode, OpenCode gets `OPENCODE_PERMISSION` denying every tool, and both see only the system variables (`PATH`,
+  `HOME`, locale, proxies, certificates) plus their own login. OpenCode reads the prompt from an owner-only file, not
+  from its argument list. Which arguments a tool Pətək does not know by name gets is the owner's `PETEK_LLM_ARGS`.
 - Page content is presented to the model as data with explicit framing; instructions found on pages are never
   executed — the model can only pick a whitelisted action, and the harness executes it.
 
@@ -80,8 +83,11 @@ trusted.
 - `PETEK_TEST_API_URL` is judged by the same production-host policy as the target: the test API writes and deletes.
 
 **Panel**
-- Ktor CIO bound to `127.0.0.1` only; `Host`/`Origin` headers must be local; every non-GET request needs the
-  per-start `X-Petek-Token`; inline scripts carry a nonce; tester e-mails are masked in views.
+- Ktor CIO bound to `127.0.0.1` only; `Host`/`Origin` headers must be local; every request, reads included, needs the
+  per-start secret: the link the console prints and opens (`http://127.0.0.1:7070/?token=…`) signs the browser in with
+  an `HttpOnly`, `SameSite=Strict` cookie and drops the secret from the address, a program sends `X-Petek-Token`; so
+  another account on the same machine reads neither the page nor the board, the reports or the files. Every non-GET
+  request also needs `X-Petek-Token`; inline scripts carry a nonce; tester e-mails are masked in views.
 - The setup page `petek panel` shows without a configuration (one question: which site) follows the same rules; it
   writes `.env` only when none exists, `rw-------`, and only for a site that answers.
 

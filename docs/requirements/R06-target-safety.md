@@ -25,7 +25,9 @@ destroying a customer's data.
   `PETEK_ALLOWED_HOSTS`: a sign-in service, the host of an e-mail link). An absolute URL elsewhere is refused before
   the browser moves, a page a click or redirect took elsewhere is brought back before the model sees it (`off_site`
   when it keeps leaving), and each browser context refuses to open a production host or write to one
-  (`SessionOptions.blockedHosts`), the target itself excepted when it was allowed.
+  (`SessionOptions.blockedHosts`), the target itself excepted when it was allowed. Hosts are compared by
+  `ProductionHosts` (case, a trailing dot and the IDN form do not matter) and the block fails closed: a web address
+  whose host cannot be read counts as production.
 - **Test API guard.** `HttpTargetOracle` sends `X-Test-Token` only to the configured test API base and never follows
   redirects; company lookups and teardown refuse companies without `is_test=true`; the explorer's trial touch requires
   the owner's `allowWrites` and a `TestTargetCheck` that confirms test data: the test company through the API
@@ -48,7 +50,7 @@ destroying a customer's data.
   is tested. A target that answers only with a CDN's error or challenge page (`CdnErrorPage`: Cloudflare's
   `error code: 1000`-style pages and `cf-mitigated` challenges, CloudFront, Akamai, Sucuri, Imperva) counts as not
   answering, with the CDN's reason. Without a configuration `petek panel` serves one question in the browser
-  (`SetupServer` over `PanelSetup`: loopback only, the page's token on the POST): the site to test must answer, is then
+  (`SetupServer` over `PanelSetup`: loopback only, the printed link's secret on every request and the page's token on the POST): the site to test must answer, is then
   written to `.env` from the template (never over an existing file, `rw-------`) and the panel opens for it; nothing
   else starts before the answer. `petek mcp` still answers the
   handshake but serves `UnavailablePanelBackend(NO_TARGET)`, so every tool tells the host AI to ask the owner which

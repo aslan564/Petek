@@ -1,0 +1,73 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.orchestration.application
+
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.ActionStatus
+import az.petek.campaign.domain.AssertionSpec
+import az.petek.campaign.domain.StepAction
+import az.petek.evidence.domain.StepKind
+import az.petek.orchestration.testing.RunnerFixture
+import az.petek.orchestration.testing.VirtualClock
+import az.petek.orchestration.testing.admin
+import az.petek.orchestration.testing.campaign
+import az.petek.orchestration.testing.employees
+import az.petek.orchestration.testing.step
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * A forbidden action is caught from the actor's own requests, which the browser reports percent-encoded. The path the
+ * scenario names must be compared in the same form, or a value with a space or a letter such as `ə` never matches,
+ * and a `+` that the browser leaves as it is must still match.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ForbiddenRequestPathTest {
+    @Test
+    fun `a forbidden write whose path holds a space, a plus and non-ASCII letters is caught when the site accepts it`() =
+        runTest {
+            val f = RunnerFixture(VirtualClock(testScheduler))
+            f.agents.script = { call, _ ->
+                when {
+                    call.scenarioStep == "post" -> {
+                        ActionOutcome(ActionStatus.SUCCEEDED, "posted", objectId = "s+7")
+                    }
+
+                    else -> {
+                        // What the browser saw: the encoded path, accepted by the site.
+                        f.browser.session(call.agentId.value).mutated("POST", "/api/b%c3%b6lm%c9%99/s+7/approve/Tester%202", 200)
+                        ActionOutcome(ActionStatus.SUCCEEDED, "ok")
+                    }
+                }
+            }
+            val forbidden =
+                step(
+                    "forbidden",
+                    employees(),
+                    StepAction.Do("Try to approve section {last_id}"),
+                    assertions = listOf(AssertionSpec.HttpStatus("/api/bölmə/{last_id}/approve/{self.name}", "POST", 403)),
+                    waitFor = "section_posted",
+                    waitTimeout = 5.seconds,
+                )
+
+            f.runner().run(
+                campaign(managers = 0, employees = 1, steps = listOf(step("post", admin(), emits = "section_posted"), forbidden)),
+            )
+
+            f.evidence.stepList
+                .filter { it.kind == StepKind.DO && it.detail?.startsWith("forbidden_accepted") == true }
+                .map { it.scenarioStep to it.agentId?.value } shouldBe listOf("forbidden" to "a02")
+        }
+}

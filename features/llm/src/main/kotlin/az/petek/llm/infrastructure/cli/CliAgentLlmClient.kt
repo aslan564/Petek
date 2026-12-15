@@ -85,7 +85,7 @@ internal class CliAgentLlmClient(
         try {
             ProcessSpec(
                 command = call.command,
-                environment = environment,
+                environment = environment + call.environment,
                 workingDirectory = Files.createDirectory(scratch.resolve(WORK_DIRECTORY)),
                 stdinFile = Files.writeString(scratch.resolve(STDIN_FILE), call.stdin),
                 stdoutFile = scratch.resolve(STDOUT_FILE),

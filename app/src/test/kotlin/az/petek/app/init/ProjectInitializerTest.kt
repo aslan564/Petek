@@ -86,7 +86,7 @@ class ProjectInitializerTest {
 
     @Test
     fun `the MCP entry starts Pətək the way it was started here, with npx after npx petek init`() {
-        val npx = McpLaunch("npx", listOf("-y", "petek@1.2.3", "mcp"))
+        val npx = McpLaunch("npx", listOf("-y", "@aslanovaslan/petek@1.2.3", "mcp"))
 
         val result = initializer.initialize(ProjectInitializer.Request(project, ais = setOf(HostAi.AGENTS), mcp = npx))
 
@@ -97,7 +97,7 @@ class ProjectInitializerTest {
                 .jsonObject["petek"]!!
                 .jsonObject
         server shouldBe npx.entry()
-        result.changes.single { it.path == ".mcp.json" }.note shouldContain "npx -y petek@1.2.3 mcp"
+        result.changes.single { it.path == ".mcp.json" }.note shouldContain "npx -y @aslanovaslan/petek@1.2.3 mcp"
     }
 
     @Test

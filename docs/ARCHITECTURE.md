@@ -33,7 +33,7 @@ ordered by number everywhere.
 | `features/dashboard` | Local web panel: live agent board, instructions ("Test et"), explorer, scenarios, orchestrator task matrix, reports; the MCP face of the same use cases (`infrastructure/mcp`: stdio JSON-RPC server, 30 tools, write gating) | `PanelBackend` (`PanelCapacity`, `PanelExplorer`, `PanelScenarios`, `PanelRuns`, `PanelReadiness`, `PanelTestFlow`, `PanelSites`, ...); `LiveDashboard` is a `MonitorView` | Ktor CIO server + SSE, one self-contained page (vanilla JS); MCP over stdio |
 | `features/explorer` | Explorer agent (PLAN.md Faza 6–7): learns a site model, records findings, generates campaign drafts, diffs model versions | `ExplorationRepository`, `ExplorationObserver`, `TestTargetCheck` | SQLite repository |
 | `app` | CLI (`init`, `test`, `plan`, `run`, `report`, `compare`, `teardown`, `smoke`, `doctor`, `capacity`, `probe`, `panel`, `mcp`, `verify`, `findings`, `dev`; `--json` on doctor/init/verify/test/plan/run/report/compare/findings/teardown/capacity/probe/smoke), `.env` config, composition root, logging, the web panel's backend (`PanelCore` = the object graph, `WebPanel` = served over HTTP, `McpCommand` = served over MCP); `init` (`app/init`) writes a project's `.env`, `.petek/` profile, skill pack and testing guide, per-agent instruction fragments and MCP entries; the platform bundles (`bundle` task: jlink runtime + one Playwright driver) | — | Clikt, logback |
-| `launcher/` | The `petek` npm package: `npx petek` downloads the release bundle for the machine once (SHA-256 checked) and runs it; no dependencies, tested with `node --test` against a local stand-in release | — | Node 18+ |
+| `launcher/` | The `@aslanovaslan/petek` npm package: `npx @aslanovaslan/petek` downloads the release bundle for the machine once (SHA-256 checked) and runs it; no dependencies, tested with `node --test` against a local stand-in release | — | Node 18+ |
 | `docker/` | The image `ghcr.io/aslan564/petek`: the Linux bundle on Playwright's official image (Chromium inside), one build for amd64 and arm64; `prepare-context.sh` lays a bundle out for it | — | Docker buildx |
 | `testing/fake-target` | A small portal-like site + Mailpit-compatible API + test API, implementing `docs/TARGET_CONTRACT.md` | — | Ktor server + SSE |
 | `e2e` | Architecture rules (Konsist) and end-to-end runs against the fake target with real Chromium | — | — |
@@ -117,7 +117,8 @@ sequenceDiagram
    - In a step whose assertions test a refusal with `http_status` 401/403, the runner reads the actor's own requests
      after the action: a matching write the site accepted (status < 400) fails the step with `forbidden_accepted`, a
      defect of the site whatever the agent said, with a screenshot of the page (`StepExecutor.refusalBreached`,
-     Faza 24.2).
+     Faza 24.2). The scenario's path is rendered with encoded values, like the probe's, and both paths are compared in
+     one canonical form (`TargetPath.canonical`), so a value with a space, `+` or `ə` still matches.
    - `on_fail: abort` stops the run; `continue` goes on.
    - With `--swap-accounts` (Faza 18) the testers who finished the main steps pass their accounts on in a ring: each
      account opens in a fresh browser with its saved session, on the target's home page (`swap_open` evidence, where

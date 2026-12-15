@@ -106,7 +106,7 @@ run olunur; özünüzün yazdığı kampaniya da eyni cür işləyir (`petek run
 
 ## Sürətli başlanğıc
 
-**Bir əmr.** Bir dəfə quraşdırın (aşağıdakı buraxılış paketi və ya `npx petek`), sonra istənilən yerdən arqumentsiz
+**Bir əmr.** Bir dəfə quraşdırın (aşağıdakı buraxılış paketi və ya `npx @aslanovaslan/petek`), sonra istənilən yerdən arqumentsiz
 `petek` yazın. İlk dəfə brauzer hansı saytın test ediləcəyini soruşur və cavabı sizin şəxsi iş qovluğunuzda
 (`~/.petek/workspace/.env`) saxlayır, sonra istənilən qovluqda sadəcə `petek` paneli həmin sayt üçün açır. Panel
 **Quraşdırma** ekranı ilə açılır: sayt cavab verirmi, sahiblik (kopyalanan təsdiq sətri və "Yoxla" düyməsi), AI (bir
@@ -116,13 +116,15 @@ işləyərkən kəşfiyyatçı bildiyindən davam edir; tapdığı yeni şeylər
 gözləyən layihə kimi. Layihənin öz
 `.env`-i (və ya `--env-file`, ya da CI-ın verdiyi kimi mühitdəki `PETEK_TARGET`) həmişə əvvəlki kimi birinci gəlir.
 
-**Beş dəqiqəyə, tətbiqinizin yanında.** Node.js ilə: `npx petek init --target https://staging.example.com` (`.env`,
-`.petek/`, skill paketi və AI-nızın MCP qeydi), `npx petek verify` (staging saytın sizin olduğunu təsdiqləyir), sonra
-`npx petek dev`: tətbiqin health ünvanını (`.petek/petek.yaml`-da `health_url`) gözləyir və paneli yanında açır. AI
+**Beş dəqiqəyə, tətbiqinizin yanında.** Node.js ilə: `npx @aslanovaslan/petek init --target https://staging.example.com` (`.env`,
+`.petek/`, skill paketi və AI-nızın MCP qeydi), `npx @aslanovaslan/petek verify` (staging saytın sizin olduğunu təsdiqləyir), sonra
+`npx @aslanovaslan/petek dev`: tətbiqin health ünvanını (`.petek/petek.yaml`-da `health_url`) gözləyir və paneli yanında açır. AI
 layihənizin artıq istifadə etdiyidir (`PETEK_LLM_PROVIDER=auto`).
 
-**npm.** `npx petek` paket dərc olunandan sonra işləyir (Release workflow, `NPM_TOKEN` olanda). Paket npm-də olmayana
-qədər buraxılış paketini işlədin, ya da bu repozitoriyanın nüsxəsindən: `cd launcher && npm install -g .`.
+**npm.** Paketin adı `@aslanovaslan/petek`-dir (npm sadə `petek` adını başqa paketə çox oxşar sayıb rədd etdi):
+`npx @aslanovaslan/petek <əmr>`, ya da bir dəfə `npm install -g @aslanovaslan/petek`, sonra `petek <əmr>`. Paketi
+buraxılış dərc edir (Release workflow, `NPM_TOKEN` olanda). Versiya npm-də olmayana qədər buraxılış paketini işlədin, ya
+da bu repozitoriyanın nüsxəsindən: `cd launcher && npm install -g .`.
 
 **Buraxılışdan (build də, JDK də lazım deyil).** [Releases](https://github.com/aslan564/Petek/releases) səhifəsindən
 maşınınıza uyğun bundle-ı endirin: `petek-<versiya>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`, `-mac-arm64.tar.gz` və ya
@@ -135,19 +137,19 @@ istifadədə özü yükləyir.
 tar xzf petek-0.5.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
 cp ../petek-0.5.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
 ../petek-0.5.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
-../petek-0.5.0-linux-x64/bin/petek panel               # veb paneli açır: http://127.0.0.1:7070
+../petek-0.5.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
 Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır.
 
-**Node.js ilə (`npx`).** `petek` npm paketi yalnız başladıcıdır: yuxarıdakı bundle-ı bir dəfə
+**Node.js ilə (`npx`).** `@aslanovaslan/petek` npm paketi yalnız başladıcıdır: yuxarıdakı bundle-ı bir dəfə
 `~/.petek/versions/<versiya>`-ya endirir, yoxlama cəmini yoxlayır və işə salır; başqa heç nə qurulmur.
 
 ```bash
 cd my-site
-npx petek init --target https://staging.example.com   # .env, .petek/, skill paketi + AI agentiniz üçün MCP qeydi
-npx petek doctor
-npx petek panel
+npx @aslanovaslan/petek init --target https://staging.example.com   # .env, .petek/, skill paketi + AI agentiniz üçün MCP qeydi
+npx @aslanovaslan/petek doctor
+npx @aslanovaslan/petek panel
 ```
 
 **Docker ilə.** `ghcr.io/aslan564/petek:<versiya>` (linux/amd64 və linux/arm64) Linux bundle-ının Playwright-ın rəsmi
@@ -210,7 +212,7 @@ boşluğu" rəfindədir), `130` kəsildi.
 ## Öz saytınızda istifadə
 
 Pətək **kitabxana deyil, yanaşı işləyən alətdir (sidecar)**: onu saytınızın Maven, npm və ya Composer build-inə əlavə
-etmirsiniz. Alət kimi qurulur (buraxılış bundle-ı və ya `npx petek`, bax R15), saytın yanında işə salınır və saytın
+etmirsiniz. Alət kimi qurulur (buraxılış bundle-ı və ya `npx @aslanovaslan/petek`, bax R15), saytın yanında işə salınır və saytın
 URL-inə yönəldilir. `petek init` layihəni bir addımda hazırlayır: şablondan `.env` (bir daha toxunulmur),
 `.petek/petek.yaml` profili, `.petek/SKILL.md` skill paketi (rollar: kəşfiyyatçı, ssenari müəllifi, hakim, kök səbəb),
 repoda aşkarladığı AI kod agentləri üçün (və ya `--ai agents,cursor,gemini,copilot|all`) təlimat faylında işarəli
@@ -258,7 +260,7 @@ məcburidir.
 |---|---|---|
 | `PETEK_TARGET` | — | Test olunan sistem; hər kampaniyanın `campaign.target`-ini əvəz edir |
 | `PETEK_TARGETS_DIR` | `targets` | Hədəf profilləri, hər sayta bir `targets/<ad>.yaml` (URL, `api_url`, production hostlar, poçt, `${VAR}` token və hesab referansları, giriş sırası, kampaniya profili); `PETEK_TARGET` profilin adı ola bilər, panel profili olan istənilən saytda run edir (bax `docs/examples/target-profile.yaml`) |
-| `PETEK_UPLOADS_DIR` | `uploads` | Testerlərin fayl yükləyə biləcəyi yeganə qovluq: AI-nın `upload_file` aləti və flow-un `upload` addımı buradakı faylı adı ilə göstərir (`report.pdf`); maşının yolu, `..` və qovluqdan çıxan link rədd edilir |
+| `PETEK_UPLOADS_DIR` | `uploads` | Testerlərin fayl yükləyə biləcəyi yeganə qovluq: AI-nın `upload_file` aləti və flow-un `upload` addımı buradakı faylı adı ilə göstərir (`report.pdf`); maşının yolu, `..`, qovluqdan çıxan link və gizli fayl (`.env`, `.git/…`) rədd edilir |
 | `PETEK_PRODUCTION_HOSTS` | — (yoxdur) | Hədəf kimi rədd edilən hostlar, əgər … |
 | `PETEK_ALLOW_PRODUCTION` | `false` | … bu `true` deyilsə (qayda 8); testerin səhifəsi başqa production hostunu heç vaxt açmır və ora yazmır |
 | `PETEK_ALLOWED_HOSTS` | — (yoxdur) | Hədəfin öz hostundan başqa testerlərin aça biləcəyi hostlar (giriş xidməti, e-poçt linkinin hostu); başqa hosta aparan səhifə geri qaytarılır. Hədəf profili öz `allowed_hosts`-unu əlavə edir |
@@ -275,7 +277,7 @@ məcburidir.
 | `PETEK_LLM_MODEL` | alətin öz modeli | Model; boş olanda alət və ya provayder necə qurulubsa o işləyir; `anthropic-api` və `openai-compat` üçün məcburidir |
 | `PETEK_LLM_BIN` | — | İşlədiləcək AI CLI (`cli`), və ya `codex-cli`, `gemini-cli`, `opencode-cli` üçün başqa binar |
 | `PETEK_LLM_ARGS` | — | Yalnız `cli`: onun arqumentləri, `{model}`, `{effort}`, `{system}`, `{schema}`, `{schema_file}` ilə; söhbət STDIN-ə gedir |
-| `PETEK_LLM_ENV_UNSET` | — | AI alətinin mühitindən çıxarılan dəyişənlər, `NAME` və ya `PREFIX*` |
+| `PETEK_LLM_ENV_UNSET` | — | AI alətinin mühitindən çıxarılan dəyişənlər, `NAME` və ya `PREFIX*`. `PETEK_*` heç bir alətə çatmır; Gemini və OpenCode yalnız sistem dəyişənlərini və öz login-lərini görür |
 | `PETEK_LLM_BASE_URL` | — | OpenAI-uyğun endpoint: OpenAI, Ollama (`http://localhost:11434/v1`), Groq, Mistral, OpenRouter, LM Studio |
 | `PETEK_LLM_API_KEY` | — | `anthropic-api` / `openai-compat` açarı; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` alias-dır |
 | `PETEK_LLM_STRUCTURED` | `schema` | `schema`, `json_object`, `prompt`; rədd edilən rejim özü bir pillə aşağı düşür |
@@ -397,7 +399,7 @@ tapıntını addımı, sorğu və cavabı, oracle cavabı və screenshot yolu il
 Eyni use-case-lərin ev sahibi AI üçün iki üzü daha var (ADR-0009, R10). `petek mcp` stdio üzərindən Model Context
 Protocol serveridir (əl ilə yazılmış JSON-RPC, əlavə kitabxana yoxdur; `initialize`, `ping`, `tools/list`,
 `tools/call`); `petek init` onu layihənin MCP faylında `petek` serveri kimi, Pətəkin özünün başladığı kimi qeyd edir
-(PATH-da `petek`, `npx petek init`-dən sonra `npx -y petek@<versiya> mcp`, yoxsa paketin öz başladıcısı). Alətlər: `list_targets`,
+(PATH-da `petek`, `npx @aslanovaslan/petek init`-dən sonra `npx -y @aslanovaslan/petek@<versiya> mcp`, yoxsa paketin öz başladıcısı). Alətlər: `list_targets`,
 `get_capacity`, `test_site` (əsas yol, `wait` ilə: kəşf et, tapılanlardan ssenari yaz, təsdiqlə və run et), `get_test`,
 `cancel_test`, `explore_site` (`wait` ilə), `get_exploration`, `cancel_exploration`, `list_unknowns`, `answer_unknown`,
 `compare_explorations`, `generate_scenario`, `list_scenarios`, `get_scenario`, `diff_scenarios`, `get_run_plan`,

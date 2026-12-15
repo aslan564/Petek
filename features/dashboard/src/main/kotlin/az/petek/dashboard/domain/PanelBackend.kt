@@ -15,6 +15,7 @@ import az.petek.core.error.PetekException
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.RunId
 import az.petek.evidence.domain.ArtifactRecord
+import az.petek.evidence.domain.RunResult
 import kotlinx.coroutines.flow.Flow
 import java.nio.file.Path
 
@@ -166,6 +167,15 @@ interface PanelRuns {
 
     /** Past and current runs, newest first. */
     suspend fun runs(): List<RunSummaryView>
+
+    /** One run's summary; null when there is no such run. A backend that can read a single run overrides this. */
+    suspend fun runSummary(runId: RunId): RunSummaryView? = runs().firstOrNull { it.runId == runId }
+
+    /**
+     * Only a run's result (RUNNING while it goes), for a caller that waits for it to end and asks often; null when
+     * there is no such run. A backend overrides this to skip counting the run's steps, findings and tokens.
+     */
+    suspend fun runResult(runId: RunId): RunResult? = runSummary(runId)?.result
 
     suspend fun stability(repeatGroup: String): StabilityView?
 
