@@ -29,6 +29,8 @@ import az.petek.orchestration.domain.EventBus
 import az.petek.orchestration.domain.PublishedEvent
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -71,6 +73,12 @@ internal class RunState(
 
     /** `{pass}` of execution [pass]: `<run tag>-<n>`, so a text marked with it is new in every execution and every run. */
     fun passMark(pass: Int = this.pass): String = "$tag-$pass"
+
+    /**
+     * `{date.*}`: the day the run started on this machine, by the harness clock (AGENTS.md rule 1). Read once, so a run
+     * that goes past midnight keeps one date and every tester's dates agree.
+     */
+    val today: LocalDate = startedAt.wall.atZone(ZoneId.systemDefault()).toLocalDate()
 
     val budget: Duration = campaign.settings.budget.maxMinutes.minutes
 

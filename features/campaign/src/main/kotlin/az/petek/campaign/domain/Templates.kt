@@ -11,10 +11,12 @@
 
 package az.petek.campaign.domain
 
+import java.time.LocalDate
+
 /**
  * Values available to `{placeholder}` templates in steps and assertions.
  * `{last_id}`, `{pass}`, `{self.email}`, `{self.name}`, `{self.agent_id}`, `{self.department}`, `{self.role}`,
- * `{event.<name>.id}`, `{tester.<role>.<n>.name|email}`.
+ * `{event.<name>.id}`, `{tester.<role>.<n>.name|email}`, `{date.today}`, `{date.plus_<n>}`, `{date.minus_<n>}`.
  */
 data class TemplateContext(
     /** The object of the step's own event (Faza 24.6): the one it waited for or, in its checks, emitted; else null. */
@@ -25,6 +27,8 @@ data class TemplateContext(
     val testers: Map<String, Map<String, String>> = emptyMap(),
     /** `{pass}`: the mark of the execution the step's own event belongs to (see [Placeholder.Pass]); null outside a run. */
     val pass: String? = null,
+    /** `{date.*}`: the day the run started, which the dates count from (see [Placeholder.Date]); null outside a run. */
+    val today: LocalDate? = null,
 )
 
 /** Pure template rendering. Unknown or unresolvable placeholders fail loudly instead of producing wrong URLs. */

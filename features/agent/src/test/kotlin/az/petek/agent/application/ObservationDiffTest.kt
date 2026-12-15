@@ -32,6 +32,17 @@ class ObservationDiffTest {
         ObservationDiff.sentence(before, before).shouldBeNull()
     }
 
+    @Test
+    fun `a new line that was only part of an old line still counts as new text`() {
+        val before = page("https://staging.portal.test/home", "Switch to English\nWelcome")
+        val after = page("https://staging.portal.test/home", "English\nWelcome")
+
+        val sentence = ObservationDiff.sentence(before, after).shouldNotBeNull()
+
+        sentence shouldContain "New text: English."
+        sentence shouldContain "Text no longer shown: Switch to English."
+    }
+
     private fun page(
         url: String,
         text: String,

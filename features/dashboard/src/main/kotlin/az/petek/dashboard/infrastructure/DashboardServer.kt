@@ -59,9 +59,10 @@ private val logger = KotlinLogging.logger {}
  * - Panel: the REST API of [panelRoutes] (capacity, exploration, scenarios, runs, triage, stability).
  * - Files: artifacts and reports, see [fileRoutes].
  *
- * Security: requests whose `Host` or `Origin` is not local are refused (DNS rebinding); every request other than GET
- * or HEAD must carry the per-process token of the page in `X-Petek-Token` (no other site can act through the owner's
- * browser); there is no CORS. Every response forbids MIME sniffing and framing; the page, artifacts and reports each
+ * Security ([PanelAccess]): requests whose `Host` or `Origin` is not local are refused (DNS rebinding); every request,
+ * reads included, needs the per-process secret, which [openUri] carries once and a cookie after that (another account on
+ * the machine cannot read anything); every request other than GET or HEAD also carries it in `X-Petek-Token` (no other
+ * site can act through the owner's browser); there is no CORS. Every response forbids MIME sniffing and framing; the page, artifacts and reports each
  * get a Content-Security-Policy that allows no foreign origin.
  *
  * Start once, stop (or [close]) once; a stopped server cannot be restarted.
@@ -91,6 +92,7 @@ class DashboardServer(
     }
 
     private val guard = RequestGuard(host)
+    private val access = PanelAccess(guard, "panelin")
     private val page = DashboardPage(guard.token, defaultTarget)
     private val lock = Any()
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
@@ -99,6 +101,12 @@ class DashboardServer(
 
     /** Where the page is served, e.g. `http://127.0.0.1:7070/`. Only valid after [start]. */
     val uri: URI get() = synchronized(lock) { checkNotNull(address) { "DashboardServer is not running" } }
+
+    /**
+     * The page's own link, [uri] with the per-process secret (`http://127.0.0.1:7070/?token=…`): the one address to
+     * print and open, since every request needs the secret (see [PanelAccess]). Only valid after [start].
+     */
+    val openUri: URI get() = RequestGuard.openUri(uri, guard.token)
 
     /**
      * Starts listening and returns the page's URI. Blocks until the port is bound. A taken port fails with an
@@ -147,32 +155,7 @@ class DashboardServer(
     private fun Application.module() {
         install(SSE)
         intercept(ApplicationCallPipeline.Plugins) {
-            val call = context
-            call.response.header("X-Content-Type-Options", "nosniff")
-            call.response.header("X-Frame-Options", "DENY")
-            call.response.header("Referrer-Policy", "no-referrer")
-            val refusal =
-                when {
-                    !guard.hostAllowed(call.request.headers[HttpHeaders.Host]) -> {
-                        "Yalnız lokal ünvandan açıla bilər."
-                    }
-
-                    !guard.originAllowed(call.request.headers[HttpHeaders.Origin]) -> {
-                        "Başqa saytdan gələn sorğu qəbul edilmir."
-                    }
-
-                    call.request.httpMethod !in SAFE_METHODS && !guard.tokenValid(call.request.headers[RequestGuard.TOKEN_HEADER]) -> {
-                        "Sorğu panelin öz açarı olmadan göndərilib."
-                    }
-
-                    else -> {
-                        null
-                    }
-                }
-            if (refusal != null) {
-                call.respondText(PanelJson.error(refusal), ContentType.Application.Json, HttpStatusCode.Forbidden)
-                finish()
-            }
+            if (!access.admit(context)) finish()
         }
         routing {
             pageRoutes()
@@ -216,7 +199,6 @@ class DashboardServer(
         const val GRACE_MILLIS = 100L
         const val TIMEOUT_MILLIS = 2_000L
         const val NO_STORE = "no-store"
-        val SAFE_METHODS = setOf(HttpMethod.Get, HttpMethod.Head)
 
         fun agentIdOrNull(text: String?): AgentId? =
             try {

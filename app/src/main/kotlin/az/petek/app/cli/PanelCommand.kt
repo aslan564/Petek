@@ -90,7 +90,8 @@ class PanelCommand : PetekSubcommand(NAME) {
         for (candidate in WebPanel.portCandidates(port)) {
             val server = SetupServer(setup, port = candidate)
             try {
-                return server to server.start()
+                server.start()
+                return server to server.openUri
             } catch (e: IllegalStateException) {
                 server.close()
                 last = e
@@ -101,7 +102,7 @@ class PanelCommand : PetekSubcommand(NAME) {
 
     /** Loads the configuration, starts the panel for it and says where it runs. */
     private fun startPanel(runtime: CliRuntime): WebPanel {
-        val config = session.loadConfig()
+        val config = loadConfig()
         session.configureLogging(config, interactive = false)
         val panel =
             WebPanel.start(

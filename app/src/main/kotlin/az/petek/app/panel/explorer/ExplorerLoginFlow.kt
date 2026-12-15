@@ -240,20 +240,41 @@ internal class ExplorerLoginFlow(
         values: Values,
     ): String = profile.resolveSelector(values.render(reference))
 
-    /** The first step, anywhere in the flow, that only a tester's run can play. */
-    private fun unsupported(steps: List<FlowStep>): String? =
+    /**
+     * The first step, anywhere in the flow, that only a tester's run can play. A called flow is looked into once:
+     * a flow that calls itself, or two that call each other, would otherwise never end here, and playing them
+     * fails with "already running".
+     */
+    private fun unsupported(
+        steps: List<FlowStep>,
+        visited: MutableSet<String> = mutableSetOf(FlowNames.LOGIN),
+    ): String? =
         steps.firstNotNullOfOrNull { step ->
             when (step) {
-                is FlowStep.IfVisible -> unsupported(step.then)
+                is FlowStep.IfVisible -> {
+                    unsupported(step.then, visited)
+                }
 
                 is FlowStep.Goto, is FlowStep.Fill, is FlowStep.Select, is FlowStep.Check, is FlowStep.Click,
                 is FlowStep.Press, is FlowStep.ClickIfVisible, is FlowStep.WaitFor, is FlowStep.ExpectUrl,
                 is FlowStep.AssertIdentity, FlowStep.SaveSession,
-                -> null
+                -> {
+                    null
+                }
 
-                is FlowStep.Call -> profile.flow(step.name)?.let { unsupported(it.steps) } ?: step.key
+                is FlowStep.Call -> {
+                    // A flow the player can play through is supported; only a missing flow is not.
+                    val called = profile.flow(step.name)
+                    when {
+                        called == null -> step.key
+                        !visited.add(step.name) -> null
+                        else -> unsupported(called.steps, visited)
+                    }
+                }
 
-                else -> step.key
+                else -> {
+                    step.key
+                }
             }
         }
 

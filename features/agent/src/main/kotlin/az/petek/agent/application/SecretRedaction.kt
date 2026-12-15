@@ -27,28 +27,8 @@ internal const val PASSWORD_PLACEHOLDER = "{self.password}"
 internal fun AgentRuntime.redact(text: String): String {
     val password = identity.password.reveal()
     if (password.isBlank()) return text
-    val forms = secretForms(password)
-    if (password == identity.email) return maskPasswordFields(text, forms)
-    return forms.fold(text) { redacted, form -> redacted.replace(form, PASSWORD_PLACEHOLDER) }
+    return secretForms(password).fold(text) { redacted, form -> redacted.replace(form, PASSWORD_PLACEHOLDER) }
 }
-
-/**
- * The password is the e-mail. Replacing every copy would hide the address. Only a line that names a password
- * field loses the value.
- */
-private fun maskPasswordFields(
-    text: String,
-    forms: List<String>,
-): String =
-    text.lineSequence().joinToString("\n") { line ->
-        if (!PASSWORD_FIELD.containsMatchIn(line)) {
-            line
-        } else {
-            forms.fold(line) { redacted, form -> redacted.replace(form, PASSWORD_PLACEHOLDER) }
-        }
-    }
-
-private val PASSWORD_FIELD = Regex("password|parol|şifrə|sifrə|şifre", RegexOption.IGNORE_CASE)
 
 /** The password as typed and as it appears in a query string (`+` or `%20` for spaces). */
 private fun secretForms(password: String): List<String> {

@@ -12,6 +12,7 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.SessionOptions
+import az.petek.core.security.ProductionHosts
 import az.petek.core.time.HarnessClock
 import com.microsoft.playwright.Browser
 import com.microsoft.playwright.BrowserContext
@@ -107,15 +108,16 @@ internal class PlaywrightHandles private constructor(
          * Keeps the session off [hosts] (the owner's production hosts, AGENTS.md rule 8) whatever a page links to or
          * redirects to: a page or frame of such a host never loads (answered `204 No Content` by the session itself, so
          * the tab stays where it was instead of showing an error page) and nothing is written to it (the request fails);
-         * other requests there, such as an image or a script a staging page loads, pass. The handler runs on the session
-         * thread like every other one.
+         * other requests there, such as an image or a script a staging page loads, pass. Hosts are compared as
+         * [ProductionHosts] does, and a web address whose host cannot be read counts as production (fail closed). The
+         * handler runs on the session thread like every other one.
          */
         private fun blockHosts(
             context: BrowserContext,
             hosts: Set<String>,
         ) {
-            val blocked = hosts.map { it.trim().lowercase() }.toSet()
-            context.route({ url -> hostOf(url) in blocked }) { route ->
+            val blocked = ProductionHosts(hosts)
+            context.route({ url -> blocked.covers(url) }) { route ->
                 val request = route.request()
                 when {
                     request.isNavigationRequest -> {
@@ -135,12 +137,7 @@ internal class PlaywrightHandles private constructor(
             }
         }
 
-        private fun hostOf(url: String): String? =
-            try {
-                URI(url).host?.lowercase()
-            } catch (_: URISyntaxException) {
-                null
-            }
+        private fun hostOf(url: String): String = ProductionHosts.hostOf(url) ?: "an address whose host cannot be read"
 
         /**
          * Accepts every dialog the page opens and records it. Without a handler Playwright dismisses dialogs, which

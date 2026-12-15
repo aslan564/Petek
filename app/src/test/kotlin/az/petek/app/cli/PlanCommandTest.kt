@@ -227,7 +227,10 @@ class PlanCommandTest {
             run.statusCode shouldBe 0
             second.stderr shouldNotContain "IdentityConflictException"
             second.statusCode shouldBe 0
-            second.stdout shouldBe first.stdout
+            // The registry is the same; the cost line learns from the run in between.
+            first.stdout shouldContain "Cost estimate: no estimate: no earlier run reported a cost"
+            second.stdout shouldContain "Cost estimate: about "
+            second.stdout.withoutCostLine() shouldBe first.stdout.withoutCostLine()
             answer.statusCode shouldBe 0
             answer.stdout shouldContain "\"email\":\"writer@owner.example\""
             answer.stdout shouldContain "\"registration\":\"login\""
@@ -401,4 +404,6 @@ class PlanCommandTest {
         const val OWNER_PASSWORD = "owner-writer-pass"
         const val OWNER_NAME = "Sahibin Yazarı"
     }
+
+    private fun String.withoutCostLine(): String = lines().filterNot { it.startsWith("Cost estimate:") }.joinToString("\n")
 }

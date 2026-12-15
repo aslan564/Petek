@@ -11,6 +11,7 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
 import az.petek.core.model.WorkingLanguage
@@ -106,6 +107,10 @@ data class PetekConfig(
     val targets: List<ResolvedTarget> = emptyList(),
     /** Where target profiles live (`PETEK_TARGETS_DIR`); the panel adds accounts there. */
     val targetsDir: Path? = null,
+    /** `PETEK_UPLOADS_DIR`: the only folder testers may attach files from (`upload_file`, a flow's `upload`). */
+    val uploadsDir: Path? = null,
+    /** `PETEK_SCREENSHOTS`: after every action of a `do` step, or only at its end and when something did not pass. */
+    val screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
     /** `PETEK_CORRELATION_HEADER`: testers send `X-Petek-Correlation-Id` (the site's CORS must allow it). */
     val correlationHeader: Boolean = false,
     /** `PETEK_TRACE_LOG`: the target's log file, searched for the correlation ids of a finding's step. */
@@ -120,6 +125,8 @@ data class PetekConfig(
     val overCapacity: Boolean = false,
     /** `PETEK_SQL_URL`: read-only checks. A secret; only a local file or a loopback/private host is opened. */
     val sqlUrl: Secret? = null,
+    /** What the configuration file says that nothing reads, most likely a misspelt name; said, never an error. */
+    val warnings: List<String> = emptyList(),
 ) {
     init {
         require(llmConcurrency >= 1) { "llmConcurrency must be at least 1, was $llmConcurrency" }

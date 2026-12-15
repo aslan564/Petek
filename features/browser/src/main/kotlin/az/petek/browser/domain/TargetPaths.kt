@@ -17,8 +17,9 @@ import java.net.URI
  * Binds a path to the target's own path. A leading `/` is the host root for [URI.resolve], so
  * `http://host/myapp/` plus `/Account/Login` would open `http://host/Account/Login` and drop `/myapp/`.
  * Here that path stays under the target: `http://host/myapp/Account/Login`. A target whose path is `/`
- * is unchanged. A path that already starts with the target's path is not doubled. A web address and a
- * scheme-relative `//host` are left for the caller to judge.
+ * is unchanged. A path that already starts with the target's path is not doubled, also when a query or a
+ * fragment follows it at once (`/myapp?tab=2`, `/myapp#top`). A web address and a scheme-relative `//host`
+ * are left for the caller to judge.
  */
 object TargetPaths {
     fun bind(
@@ -30,9 +31,12 @@ object TargetPaths {
         val directory = directoryOf(base.path)
         if (directory == "/") return raw
         val prefix = directory.removeSuffix("/")
-        if (raw == prefix || raw.startsWith("$prefix/")) return raw
+        if (raw == prefix || (raw.startsWith(prefix) && raw[prefix.length] in OWN_PATH_ENDS)) return raw
         return prefix + raw
     }
+
+    /** What may follow the target's own path for a path to be that path already: a segment, a query or a fragment. */
+    private val OWN_PATH_ENDS = setOf('/', '?', '#')
 
     /** The target's directory, always ending in `/`, so a file-like last segment is not treated as the root. */
     private fun directoryOf(path: String): String =

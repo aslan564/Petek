@@ -43,7 +43,7 @@ import kotlin.time.Duration
  *   `{event.<e>.id}` needs an event emitted by an earlier step; assertions run after the step, so its own `emits` counts.
  *   `{last_id}` is the step's own event only (Faza 24.6): the one it waits for, and in its checks also the one it emits;
  *   a step without either names another step's object with `{event.<e>.id}` (a target profile's id sources too);
- *   `{pass}` is allowed in every campaign template (see [Placeholder.Pass]);
+ *   `{pass}` and `{date.*}` are allowed in every campaign template (see [Placeholder.Pass], [Placeholder.Date]);
  * - an event other steps wait for or name, emitted by a step up to several testers run, needs one emitter or a race;
  * - flows, `local_storage`, `dismiss`, `api_prefix` and `campaign.pacing` follow [TargetProfileRules].
  *
@@ -106,8 +106,24 @@ class DefaultCampaignValidator(
 
         /** Valid, but likely not what the owner meant (Faza 24.15), step by step: never blocks a run. */
         fun warnings(): List<ValidationIssue> =
-            located.flatMap { (path, step) -> listOfNotNull(pacingWarning(path, step), sharedIdSourceWarning(path, step)) } +
+            located.flatMap { (path, step) ->
+                listOfNotNull(pacingWarning(path, step), sharedIdSourceWarning(path, step), refusalWarning(path, step))
+            } +
                 unusedBrickWarnings()
+
+        /** A site refuses a wrong password too, so a refusal without its words may pass for the wrong reason. */
+        private fun refusalWarning(
+            path: String,
+            step: ScenarioStep,
+        ): ValidationIssue? {
+            val action = step.action as? StepAction.Run ?: return null
+            if (!action.expectsRefusedLogin || !action.args[LoginArgs.MESSAGE].isNullOrBlank()) return null
+            return ValidationIssue(
+                campaign.sourceLines.lineOf("$path.run") ?: step.line,
+                "step '${step.id}' passes on any sign-in error, a mistyped password's too; give ${LoginArgs.MESSAGE} with " +
+                    "words only the expected refusal shows",
+            )
+        }
 
         /**
          * A brick no step runs: fine in a target profile several campaigns share, but in a single campaign often a
@@ -599,6 +615,17 @@ class DefaultCampaignValidator(
                 }
             }
 
+            /** A misspelt value of `expect` would quietly turn a test of the refusal into an ordinary sign-in. */
+            private fun checkLoginArgs(action: StepAction.Run) {
+                val expect = action.args[LoginArgs.EXPECT]
+                if (expect != null && expect != LoginArgs.REFUSED) {
+                    report("run.args.${LoginArgs.EXPECT}", "$name: ${LoginArgs.EXPECT} must be ${LoginArgs.REFUSED}, was '$expect'")
+                }
+                if (expect == null && LoginArgs.MESSAGE in action.args) {
+                    report("run.args.${LoginArgs.MESSAGE}", "$name: ${LoginArgs.MESSAGE} needs ${LoginArgs.EXPECT}: ${LoginArgs.REFUSED}")
+                }
+            }
+
             private fun checkRun(action: StepAction.Run) {
                 when {
                     action.function.isBlank() -> {
@@ -614,6 +641,7 @@ class DefaultCampaignValidator(
                         report("run", "$name: unknown run function '${action.function}' (known: $known)")
                     }
                 }
+                if (action.function == LoginArgs.FUNCTION) checkLoginArgs(action)
                 action.args.forEach { (key, value) ->
                     checkTemplate(value, "$path.run.args.$key", "$name, run argument '$key'", beforeScope, step.line)
                 }
@@ -869,6 +897,11 @@ class DefaultCampaignValidator(
 
                 // Every step runs in some pass, so the harness always has one to write in.
                 Placeholder.Pass -> {
+                    null
+                }
+
+                // Every run starts on some day, which the dates count from.
+                is Placeholder.Date -> {
                     null
                 }
 

@@ -12,7 +12,7 @@
 // Numbers the visible interactive elements of the page for the agent (see SnapshotParser for the result shape).
 // Refs from earlier snapshots are removed first, so `[data-petek-ref="N"]` always means "N in the latest snapshot".
 // Secret fields never leave the page: a password value is reported as "******".
-({ maxElements, maxNameChars, maxValueChars, maxTextChars }) => {
+({ maxElements, maxNameChars, maxValueChars, maxTextChars, maxDialogChars }) => {
   const REF = 'data-petek-ref';
   const INTERACTIVE = [
     'a[href]',
@@ -32,6 +32,7 @@
     '[contenteditable]:not([contenteditable="false" i])',
     '[onclick]',
   ].join(',');
+  const DIALOG = 'dialog[open],[role~="dialog" i],[role~="alertdialog" i],[aria-modal="true" i]';
   const FORM_FIELDS = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
   const BUTTON_INPUTS = new Set(['submit', 'button', 'reset', 'image']);
 
@@ -39,6 +40,7 @@
   const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
 
   const candidates = [];
+  const dialogs = [];
   const shadowRoots = [];
   const walk = (root) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
@@ -46,6 +48,7 @@
       if (node.nodeType !== Node.ELEMENT_NODE) continue;
       if (node.hasAttribute(REF)) node.removeAttribute(REF);
       if (node.matches(INTERACTIVE)) candidates.push(node);
+      if (node.matches(DIALOG)) dialogs.push(node);
       if (node.shadowRoot) {
         shadowRoots.push(node.shadowRoot);
         walk(node.shadowRoot);
@@ -140,10 +143,23 @@
 
   const isEnabled = (el) => !(el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true');
 
+  // `closest` stops at a shadow root, so the search goes on from its host.
+  const inDialog = (el) => {
+    for (let node = el; node; node = node.getRootNode().host) if (node.closest(DIALOG)) return true;
+    return false;
+  };
+  const inView = (el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+  };
+
+  // A page with more elements than fit keeps its dialogs' ones, wherever in the page they stand.
+  const visible = candidates.filter(isVisible).map((el) => ({ el, dialog: inDialog(el) }));
+  let room = maxElements - Math.min(maxElements, visible.filter((it) => it.dialog).length);
+  const kept = visible.length <= maxElements ? visible : visible.filter((it) => it.dialog || room-- > 0).slice(0, maxElements);
+
   const elements = [];
-  for (const el of candidates) {
-    if (elements.length >= maxElements) break;
-    if (!isVisible(el)) continue;
+  for (const { el, dialog } of kept) {
     const ref = elements.length + 1;
     el.setAttribute(REF, String(ref));
     elements.push({
@@ -154,6 +170,8 @@
       testId: el.getAttribute('data-testid'),
       value: valueOf(el),
       enabled: isEnabled(el),
+      inDialog: dialog,
+      inView: inView(el),
     });
   }
 
@@ -188,5 +206,13 @@
     .join('\n')
     .slice(0, maxTextChars);
 
-  return { url: location.href, title: document.title, elements, visibleText };
+  // Outermost dialogs only: a dialog inside another is part of its text already.
+  const dialogText = dialogs
+    .filter((el) => isVisible(el) && !(el.parentElement && el.parentElement.closest(DIALOG)))
+    .map(textOf)
+    .filter((text) => text.length > 0)
+    .join('\n')
+    .slice(0, maxDialogChars);
+
+  return { url: location.href, title: document.title, elements, visibleText, dialogText };
 }

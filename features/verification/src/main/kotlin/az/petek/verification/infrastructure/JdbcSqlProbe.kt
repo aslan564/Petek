@@ -19,6 +19,7 @@ import az.petek.verification.domain.SqlQueryException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URI
+import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
 
@@ -31,23 +32,32 @@ class JdbcSqlProbe(
     private val url: Secret,
     private val timeoutSeconds: Int = DEFAULT_TIMEOUT_SECONDS,
 ) : SqlProbe {
-    override suspend fun query(statement: String): String =
+    override suspend fun query(
+        statement: String,
+        parameters: List<String>,
+    ): String =
         withContext(Dispatchers.IO) {
             val jdbc = url.reveal()
             locality(jdbc)?.let { throw SqlQueryException(it) }
             ReadOnlySql.problem(statement)?.let { throw SqlQueryException(it) }
             try {
                 DriverManager.getConnection(jdbc).use { connection ->
-                    if (jdbc.startsWith("jdbc:sqlite:")) {
+                    val sqlite = jdbc.startsWith("jdbc:sqlite:")
+                    if (sqlite) {
                         connection.createStatement().use { pragma -> pragma.execute("PRAGMA query_only = ON") }
                     } else {
-                        runCatching { connection.isReadOnly = true }
+                        readOnly(connection)
                     }
-                    connection.createStatement().use { query ->
-                        query.queryTimeout = timeoutSeconds
-                        query.executeQuery(statement).use { rows ->
-                            if (!rows.next()) "" else rows.getString(1).orEmpty()
+                    try {
+                        connection.prepareStatement(statement).use { query ->
+                            query.queryTimeout = timeoutSeconds
+                            parameters.forEachIndexed { index, value -> query.setString(index + 1, value) }
+                            query.executeQuery().use { rows ->
+                                if (!rows.next()) "" else rows.getString(1).orEmpty()
+                            }
                         }
+                    } finally {
+                        if (!sqlite) runCatching { connection.rollback() }
                     }
                 }
             } catch (e: SQLException) {
@@ -59,6 +69,22 @@ class JdbcSqlProbe(
                 throw SqlQueryException("the query failed: $shown")
             }
         }
+
+    /**
+     * A server database is asked inside a read-only transaction that is rolled back. A driver that cannot promise
+     * read-only is not asked at all.
+     */
+    private fun readOnly(connection: Connection) {
+        try {
+            connection.autoCommit = false
+            connection.isReadOnly = true
+        } catch (_: SQLException) {
+            throw SqlQueryException("the database cannot open a read-only connection, so the query was not sent")
+        }
+        if (!connection.isReadOnly) {
+            throw SqlQueryException("the database cannot open a read-only connection, so the query was not sent")
+        }
+    }
 
     private fun locality(jdbc: String): String? {
         val trimmed = jdbc.trim()

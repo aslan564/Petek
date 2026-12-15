@@ -18,6 +18,8 @@ import az.petek.agent.domain.AgentVariableKeys
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.JsonDecisionProtocol
 import az.petek.agent.domain.RepeatedStateLoopDetector
+import az.petek.agent.domain.ScreenshotPolicy
+import az.petek.agent.domain.UploadFiles
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.FakeVerification
 import az.petek.browser.domain.BrowserActionException
@@ -68,6 +70,7 @@ import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.nio.file.Path
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -138,6 +141,8 @@ class DefaultAgentLoopTest {
         mail: AwaitVerificationUseCase = verification,
         testApi: TargetOracle = oracle,
         timeSource: TimeSource = TimeSource.Monotonic,
+        uploads: UploadFiles = UploadFiles.NONE,
+        screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
     ) = DefaultAgentLoop(
         llm = llm,
         protocol = protocol,
@@ -151,6 +156,8 @@ class DefaultAgentLoopTest {
         clock = clock,
         ids = ids,
         timeSource = timeSource,
+        uploads = uploads,
+        screenshots = screenshots,
     )
 
     private suspend fun execute(
@@ -220,6 +227,34 @@ class DefaultAgentLoopTest {
             browser.actions.shouldBeEmpty()
             llm.userTurn(1) shouldContain "OK: waited 5 s."
             evidence.stepList.filter { it.action == "pause 5 s" }.map { it.status } shouldContainExactly List(3) { StepStatus.PASSED }
+        }
+
+    @Test
+    fun `upload_file attaches a test file by its name, and a file outside the test files is never attached`() =
+        runTest {
+            val report = Path.of("/data/uploads/report.pdf")
+            val uploads =
+                object : UploadFiles {
+                    override fun find(name: String) =
+                        if (name == "report.pdf") {
+                            UploadFiles.Lookup.Found(report)
+                        } else {
+                            UploadFiles.Lookup.Refused("there is no test file '$name' (test files: report.pdf)")
+                        }
+                }
+            val llm =
+                scripted(
+                    decision("upload_file", """"ref": 1, "file": "/home/me/.ssh/id_rsa""""),
+                    decision("upload_file", """"ref": 1, "file": "report.pdf""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            val outcome = loop(llm, uploads = uploads).execute(runtime, "Hesabatı yüklə", AgentTestData.step())
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            browser.actions shouldContainExactly listOf("upload [1] report.pdf")
+            llm.userTurn(1) shouldContain "Cannot attach \"/home/me/.ssh/id_rsa\": there is no test file"
+            llm.userTurn(2) shouldContain "OK: attached \"report.pdf\"."
         }
 
     @Test
@@ -585,6 +620,25 @@ class DefaultAgentLoopTest {
 
             browser.actions.none { "company.example" in it } shouldBe true
             llm.userTurn(1) shouldContain "INVALID: Only e-mail addresses and phone numbers of the test team can be typed"
+        }
+
+    @Test
+    fun `press takes a key or a shortcut, never text, so an outside address cannot be typed one key at a time`() =
+        runTest {
+            val llm =
+                scripted(
+                    decision("press", """"ref": 1, "key": "c""""),
+                    decision("press", """"ref": 1, "key": "Enter""""),
+                    decision("press", """"ref": 1, "key": "Shift+@""""),
+                    decision("press", """"ref": 1, "key": "Control+A""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.actions shouldContainExactly listOf("press 1=Enter", "press 1=Control+A")
+            llm.userTurn(1) shouldContain "INVALID: press takes a named key"
+            llm.userTurn(3) shouldContain "INVALID: press takes a named key"
         }
 
     @Test
@@ -1251,4 +1305,102 @@ class DefaultAgentLoopTest {
                 .llmReason
                 .shouldBeNull()
         }
+
+    /** A list of 400 rows; [last] is the name of its very last button. */
+    private fun longPage(last: () -> String = { "Row 400" }) {
+        browser.snapshotProvider = {
+            PageSnapshot(
+                url = "https://staging.portal.test/leaves",
+                title = "Leaves",
+                elements = (1..400).map { PageElement(it, "button", if (it == 400) last() else "Row $it", "button", null, null, true) },
+                visibleText = "Leaves",
+            )
+        }
+    }
+
+    @Test
+    fun `find_element lists an element a long page left out, and the next decision can click it`() =
+        runTest {
+            longPage()
+            val llm = scripted(decision("find_element", "\"text\": \"row 250\""), decision("click", "\"ref\": 250"), DONE_ANSWER)
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            llm.userTurn(0) shouldNotContain "[250]"
+            llm.userTurn(1) shouldContain "[250] button \"Row 250\""
+            llm.userTurn(1) shouldContain "OK: 1 matching, shown in the Elements list now."
+            browser.actions shouldContainExactly listOf("click 250")
+        }
+
+    @Test
+    fun `looking for what is not there tells the model so, and doing it again and again is a loop`() =
+        runTest {
+            longPage()
+            val find = decision("find_element", "\"text\": \"nowhere\"")
+
+            val outcome = execute(scripted(find, find, find))
+
+            outcome.failureReason shouldBe FailureReason.LOOP_DETECTED
+            evidence.stepList
+                .first()
+                .detail
+                .orEmpty() shouldContain "No element's name contains \"nowhere\"."
+        }
+
+    @Test
+    fun `a change the model was not shown is progress for the loop detector`() =
+        runTest {
+            // Row 200 stands in the middle of the page, beyond what the prompt lists.
+            browser.snapshotProvider = {
+                PageSnapshot(
+                    url = "https://staging.portal.test/leaves",
+                    title = "Leaves",
+                    elements =
+                        (1..400).map {
+                            PageElement(
+                                it,
+                                "button",
+                                if (it ==
+                                    200
+                                ) {
+                                    "Approved ${browser.actions.size}"
+                                } else {
+                                    "Row $it"
+                                },
+                                "button",
+                                null,
+                                null,
+                                true,
+                            )
+                        },
+                    visibleText = "Leaves",
+                )
+            }
+            val click = decision("click", "\"ref\": 3")
+
+            execute(scripted(click, click, click, click, DONE_ANSWER)).status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `with screenshots at the step's end only its last turn and turns that did not pass have one`() =
+        runTest {
+            val llm =
+                scripted(
+                    decision("click", "\"ref\": 3"),
+                    decision("fill_form", "\"fields\": [{\"ref\": 1, \"text\": \"a\"}, {\"ref\": 5, \"text\": \"b\"}]"),
+                    decision("read_text", "\"selector\": \"#missing\""),
+                    DONE_ANSWER,
+                )
+
+            loop(llm, screenshots = ScreenshotPolicy.STEP_END).execute(runtime, "Daxil ol", AgentTestData.step()).status shouldBe
+                ActionStatus.SUCCEEDED
+
+            val shot = artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId }
+            evidence.stepList.filter { it.stepId in shot }.map { it.action } shouldContainExactly
+                listOf("read_text #missing", evidence.stepList.last().action)
+        }
+
+    private companion object {
+        const val DONE_ANSWER = """{"reason": "finished", "tool": "done", "summary": "Done"}"""
+    }
 }

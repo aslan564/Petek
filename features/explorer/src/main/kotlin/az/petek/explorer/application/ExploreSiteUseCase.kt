@@ -59,7 +59,9 @@ class ExplorationRefusedException(
  * - **TRIAL_TOUCH** runs only with [ExplorationRequest.allowWrites], a [TestTargetCheck] confirmation *and* logged-in
  *   role sessions (only they write: into the test company that teardown removes or, on a site without companies, from
  *   the explorer's own account made in this exploration); otherwise it is skipped with the reason. It is the only
- *   phase that submits anything (see [TrialToucher]); the anonymous session only watches.
+ *   phase that submits anything (see [TrialToucher]); the anonymous session only watches. The pages of the objects it
+ *   created are then read as every role ([CrawlPass.look]), since approving, rejecting or assigning is offered only
+ *   on an object that exists.
  *
  * Every crawl looks through a [ReadOnlyBrowserSession], so outside TRIAL_TOUCH the explorer cannot click, type or
  * leave the target's origin. The target must pass [targetPolicy] first, else [ExplorationRefusedException] is thrown
@@ -274,7 +276,17 @@ class ExploreSiteUseCase(
                 }
             }
             started(ExplorationPhase.TRIAL_TOUCH, roleSessions.keys.sorted())
-            TrialToucher(context, roleSessions, watchers, clock, testApi, walk.accounts).run()
+            TrialToucher(context, roleSessions, watchers, clock, testApi, walk.accounts) { pages ->
+                // Read only, like every crawl: what each role is offered on an object exists only once there is one.
+                for (role in roleSessions.keys.sorted()) {
+                    CrawlPass(
+                        context,
+                        role,
+                        anonymous = false,
+                        ReadOnlyBrowserSession(roleSessions.getValue(role), context.origin),
+                    ).look(pages)
+                }
+            }.run()
         }
 
         private suspend fun started(

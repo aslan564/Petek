@@ -356,8 +356,26 @@ class Doctor(
                 CONFIGURATION,
                 CheckStatus.OK,
                 "target ${PetekConfig.masked(config.target)}, evidence ${config.evidenceDir}" +
-                    if (config.browserIgnoreTlsErrors) "; TLS certificate errors are ignored (PETEK_BROWSER_IGNORE_TLS_ERRORS)" else "",
+                    (if (config.browserIgnoreTlsErrors) "; TLS certificate errors are ignored (PETEK_BROWSER_IGNORE_TLS_ERRORS)" else "") +
+                    passwordsEqualToLogins(config).joinToString("") { "; $it" },
             )
+
+        /**
+         * A password is masked wherever it appears, so an account whose password is its own login also has that login
+         * masked in pages, snapshots and reads ("******"); a check for the signed-in e-mail then cannot match. The
+         * account is named by role and site only, never by its login.
+         */
+        private fun passwordsEqualToLogins(config: PetekConfig): List<String> =
+            config.targets.flatMap { target ->
+                target.accounts
+                    .filter { account ->
+                        val login = account.email?.trim().orEmpty()
+                        login.isNotEmpty() && account.password?.reveal() == login
+                    }.map { account ->
+                        "the password of account '${account.role}' (${target.spec.name}) equals its login, so the login " +
+                            "is masked wherever it is shown; give the account its own password"
+                    }
+            }
 
         /** The tiny structured request the AI must answer with `{"ok": true}`; the panel's setup screen sends it too. */
         internal val PING =

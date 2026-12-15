@@ -89,6 +89,7 @@ class InitCommand(
         echo(
             "Next: fill .env (PETEK_TARGET, and PETEK_TEST_TOKEN + PETEK_IDENTITY_SECRET for full runs), then `petek doctor` and `petek panel`.",
         )
+        echo("Before you write a scenario, read ${ProjectInitializer.GUIDE} (Azerbaijani: ${ProjectInitializer.GUIDE_AZ}).")
         return ExitCodes.OK
     }
 

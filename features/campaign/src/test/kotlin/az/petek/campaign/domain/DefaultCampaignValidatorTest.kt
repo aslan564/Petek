@@ -317,6 +317,17 @@ class DefaultCampaignValidatorTest {
         }
 
         @Test
+        fun `a login that expects a refusal says exactly that, and a message only goes with it`() {
+            fun login(args: Map<String, String>) = campaign(step("s", action = StepAction.Run("login", args), line = 8))
+
+            issues(login(mapOf("expect" to "refused", "message" to "Suspended"))) shouldBe emptyList()
+            validator.warnings(login(mapOf("expect" to "refused", "message" to "Suspended"))) shouldBe emptyList()
+            validator.warnings(login(mapOf("expect" to "refused"))).single().message shouldContain "passes on any sign-in error"
+            issue(login(mapOf("expect" to "refuse")), "expect must be refused, was 'refuse'").line shouldBe 8
+            issue(login(mapOf("message" to "Suspended")), "message needs expect: refused")
+        }
+
+        @Test
         fun `run may name a brick of the target profile and must give exactly its params`() {
             val brick = Flow(listOf(FlowStep.Fill("#title", "{args.title}"), FlowStep.Click("#save")), listOf("title", "file"))
             val target = TargetProfile.DEFAULT.copy(flows = TargetProfile.DEFAULT_FLOWS + ("create_ticket" to brick))
@@ -762,6 +773,26 @@ class DefaultCampaignValidatorTest {
 
     @Nested
     inner class Templates {
+        @Test
+        fun `dates relative to the run's day are allowed in every template`() {
+            val campaign =
+                campaign(
+                    step(
+                        "ask",
+                        action = StepAction.Do("Ask for leave from {date.plus_7} to {date.plus_9}, not {date.minus_1} or {date.today}"),
+                    ),
+                    step("book", action = StepAction.Run("seed_company", mapOf("day" to "{date.plus_7}"))),
+                    step("check", assertions = listOf(AssertionSpec.Oracle("/test/leave?from={date.plus_7}", null, null, "{date.today}"))),
+                )
+            issues(campaign).filter { "placeholder" in it.message }.shouldBeEmpty()
+        }
+
+        @Test
+        fun `a date written wrong is an unknown placeholder, and the message names the date forms`() {
+            val issue = issue(campaign(step("s", action = StepAction.Do("Leave from {date.plus_0}"))), "unknown placeholder {date.plus_0}")
+            issue.message shouldContain "{date.today}, {date.plus_<n>}, {date.minus_<n>}"
+        }
+
         @Test
         fun `unknown placeholders are rejected`() {
             val issue = issue(campaign(step("s", action = StepAction.Do("Open {page}"), line = 5)), "unknown placeholder {page}")

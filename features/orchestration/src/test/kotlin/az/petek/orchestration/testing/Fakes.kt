@@ -26,6 +26,7 @@ import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.campaign.domain.AssertionSpec
+import az.petek.campaign.domain.Placeholder
 import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.TemplateContext
 import az.petek.campaign.domain.TemplateException
@@ -131,7 +132,7 @@ class SimpleIdentityGenerator : IdentityRegistryGenerator {
     }
 }
 
-/** `{last_id}`, `{self.x}`, `{event.x.id}`; anything unresolvable throws like the real renderer. */
+/** `{last_id}`, `{self.x}`, `{event.x.id}`, `{date.x}`; anything unresolvable throws like the real renderer. */
 class SimpleTemplateRenderer : TemplateRenderer {
     private val placeholder = Regex("\\{([a-z_][a-z0-9_.]*)}")
 
@@ -153,10 +154,16 @@ class SimpleTemplateRenderer : TemplateRenderer {
         when {
             name == "last_id" -> context.lastId
             name == "pass" -> context.pass
+            name.startsWith("date.") -> date(name, context)
             name.startsWith("self.") -> context.self[name.removePrefix("self.")]
             name.startsWith("event.") && name.endsWith(".id") -> context.eventIds[name.removePrefix("event.").removeSuffix(".id")]
             else -> null
         }
+
+    private fun date(
+        name: String,
+        context: TemplateContext,
+    ): String? = (Placeholder.parse(name) as? Placeholder.Date)?.let { context.today?.plusDays(it.offsetDays.toLong())?.toString() }
 }
 
 /** Dotted-path selector over JSON objects (enough for id sources in tests). */

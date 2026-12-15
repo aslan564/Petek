@@ -68,7 +68,8 @@ fun main(args: Array<String>) =
             }
         backend.seed(liveExploration = true)
         DashboardServer(dashboard, artifacts, port = port, backend = backend).use { server ->
-            val uri = server.start()
+            server.start()
+            val uri = server.openUri
             println()
             println("  Pətək panel: $uri")
             println("  Demo backend: kəşfiyyat, $agents testerlik run, ssenarilər və tarixçə simulyasiya olunur.")

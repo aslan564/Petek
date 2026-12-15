@@ -37,6 +37,7 @@ import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationObserver
 import az.petek.explorer.domain.ExplorationRepository
 import az.petek.explorer.domain.GateMaps
+import az.petek.explorer.domain.IdeaSelection
 import az.petek.explorer.domain.ScenarioDraft
 import az.petek.explorer.domain.SiteKinds
 import az.petek.explorer.domain.SiteModel
@@ -44,6 +45,7 @@ import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.SkippedIdea
 import az.petek.explorer.domain.Slugs
 import az.petek.explorer.domain.SmallBugCatalog
+import az.petek.explorer.domain.TestIdea
 import az.petek.explorer.domain.TestPatternLibrary
 import az.petek.explorer.domain.UrlPatterns
 import java.security.MessageDigest
@@ -120,12 +122,26 @@ class GenerateScenarioUseCase(
         // Sign-up and sign-in are done by the setup of every draft, so their ideas take no place among the ones written;
         // they go on to the composer, which says so for each.
         val (gates, actionIdeas) = all.filterNot { it.pattern.siteWide }.partition { model.action(it.actionId)?.kind in SET_UP_KINDS }
-        val ideas = actionIdeas.take(request.maxIdeas) + gates + all.filter { it.pattern.siteWide }
-        // Nothing is left out silently: what the limit cut is named with the draft and in its coverage.
-        val cut = actionIdeas.drop(request.maxIdeas).map { SkippedIdea(it, "the draft takes the ${request.maxIdeas} most important ideas") }
         val settings = frameFor(model, request)
-        val composer = ScenarioComposer(model, settings, request.testApi, templates, actorParser)
-        val (covered, unwritten) = composer.compose(ideas)
+        val others = gates + all.filter { it.pattern.siteWide }
+        // The places are dealt over what the site's pages are about, so one page's many ideas do not take them all. An
+        // idea the composer cannot write gives its place to the next one: the draft is composed again without it.
+        val unwritable = LinkedHashMap<TestIdea, SkippedIdea>()
+        var attempt = compose(model, request, settings, actionIdeas, others)
+        // Every round takes at least one idea out for good, so this ends after at most as many rounds as there are ideas.
+        while (true) {
+            val wasted = attempt.unwritten.filter { it.idea in attempt.chosen }
+            if (wasted.isEmpty()) break
+            wasted.forEach { unwritable[it.idea] = it }
+            attempt = compose(model, request, settings, actionIdeas - unwritable.keys, others)
+        }
+        val composer = attempt.composer
+        val covered = attempt.covered
+        val unwritten = (unwritable.values + attempt.unwritten).distinctBy { it.idea }
+        // Nothing is left out silently: what the limit cut is named with the draft and in its coverage.
+        val cut =
+            (actionIdeas - attempt.chosen.toSet() - unwritable.keys)
+                .map { SkippedIdea(it, "the draft takes the ${request.maxIdeas} most important ideas") }
         val skipped = unwritten + cut
         val setup = composer.setupSteps()
         // One name per site: each exploration's draft is the next version of the same scenario, so versions compare.
@@ -152,6 +168,27 @@ class GenerateScenarioUseCase(
         val issues = campaignValidator.validate(campaign, knownRunFunctions)
         if (issues.isNotEmpty()) throw ScenarioGenerationException(issues)
         return ComposedScenario(campaign, written.yaml, covered, skipped, cards)
+    }
+
+    /** One composition of a draft: the ideas that got a place, the composer that wrote them and what came of it. */
+    private class Attempt(
+        val chosen: List<TestIdea>,
+        val composer: ScenarioComposer,
+        val covered: List<CoveredIdea>,
+        val unwritten: List<SkippedIdea>,
+    )
+
+    private fun compose(
+        model: SiteModel,
+        request: ScenarioRequest,
+        settings: ScenarioSettings,
+        actionIdeas: List<TestIdea>,
+        others: List<TestIdea>,
+    ): Attempt {
+        val chosen = IdeaSelection.pick(actionIdeas, model, request.maxIdeas)
+        val composer = ScenarioComposer(model, settings, request.testApi, templates, actorParser)
+        val (covered, unwritten) = composer.compose(chosen + others)
+        return Attempt(chosen, composer, covered, unwritten)
     }
 
     /**

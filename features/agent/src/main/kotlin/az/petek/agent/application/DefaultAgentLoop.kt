@@ -23,7 +23,9 @@ import az.petek.agent.domain.DecisionProtocol
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.LoopDetector
 import az.petek.agent.domain.ProblemKind
+import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.agent.domain.StepContext
+import az.petek.agent.domain.UploadFiles
 import az.petek.browser.domain.PageSnapshot
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
@@ -53,6 +55,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 import java.net.URISyntaxException
+import java.nio.file.Path
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -88,7 +91,8 @@ private val logger = KotlinLogging.logger {}
  * the kind the model chose.
  *
  * Evidence per turn: one DO [az.petek.evidence.domain.StepRecord] (readable action, the model's reason, harness
- * timings, the scenario step's correlation id), a screenshot after every executed action, and the accessibility
+ * timings, the scenario step's correlation id), a screenshot after every executed action (with
+ * [ScreenshotPolicy.STEP_END] only of the last turn and of those that did not pass), and the accessibility
  * tree on the first turn, the last turn and every turn that did not pass. JavaScript dialogs the page opened during
  * the turn (the browser accepts them) are added to the turn's observation ([dialogNote]), so the model sees them in
  * its history and the report in the step detail. The password never reaches the model or
@@ -111,6 +115,10 @@ class DefaultAgentLoop(
     ids: IdGenerator,
     /** Measures the gap between a tester's requests (`campaign.pacing.action_gap_ms`); tests pass their virtual time. */
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** The test files `upload_file` may attach (`PETEK_UPLOADS_DIR`); none by default. */
+    private val uploads: UploadFiles = UploadFiles.NONE,
+    /** Which turns leave a screenshot (`PETEK_SCREENSHOTS`). */
+    private val screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
 ) : AgentLoop {
     private val evidence = StepEvidence(recorder, artifacts, clock, ids)
 
@@ -166,6 +174,9 @@ class DefaultAgentLoop(
             announcedHash = snapshot.fingerprint()
             announcedVersion = snapshotSeq
         }
+
+        /** The last `find_element` text and the address it was asked on; another page forgets it. */
+        private var sought: Pair<String, String>? = null
 
         /** The last page of the site under test the agent was on: where a page that left the site is brought back to. */
         private var lastOnSite: String? = null
@@ -284,6 +295,7 @@ class DefaultAgentLoop(
                     decisionNumber = decisions + 1,
                     maxDecisions = step.maxSteps,
                     placeholders = resolver.available(runtime),
+                    sought = sought?.takeIf { it.second == snapshot.address }?.first,
                 )
             return LlmRequest(
                 system = system,
@@ -373,6 +385,14 @@ class DefaultAgentLoop(
                     fillForm(action, snapshot, described, reason)
                 }
 
+                is AgentAction.FindElement -> {
+                    if (detector.register(action, snapshot.fingerprint())) {
+                        loopDetected(described, reason)
+                    } else {
+                        findElement(action, snapshot, described, reason)
+                    }
+                }
+
                 else -> {
                     when (val preparation = prepare(action, snapshot)) {
                         is Preparation.Rejected -> {
@@ -391,6 +411,37 @@ class DefaultAgentLoop(
                 }
             }
         }
+
+        /** The page as it was read for this decision is searched; the next turn's list holds what was found. */
+        private fun findElement(
+            action: AgentAction.FindElement,
+            snapshot: PageSnapshot,
+            described: String,
+            reason: String,
+        ): Turn {
+            announce(snapshot)
+            val found = snapshot.matching(action.text)
+            sought = action.text to snapshot.address
+            val (status, observation) =
+                if (found.isEmpty()) {
+                    StepStatus.FAILED to "No element's name contains ${quote(action.text)}."
+                } else {
+                    StepStatus.PASSED to found(found.size, snapshot.listed(action.text))
+                }
+            return Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
+        }
+
+        private fun found(
+            matching: Int,
+            listed: Int,
+        ): String =
+            if (listed == matching) {
+                "OK: $matching matching, shown in the Elements list now."
+            } else {
+                "OK: $matching matching, but only $listed of them fit into the Elements list; look for a more exact name."
+            }
+
+        private val PageSnapshot.address: String get() = url.substringBefore('#')
 
         /**
          * Checks what the protocol cannot know: the ref exists on this page, every placeholder resolves, and an
@@ -421,10 +472,21 @@ class DefaultAgentLoop(
                     is AgentAction.Press -> action.ref
                     is AgentAction.Type -> action.ref
                     is AgentAction.Select -> action.ref
+                    is AgentAction.UploadFile -> action.ref
                     else -> null
                 }
             if (ref != null && snapshot.elements.none { it.ref == ref }) {
                 return Preparation.Rejected("Element [$ref] is not on the current page. Use a ref from the Elements list.")
+            }
+            if (action is AgentAction.UploadFile) {
+                // The resolved path travels as the action's "typed text"; only a file of the test files folder.
+                return when (val found = uploads.find(action.file)) {
+                    is UploadFiles.Lookup.Found -> Preparation.Ready(found.path.toString())
+                    is UploadFiles.Lookup.Refused -> Preparation.Rejected("Cannot attach ${quote(action.file)}: ${found.reason}.")
+                }
+            }
+            if (action is AgentAction.Press && !PressKeys.allowed(action.key)) {
+                return Preparation.Rejected(PressKeys.REFUSAL)
             }
             if (action !is AgentAction.Type) return Preparation.Ready(null)
             contacts.refusal(action.text)?.let { return Preparation.Rejected(it) }
@@ -582,7 +644,7 @@ class DefaultAgentLoop(
             }
             val browser =
                 action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Press ||
-                    action is AgentAction.Type || action is AgentAction.Select
+                    action is AgentAction.Type || action is AgentAction.Select || action is AgentAction.UploadFile
             val waited = if (browser) waitOutRateLimit() else null
             val sends = sendsRequest(action)
             if (sends) keepActionGap()
@@ -664,6 +726,11 @@ class DefaultAgentLoop(
                     StepStatus.PASSED to "OK: selected ${quote(action.option)}."
                 }
 
+                is AgentAction.UploadFile -> {
+                    session.upload(action.ref, Path.of(requireNotNull(typedText)))
+                    StepStatus.PASSED to "OK: attached ${quote(action.file)}."
+                }
+
                 is AgentAction.ReadText -> {
                     val text = session.readText(action.selector)
                     if (text == null) {
@@ -682,7 +749,7 @@ class DefaultAgentLoop(
                 }
 
                 AgentAction.GetEmailCode, AgentAction.GetPhoneCode, is AgentAction.Done, is AgentAction.ReportProblem,
-                is AgentAction.FillForm, is AgentAction.Pause,
+                is AgentAction.FillForm, is AgentAction.Pause, is AgentAction.FindElement,
                 -> {
                     error("${action.toolName} is not a single browser action")
                 }
@@ -889,7 +956,9 @@ class DefaultAgentLoop(
             evidence.capture(
                 runtime,
                 stepId,
-                screenshot = turn.actionFailed != null || last,
+                screenshot =
+                    last ||
+                        (turn.actionFailed != null && (screenshots == ScreenshotPolicy.EVERY_ACTION || turn.status != StepStatus.PASSED)),
                 accessibility = turns == 1 || last || turn.status != StepStatus.PASSED,
             )
             history += ActionHistoryEntry(turns, runtime.redact(turn.historyAction ?: turn.action), runtime.redact(observation))
@@ -921,7 +990,7 @@ class DefaultAgentLoop(
                     announcedHash,
                     announcedVersion,
                 )
-            evidence.capture(runtime, stepId, screenshot = true, accessibility = turns == 1)
+            evidence.capture(runtime, stepId, screenshot = screenshots == ScreenshotPolicy.EVERY_ACTION, accessibility = turns == 1)
             logger.debug { "$label turn $turns: ${runtime.redact(turn.action)} -> ${turn.status}" }
         }
 
@@ -1020,8 +1089,12 @@ class DefaultAgentLoop(
 
     private fun JsonObject.reason(): String? = (this["reason"] as? JsonPrimitive)?.contentOrNull
 
-    /** What the model saw, as a key for the loop detector: the address without its fragment and the rendered page. */
-    private fun PageSnapshot.fingerprint(): String = url.substringBefore('#') + "|" + render().hashCode()
+    /**
+     * The page as a key for the loop detector: the address without its fragment and the whole page, not only what the
+     * model was shown of it, so a change beyond the listed elements (a dialog, a new row) is progress too.
+     */
+    private fun PageSnapshot.fingerprint(): String =
+        url.substringBefore('#') + "|" + render(maxElements = Int.MAX_VALUE, maxTextChars = Int.MAX_VALUE).hashCode()
 
     /**
      * A path always resolves against the session's base URL (a `//host` or `/\host` form is another host, not a path);

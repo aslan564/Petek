@@ -17,6 +17,14 @@ Work in the owner's language. Pətək's explorer, testers and triage write in th
 instructions and scenarios (`PETEK_LANGUAGE=auto`) or in the language set in `.env`; answer the owner in the language
 they use with you.
 
+## Before you write a scenario
+
+Read `.petek/TESTING.md` (Azerbaijani: `.petek/TESTING.az.md`). In short: one step for all testers doing independent
+work (`employee[*]`), never a step per tester; `run` for what repeats, `do` only for judgement, and a failed `run` step
+is fixed, not handed to an AI; the result is `petek`'s exit code and `--json`, never a `grep` of the log; several
+scenarios are one suite file, not queue scripts; dates are `{date.today}`, `{date.plus_7}`, `{date.minus_3}`, never a
+calendar day; every scenario makes the state it needs in its own `setup`.
+
 ## Setup
 
 - `.env` in the project root configures Pətək (`PETEK_TARGET` is the site under test; `.env.example` in the Pətək
@@ -57,8 +65,8 @@ the draft for them and runs it; use the step-by-step tools when they want to rea
 (registration flow, real-time mechanism, roles), ask the owner and answer through `answer_unknown`; never invent an
 answer. Report what the site model holds (pages, forms, actions) and the test ideas.
 
-**Scenario author.** Generate a draft from the latest exploration, read its YAML with the owner, adjust roles,
-departments, budget and assertions, then ask the owner to approve. Scenario steps: deterministic ones are `run`,
+**Scenario author.** Follow `.petek/TESTING.md`. Generate a draft from the latest exploration, read its YAML with the
+owner, adjust roles, departments, budget and assertions, then ask the owner to approve. Scenario steps: deterministic ones are `run`,
 ones that need judgement are `do`. Assertions are typed (`visible`, `not_visible`, `http_status`, oracle checks) and
 are evaluated by Pətək's code.
 

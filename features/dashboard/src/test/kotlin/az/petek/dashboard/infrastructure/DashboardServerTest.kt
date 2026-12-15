@@ -130,7 +130,8 @@ class DashboardServerTest {
             val server = DashboardServer(dashboard, artifacts, port = 0, defaultTarget = "https://portal.test/?a=1&b=\"<x>\"")
             try {
                 val base = server.start().toString().removeSuffix("/")
-                val html = serve().client.get(base + "/").bodyAsText()
+                val secret = server.openUri.query.substringAfter("token=")
+                val html = serve().anonymous.get(base + "/") { header("X-Petek-Token", secret) }.bodyAsText()
 
                 html shouldContain "<meta name=\"petek-target\" content=\"https://portal.test/?a=1&amp;b=&quot;&lt;x&gt;&quot;\">"
             } finally {
@@ -318,6 +319,45 @@ class DashboardServerTest {
             }
             harness.get("/a02/0001-screenshot.png").status.value shouldBe 200
             harness.get("/a02/9999-screenshot.png").status.value shouldBe 404
+        }
+
+    @Test
+    fun `the page and the API refuse a request that carries neither the panel's secret nor its cookie`() =
+        runBlocking<Unit> {
+            val harness = serve()
+
+            val (pageStatus, pageBody) = harness.raw("/", signedIn = false)
+            pageStatus shouldBe 403
+            pageBody shouldNotContain "petek-token"
+            pageBody shouldContain "?token="
+            harness.raw("/api/snapshot", signedIn = false).first shouldBe 403
+            harness.raw("/api/stream?topics=board", signedIn = false).first shouldBe 403
+            harness.raw("/report/", signedIn = false).first shouldBe 403
+            harness.raw("/", signedIn = false, extraHeaders = listOf("Cookie: petek_${harness.uri.port}=wrong")).first shouldBe 403
+            harness.raw("/api/snapshot", signedIn = false, extraHeaders = listOf("X-Petek-Token: ${harness.secret}")).first shouldBe 200
+        }
+
+    @Test
+    fun `the page's own link signs the browser in with a strict cookie and takes the secret out of the address`() =
+        runBlocking<Unit> {
+            val harness = serve()
+            val link = harness.server.openUri
+
+            link.toString() shouldStartWith harness.uri.toString() + "?token="
+            val opened = harness.anonymous.get(link.toString())
+            opened.status.value shouldBe 303
+            opened.headers[HttpHeaders.Location] shouldBe "/"
+            val cookie = opened.headers[HttpHeaders.SetCookie].shouldNotBeNull()
+            cookie shouldStartWith "petek_${harness.uri.port}=${harness.secret}"
+            cookie shouldContain "HttpOnly"
+            cookie shouldContain "SameSite=Strict"
+            val page = harness.anonymous.get(harness.base + "/")
+            page.status.value shouldBe 200
+            page.bodyAsText() shouldContain "petek-token"
+
+            harness.anonymous
+                .get(harness.base + "/?token=wrong")
+                .status.value shouldBe 403
         }
 
     @Test

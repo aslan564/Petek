@@ -11,14 +11,23 @@
 
 package az.petek.verification.domain
 
-/** Reads one cell from the owner's database. The connection string never leaves the probe. */
+/**
+ * Reads one cell from the owner's database. The connection string never leaves the probe. Each `?` of [statement] is
+ * bound to the value of [parameters] at its place, so a value read from the page is never part of the SQL text.
+ */
 fun interface SqlProbe {
-    suspend fun query(statement: String): String
+    suspend fun query(
+        statement: String,
+        parameters: List<String>,
+    ): String
 }
 
 /** No `PETEK_SQL_URL`: a `sql` check cannot be decided. */
 object UnavailableSqlProbe : SqlProbe {
-    override suspend fun query(statement: String): String = throw SqlQueryException("PETEK_SQL_URL is not set")
+    override suspend fun query(
+        statement: String,
+        parameters: List<String>,
+    ): String = throw SqlQueryException("PETEK_SQL_URL is not set")
 }
 
 /** The check could not be made: the URL is unsafe, the statement is not a select, or the database refused it. */

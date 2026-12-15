@@ -39,6 +39,7 @@ import com.microsoft.playwright.Locator
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.Playwright
 import com.microsoft.playwright.PlaywrightException
+import com.microsoft.playwright.Request
 import com.microsoft.playwright.Route
 import com.microsoft.playwright.TimeoutError
 import com.microsoft.playwright.options.LoadState
@@ -259,6 +260,32 @@ internal class PlaywrightBrowserSession private constructor(
         option: String,
     ) {
         perform("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
+    }
+
+    override suspend fun upload(
+        ref: Int,
+        file: Path,
+    ) {
+        perform("upload ${file.fileName} to [$ref]") { attach(elementByRef(ref), file) }
+    }
+
+    override suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ) {
+        perform("upload ${file.fileName} to $selector") { attach(page.locator(selector).first(), file) }
+    }
+
+    /** A file field gets [file] directly; any other element is clicked and the file chooser it opens gets [file]. */
+    private fun attach(
+        element: Locator,
+        file: Path,
+    ) {
+        if (element.evaluate(IS_FILE_FIELD) == true) {
+            element.setInputFiles(file)
+        } else {
+            page.waitForFileChooser { element.click() }.setFiles(file)
+        }
     }
 
     override suspend fun readText(selector: String): String? =
@@ -832,10 +859,11 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     /**
-     * Clicks [element]. A link that downloads a file is saved and remembered for [takeDownloadNote], and the click
-     * does not wait for a navigation that will not come. A target covered by another element fails as soon as
-     * Playwright says so, instead of sitting out the session timeout; the reason keeps its tail. Every other click
-     * waits as before.
+     * Clicks [element]. A link with a `download` attribute is clicked by script and its file waited for, so the click
+     * does not wait for a navigation that will not come. Any other click that the server answers with a file (an
+     * attachment, whatever the address looks like) is noticed by the navigation it aborts. Either file is saved and
+     * remembered for [takeDownloadNote]. A target covered by another element fails as soon as Playwright says so,
+     * instead of sitting out the session timeout; the reason keeps its tail. Every other click waits as before.
      */
     private fun clickElement(element: Locator) {
         if (element.evaluate(DOWNLOAD_LINK) == true) {
@@ -855,14 +883,42 @@ internal class PlaywrightBrowserSession private constructor(
             val reason = PlaywrightFailures.reasonOf(e.message.orEmpty())
             if (COVERED.any { reason.contains(it, ignoreCase = true) }) throw e
         }
-        element.click()
+        var started: Download? = null
+        // One Consumer object, so offDownload removes the very listener onDownload added.
+        val listener = Consumer<Download> { download -> if (started == null) started = download }
+        var aborted = false
+        val abortListener = Consumer<Request> { if (it.isNavigationRequest && it.failure() == NAVIGATION_ABORTED) aborted = true }
+        page.onDownload(listener)
+        page.onRequestFailed(abortListener)
+        try {
+            val failure = runCatching { element.click() }.exceptionOrNull()
+            // The browser aborts a navigation answered with a file, and says which file only after the click returned.
+            if (aborted && started == null) awaitDownload { started != null }
+            // A navigation that turned into a download is aborted; the click itself did what it should.
+            if (failure != null && (failure !is PlaywrightException || started == null)) throw failure
+        } finally {
+            page.offRequestFailed(abortListener)
+            page.offDownload(listener)
+        }
+        started?.let { downloadNote = rememberDownload(it) }
+    }
+
+    /** Waits until [arrived], at most [DOWNLOAD_NOTICE_MS]: a navigation is also aborted without a file (an empty answer). */
+    private fun awaitDownload(arrived: () -> Boolean) {
+        try {
+            page.waitForCondition(arrived, Page.WaitForConditionOptions().setTimeout(DOWNLOAD_NOTICE_MS))
+        } catch (_: TimeoutError) {
+            // No file came: the click led nowhere, which is what the page shows.
+        }
     }
 
     private fun rememberDownload(download: Download): String {
         val name = download.suggestedFilename().ifBlank { "download" }
         val path = Files.createTempFile("petek-", "-$name")
         download.saveAs(path)
-        return "downloaded $name (${Files.size(path)} bytes)"
+        // The type is guessed from the file name; an unknown one is left out rather than made up.
+        val type = runCatching { Files.probeContentType(path) }.getOrNull()?.let { ", $it" }.orEmpty()
+        return "downloaded $name (${Files.size(path)} bytes$type)"
     }
 
     private fun elementByRef(ref: Int): Locator {
@@ -978,6 +1034,9 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     companion object {
+        /** Whether an element is an `<input type="file">`, which takes a file without a chooser. */
+        private const val IS_FILE_FIELD = "e => e instanceof HTMLInputElement && e.type === 'file'"
+
         /** Methods whose request carries a body: a probe without data is sent with an empty form's content type. */
         private val FORM_METHODS = setOf("POST", "PUT", "PATCH")
 
@@ -990,16 +1049,22 @@ internal class PlaywrightBrowserSession private constructor(
         /** How long a trial click waits to learn that another element covers the target. */
         private const val COVER_TRIAL_MS = 1_000.0
 
+        /** How long the file of an aborted navigation may take to be announced; it comes within milliseconds. */
+        private const val DOWNLOAD_NOTICE_MS = 1_000.0
+
+        /** Chromium's reason for a navigation that did not open a page: the answer was a file, or empty. */
+        private const val NAVIGATION_ABORTED = "net::ERR_ABORTED"
+
         /** Phrases Playwright puts at the end of a timeout when the target cannot take the click. */
         private val COVERED = listOf("intercepts pointer events")
 
-        /** True for an anchor that downloads a file instead of navigating. */
+        /**
+         * True for an anchor with a `download` attribute. An address that only looks like a file (`/guide.pdf`) is not
+         * enough: the server decides, and [clickElement] notices its answer.
+         */
         private const val DOWNLOAD_LINK =
             "el => { const tag = (el && el.tagName || '').toLowerCase();" +
-                " if (tag !== 'a') return false;" +
-                " if (el.hasAttribute('download')) return true;" +
-                " const href = el.getAttribute('href') || '';" +
-                " return /\\.(xlsx|xls|csv|pdf|zip|docx)(?:$|[?#])/i.test(href); }"
+                " return tag === 'a' && el.hasAttribute('download'); }"
 
         /** How often a wait re-checks the page: the resolution of every measured latency (t1). */
         const val PROBE_POLLING_INTERVAL_MS = 50.0

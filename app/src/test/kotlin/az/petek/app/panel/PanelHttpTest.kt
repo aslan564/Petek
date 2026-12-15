@@ -54,8 +54,22 @@ class PanelHttpTest {
 
     private fun url(path: String): URI = panel.panel.url.resolve(path)
 
+    /** The secret of the panel's own link, sent by a program in `X-Petek-Token` on every request. */
+    private fun secret(): String =
+        panel.panel.url.query
+            .substringAfter("token=")
+
     private suspend fun get(path: String): HttpResponse<String> =
-        withContext(Dispatchers.IO) { http.send(HttpRequest.newBuilder(url(path)).GET().build(), HttpResponse.BodyHandlers.ofString()) }
+        withContext(Dispatchers.IO) {
+            http.send(
+                HttpRequest
+                    .newBuilder(url(path))
+                    .header("X-Petek-Token", secret())
+                    .GET()
+                    .build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+        }
 
     private suspend fun post(
         path: String,

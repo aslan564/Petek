@@ -13,6 +13,7 @@ package az.petek.app.panel.runs
 
 import az.petek.app.campaign.CampaignScaler
 import az.petek.app.campaign.ScalingException
+import az.petek.app.campaign.UploadWarnings
 import az.petek.app.config.MailSource
 import az.petek.app.di.AppContainer
 import az.petek.app.panel.Contacts
@@ -223,6 +224,11 @@ internal class PanelRunsAdapter(
 
     /** The history row of [runId]; null for an unknown run. */
     suspend fun summary(runId: RunId): RunSummaryView? = container.runs.find(runId)?.let { summary(it, scenarios.versionsByHash()) }
+
+    override suspend fun runSummary(runId: RunId): RunSummaryView? = summary(runId)
+
+    /** One row of the runs table: what a caller waiting for the run's end asks every second. */
+    override suspend fun runResult(runId: RunId): RunResult? = container.runs.find(runId)?.result
 
     /** Whether a run is going. */
     fun busy(): Boolean = synchronized(lock) { current?.isActive == true }
@@ -675,6 +681,7 @@ internal class PanelRunsAdapter(
     ): List<String> =
         buildList {
             DefaultCampaignValidator(container.templateRenderer).warnings(campaign).forEach { add(it.toString()) }
+            addAll(UploadWarnings.of(campaign, container.uploads))
             if (container.config.mailSource == MailSource.MANUAL && campaign.settings.testers > MANUAL_MAIL_TESTERS) {
                 add(
                     "PETEK_MAIL_SOURCE=manual: ${campaign.settings.testers} testerin hər birinin e-poçt kodunu siz " +

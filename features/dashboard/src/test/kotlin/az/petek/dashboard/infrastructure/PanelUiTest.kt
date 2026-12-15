@@ -58,7 +58,7 @@ class PanelUiTest {
     private val clock = FakeHarnessClock()
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var server: DashboardServer
-    private lateinit var base: String
+    private lateinit var link: String
     private val contexts = mutableListOf<BrowserContext>()
     private val errors = mutableListOf<String>()
 
@@ -83,7 +83,8 @@ class PanelUiTest {
             backend.seed()
             server = DashboardServer(dashboard, artifacts, port = 0, backend = backend)
         }
-        base = server.start().toString().removeSuffix("/")
+        server.start()
+        link = server.openUri.toString()
     }
 
     private fun open(
@@ -114,7 +115,7 @@ class PanelUiTest {
             if (message.type() == "error" && !expected) errors += "$route: ${message.text()}"
         }
         page.onPageError { errors += "$route: $it" }
-        page.navigate("$base/#/$route")
+        page.navigate("$link#/$route")
         return page
     }
 

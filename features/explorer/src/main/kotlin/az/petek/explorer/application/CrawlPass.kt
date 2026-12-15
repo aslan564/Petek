@@ -112,6 +112,21 @@ internal class CrawlPass(
         }
     }
 
+    /**
+     * Opens [urls] and learns them as this pass's role, without going on from their links: the pages of the objects a
+     * trial touch created, which no list linked to while the role-based walk ran (the lists were empty then). What a
+     * role may do with an object (approve, reject, assign) is offered there and nowhere else.
+     */
+    suspend fun look(urls: List<URI>) {
+        context.accumulator.role(role, anonymous)
+        for (url in urls) {
+            currentCoroutineContext().ensureActive()
+            if (context.deadlinePassed()) return
+            if (context.policy.verdict(url) != LinkVerdict.Follow) continue
+            visit(QueuedLink(url, budget.maxDepth, 0, order++, guessed = false))
+        }
+    }
+
     private suspend fun checkRobots() {
         if (context.robotsChecked || !context.settings.respectRobotsTxt) return
         context.robotsChecked = true

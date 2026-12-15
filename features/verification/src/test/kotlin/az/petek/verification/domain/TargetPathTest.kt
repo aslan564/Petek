@@ -17,6 +17,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.net.URI
+import java.time.LocalDate
 
 class TargetPathTest {
     @Test
@@ -43,6 +44,7 @@ class TargetPathTest {
                     eventIds = mapOf("ticket_created" to "t 1"),
                     testers = mapOf("manager.1" to mapOf("email" to "m 1@test.example")),
                     pass = "k7x2 2",
+                    today = LocalDate.of(2026, 12, 30),
                 ),
             )
 
@@ -53,6 +55,7 @@ class TargetPathTest {
                 mapOf("ticket_created" to "t%201"),
                 mapOf("manager.1" to mapOf("email" to "m%201@test.example")),
                 "k7x2%202",
+                LocalDate.of(2026, 12, 30),
             )
         TargetPath.encodeValues(TemplateContext(null, emptyMap(), emptyMap())).lastId.shouldBeNull()
     }
@@ -101,5 +104,13 @@ class TargetPathTest {
             "/api/tickets/.%2e/admin",
             "",
         ).forEach { TargetPath.problem(it).shouldNotBeNull() }
+    }
+
+    @Test
+    fun `a path the browser sent and the path a scenario names compare in one canonical form`() {
+        TargetPath.canonical("/api/b%c3%b6lm%c9%99/s%2B7/Tester%202") shouldBe "/api/b%C3%B6lm%C9%99/s+7/Tester%202"
+        TargetPath.canonical("/api/bölmə/s+7/Tester 2") shouldBe "/api/b%C3%B6lm%C9%99/s+7/Tester%202"
+        TargetPath.canonical("/a%2Fb/%41%7e") shouldBe "/a%2Fb/A~"
+        TargetPath.canonical("/odd%zz%") shouldBe "/odd%25zz%25"
     }
 }

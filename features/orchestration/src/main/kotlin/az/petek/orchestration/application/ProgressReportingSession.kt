@@ -64,6 +64,16 @@ internal class ProgressReportingSession(
 
     override suspend fun clickSelector(selector: String) = tracked { delegate.clickSelector(selector) }
 
+    override suspend fun upload(
+        ref: Int,
+        file: Path,
+    ) = tracked { delegate.upload(ref, file) }
+
+    override suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ) = tracked { delegate.uploadSelector(selector, file) }
+
     override suspend fun fillSelector(
         selector: String,
         text: String,

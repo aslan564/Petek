@@ -1,0 +1,165 @@
+# Testerlər üçün bələdçi: Pətəklə düzgün test
+
+Bu bələdçi böyük, çoxmərhələli keçidləri (onlarla tester, yüzlərlə addım) Pətəkin öz imkanları ilə aparmaq üçündür.
+Əsas fikir: Pətəkin üstündə ayrıca növbə, sayğac və generator skriptləri yazmayın. Onların gördüyü işin çoxu artıq
+Pətəkin içindədir və orada sübutla, düzgün çıxış kodu ilə görülür.
+
+Ssenari və ya Pətəkin ətrafında skript yazmazdan əvvəl oxuyun. `petek init` bu faylı layihənizə
+`.petek/TESTING.az.md` kimi qoyur (ingiliscə: `.petek/TESTING.md`).
+
+| Belə etməyin | Belə edin |
+|---|---|
+| hər testerə ayrı addım | hamıya bir addım: `actor: "employee[*]"` |
+| düşən `run` addımını AI-yə ötürmək | axını düzəltmək; düşmənin özü tapıntıdır |
+| nəticəni `grep` ilə və ya borunun kodu ilə oxumaq | Pətəkin öz çıxış kodu və `--json` |
+| növbə faylları və shell dövrələri | bir suite faylı |
+| `2026-12-06` kimi təqvim tarixi | `{date.today}`, `{date.plus_7}`, `{date.minus_3}` |
+| dünənki məlumata güvənən ssenari | lazım olanı öz `setup`-ında quran ssenari |
+| `week-6b.yaml`, `week-6c.yaml` | bir fayl, tarixçəsi git-də |
+
+Ssenari formatı: [docs/PLAN.md](https://github.com/aslan564/Petek/blob/main/docs/PLAN.md) ("Ssenari formatı"). Tam nümunə:
+[company-portal.yaml](https://github.com/aslan564/Petek/blob/main/docs/examples/company-portal.yaml).
+
+## 1. Müstəqil işi bir addımda yazın
+
+Bir addımın bütün aktorları eyni anda işləyir. Hər testerə ayrı addım yazsanız, onlar bir-birinin ardınca gedir.
+
+Yanlış (30 addım, növbə ilə):
+
+```yaml
+steps:
+  - {id: leave_01, actor: "employee[1]", run: {function: request_leave, args: {days: "3"}}}
+  - {id: leave_02, actor: "employee[2]", run: {function: request_leave, args: {days: "3"}}}
+  # ...
+```
+
+Doğru (bir addım, hamı birlikdə):
+
+```yaml
+steps:
+  - {id: leave, actor: "employee[*]", run: {function: request_leave, args: {days: "3"}}}
+```
+
+- Hərənin öz qeydiyyatı, öz sorğusu, öz profili kimi bir-birindən asılı olmayan işlər bir addıma yığılır.
+- Addımlar yalnız həqiqi asılılıq olanda ayrılır: rəhbər sorğunu təsdiqləməzdən əvvəl işçi onu yaratmalıdır.
+- `parallel: true` sürət üçün deyil. O, aktorları eyni saniyədə başladır və yalnız yarış testlərinə
+  (`only_one_succeeds`) lazımdır.
+- Sayt sorğu limiti qoyursa `campaign.pacing` ilə tənzimləyin (`start_stagger_ms`, `max_parallel_actors`,
+  `action_gap_ms`). Maşın bu qədər brauzeri daşımırsa `campaign.wave_size` testerləri dalğalara bölür.
+  `petek capacity` bu maşının həddini deyir.
+
+## 2. Təkrarlanan işi `run` ilə, yalnız mühakiməni `do` ilə yazın
+
+`do` addımında hər hərəkətə AI qərar verir: yavaşdır, pulludur və nəticəsi AI-dən asılıdır. Formanı aç, doldur, saxla
+kimi hər dəfə eyni olan iş kərpic olmalıdır: `target_profile.flows` altında öz adınızla axın, addımda
+`run: {function: <ad>, args: {...}}`.
+
+- Selektorları `target_profile.selectors` altında adlandırın və axında adla işlədin. Forma dəyişəndə bir sətir
+  dəyişir, bütün ssenarilər yox.
+- `wait_for` və `expect_url` addımlarına `fail: {reason, message}` yazın. Sahə tapılmayanda addım aydın səbəblə düşür.
+- Düşən `run` addımını AI-yə ötürməyin. Sahə tapılmırsa bu, ya saytın dəyişməsi, ya saytın xətasıdır. Hər ikisini
+  bilmək lazımdır. Düzəliş axının özündə edilir.
+- Saytın kimisə içəri buraxmadığını yoxlamaq üçün (dayandırılmış şirkət, bloklanmış hesab):
+  `run: {function: login, args: {expect: refused, message: "dayandırılıb"}}`. Qərarı kod verir: yalnız sayt öz xətasını
+  göstərəndə keçir. `message` mütləq yazılsın: səhv parolu da sayt rədd edir. Vaxtın bitməsi və server
+  xətası rədd sayılmır. Düşən `login`-i skriptdə uğur kimi saymayın. Öz `login` axınınız həmin xətanı göstərməlidir: `fail: {reason: login_failed, error: <selektor>}`.
+- Yalnız bu hallar `do` qalır: yolu əvvəlcədən bilinməyən iş, sərbəst axtarış, mətnin mənasına baxmaq.
+
+## 3. Nəticəni Pətəkin çıxış kodundan oxuyun
+
+`petek run` özü hökm verir:
+
+| Kod | Mənası |
+|---|---|
+| 0 | keçdi |
+| 1 | düşdü: addım və ya yoxlama keçmədi |
+| 2 | başlamadı və ya dayandırıldı: konfiqurasiya, rədd edilən hədəf, yarımçıq run |
+| 3 | qərarsız: heç nə düşməyib, amma bəzi yoxlamalar qərar verə bilməyib |
+| 130 | Ctrl+C ilə kəsildi |
+
+Skriptdə kodu Pətəkdən dərhal sonra götürün. Əmri `grep`, `tee` və ya başqa əmrlə bitirsəniz, loqa o əmrin kodu düşür
+və düşən keçid "rc=0" görünür.
+
+```bash
+petek --json run scenarios/week-1.yaml > week-1.json
+rc=$?
+echo "week-1 rc=$rc"
+```
+
+- Saymaq üçün loqu `grep` etməyin. `petek --json run ...` nəticəni bir JSON sənədi kimi verir, loqlar stderr-də qalır.
+- Keçdi/düşdü sayı, hər addımın sübutu və gecikməsi `evidence/<run>/report/` altındadır: `index.html`, `summary.html`,
+  `report.md`, `junit.xml`, `findings.sarif`. `petek run --ci` bu yolları çap edir.
+- `petek --json findings <run|latest>` hər tapıntını addımı, sorğusu, cavabı və screenshot yolu ilə verir.
+
+## 4. Növbəni suite faylı ilə qurun
+
+Bir neçə ssenarini sıra ilə işlətmək üçün növbə skripti lazım deyil:
+
+```yaml
+suite:
+  name: full-pass
+scenarios:
+  - week-0.yaml
+  - {file: week-1.yaml, before_run: [["./reset-week-1"]]}
+  - week-2.yaml
+```
+
+```bash
+petek run suite.yaml
+```
+
+- Ssenarilər yazıldığı sıra ilə gedir, hamısı bir hesabata düşür, hər ssenariyə bir bölmə.
+- `petek plan suite.yaml` bütün faylları birdən yoxlayır. `petek run` da bunu birinci ssenaridən əvvəl edir.
+- Run dayandırılsa (ABORTED) və ya ssenari başlaya bilməsə, suite dayanır, əvvəlki nəticələr qalır. Əvvəldən
+  başlamayın: `petek run suite.yaml --from week-2.yaml`.
+- `before_run` shell deyil, arqument siyahısıdır və yalnız lokal və ya özəl hədəfdə işləyir. Sıfırdan fərqli kod
+  qaytarsa run başlamır.
+- Pətək bir dəlil qovluğunda bir anda bir run işlədir. İkinci run-ı eyni vaxtda eyni sayta buraxmayın: testerlər
+  bir-birinin məlumatını pozar və nəticəyə etibar qalmaz.
+
+## 5. Hər ssenari öz vəziyyətini özü qursun
+
+Ssenari əvvəlki ssenarinin qoyduğu vəziyyətə güvənirsə, onu təkbaşına işlətmək olmur və bir həftənin xətası
+sonrakıların hamısını sındırır.
+
+- Lazım olan hər şey ssenarinin öz `setup`-ında qurulur: sahibin qeydiyyatı, şirkət, testerlərin qoşulması, lazım olan
+  ilkin məlumat.
+- Sıfırlama skripti ayrıca əl ilə yox, `before_run` ilə çağırılır.
+- Bir ssenaridə şifrə və ya rol dəyişirsə, o dəyişiklik həmin ssenarinin içində qalmalıdır. Hesab fayllarını əl ilə
+  bir-birinin üstünə yazmayın.
+
+## 6. Bir ssenarinin bir versiyası olsun
+
+- Düzəlişi faylın özündə edin, `-s`, `-t`, `-b` kimi yeni nüsxə açmayın. Tarixçə git-dədir.
+- Tester sayını dəyişmək üçün faylı kopyalamayın: `petek run <fayl> --testers N`.
+- İşlətməzdən əvvəl `petek plan <fayl>`: ssenarini yoxlayır, kim nə edəcəyini və təxmini AI xərcini göstərir.
+  `upload` faylı `PETEK_UPLOADS_DIR`-də yoxdursa, bunu da əvvəlcədən deyir.
+- Ssenaridə sabit təqvim tarixi yazmayın. Belə ssenari başqa gün işləyəndə tarix keçmişdə qalır və addım düşür.
+  Əvəzinə `{date.today}`, `{date.plus_7}` (7 gün sonra), `{date.minus_3}` (3 gün əvvəl) yazın. Dəyəri run-ın başladığı
+  günə görə hesablanır (`2026-12-15` formatında) və run boyu dəyişmir. Kərpicə arqumentlə verilir:
+  `args: {from: "{date.plus_7}"}`, axında `{args.from}`.
+- Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
+
+## 7. Sürəti və fərqi də ölçün
+
+- `site_health` addımı `checks: perf` ilə səhifələrin sürətini, `checks: look` ilə görünüşünü yazır.
+- Run-a saytın versiyasını verin (`petek run --release v1.4.2`), sonra `petek compare <run|latest>` əvvəlki run ilə
+  tutuşdurur: nə sınıb, nə düzəlib, nə yavaşlayıb. Nəsə pisləşibsə çıxış kodu 1-dir.
+- Canlı çatdırılma (bildiriş, elan) `wait_for` + `visible_text` + `latency_max` ilə ölçülür.
+- Dayanıqlığı yoxlamaq üçün `petek run <fayl> --repeat 3`.
+
+## 8. Run-dan əvvəl və sonra
+
+Əvvəl:
+
+1. `petek doctor`: mühit, hədəf, poçt, AI. `Warning:` sətirlərini oxuyun: `.env`-də adı səhv yazılmış ayar işləmir.
+2. `petek capacity`: bu maşın neçə testeri daşıyır.
+3. `petek plan <fayl>`: ssenari düzgündür, xərc məqbuldur.
+
+Sonra:
+
+1. Çıxış koduna baxın (bölmə 3).
+2. `summary.html`-in üç rəfini oxuyun: saytda düzəldilməli, Pətək bacarmadı, bir insan baxmalıdır. "Pətək bacarmadı"
+   rəfi saytın xətası deyil, testin boşluğudur.
+3. Dəlil yer tutur. Lazım olmayan köhnə run qovluqlarını silin və ya arxivə köçürün. Böyük keçidlərdə
+   `PETEK_SCREENSHOTS=step_end` qoyun: hər `do` addımının sonunda bir şəkil, üstəgəl keçməyən hər əməliyyatın şəkli.

@@ -27,7 +27,8 @@ import java.nio.file.Path
  * knows how to drive it. It writes
  *
  * - `.env` from the configuration template (never touched again once it exists: it holds secrets),
- * - `.petek/petek.yaml` (the project profile) and `.petek/SKILL.md` (the skill pack: roles and commands),
+ * - `.petek/petek.yaml` (the project profile), `.petek/SKILL.md` (the skill pack: roles and commands) and
+ *   `.petek/TESTING.md` (how to test properly; `.petek/TESTING.az.md` in Azerbaijani),
  * - for every host AI chosen or detected: a Pətək fragment in the agent's instruction file between
  *   `<!-- petek:begin -->` and `<!-- petek:end -->` (appended to the owner's text, replaced on a re-run, never
  *   overwriting anything else), a `petek` entry in the agent's project MCP configuration (merged into the JSON, other
@@ -82,6 +83,8 @@ class ProjectInitializer(
         changes += envFile(project, request.target)
         changes += owned(project, PROFILE, templates.profile(request.target), request.force)
         changes += owned(project, SKILL, templates.skill(), request.force)
+        changes += owned(project, GUIDE, templates.guide(), request.force)
+        changes += owned(project, GUIDE_AZ, templates.guideAz(), request.force)
         changes += gitignore(project)
         ais.sortedBy { it.ordinal }.forEach { ai ->
             changes += fragment(project, ai)
@@ -194,6 +197,8 @@ class ProjectInitializer(
         const val ENV = ".env"
         const val PROFILE = ".petek/petek.yaml"
         const val SKILL = ".petek/SKILL.md"
+        const val GUIDE = ".petek/TESTING.md"
+        const val GUIDE_AZ = ".petek/TESTING.az.md"
         const val GITIGNORE = ".gitignore"
         const val BEGIN = "<!-- petek:begin -->"
         const val END = "<!-- petek:end -->"

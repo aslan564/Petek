@@ -40,4 +40,15 @@ class TargetPathsTest {
             "https://staging.example.test/Account/Login"
         TargetPaths.bind(base, "//cdn.example.test/app.js") shouldBe "//cdn.example.test/app.js"
     }
+
+    @Test
+    fun `a path that is the target's own path with a query or a fragment is not doubled`() {
+        val base = URI("http://localhost:5075/myapp/")
+
+        TargetPaths.bind(base, "/myapp?x=1") shouldBe "/myapp?x=1"
+        TargetPaths.bind(base, "/myapp#a") shouldBe "/myapp#a"
+        TargetPaths.bind(base, "/myapp/?x=1") shouldBe "/myapp/?x=1"
+        TargetPaths.bind(base, "/myappendix") shouldBe "/myapp/myappendix"
+        TargetPaths.bind(base, "/?x=1") shouldBe "/myapp/?x=1"
+    }
 }

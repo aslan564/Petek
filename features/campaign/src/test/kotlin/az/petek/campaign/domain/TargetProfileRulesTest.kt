@@ -129,6 +129,15 @@ class TargetProfileRulesTest {
     }
 
     @Test
+    fun `an upload names a file of the test files folder, never a path of the machine`() {
+        messages(withFlow("attach", FlowStep.Upload("#file", "tickets/photo.png"))).shouldBeEmpty()
+        single(withFlow("attach", FlowStep.Upload("#file", "/etc/passwd")), "not a path of the machine")
+        single(withFlow("attach", FlowStep.Upload("#file", "C:\\keys\\id.pem")), "not a path of the machine")
+        single(withFlow("attach", FlowStep.Upload("#file", "../secret.key")), "must not leave the test files folder")
+        single(withFlow("attach", FlowStep.Upload("#file", " ")), "must name a test file")
+    }
+
+    @Test
     fun `a pause is more than nothing and at most a minute`() {
         single(withFlow("wait_a_bit", FlowStep.Pause(Duration.ZERO)), "must be more than 0 and at most 60 seconds")
         single(withFlow("wait_a_bit", FlowStep.Pause(61.seconds)), "must be more than 0 and at most 60 seconds")

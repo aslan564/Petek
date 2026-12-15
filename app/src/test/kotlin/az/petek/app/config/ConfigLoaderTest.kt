@@ -11,7 +11,10 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.browser.domain.BrowserTopology
+import az.petek.campaign.domain.SecretRef
+import az.petek.campaign.domain.TargetSpec
 import az.petek.core.model.WorkingLanguage
 import az.petek.core.security.Secret
 import az.petek.core.security.TargetVerdict
@@ -544,5 +547,35 @@ class ConfigLoaderTest {
         val error = shouldThrow<EnvFileException> { loader().load(envFile) }
 
         error.problems shouldContainExactlyInAnyOrder listOf("line 2: expected KEY=VALUE")
+    }
+
+    @Test
+    fun `screenshots are taken after every action unless only the step's end is asked for`() {
+        load(target).screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
+        load(target, "PETEK_SCREENSHOTS" to "step_end").screenshots shouldBe ScreenshotPolicy.STEP_END
+        problems(target, "PETEK_SCREENSHOTS" to "never") shouldContain
+            "PETEK_SCREENSHOTS must be every_action or step_end, was 'never'"
+    }
+
+    @Test
+    fun `a wrong value of every setting is reported, none is dropped`() {
+        problems(target, "PETEK_CORRELATION_HEADER" to "maybe") shouldContain "PETEK_CORRELATION_HEADER must be true or false"
+        listOf("PETEK_UPLOADS_DIR", "PETEK_TRACE_LOG", "PETEK_TARGETS_DIR").forEach { key ->
+            problems(target, key to "a\u0000b").count { key in it } shouldBe 1
+        }
+    }
+
+    @Test
+    fun `every setting the example env file names is known, and a target profile's own variables are too`() {
+        val example =
+            generateSequence(
+                Path.of("").toAbsolutePath(),
+            ) { it.parent }.map { it.resolve(".env.example") }.first { Files.exists(it) }
+        val names = Regex("(?m)^(?:# ?)?(PETEK_[A-Z_]+)=").findAll(Files.readString(example)).map { it.groupValues[1] }.toList()
+        EnvKeys.warnings(names, emptyList()) shouldBe emptyList()
+
+        EnvKeys.warnings(listOf("PETEK_LLM_TIMEOUT_SECONDS", "PETEK_TEST_TOKEN_DEMO", "OTHER"), emptyList()).size shouldBe 2
+        val spec = TargetSpec("demo", URI("https://staging.portal.example"), testToken = SecretRef("PETEK_TEST_TOKEN_DEMO"))
+        EnvKeys.warnings(listOf("PETEK_TEST_TOKEN_DEMO"), listOf(spec)) shouldBe emptyList()
     }
 }
