@@ -52,7 +52,7 @@ class McpCommand : PetekSubcommand(NAME) {
             ).serve()
             return ExitCodes.OK
         }
-        val config = session.loadConfig()
+        val config = loadConfig()
         // stdout is the protocol: no live board, and every console line of the loggers goes to stderr.
         session.configureLogging(config, interactive = false)
         PanelCore

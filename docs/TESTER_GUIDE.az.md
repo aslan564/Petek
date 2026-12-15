@@ -59,6 +59,10 @@ kimi hər dəfə eyni olan iş kərpic olmalıdır: `target_profile.flows` altı
 - `wait_for` və `expect_url` addımlarına `fail: {reason, message}` yazın. Sahə tapılmayanda addım aydın səbəblə düşür.
 - Düşən `run` addımını AI-yə ötürməyin. Sahə tapılmırsa bu, ya saytın dəyişməsi, ya saytın xətasıdır. Hər ikisini
   bilmək lazımdır. Düzəliş axının özündə edilir.
+- Saytın kimisə içəri buraxmadığını yoxlamaq üçün (dayandırılmış şirkət, bloklanmış hesab):
+  `run: {function: login, args: {expect: refused, message: "dayandırılıb"}}`. Qərarı kod verir: yalnız sayt öz xətasını
+  göstərəndə keçir. `message` mütləq yazılsın: səhv parolu da sayt rədd edir. Vaxtın bitməsi və server
+  xətası rədd sayılmır. Düşən `login`-i skriptdə uğur kimi saymayın. Öz `login` axınınız həmin xətanı göstərməlidir: `fail: {reason: login_failed, error: <selektor>}`.
 - Yalnız bu hallar `do` qalır: yolu əvvəlcədən bilinməyən iş, sərbəst axtarış, mətnin mənasına baxmaq.
 
 ## 3. Nəticəni Pətəkin çıxış kodundan oxuyun
@@ -105,7 +109,9 @@ petek run suite.yaml
 ```
 
 - Ssenarilər yazıldığı sıra ilə gedir, hamısı bir hesabata düşür, hər ssenariyə bir bölmə.
-- Run dayandırılsa (ABORTED), suite də dayanır.
+- `petek plan suite.yaml` bütün faylları birdən yoxlayır. `petek run` da bunu birinci ssenaridən əvvəl edir.
+- Run dayandırılsa (ABORTED) və ya ssenari başlaya bilməsə, suite dayanır, əvvəlki nəticələr qalır. Əvvəldən
+  başlamayın: `petek run suite.yaml --from week-2.yaml`.
 - `before_run` shell deyil, arqument siyahısıdır və yalnız lokal və ya özəl hədəfdə işləyir. Sıfırdan fərqli kod
   qaytarsa run başlamır.
 - Pətək bir dəlil qovluğunda bir anda bir run işlədir. İkinci run-ı eyni vaxtda eyni sayta buraxmayın: testerlər
@@ -127,6 +133,7 @@ sonrakıların hamısını sındırır.
 - Düzəlişi faylın özündə edin, `-s`, `-t`, `-b` kimi yeni nüsxə açmayın. Tarixçə git-dədir.
 - Tester sayını dəyişmək üçün faylı kopyalamayın: `petek run <fayl> --testers N`.
 - İşlətməzdən əvvəl `petek plan <fayl>`: ssenarini yoxlayır, kim nə edəcəyini və təxmini AI xərcini göstərir.
+  `upload` faylı `PETEK_UPLOADS_DIR`-də yoxdursa, bunu da əvvəlcədən deyir.
 - Ssenaridə sabit təqvim tarixi yazmayın. Belə ssenari başqa gün işləyəndə tarix keçmişdə qalır və addım düşür.
   Əvəzinə `{date.today}`, `{date.plus_7}` (7 gün sonra), `{date.minus_3}` (3 gün əvvəl) yazın. Dəyəri run-ın başladığı
   günə görə hesablanır (`2026-12-15` formatında) və run boyu dəyişmir. Kərpicə arqumentlə verilir:
@@ -145,7 +152,7 @@ sonrakıların hamısını sındırır.
 
 Əvvəl:
 
-1. `petek doctor`: mühit, hədəf, poçt, AI.
+1. `petek doctor`: mühit, hədəf, poçt, AI. `Warning:` sətirlərini oxuyun: `.env`-də adı səhv yazılmış ayar işləmir.
 2. `petek capacity`: bu maşın neçə testeri daşıyır.
 3. `petek plan <fayl>`: ssenari düzgündür, xərc məqbuldur.
 
@@ -154,4 +161,5 @@ Sonra:
 1. Çıxış koduna baxın (bölmə 3).
 2. `summary.html`-in üç rəfini oxuyun: saytda düzəldilməli, Pətək bacarmadı, bir insan baxmalıdır. "Pətək bacarmadı"
    rəfi saytın xətası deyil, testin boşluğudur.
-3. Dəlil yer tutur. Lazım olmayan köhnə run qovluqlarını silin və ya arxivə köçürün.
+3. Dəlil yer tutur. Lazım olmayan köhnə run qovluqlarını silin və ya arxivə köçürün. Böyük keçidlərdə
+   `PETEK_SCREENSHOTS=step_end` qoyun: hər `do` addımının sonunda bir şəkil, üstəgəl keçməyən hər əməliyyatın şəkli.

@@ -55,7 +55,7 @@ class DevCommand : PetekSubcommand("dev") {
             echo(PanelCommand.NO_TARGET, err = true)
             return ExitCodes.CONFIG_OR_ABORTED
         }
-        val config = session.loadConfig()
+        val config = loadConfig()
         session.configureLogging(config, interactive = false)
         TargetGuard.requireAllowed(config.targetPolicy, config.target)
         val url = healthUrl(config.target)

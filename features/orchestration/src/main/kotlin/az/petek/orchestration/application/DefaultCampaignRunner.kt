@@ -31,6 +31,7 @@ import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.domain.apiOriginInUse
+import az.petek.campaign.domain.expectsRefusedLogin
 import az.petek.core.ids.AgentId
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.RunId
@@ -765,7 +766,7 @@ class DefaultCampaignRunner(
     private fun activates(step: ScenarioStep): Boolean =
         when (val action = step.action) {
             is StepAction.Do -> true
-            is StepAction.Run -> action.function in settings.activatingRunFunctions
+            is StepAction.Run -> action.function in settings.activatingRunFunctions && !action.expectsRefusedLogin
             StepAction.None -> false
         }
 

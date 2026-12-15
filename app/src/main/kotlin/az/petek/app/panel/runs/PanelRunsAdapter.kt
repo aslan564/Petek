@@ -13,6 +13,7 @@ package az.petek.app.panel.runs
 
 import az.petek.app.campaign.CampaignScaler
 import az.petek.app.campaign.ScalingException
+import az.petek.app.campaign.UploadWarnings
 import az.petek.app.config.MailSource
 import az.petek.app.di.AppContainer
 import az.petek.app.panel.Contacts
@@ -680,6 +681,7 @@ internal class PanelRunsAdapter(
     ): List<String> =
         buildList {
             DefaultCampaignValidator(container.templateRenderer).warnings(campaign).forEach { add(it.toString()) }
+            addAll(UploadWarnings.of(campaign, container.uploads))
             if (container.config.mailSource == MailSource.MANUAL && campaign.settings.testers > MANUAL_MAIL_TESTERS) {
                 add(
                     "PETEK_MAIL_SOURCE=manual: ${campaign.settings.testers} testerin hər birinin e-poçt kodunu siz " +

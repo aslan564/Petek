@@ -27,6 +27,10 @@ data class PageElement(
     val testId: String?,
     val value: String?,
     val enabled: Boolean,
+    /** Inside a dialog the page shows now (`<dialog open>`, `role=dialog`, `role=alertdialog`, `aria-modal`). */
+    val inDialog: Boolean = false,
+    /** Within the part of the page the browser window shows now. */
+    val inView: Boolean = false,
 )
 
 /** Compact, LLM-friendly view of the page: numbered interactive elements plus visible text (no raw HTML). */
@@ -35,30 +39,110 @@ data class PageSnapshot(
     val title: String,
     val elements: List<PageElement>,
     val visibleText: String,
+    /** What the open dialogs say, apart from [visibleText]: a dialog is often the last thing of a long page. */
+    val dialogText: String = "",
 ) {
     /**
      * Stable text form used in prompts, e.g.
      * `[3] button "Elan yarat" (testid=announcement-create)`; text truncated to [maxTextChars].
+     *
+     * An open dialog always comes first, under its own heading. A page with more than [maxElements] elements shows the
+     * ones a tester needs most: the dialog's, those matching [sought] (`find_element`), those in the browser window, the
+     * last of the page (where long forms keep their buttons) and then the first. Every gap says how many it leaves out,
+     * so nothing is hidden without a word.
      */
     fun render(
-        maxElements: Int = 150,
+        maxElements: Int = DEFAULT_MAX_ELEMENTS,
         maxTextChars: Int = 4000,
+        sought: String? = null,
     ): String =
         buildString {
+            val shown = shown(maxElements, sought)
             appendLine("URL: $url")
             appendLine("Title: $title")
-            appendLine("Elements:")
-            elements.take(maxElements).forEach { e ->
-                append("[${e.ref}] ${e.role} \"${e.name}\"")
-                if (e.testId != null) append(" (testid=${e.testId})")
-                if (!e.value.isNullOrEmpty()) append(" value=\"${e.value}\"")
-                if (!e.enabled) append(" [disabled]")
-                appendLine()
+            val dialog = elements.filter { it.inDialog }
+            if (dialog.isNotEmpty() || dialogText.isNotBlank()) {
+                appendLine("Open dialog (shown over the page; while it covers the page, deal with it first):")
+                if (dialogText.isNotBlank()) appendLine(dialogText)
+                appendElements(dialog, shown)
             }
-            if (elements.size > maxElements) appendLine("… ${elements.size - maxElements} more elements omitted")
+            appendLine("Elements:")
+            appendElements(elements.filterNot { it.inDialog }, shown)
+            if (elements.size > shown.size) {
+                appendLine("(${elements.size - shown.size} of ${elements.size} elements omitted; find_element shows the ones you name)")
+            }
             appendLine("Visible text:")
             append(visibleText.take(maxTextChars))
         }
+
+    /** The elements whose name, test id or value contains [text], ignoring case. */
+    fun matching(text: String): List<PageElement> {
+        val wanted = text.trim()
+        if (wanted.isEmpty()) return emptyList()
+        return elements.filter { element ->
+            listOfNotNull(element.name, element.testId, element.value).any { it.contains(wanted, ignoreCase = true) }
+        }
+    }
+
+    /** How many of the elements [matching] [text] a [render] looking for it lists: a page may hold more than fit. */
+    fun listed(text: String): Int {
+        val shown = shown(DEFAULT_MAX_ELEMENTS, text)
+        return matching(text).count { it.ref in shown }
+    }
+
+    /** The refs of the at most [max] elements [render] lists. */
+    private fun shown(
+        max: Int,
+        sought: String?,
+    ): Set<Int> {
+        if (elements.size <= max) return elements.mapTo(HashSet()) { it.ref }
+        val chosen = LinkedHashSet<Int>()
+
+        fun add(
+            wanted: List<PageElement>,
+            upTo: Int = max,
+        ) = wanted.forEach { if (chosen.size < upTo) chosen += it.ref }
+        val end = max / END_SHARE
+        add(elements.filter { it.inDialog })
+        sought?.let { add(matching(it)) }
+        add(elements.filter { it.inView }, upTo = max - end)
+        add(elements.takeLast(end))
+        add(elements)
+        return chosen
+    }
+
+    private fun StringBuilder.appendElements(
+        section: List<PageElement>,
+        shown: Set<Int>,
+    ) {
+        var omitted = 0
+
+        fun gap() {
+            if (omitted > 0) appendLine("… $omitted elements omitted here")
+            omitted = 0
+        }
+        section.forEach { e ->
+            if (e.ref !in shown) {
+                omitted++
+                return@forEach
+            }
+            gap()
+            append("[${e.ref}] ${e.role} \"${e.name}\"")
+            if (e.testId != null) append(" (testid=${e.testId})")
+            if (!e.value.isNullOrEmpty()) append(" value=\"${e.value}\"")
+            if (!e.enabled) append(" [disabled]")
+            appendLine()
+        }
+        gap()
+    }
+
+    companion object {
+        /** How many elements a prompt lists at most. */
+        const val DEFAULT_MAX_ELEMENTS = 150
+
+        /** One in this many of the listed elements is kept for the end of a long page. */
+        private const val END_SHARE = 4
+    }
 }
 
 data class Viewport(

@@ -53,6 +53,10 @@ time (open the form, fill it, save) is a brick: a flow of your own under `target
 - Give `wait_for` and `expect_url` a `fail: {reason, message}`, so a missing field fails with a clear reason.
 - Never pass a failed `run` step to an AI to finish. Either the site changed or it is broken, and you want to know
   which. Fix the flow itself.
+- To test that the site turns somebody away (a suspended company, a blocked account), use
+  `run: {function: login, args: {expect: refused, message: "suspended"}}`. Code decides: it passes only on the site's own
+  error holding `message`; always write it, for a mistyped password is refused as well. A time-out or a server error is
+  not a refusal. Do not count a failed `login` as success in a script. Your own `login` flow must name that error: `fail: {reason: login_failed, error: <selector>}`.
 - Keep `do` for work whose path is not known beforehand, free exploration, and reading what a text means.
 
 ## 3. Take the result from Pətək's exit code
@@ -93,7 +97,9 @@ scenarios:
 petek run suite.yaml
 ```
 
-- Scenarios run in the order written, into one report. An aborted run stops the suite.
+- `petek plan suite.yaml` checks every file at once. `petek run` does so too before the first scenario starts.
+- Scenarios run in the order written, into one report. An aborted run, or a scenario that cannot start, stops the suite;
+  the earlier results stay. Go on with `petek run suite.yaml --from week-2.yaml`. Do not start from the beginning.
 - `before_run` is a list of programs with their arguments, not a shell line, and works only for a local or private
   target. A non-zero exit code keeps the run from starting.
 - One run at a time over one evidence folder. Do not start a second one on the same site: the testers would spoil each
@@ -113,7 +119,8 @@ petek run suite.yaml
   ago), written as `2026-12-15` and fixed for the whole run. They work in `do`, in `run` arguments and in checks. A
   flow gets them as an argument: `args: {from: "{date.plus_7}"}`, then `{args.from}` in the flow.
 - `{pass}` makes a text different in every pass and run, so an old one is not taken for the new one.
-- `petek plan <file>` checks the file and shows who does what and the estimated AI cost, before anything runs.
+- `petek plan <file>` checks the file and shows who does what and the estimated AI cost, before anything runs. It also
+  warns about an `upload` file that is not in `PETEK_UPLOADS_DIR`.
 
 ## 7. Measure speed and change too
 
@@ -124,11 +131,13 @@ petek run suite.yaml
 
 ## 8. Before and after a run
 
-Before: `petek doctor` (environment), `petek capacity` (this machine), `petek plan <file>` (the scenario).
+Before: read the `Warning:` lines (a misspelt `.env` name has no effect), then `petek doctor`
+(environment), `petek capacity` (this machine), `petek plan <file>` (the scenario).
 
 After:
 
 1. Look at the exit code (section 3).
 2. Read the three shelves of `summary.html`: to fix on the site, what Pətək could not do, what a person should look at.
    The second one is a gap of the test, not a defect of the site.
-3. Evidence takes space. Delete or archive run folders you no longer need.
+3. Evidence takes space. Delete or archive run folders you no longer need. For large passes set
+   `PETEK_SCREENSHOTS=step_end`: one screenshot at the end of each `do` step and one for every action that did not pass.

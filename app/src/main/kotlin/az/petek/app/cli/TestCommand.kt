@@ -74,7 +74,7 @@ class TestCommand : PetekSubcommand(NAME) {
             echo(PanelCommand.NO_TARGET, err = true)
             return ExitCodes.CONFIG_OR_ABORTED
         }
-        val config = session.loadConfig()
+        val config = loadConfig()
         session.configureLogging(config, interactive = terminal.terminalInfo.outputInteractive)
         val site = target?.trim()?.takeIf { it.isNotEmpty() } ?: config.target.toString()
         TargetGuard.requireAllowed(config.targetPolicy, parse(site))

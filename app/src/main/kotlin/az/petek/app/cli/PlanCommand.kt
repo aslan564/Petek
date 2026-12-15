@@ -13,8 +13,11 @@ package az.petek.app.cli
 
 import az.petek.app.campaign.CostEstimate
 import az.petek.app.campaign.CoverageWarnings
+import az.petek.app.campaign.UploadWarnings
+import az.petek.app.di.AppContainer
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.DefaultCampaignValidator
+import az.petek.campaign.infrastructure.YamlSuiteSource
 import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTags
 import az.petek.identity.domain.Identity
@@ -23,6 +26,9 @@ import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.types.path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -47,61 +53,87 @@ class PlanCommand : PetekSubcommand("plan") {
     override suspend fun execute(): Int =
         withContainer { container ->
             val path = session.resolve(file)
-            val campaign = withContext(Dispatchers.IO) { container.campaigns.execute(path, container.knownRunFunctions) }
-            val runId = planRunId(campaign)
-            val tag = RunTags.forPlan(campaign.sourceHash, campaign.settings.seed)
-            // Planned as the run plans them, with the owner's accounts its `login` testers sign in with; those are
-            // listed, never stored.
-            val plan = container.planIdentities.planAhead(runId, tag, container.identitySpecFor(campaign.settings))
-            val ownAccounts = plan.identities.size - plan.withoutOwnAccounts().identities.size
-            // Valid, but likely not what was meant (Faza 24.15), and every step that would start with nobody to perform
-            // it, wave by wave, as `petek run` says it: on stderr, so a JSON answer stays clean (it lists them too).
-            val warnings =
-                DefaultCampaignValidator(container.templateRenderer).warnings(campaign).map { it.toString() } +
-                    CoverageWarnings.of(campaign, plan.identities)
-            warnings.forEach { echo("Warning: $it", err = true) }
-            if (json) {
-                emitJson(
-                    buildJsonObject {
-                        put("campaign", campaign.settings.name)
-                        put("seed", campaign.settings.seed)
-                        put("planId", runId.value)
-                        put("tag", plan.runTag.value)
-                        putJsonArray("warnings") { warnings.forEach { add(it) } }
-                        putJsonArray("identities") {
-                            plan.identities.forEach { identity ->
-                                addJsonObject {
-                                    put("agentId", identity.agentId.value)
-                                    put("name", identity.displayName)
-                                    put("email", identity.email)
-                                    put("role", identity.role.key)
-                                    put("department", identity.department)
-                                    put("registration", identity.registration.key)
-                                    put("phone", identity.phone)
-                                }
-                            }
-                        }
-                    },
-                )
-                return@withContainer ExitCodes.OK
+            if (YamlSuiteSource.isSuite(path)) {
+                val suite = withContext(Dispatchers.IO) { YamlSuiteSource().load(path) }
+                val campaigns = ScenarioLoader(container).checkAll(suite.scenarios)
+                if (!json) echo("Suite '${suite.name}': ${campaigns.size} scenarios, in order.")
+                val plans =
+                    suite.scenarios.zip(campaigns).map { (scenario, campaign) ->
+                        if (!json) echo("\n${scenario.file.fileName}")
+                        JsonObject(mapOf("file" to JsonPrimitive(scenario.file.fileName.toString())) + plan(container, campaign))
+                    }
+                if (json) {
+                    emitJson(
+                        buildJsonObject {
+                            put("suite", suite.name)
+                            put("scenarios", JsonArray(plans))
+                        },
+                    )
+                }
+            } else {
+                val plan = plan(container, withContext(Dispatchers.IO) { container.campaigns.execute(path, container.knownRunFunctions) })
+                if (json) emitJson(plan)
             }
-            echo(
-                "Campaign '${campaign.settings.name}' (seed ${campaign.settings.seed}) against ${container.config.targetLabel}: " +
-                    "${plan.identities.size} identities, plan $runId, tag ${plan.runTag}.",
-            )
-            // From the AI's reported cost of recent runs; the cap (budget.max_cost_usd) is what the run enforces.
-            val cost =
-                CostEstimate.line(
-                    CostEstimate.doExecutions(campaign, plan.identities),
-                    CostEstimate.perStep(CostEstimate.history(container.runs, container.evidenceQuery)),
-                    campaign.settings.budget.maxCostUsd,
-                )
-            echo(cost)
-            echo(identityTable(plan.identities))
-            val notStored = if (ownAccounts > 0) ", except the $ownAccounts that sign in with the owner's accounts" else ""
-            echo("Stored in ${container.config.dbPath}$notStored. Nothing was executed against the target.")
             ExitCodes.OK
         }
+
+    /** Stores and prints one campaign's registry; returns the same as the JSON answer. */
+    private suspend fun plan(
+        container: AppContainer,
+        campaign: Campaign,
+    ): JsonObject {
+        val runId = planRunId(campaign)
+        val tag = RunTags.forPlan(campaign.sourceHash, campaign.settings.seed)
+        // Planned as the run plans them, with the owner's accounts its `login` testers sign in with; those are
+        // listed, never stored.
+        val plan = container.planIdentities.planAhead(runId, tag, container.identitySpecFor(campaign.settings))
+        val ownAccounts = plan.identities.size - plan.withoutOwnAccounts().identities.size
+        // Valid, but likely not what was meant (Faza 24.15), and every step that would start with nobody to perform
+        // it, wave by wave, as `petek run` says it: on stderr, so a JSON answer stays clean (it lists them too).
+        val warnings =
+            DefaultCampaignValidator(container.templateRenderer).warnings(campaign).map { it.toString() } +
+                CoverageWarnings.of(campaign, plan.identities) +
+                UploadWarnings.of(campaign, container.uploads)
+        warnings.forEach { echo("Warning: $it", err = true) }
+        val document =
+            buildJsonObject {
+                put("campaign", campaign.settings.name)
+                put("seed", campaign.settings.seed)
+                put("planId", runId.value)
+                put("tag", plan.runTag.value)
+                putJsonArray("warnings") { warnings.forEach { add(it) } }
+                putJsonArray("identities") {
+                    plan.identities.forEach { identity ->
+                        addJsonObject {
+                            put("agentId", identity.agentId.value)
+                            put("name", identity.displayName)
+                            put("email", identity.email)
+                            put("role", identity.role.key)
+                            put("department", identity.department)
+                            put("registration", identity.registration.key)
+                            put("phone", identity.phone)
+                        }
+                    }
+                }
+            }
+        if (json) return document
+        echo(
+            "Campaign '${campaign.settings.name}' (seed ${campaign.settings.seed}) against ${container.config.targetLabel}: " +
+                "${plan.identities.size} identities, plan $runId, tag ${plan.runTag}.",
+        )
+        // From the AI's reported cost of recent runs; the cap (budget.max_cost_usd) is what the run enforces.
+        val cost =
+            CostEstimate.line(
+                CostEstimate.doExecutions(campaign, plan.identities),
+                CostEstimate.perStep(CostEstimate.history(container.runs, container.evidenceQuery)),
+                campaign.settings.budget.maxCostUsd,
+            )
+        echo(cost)
+        echo(identityTable(plan.identities))
+        val notStored = if (ownAccounts > 0) ", except the $ownAccounts that sign in with the owner's accounts" else ""
+        echo("Stored in ${container.config.dbPath}$notStored. Nothing was executed against the target.")
+        return document
+    }
 
     private fun identityTable(identities: List<Identity>): String =
         TextTable.render(

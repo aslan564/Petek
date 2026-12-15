@@ -86,6 +86,16 @@ sealed interface AgentAction {
         }
     }
 
+    /**
+     * Looks on the current page for the elements whose name, test id or value contains [text] and lists them from now
+     * on, however long the page is (a long page's list leaves elements out). Changes nothing on the page.
+     */
+    data class FindElement(
+        val text: String,
+    ) : AgentAction {
+        override val toolName = "find_element"
+    }
+
     data class ReadText(
         val selector: String,
     ) : AgentAction {

@@ -67,12 +67,16 @@ abstract class PetekSubcommand(
         if (status != ExitCodes.OK) throw ProgramResult(status)
     }
 
+    /** The configuration; what it says that nothing reads goes to stderr, so a JSON answer stays clean. */
+    protected fun loadConfig(): PetekConfig =
+        session.loadConfig().also { config -> config.warnings.forEach { echo("Warning: $it", err = true) } }
+
     /**
      * Loads the configuration, points logging at its evidence directory, builds the container for [block] and closes
      * it afterwards, also on failure.
      */
     protected suspend fun <T> withContainer(block: suspend (AppContainer) -> T): T {
-        val config = session.loadConfig()
+        val config = loadConfig()
         session.configureLogging(config, interactive = terminal.terminalInfo.outputInteractive)
         return session.runtime.containers(config).use { block(it) }
     }

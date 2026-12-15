@@ -406,7 +406,7 @@ class AppContainer(
     private val agentRecorder: EvidenceRecorder by lazy { ProgressTrackingRecorder(recorder, watchdog::progress) }
 
     /** The test files testers may attach (`PETEK_UPLOADS_DIR`, default `uploads`). */
-    private val uploads: UploadFiles by lazy { config.uploadsDir?.let(::UploadFolder) ?: UploadFiles.NONE }
+    val uploads: UploadFiles by lazy { config.uploadsDir?.let(::UploadFolder) ?: UploadFiles.NONE }
 
     val runFunctions: RunFunctionRegistry by lazy {
         RunFunctions.standard(oracle, verification, agentRecorder, artifacts, clock, ids, RunFunctionSettings(uploads = uploads))
@@ -428,6 +428,7 @@ class AppContainer(
                 clock = clock,
                 ids = ids,
                 uploads = uploads,
+                screenshots = config.screenshots,
             )
         DefaultTesterAgentFactory(loop, runFunctions)
     }

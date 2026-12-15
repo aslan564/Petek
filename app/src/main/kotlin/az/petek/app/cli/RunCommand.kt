@@ -11,15 +11,16 @@
 
 package az.petek.app.cli
 
-import az.petek.app.campaign.CampaignScaler
 import az.petek.app.campaign.CoverageWarnings
+import az.petek.app.campaign.UploadWarnings
 import az.petek.app.config.MailSource
 import az.petek.app.config.PetekConfig
 import az.petek.app.di.AppContainer
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignValidationException
 import az.petek.campaign.domain.DefaultCampaignValidator
-import az.petek.campaign.domain.LocalCommand
+import az.petek.campaign.domain.Suite
+import az.petek.campaign.domain.SuiteScenario
 import az.petek.campaign.domain.ValidationIssue
 import az.petek.campaign.domain.VisitorRun
 import az.petek.campaign.domain.apiOriginInUse
@@ -43,8 +44,10 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
 import com.github.ajalt.clikt.parameters.types.restrictTo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -62,6 +65,11 @@ import java.util.Locale
  */
 class RunCommand : PetekSubcommand("run") {
     private val file by argument("campaign", help = "campaign YAML file, e.g. docs/examples/company-portal.yaml").path()
+    private val from by option(
+        "--from",
+        help = "start a suite at this scenario (its file name), e.g. where an earlier run of the suite stopped",
+        metavar = "SCENARIO",
+    )
     private val repeat by option("--repeat", help = "run the campaign N times and report stability").int().restrictTo(min = 1).default(1)
     private val keepData by option(
         "--keep-data",
@@ -107,72 +115,152 @@ class RunCommand : PetekSubcommand("run") {
             val path = session.resolve(file)
             if (YamlSuiteSource.isSuite(path)) {
                 val suite = withContext(Dispatchers.IO) { YamlSuiteSource().load(path) }
-                if (!json) echo("Suite '${suite.name}': ${suite.scenarios.size} scenarios, in order.")
-                runAll(container, suite.scenarios.map { it.file to it.beforeRun }, suite.name)
+                val first = from?.let { firstOf(suite, it) } ?: 0
+                val scenarios = suite.scenarios.drop(first)
+                // Every file before the first run: a mistake in the last one must not show only hours later.
+                ScenarioLoader(container, agents).checkAll(scenarios)
+                if (!json) {
+                    val start = if (first > 0) ", from ${scenarios.first().file.fileName}" else ""
+                    echo("Suite '${suite.name}': ${scenarios.size} scenarios, in order$start.")
+                }
+                runSuite(container, suite, first)
             } else {
-                runAll(container, listOf(path to emptyList()), suiteName = null)
+                val misplaced = ValidationIssue(null, "--from is for a suite file (suite.yaml)")
+                if (from != null) throw CampaignValidationException(listOf(misplaced))
+                val summaries = locked(container) { runOne(container, container.config, SuiteScenario(path, path.fileName.toString())) }
+                if (json) {
+                    emitJson(buildJsonObject { putRuns(summaries, exitCodeOf(summaries)) })
+                } else {
+                    summaries.forEach { printSummary(it, container.config.logDirectory.resolve(LOG_FILE)) }
+                }
+                if (ci) ciOutputs(summaries)
+                exitCodeOf(summaries)
             }
         }
 
-    private suspend fun runAll(
-        container: AppContainer,
-        scenarios: List<Pair<Path, List<LocalCommand>>>,
-        suiteName: String?,
+    /** The place of the scenario `--from` names, by its file name with or without the extension. */
+    private fun firstOf(
+        suite: Suite,
+        name: String,
     ): Int {
-        val config = container.config
-        val summaries = mutableListOf<RunSummary>()
-        val sections = mutableListOf<SuiteReport.Section>()
+        val wanted = name.trim()
+        val index = suite.scenarios.indexOfFirst { it.file.fileName.toString() == wanted || it.name == wanted }
+        if (index >= 0) return index
+        val known = suite.scenarios.joinToString { it.file.fileName.toString() }
+        throw CampaignValidationException(listOf(ValidationIssue(null, "--from '$wanted' is not a scenario of the suite ($known)")))
+    }
+
+    private suspend fun <T> locked(
+        container: AppContainer,
+        block: suspend () -> T,
+    ): T {
         val held = container.runLock.acquire("petek run")
-        var suiteReport: Path? = null
-        try {
-            for ((path, extraBefore) in scenarios) {
-                val ran = runOne(container, config, path, extraBefore)
-                summaries += ran
-                ran.forEach { summary ->
-                    sections +=
-                        SuiteReport.Section(
-                            path.fileName.toString(),
-                            summary.outcome.name,
-                            summary.reportDirectory?.let { Path.of(it).resolve(HTML_REPORT).toString() },
-                        )
-                }
-                if (ran.any { it.outcome == RunOutcome.ABORTED }) break
-            }
+        return try {
+            block()
         } finally {
             held.close()
             container.closeMonitor()
-            if (suiteName != null) {
-                suiteReport = SuiteReport.write(config.evidenceDir, suiteName, sections)
+        }
+    }
+
+    /**
+     * The suite's scenarios from [first] on. It stops at an aborted run and at a scenario that cannot start (the site is
+     * down, a file broken meanwhile); what ran before is reported all the same, and the report names every scenario,
+     * those never reached too.
+     */
+    private suspend fun runSuite(
+        container: AppContainer,
+        suite: Suite,
+        first: Int,
+    ): Int {
+        val config = container.config
+        val ran = LinkedHashMap<Int, List<RunSummary>>()
+        var stoppedAt: Int? = null
+        var error: Exception? = null
+        lateinit var report: Path
+        locked(container) {
+            // Inside the lock: a suite refused because another run holds it must not overwrite that run's report.
+            try {
+                for (index in first until suite.scenarios.size) {
+                    try {
+                        ran[index] = runOne(container, config, suite.scenarios[index])
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e
+                    }
+                    if (error != null || ran.getValue(index).any { it.outcome == RunOutcome.ABORTED }) {
+                        stoppedAt = index
+                        break
+                    }
+                }
+            } finally {
+                report = SuiteReport.write(config.evidenceDir, suite.name, sections(suite, first, ran, stoppedAt, error))
             }
         }
+        val summaries = ran.values.flatten()
+        val exitCode = error?.let { exitCodeFor(it) } ?: exitCodeOf(summaries)
+        val stopped =
+            stoppedAt?.let {
+                suite.scenarios[it]
+                    .file.fileName
+                    .toString()
+            }
+        val reason = error?.let { "$stopped: ${it.message ?: it::class.simpleName}" }
         if (json) {
-            emitJson(summariesJson(summaries, suiteReport))
+            emitJson(
+                buildJsonObject {
+                    putRuns(summaries, exitCode)
+                    put("suiteReport", report.toAbsolutePath().toString())
+                    stopped?.let { put("stoppedAt", it) }
+                    reason?.let { put("error", it) }
+                },
+            )
         } else {
             summaries.forEach { printSummary(it, config.logDirectory.resolve(LOG_FILE)) }
-            suiteReport?.let { echo("Suite report: $it") }
+            echo("Suite report: $report")
         }
+        reason?.let { echo("Error: $it", err = true) }
+        stopped?.let { echo("The suite stopped at $it; go on from there with: petek run $file --from $it", err = true) }
         if (ci) ciOutputs(summaries)
-        return exitCodeOf(summaries)
+        return exitCode
     }
+
+    private fun sections(
+        suite: Suite,
+        first: Int,
+        ran: Map<Int, List<RunSummary>>,
+        stoppedAt: Int?,
+        error: Exception?,
+    ): List<SuiteReport.Section> =
+        suite.scenarios.flatMapIndexed { index, scenario ->
+            val name = scenario.file.fileName.toString()
+            ran[index]?.map { summary ->
+                SuiteReport.Section(
+                    name,
+                    summary.outcome.name,
+                    summary.reportDirectory?.let { Path.of(it).resolve(HTML_REPORT).toString() },
+                )
+            } ?: listOf(
+                SuiteReport.Section(
+                    name,
+                    when {
+                        index < first -> "NOT RUN: left out by --from"
+                        index == stoppedAt && error != null -> "NOT RUN: ${error.message ?: error::class.simpleName}"
+                        else -> "NOT RUN: the suite stopped before it"
+                    },
+                    null,
+                ),
+            )
+        }
 
     private suspend fun runOne(
         container: AppContainer,
         config: PetekConfig,
-        path: Path,
-        extraBefore: List<LocalCommand>,
+        scenario: SuiteScenario,
     ): List<RunSummary> {
         TargetGuard.requireAllowed(config.targetPolicy, config.target)
-        val loaded = withContext(Dispatchers.IO) { container.campaigns.execute(path, container.knownRunFunctions) }
-        val scaled = agents?.let { scaled(container, loaded, it) } ?: loaded
-        val campaign =
-            if (extraBefore.isEmpty()) {
-                scaled
-            } else {
-                scaled.copy(settings = scaled.settings.copy(beforeRun = extraBefore + scaled.settings.beforeRun)).also { merged ->
-                    val issues = DefaultCampaignValidator(container.templateRenderer).validate(merged, container.knownRunFunctions)
-                    if (issues.isNotEmpty()) throw CampaignValidationException(issues)
-                }
-            }
+        val campaign = ScenarioLoader(container, agents).load(scenario)
         TargetGuard.requireAllowed(config.targetPolicy, campaign.settings.target)
         // The site that was given must answer before a single tester starts (rule 12): a site that is down or
         // blocked is reported as such, never tested against something else.
@@ -225,6 +313,7 @@ class RunCommand : PetekSubcommand("run") {
         }
         // Valid, but likely not what was meant (Faza 24.15); never blocks the run.
         DefaultCampaignValidator(container.templateRenderer).warnings(campaign).forEach { echo("Warning: $it", err = true) }
+        UploadWarnings.of(campaign, container.uploads).forEach { echo("Warning: $it", err = true) }
         val runner = container.campaignRunner(headless = config.browserHeadless && !headful)
         val keepsData = keepData || config.keepData
         if (!json) {
@@ -240,7 +329,7 @@ class RunCommand : PetekSubcommand("run") {
                 ownSite = ownership !is OwnershipStatus.Unverified,
                 release = release?.trim()?.takeIf { it.isNotEmpty() },
                 overCapacity = allowsOverCapacity(config),
-                campaignDirectory = path.parent,
+                campaignDirectory = scenario.file.parent,
             )
         return if (repeat == 1) {
             listOf(runner.run(campaign, options))
@@ -254,19 +343,6 @@ class RunCommand : PetekSubcommand("run") {
         "Without the proof only a visitor run may start: any number of testers, all of them visitors (tenant: none, " +
             "registration guest), `run` steps that only read (${VisitorRun.READ_ONLY_FUNCTIONS.sorted().joinToString()}) " +
             "and no `do` step. This campaign is not one: ${problems.joinToString("; ")}."
-
-    private fun scaled(
-        container: AppContainer,
-        campaign: Campaign,
-        agents: Int,
-    ): Campaign {
-        val scaled = CampaignScaler.scale(campaign, agents)
-        val issues = DefaultCampaignValidator(container.templateRenderer).validate(scaled, container.knownRunFunctions)
-        if (issues.isNotEmpty()) {
-            throw CampaignValidationException(issues + ValidationIssue(null, "--testers $agents does not fit this campaign"))
-        }
-        return scaled
-    }
 
     private fun allowsOverCapacity(config: PetekConfig): Boolean = overCapacity || config.overCapacity
 
@@ -351,12 +427,11 @@ class RunCommand : PetekSubcommand("run") {
             }
     }
 
-    private fun summariesJson(
+    private fun JsonObjectBuilder.putRuns(
         summaries: List<RunSummary>,
-        suiteReport: Path? = null,
-    ) = buildJsonObject {
-        put("exitCode", exitCodeOf(summaries))
-        suiteReport?.let { put("suiteReport", it.toAbsolutePath().toString()) }
+        exitCode: Int,
+    ) {
+        put("exitCode", exitCode)
         putJsonArray("runs") {
             summaries.forEach { summary ->
                 addJsonObject {
