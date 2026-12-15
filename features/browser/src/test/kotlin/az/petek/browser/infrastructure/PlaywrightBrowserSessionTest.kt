@@ -1254,6 +1254,17 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a link the server answers with nothing stays on the page and is not taken for a download`() =
+        withSession { session ->
+            session.navigate("/export")
+
+            session.clickSelector("#nothing")
+
+            session.takeDownloadNote().shouldBeNull()
+            session.currentUrl() shouldEndWith "/export"
+        }
+
+    @Test
     fun `a link whose address ends in a file name but opens a page is followed, not waited on as a download`() =
         withSession { session ->
             session.navigate("/export")
