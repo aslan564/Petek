@@ -58,7 +58,9 @@ particular coding agent would tie the product to a vendor (R09); the host AI alr
   writes `.env` from the repository's `.env.example` (copied into the app's resources by the build; never rewritten
   once present), `.petek/petek.yaml` (profile: target, health URL, mail source, scenario directory) and
   `.petek/SKILL.md` (Agent Skills front matter; roles explorer, scenario author, judge, root-cause, the command/tool
-  table and the rules the agent keeps). Per agent (`HostAi`, detected by markers `AGENTS.md`/`.codex`/`.mcp.json`,
+  table and the rules the agent keeps), and `.petek/TESTING.md` / `.petek/TESTING.az.md` (how to test properly: the
+  repository's `docs/TESTER_GUIDE.md` and `.az.md`, copied into the resources by the build and named first by the skill
+  pack, the fragment and `petek init` itself). Per agent (`HostAi`, detected by markers `AGENTS.md`/`.codex`/`.mcp.json`,
   `.cursor`, `GEMINI.md`/`.gemini`, `.github/copilot-instructions.md`; default the shared `AGENTS.md` + `.mcp.json`): a
   fragment between `<!-- petek:begin -->`/`<!-- petek:end -->` in the instruction file (appended, replaced in place on
   a re-run, the owner's text untouched), the `petek` server (`petek mcp`) merged into the project MCP file

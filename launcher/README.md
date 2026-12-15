@@ -22,6 +22,10 @@ against the release's `SHA256SUMS`, and every run after that starts it directly.
 dependencies. Chromium is downloaded by Playwright on first use. You need an AI, any one: an AI command-line tool you
 are logged in to, or an API key for any OpenAI-compatible service (see `.env.example`).
 
+**Before you write a scenario**, read `.petek/TESTING.md`, which `petek init` puts in your project (Azerbaijani:
+`.petek/TESTING.az.md`): how to test fast and reliably with many testers, and the mistakes to avoid. Online:
+[docs/TESTER_GUIDE.md](https://github.com/aslan564/Petek/blob/main/docs/TESTER_GUIDE.md).
+
 | Variable | Meaning |
 |---|---|
 | `PETEK_VERSION` | run another release than the launcher's own version |

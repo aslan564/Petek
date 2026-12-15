@@ -43,7 +43,7 @@ import kotlin.time.Duration
  *   `{event.<e>.id}` needs an event emitted by an earlier step; assertions run after the step, so its own `emits` counts.
  *   `{last_id}` is the step's own event only (Faza 24.6): the one it waits for, and in its checks also the one it emits;
  *   a step without either names another step's object with `{event.<e>.id}` (a target profile's id sources too);
- *   `{pass}` is allowed in every campaign template (see [Placeholder.Pass]);
+ *   `{pass}` and `{date.*}` are allowed in every campaign template (see [Placeholder.Pass], [Placeholder.Date]);
  * - an event other steps wait for or name, emitted by a step up to several testers run, needs one emitter or a race;
  * - flows, `local_storage`, `dismiss`, `api_prefix` and `campaign.pacing` follow [TargetProfileRules].
  *
@@ -869,6 +869,11 @@ class DefaultCampaignValidator(
 
                 // Every step runs in some pass, so the harness always has one to write in.
                 Placeholder.Pass -> {
+                    null
+                }
+
+                // Every run starts on some day, which the dates count from.
+                is Placeholder.Date -> {
                     null
                 }
 

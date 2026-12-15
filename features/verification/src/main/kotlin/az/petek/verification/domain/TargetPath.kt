@@ -40,6 +40,8 @@ object TargetPath {
             eventIds = context.eventIds.mapValues { encode(it.value) },
             testers = context.testers.mapValues { (_, fields) -> fields.mapValues { encode(it.value) } },
             pass = context.pass?.let(::encode),
+            // An ISO date is digits and hyphens: nothing to encode.
+            today = context.today,
         )
 
     /** Percent-encodes [value] as UTF-8 so it can only ever be one path segment or one query value. */

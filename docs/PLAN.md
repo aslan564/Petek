@@ -271,6 +271,12 @@ steps:
 
 `{last_id}` və `{self.email}` kimi şablonlar orkestrator tərəfindən run vaxtı doldurulur: `last_id` = addımın öz hadisəsinin obyekt id-si — gözlədiyi hadisə, yoxlamalarında isə emit etdiyi (Faza 24.6); başqa addımın obyekti `{event.<ad>.id}` ilə adlanır.
 
+Tarixlər run-ın başladığı günə nisbətən yazılır: `{date.today}`, `{date.plus_<n>}`, `{date.minus_<n>}` (n gün, 1–36500,
+sıfırla başlamır), dəyəri ISO tarixdir (`2026-12-15`). Gün harness saatından, bu maşının saat qurşağı ilə bir dəfə
+oxunur və run boyu dəyişmir (gecə yarısını keçsə də). Addımların bütün mətnlərində işləyir (`do`, `run` arqumentləri,
+yoxlamalar); axınlar (`target_profile.flows`) tarixi yalnız arqumentlə alır: `args: {from: "{date.plus_7}"}`, axında
+`{args.from}`.
+
 İstəyə bağlı `coverage:` (sətirlər siyahısı) ssenarinin yoxlamadıqlarını adlandırır: kəşfiyyatçının görmədiyi rollar,
 yazıla bilməyən test ideyaları və səbəbi (kəşfiyyatçının draftları onu özü yazır). Run onu başlanğıcda sübut bazasına
 yazır və hesabatın xülasəsi göstərir ("Bu ssenarinin yoxlamadıqları"), ki keçən run "hər şey yoxlandı" kimi oxunmasın

@@ -763,6 +763,26 @@ class DefaultCampaignValidatorTest {
     @Nested
     inner class Templates {
         @Test
+        fun `dates relative to the run's day are allowed in every template`() {
+            val campaign =
+                campaign(
+                    step(
+                        "ask",
+                        action = StepAction.Do("Ask for leave from {date.plus_7} to {date.plus_9}, not {date.minus_1} or {date.today}"),
+                    ),
+                    step("book", action = StepAction.Run("seed_company", mapOf("day" to "{date.plus_7}"))),
+                    step("check", assertions = listOf(AssertionSpec.Oracle("/test/leave?from={date.plus_7}", null, null, "{date.today}"))),
+                )
+            issues(campaign).filter { "placeholder" in it.message }.shouldBeEmpty()
+        }
+
+        @Test
+        fun `a date written wrong is an unknown placeholder, and the message names the date forms`() {
+            val issue = issue(campaign(step("s", action = StepAction.Do("Leave from {date.plus_0}"))), "unknown placeholder {date.plus_0}")
+            issue.message shouldContain "{date.today}, {date.plus_<n>}, {date.minus_<n>}"
+        }
+
+        @Test
         fun `unknown placeholders are rejected`() {
             val issue = issue(campaign(step("s", action = StepAction.Do("Open {page}"), line = 5)), "unknown placeholder {page}")
             issue.line shouldBe 5

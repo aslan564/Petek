@@ -54,6 +54,10 @@ class DefaultTemplateRenderer : TemplateRenderer {
                 context.pass
             }
 
+            is Placeholder.Date -> {
+                context.today?.plusDays(placeholder.offsetDays.toLong())?.toString()
+            }
+
             is Placeholder.Self -> {
                 context.self[placeholder.field]
             }
@@ -83,7 +87,7 @@ class DefaultTemplateRenderer : TemplateRenderer {
                 "Placeholder {$name} cannot be resolved: this step's own event carried no object id (id_unavailable)"
             }
 
-            Placeholder.Pass -> {
+            Placeholder.Pass, is Placeholder.Date -> {
                 "Placeholder {$name} cannot be resolved: this text is not rendered within a run"
             }
 
@@ -103,7 +107,7 @@ class DefaultTemplateRenderer : TemplateRenderer {
 
             null -> {
                 "Unknown placeholder {$name}; supported forms: {last_id}, {pass}, {self.<field>}, {event.<event>.id}, " +
-                    "{tester.<role>.<n>.<field>}"
+                    "{tester.<role>.<n>.<field>}, {date.today}, {date.plus_<n>}, {date.minus_<n>}"
             }
         }
 

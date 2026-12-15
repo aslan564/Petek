@@ -480,6 +480,7 @@ Phases 0–7 (MVP, explorer, triage, web panel) are implemented. The "Pətək 2"
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, dependency rules, run lifecycle, agent loop, target flows, explorer, panel, security notes |
 | [docs/requirements](docs/requirements) | One architecture document per requirement with traceability to modules, tests and ADRs |
 | [docs/adr](docs/adr) | Architecture decision records 0001–0011 |
+| [docs/TESTER_GUIDE.md](docs/TESTER_GUIDE.md) · [AZ](docs/TESTER_GUIDE.az.md) | How to test properly: fast, reliable, large passes and the mistakes to avoid; `petek init` puts it in your project as `.petek/TESTING.md` |
 | [docs/TARGET_CONTRACT.md](docs/TARGET_CONTRACT.md) | What a target offers in test mode |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) | Security policy; how to contribute; the rules AI coding agents follow in this repository |
 

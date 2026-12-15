@@ -480,6 +480,7 @@ Faza 0–7 (MVP, kəşfiyyatçı, triaj, veb panel) icra olunub. [docs/PLAN.md](
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modullar, asılılıq qaydaları, run həyat dövrü, agent dövrəsi, hədəf axınları, kəşfiyyatçı, panel, təhlükəsizlik |
 | [docs/requirements](docs/requirements) | Hər tələb üçün bir arxitektura sənədi: modullara, testlərə və ADR-lərə izlənə bilirlik |
 | [docs/adr](docs/adr) | Arxitektura qərar qeydləri 0001–0011 |
+| [docs/TESTER_GUIDE.az.md](docs/TESTER_GUIDE.az.md) · [EN](docs/TESTER_GUIDE.md) | Düzgün test: sürətli və etibarlı böyük keçidlər, qaçılmalı səhvlər; `petek init` onu layihənizə `.petek/TESTING.az.md` kimi qoyur |
 | [docs/TARGET_CONTRACT.md](docs/TARGET_CONTRACT.md) | Hədəfin test rejimində nə verməli olduğu |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) | Təhlükəsizlik siyasəti; töhfə qaydaları; bu repoda AI kod agentlərinin izlədiyi qaydalar |
 

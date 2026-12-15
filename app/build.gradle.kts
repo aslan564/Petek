@@ -73,7 +73,11 @@ fun CopySpec.distributionDocuments() {
     from(rootProject.file("README.az.md"))
     from(rootProject.file(".env.example"))
     into("scenarios") { from(rootProject.file("scenarios")) }
-    into("docs") { from(rootProject.file("docs/TARGET_CONTRACT.md")) }
+    into("docs") {
+        from(rootProject.file("docs/TARGET_CONTRACT.md"))
+        from(rootProject.file("docs/TESTER_GUIDE.md"))
+        from(rootProject.file("docs/TESTER_GUIDE.az.md"))
+    }
 }
 
 // The generic sidecar distribution (R15): `petek-<version>-any-jdk25.zip` with bin/petek, every jar and the documents;
@@ -266,6 +270,11 @@ tasks.processResources {
     from(rootProject.file(".env.example")) {
         into("az/petek/app/init")
         rename { "env.example" }
+    }
+    // The testing guide `petek init` puts into a project is the repository's own, for the same reason.
+    from(rootProject.files("docs/TESTER_GUIDE.md", "docs/TESTER_GUIDE.az.md")) {
+        into("az/petek/app/init")
+        rename { it.replace("TESTER_GUIDE", "TESTING") }
     }
     val version = project.version.toString()
     inputs.property("version", version)

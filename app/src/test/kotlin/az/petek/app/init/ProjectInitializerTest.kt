@@ -56,6 +56,8 @@ class ProjectInitializerTest {
                 ".env" to Outcome.CREATED,
                 ".petek/petek.yaml" to Outcome.CREATED,
                 ".petek/SKILL.md" to Outcome.CREATED,
+                ".petek/TESTING.md" to Outcome.CREATED,
+                ".petek/TESTING.az.md" to Outcome.CREATED,
                 ".gitignore" to Outcome.CREATED,
                 "AGENTS.md" to Outcome.CREATED,
                 ".mcp.json" to Outcome.CREATED,
@@ -66,6 +68,11 @@ class ProjectInitializerTest {
         read(".petek/SKILL.md") shouldStartWith "---\nname: petek\n"
         read("AGENTS.md") shouldStartWith ProjectInitializer.BEGIN
         read("AGENTS.md") shouldContain "read `.petek/SKILL.md`"
+        // Whoever tests here is told how before the first scenario: the file is there and both entry points name it.
+        read("AGENTS.md") shouldContain "read `.petek/TESTING.md`"
+        read(".petek/SKILL.md") shouldContain "Read `.petek/TESTING.md`"
+        read(".petek/TESTING.md") shouldContain "{date.plus_7}"
+        read(".petek/TESTING.az.md") shouldContain "{date.plus_7}"
         read(".gitignore") shouldContain "\n.env\n"
         read(".gitignore") shouldContain "\nevidence/\n"
         val mcp =

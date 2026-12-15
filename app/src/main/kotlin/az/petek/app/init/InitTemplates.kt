@@ -15,7 +15,8 @@ import java.net.URI
 
 /**
  * The texts `petek init` writes, read from the resources next to this class: the configuration template (the
- * repository's `.env.example`, copied in by the build), the project profile, the skill pack and the per-agent fragment.
+ * repository's `.env.example`, copied in by the build), the project profile, the skill pack, the testing guide (the
+ * repository's `docs/TESTER_GUIDE.md` and its Azerbaijani twin, copied in the same way) and the per-agent fragment.
  */
 class InitTemplates internal constructor(
     private val read: (String) -> String,
@@ -32,6 +33,12 @@ class InitTemplates internal constructor(
     fun profile(target: URI?): String = read("petek.yaml").replace(TARGET_PLACEHOLDER, target?.toString() ?: "https://staging.example.com")
 
     fun skill(): String = read("SKILL.md")
+
+    /** How to test with Pətək properly (`docs/TESTER_GUIDE.md`), for the project's testers, people and AI agents. */
+    fun guide(): String = read("TESTING.md")
+
+    /** [guide] in Azerbaijani (`docs/TESTER_GUIDE.az.md`). */
+    fun guideAz(): String = read("TESTING.az.md")
 
     /** The fragment of every agent's instruction file, written between the markers. */
     fun fragment(): String = read("fragment.md").trimEnd()

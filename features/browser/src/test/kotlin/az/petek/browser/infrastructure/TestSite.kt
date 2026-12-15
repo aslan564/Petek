@@ -19,6 +19,7 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.contentType
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Routing
@@ -86,6 +87,7 @@ internal class TestSite : AutoCloseable {
                     call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=\"report.xlsx\"")
                     call.respondText("report-bytes", ContentType.parse("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 }
+                get("/nothing") { call.respond(HttpStatusCode.NoContent) }
                 get("/guide.pdf") { call.respondText(GUIDE_PAGE, ContentType.Text.Html) }
                 get("/covered") { call.respondText(COVERED_PAGE, ContentType.Text.Html) }
                 get("/session-login") { call.respondText(SESSION_LOGIN_PAGE, ContentType.Text.Html) }
@@ -574,6 +576,7 @@ internal class TestSite : AutoCloseable {
             <a id="export" href="/files/export.xlsx" download>Export</a>
             <a id="report" href="/Export?id=7">Report</a>
             <a id="guide" href="/guide.pdf">Guide</a>
+            <a id="nothing" href="/nothing">Nothing</a>
             </body></html>
             """.trimIndent()
 

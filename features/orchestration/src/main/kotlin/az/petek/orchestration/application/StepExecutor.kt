@@ -1298,6 +1298,7 @@ internal class StepExecutor(
             eventIds = latestEventIds(),
             testers = testers,
             pass = run.passMark(pass),
+            today = run.today,
         )
 
     /**

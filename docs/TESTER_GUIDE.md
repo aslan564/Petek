@@ -1,0 +1,134 @@
+# Testing with Pətək the right way
+
+Read this before you write a scenario or a script around Pətək. It is for people and AI agents alike, and above all
+for large passes (dozens of testers, hundreds of steps). `petek init` puts it in your project as `.petek/TESTING.md`
+(Azerbaijani: `.petek/TESTING.az.md`).
+
+The idea in one line: do not build queues, counters and step generators around Pətək. It already does that work, with
+evidence and a correct exit code.
+
+| Do not | Do |
+|---|---|
+| one step per tester | one step for all of them: `actor: "employee[*]"` |
+| hand a failed `run` step to an AI | fix the flow; the failure is the finding |
+| read the result with `grep`, or the exit code of a pipe | `petek`'s own exit code and `--json` |
+| queue files and shell loops | one suite file |
+| calendar dates such as `2026-12-06` | `{date.today}`, `{date.plus_7}`, `{date.minus_3}` |
+| a scenario that needs yesterday's data | a scenario whose `setup` makes what it needs |
+| `week-6b.yaml`, `week-6c.yaml` | one file, with its history in git |
+
+The scenario format in full: [docs/PLAN.md](https://github.com/aslan564/Petek/blob/main/docs/PLAN.md) ("Ssenari
+formatı"). A complete example:
+[company-portal.yaml](https://github.com/aslan564/Petek/blob/main/docs/examples/company-portal.yaml).
+
+## 1. Put independent work in one step
+
+All actors of a step work at the same time; steps run one after another. A step per tester makes a queue of them.
+
+```yaml
+# Wrong: thirty steps, thirty turns
+steps:
+  - {id: leave_01, actor: "employee[1]", run: {function: request_leave, args: {from: "{date.plus_7}"}}}
+  - {id: leave_02, actor: "employee[2]", run: {function: request_leave, args: {from: "{date.plus_7}"}}}
+
+# Right: one step, everyone at once
+steps:
+  - {id: leave, actor: "employee[*]", run: {function: request_leave, args: {from: "{date.plus_7}"}}}
+```
+
+- Each tester's own sign-up, own request or own profile belongs in one step.
+- Split steps only where one really needs the other: an employee asks before a manager approves.
+- `parallel: true` is not for speed. It starts the actors at the same instant, which only a race test
+  (`only_one_succeeds`) needs.
+- For a site with request limits set `campaign.pacing` (`start_stagger_ms`, `max_parallel_actors`, `action_gap_ms`);
+  for a machine with too little memory, `campaign.wave_size`. `petek capacity` says how many testers it can carry.
+
+## 2. `run` for what repeats, `do` only for judgement
+
+In a `do` step an AI decides every action: slow, paid for, and different from run to run. Work that is the same every
+time (open the form, fill it, save) is a brick: a flow of your own under `target_profile.flows`, run with
+`run: {function: <name>, args: {...}}`.
+
+- Name selectors under `target_profile.selectors` and use the names in flows. When a form changes, one line changes.
+- Give `wait_for` and `expect_url` a `fail: {reason, message}`, so a missing field fails with a clear reason.
+- Never pass a failed `run` step to an AI to finish. Either the site changed or it is broken, and you want to know
+  which. Fix the flow itself.
+- Keep `do` for work whose path is not known beforehand, free exploration, and reading what a text means.
+
+## 3. Take the result from Pətək's exit code
+
+| Code | Meaning |
+|---|---|
+| 0 | passed |
+| 1 | failed: a step or a check did not pass |
+| 2 | did not start, or was stopped: configuration, refused target, aborted run |
+| 3 | undecided: nothing failed, but some checks could not be judged |
+| 130 | interrupted with Ctrl+C |
+
+Read it right after `petek`. If the command ends in `grep` or `tee`, you get their code and a failed pass looks like 0.
+
+```bash
+petek --json run scenarios/week-1.yaml > week-1.json
+rc=$?
+echo "week-1 rc=$rc"
+```
+
+- Do not count by searching logs: the JSON holds the outcome and the passed and failed steps of every run. Logs stay
+  on stderr.
+- `evidence/<run>/report/` has `index.html`, `summary.html`, `report.md`, `junit.xml` and `findings.sarif`.
+- `petek --json findings <run|latest>` gives each finding with its step, request, answer and screenshot path.
+
+## 4. Queue scenarios with a suite file
+
+```yaml
+suite:
+  name: full-pass
+scenarios:
+  - week-0.yaml
+  - {file: week-1.yaml, before_run: [["./reset-week-1.sh"]]}
+  - week-2.yaml
+```
+
+```bash
+petek run suite.yaml
+```
+
+- Scenarios run in the order written, into one report. An aborted run stops the suite.
+- `before_run` is a list of programs with their arguments, not a shell line, and works only for a local or private
+  target. A non-zero exit code keeps the run from starting.
+- One run at a time over one evidence folder. Do not start a second one on the same site: the testers would spoil each
+  other's data and neither result could be trusted.
+
+## 5. Every scenario makes the state it needs
+
+- Build it in the scenario's own `setup`: the owner's sign-up, the company, the testers joining, the first data.
+  Then any scenario can run alone, and one failure does not break all that follow.
+- Call a reset script from `before_run`, not by hand.
+- A password or role a scenario changes stays inside that scenario. Never copy account files over each other.
+
+## 6. One scenario, one file
+
+- Correct the file itself. For another number of testers use `petek run <file> --testers N`.
+- Dates count from the day the run started: `{date.today}`, `{date.plus_7}` (in 7 days), `{date.minus_3}` (3 days
+  ago), written as `2026-12-15` and fixed for the whole run. They work in `do`, in `run` arguments and in checks. A
+  flow gets them as an argument: `args: {from: "{date.plus_7}"}`, then `{args.from}` in the flow.
+- `{pass}` makes a text different in every pass and run, so an old one is not taken for the new one.
+- `petek plan <file>` checks the file and shows who does what and the estimated AI cost, before anything runs.
+
+## 7. Measure speed and change too
+
+- A `site_health` step with `checks: perf` records how fast pages load, and with `checks: look` how they look.
+- Name the release (`petek run <file> --release v1.4.2`), then `petek compare <run|latest>` says what broke, what was
+  fixed and what got slower. It exits with 1 when something got worse.
+- Live delivery is `wait_for` + `visible_text` + `latency_max`. Stability is `petek run <file> --repeat 3`.
+
+## 8. Before and after a run
+
+Before: `petek doctor` (environment), `petek capacity` (this machine), `petek plan <file>` (the scenario).
+
+After:
+
+1. Look at the exit code (section 3).
+2. Read the three shelves of `summary.html`: to fix on the site, what Pətək could not do, what a person should look at.
+   The second one is a gap of the test, not a defect of the site.
+3. Evidence takes space. Delete or archive run folders you no longer need.
