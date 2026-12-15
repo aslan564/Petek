@@ -4,8 +4,21 @@ Bu bələdçi böyük, çoxmərhələli keçidləri (onlarla tester, yüzlərlə
 Əsas fikir: Pətəkin üstündə ayrıca növbə, sayğac və generator skriptləri yazmayın. Onların gördüyü işin çoxu artıq
 Pətəkin içindədir və orada sübutla, düzgün çıxış kodu ilə görülür.
 
-Format və bütün açarlar: `docs/PLAN.md` ("Ssenari formatı") və `docs/ARCHITECTURE.md`. Nümunə:
-`docs/examples/company-portal.yaml`.
+Ssenari və ya Pətəkin ətrafında skript yazmazdan əvvəl oxuyun. `petek init` bu faylı layihənizə
+`.petek/TESTING.az.md` kimi qoyur (ingiliscə: `.petek/TESTING.md`).
+
+| Belə etməyin | Belə edin |
+|---|---|
+| hər testerə ayrı addım | hamıya bir addım: `actor: "employee[*]"` |
+| düşən `run` addımını AI-yə ötürmək | axını düzəltmək; düşmənin özü tapıntıdır |
+| nəticəni `grep` ilə və ya borunun kodu ilə oxumaq | Pətəkin öz çıxış kodu və `--json` |
+| növbə faylları və shell dövrələri | bir suite faylı |
+| `2026-12-06` kimi təqvim tarixi | `{date.today}`, `{date.plus_7}`, `{date.minus_3}` |
+| dünənki məlumata güvənən ssenari | lazım olanı öz `setup`-ında quran ssenari |
+| `week-6b.yaml`, `week-6c.yaml` | bir fayl, tarixçəsi git-də |
+
+Ssenari formatı: [docs/PLAN.md](https://github.com/aslan564/Petek/blob/main/docs/PLAN.md) ("Ssenari formatı"). Tam nümunə:
+[company-portal.yaml](https://github.com/aslan564/Petek/blob/main/docs/examples/company-portal.yaml).
 
 ## 1. Müstəqil işi bir addımda yazın
 
@@ -122,7 +135,7 @@ sonrakıların hamısını sındırır.
 
 ## 7. Sürəti və fərqi də ölçün
 
-- `site_health` addımı səhifələrin sürətini və görünüşünü ölçür.
+- `site_health` addımı `checks: perf` ilə səhifələrin sürətini, `checks: look` ilə görünüşünü yazır.
 - Run-a saytın versiyasını verin (`petek run --release v1.4.2`), sonra `petek compare <run|latest>` əvvəlki run ilə
   tutuşdurur: nə sınıb, nə düzəlib, nə yavaşlayıb. Nəsə pisləşibsə çıxış kodu 1-dir.
 - Canlı çatdırılma (bildiriş, elan) `wait_for` + `visible_text` + `latency_max` ilə ölçülür.
