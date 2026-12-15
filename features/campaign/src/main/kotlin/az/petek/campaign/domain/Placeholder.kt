@@ -69,6 +69,23 @@ sealed interface Placeholder {
         val key: String get() = "$role.$index"
     }
 
+    /**
+     * `{date.today}`, `{date.plus_<n>}`, `{date.minus_<n>}`: the day the run started ([TemplateContext.today]) moved by
+     * [offsetDays] (0 today, positive later, negative earlier), written as an ISO date (`2026-12-15`). A campaign that
+     * needs "a week from now" says so instead of naming a calendar day that is in the past the next time it runs. The
+     * day is fixed when the run starts, so a run that goes past midnight keeps one date.
+     */
+    data class Date(
+        val offsetDays: Int,
+    ) : Placeholder {
+        override val name: String =
+            when {
+                offsetDays == 0 -> DATE_TODAY
+                offsetDays > 0 -> "$DATE_PLUS$offsetDays"
+                else -> "$DATE_MINUS${-offsetDays}"
+            }
+    }
+
     companion object {
         /** A placeholder is `{` + a name matching this pattern + `}`; any other brace text is literal. */
         val NAME_PATTERN: Regex = Regex("[a-z_][a-z0-9_.]*")
@@ -103,6 +120,26 @@ sealed interface Placeholder {
         private const val SELF_PREFIX = "self."
         private const val EVENT_PREFIX = "event."
         private const val EVENT_SUFFIX = ".id"
+        private const val DATE_TODAY = "date.today"
+        private const val DATE_PLUS = "date.plus_"
+        private const val DATE_MINUS = "date.minus_"
+
+        /** The furthest a date may be from the run's day: a hundred years, written without a leading zero. */
+        const val MAX_DATE_OFFSET_DAYS: Int = 36500
+
+        private val DATE_OFFSET = Regex("[1-9][0-9]{0,4}")
+
+        /** The days of `date.plus_<n>` / `date.minus_<n>` after [prefix]; null when [name] is not that form. */
+        private fun dateOffset(
+            name: String,
+            prefix: String,
+        ): Int? =
+            name
+                .takeIf { it.startsWith(prefix) }
+                ?.removePrefix(prefix)
+                ?.takeIf(DATE_OFFSET::matches)
+                ?.toInt()
+                ?.takeIf { it <= MAX_DATE_OFFSET_DAYS }
 
         /** Classifies a placeholder name (without braces); null when it is none of the supported forms. */
         fun parse(name: String): Placeholder? =
@@ -113,6 +150,18 @@ sealed interface Placeholder {
 
                 name == PASS -> {
                     Pass
+                }
+
+                name == DATE_TODAY -> {
+                    Date(0)
+                }
+
+                name.startsWith(DATE_PLUS) -> {
+                    dateOffset(name, DATE_PLUS)?.let(::Date)
+                }
+
+                name.startsWith(DATE_MINUS) -> {
+                    dateOffset(name, DATE_MINUS)?.let { Date(-it) }
                 }
 
                 name.startsWith(SELF_PREFIX) && name.length > SELF_PREFIX.length -> {
@@ -144,7 +193,7 @@ sealed interface Placeholder {
         val SUPPORTED_FORMS: String =
             (
                 listOf("{$LAST_ID}", "{$PASS}") + CAMPAIGN_SELF_FIELDS.map { "{$SELF_PREFIX$it}" } + "{event.<event>.id}" +
-                    "{tester.<role>.<n>.name|email}"
+                    "{tester.<role>.<n>.name|email}" + "{$DATE_TODAY}" + "{$DATE_PLUS<n>}" + "{$DATE_MINUS<n>}"
             ).joinToString(", ")
     }
 }

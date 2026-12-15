@@ -167,7 +167,7 @@ steps:
 
   - id: leave_request
     actor: employee[dept=IT, n=1]
-    do: "Məzuniyyət səhifəsində (/leave) 'Yeni müraciət' ilə gələn həftə üçün 2 günlük illik məzuniyyət sorğusu yarat və göndər"
+    do: "Məzuniyyət səhifəsində (/leave) 'Yeni müraciət' ilə {date.plus_7} - {date.plus_8} tarixləri üçün illik məzuniyyət sorğusu yarat və göndər"
     emits: leave_request_created
 
   - id: leave_race

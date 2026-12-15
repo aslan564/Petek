@@ -17,6 +17,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.net.URI
+import java.time.LocalDate
 
 class TargetPathTest {
     @Test
@@ -43,6 +44,7 @@ class TargetPathTest {
                     eventIds = mapOf("ticket_created" to "t 1"),
                     testers = mapOf("manager.1" to mapOf("email" to "m 1@test.example")),
                     pass = "k7x2 2",
+                    today = LocalDate.of(2026, 12, 30),
                 ),
             )
 
@@ -53,6 +55,7 @@ class TargetPathTest {
                 mapOf("ticket_created" to "t%201"),
                 mapOf("manager.1" to mapOf("email" to "m%201@test.example")),
                 "k7x2%202",
+                LocalDate.of(2026, 12, 30),
             )
         TargetPath.encodeValues(TemplateContext(null, emptyMap(), emptyMap())).lastId.shouldBeNull()
     }

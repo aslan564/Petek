@@ -115,7 +115,9 @@ sonrakıların hamısını sındırır.
 - Tester sayını dəyişmək üçün faylı kopyalamayın: `petek run <fayl> --testers N`.
 - İşlətməzdən əvvəl `petek plan <fayl>`: ssenarini yoxlayır, kim nə edəcəyini və təxmini AI xərcini göstərir.
 - Ssenaridə sabit təqvim tarixi yazmayın. Belə ssenari başqa gün işləyəndə tarix keçmişdə qalır və addım düşür.
-  (Bu günə nisbətən tarix yer tutucusu hazırlanır; hazır olanda bu bənd yenilənəcək.)
+  Əvəzinə `{date.today}`, `{date.plus_7}` (7 gün sonra), `{date.minus_3}` (3 gün əvvəl) yazın. Dəyəri run-ın başladığı
+  günə görə hesablanır (`2026-12-15` formatında) və run boyu dəyişmir. Kərpicə arqumentlə verilir:
+  `args: {from: "{date.plus_7}"}`, axında `{args.from}`.
 - Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
 
 ## 7. Sürəti və fərqi də ölçün

@@ -357,7 +357,9 @@ on. `{last_id}` is the step's own object only: the one the actor waited for and,
 never an object a colleague created concurrently in the same step and never another step's object; with no id it is a
 template error, not a fallback (Faza 24.6). Another step's object is `{event.<name>.id}`. `{pass}` marks a text with
 the execution of the steps it belongs to (`<run tag>-<n>`: the first pass, a later wave, the account swap), following
-the step's own event like `{last_id}`, so a text published again is never taken for the earlier one. The campaign validator lets
+the step's own event like `{last_id}`, so a text published again is never taken for the earlier one. `{date.today}`, `{date.plus_<n>}` and `{date.minus_<n>}`
+are ISO dates counted in days from the day the run started (`RunState.today`: the harness clock in this machine's time
+zone, read once, so a run that goes past midnight keeps one date); flows get them through their arguments. The campaign validator lets
 only the admin run `register_owner` and `seed_company`, requires exactly one emitting step per event name, refuses
 `{last_id}` in a step without an event of its own, and lets several testers emit an event others depend on only in a
 race. Evidence, events
