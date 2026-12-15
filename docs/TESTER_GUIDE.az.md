@@ -28,8 +28,8 @@ Yanlış (30 addım, növbə ilə):
 
 ```yaml
 steps:
-  - {id: leave_01, actor: "employee[1]", run: {function: request_leave, args: {days: "3"}}}
-  - {id: leave_02, actor: "employee[2]", run: {function: request_leave, args: {days: "3"}}}
+  - {id: leave_01, actor: "employee[n=1]", run: {function: request_leave, args: {days: "3"}}}
+  - {id: leave_02, actor: "employee[n=2]", run: {function: request_leave, args: {days: "3"}}}
   # ...
 ```
 

@@ -28,8 +28,8 @@ All actors of a step work at the same time; steps run one after another. A step 
 ```yaml
 # Wrong: thirty steps, thirty turns
 steps:
-  - {id: leave_01, actor: "employee[1]", run: {function: request_leave, args: {from: "{date.plus_7}"}}}
-  - {id: leave_02, actor: "employee[2]", run: {function: request_leave, args: {from: "{date.plus_7}"}}}
+  - {id: leave_01, actor: "employee[n=1]", run: {function: request_leave, args: {from: "{date.plus_7}"}}}
+  - {id: leave_02, actor: "employee[n=2]", run: {function: request_leave, args: {from: "{date.plus_7}"}}}
 
 # Right: one step, everyone at once
 steps:
