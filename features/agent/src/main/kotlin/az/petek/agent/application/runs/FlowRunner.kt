@@ -490,7 +490,7 @@ internal class FlowRunner(
                         message
                     }
                 }
-            throw RunFailure(reason, text)
+            throw RunFailure(reason, text, siteSaid = shown)
         }
 
         private suspend fun errorText(selector: String): String? =

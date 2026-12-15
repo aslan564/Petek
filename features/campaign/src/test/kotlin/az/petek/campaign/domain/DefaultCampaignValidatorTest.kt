@@ -317,6 +317,17 @@ class DefaultCampaignValidatorTest {
         }
 
         @Test
+        fun `a login that expects a refusal says exactly that, and a message only goes with it`() {
+            fun login(args: Map<String, String>) = campaign(step("s", action = StepAction.Run("login", args), line = 8))
+
+            issues(login(mapOf("expect" to "refused", "message" to "Suspended"))) shouldBe emptyList()
+            validator.warnings(login(mapOf("expect" to "refused", "message" to "Suspended"))) shouldBe emptyList()
+            validator.warnings(login(mapOf("expect" to "refused"))).single().message shouldContain "passes on any sign-in error"
+            issue(login(mapOf("expect" to "refuse")), "expect must be refused, was 'refuse'").line shouldBe 8
+            issue(login(mapOf("message" to "Suspended")), "message needs expect: refused")
+        }
+
+        @Test
         fun `run may name a brick of the target profile and must give exactly its params`() {
             val brick = Flow(listOf(FlowStep.Fill("#title", "{args.title}"), FlowStep.Click("#save")), listOf("title", "file"))
             val target = TargetProfile.DEFAULT.copy(flows = TargetProfile.DEFAULT_FLOWS + ("create_ticket" to brick))

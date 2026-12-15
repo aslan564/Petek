@@ -105,6 +105,10 @@ class JsonDecisionProtocol : DecisionProtocol {
                 fillForm(fields)
             }
 
+            FIND_ELEMENT -> {
+                AgentAction.FindElement(required(tool, fields, ARG_TEXT, "a word of the element's name"))
+            }
+
             READ_TEXT -> {
                 AgentAction.ReadText(required(tool, fields, ARG_SELECTOR, "a CSS selector such as [data-testid=\"ticket-status\"]"))
             }
@@ -271,6 +275,7 @@ class JsonDecisionProtocol : DecisionProtocol {
         const val SELECT = "select"
         const val FILL_FORM = "fill_form"
         const val UPLOAD_FILE = "upload_file"
+        const val FIND_ELEMENT = "find_element"
         const val READ_TEXT = "read_text"
         const val WAIT_TEXT = "wait_text"
         const val PAUSE = "pause"
@@ -289,6 +294,7 @@ class JsonDecisionProtocol : DecisionProtocol {
                 SELECT,
                 FILL_FORM,
                 UPLOAD_FILE,
+                FIND_ELEMENT,
                 READ_TEXT,
                 WAIT_TEXT,
                 PAUSE,
@@ -341,7 +347,11 @@ class JsonDecisionProtocol : DecisionProtocol {
                         "string",
                         "press: a named key such as Enter, Tab or Escape, or a shortcut such as Control+A; never text.",
                     )
-                    property(ARG_TEXT, "string", "type: text to enter (placeholders allowed); wait_text: text to wait for.")
+                    property(
+                        ARG_TEXT,
+                        "string",
+                        "type: text to enter (placeholders allowed); wait_text: text to wait for; find_element: part of a name.",
+                    )
                     property(ARG_URL, "string", "navigate: a path such as /tickets or an absolute http(s) URL of the same site.")
                     property(ARG_SELECTOR, "string", "read_text: CSS selector of the element to read.")
                     property(ARG_OPTION, "string", "select: label or value of the option to choose.")
@@ -409,6 +419,7 @@ class JsonDecisionProtocol : DecisionProtocol {
             - $SELECT(ref, option): choose the option with this label or value in select [ref].
             - $FILL_FORM(fields, submit_ref?): fill a whole form in one answer: fields is a list of {"ref", "text"} (at most ${AgentAction.FillForm.MAX_FIELDS}), typed in order, or chosen when the element is a select; submit_ref is clicked last. Prefer it to several type/select answers whenever a page has more than one field to fill.
             - $UPLOAD_FILE(ref, file): attach the test file with this name (not a path) to the file field or upload button [ref].
+            - $FIND_ELEMENT(text): when the Elements list says elements were omitted, list the ones whose name contains text; the page itself is not changed.
             - $READ_TEXT(selector): read the text of the first element matching a CSS selector.
             - $WAIT_TEXT(text, timeout_s?): wait until text is visible on the page ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_WAIT_SECONDS).
             - $PAUSE(seconds?): wait and do nothing else, when the site needs time ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_PAUSE_SECONDS); never wait_text for a text that will not come.

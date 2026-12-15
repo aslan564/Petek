@@ -17,11 +17,17 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.campaign.domain.FlowNames
+import az.petek.campaign.domain.LoginArgs
 
 /**
  * `login`: the target profile's `login` flow with the agent's own credentials, then the storage state saved for later
  * restores (unless the flow saved it itself). The contract's login flow also answers an e-mail or phone code the site
  * asks for on the way in.
+ *
+ * With `args: {expect: refused}` the step tests that the site turns this tester away (a suspended company, a blocked
+ * account) and code decides: it passes only when the page itself shows its sign-in error (the flow's `fail.error`,
+ * `login.error` in the contract), containing `message` when that is given, and no request was answered with a server
+ * error (5xx), which refuses nobody. A sign-in that goes through is `access_not_refused`, a defect of the site.
  */
 internal class LoginRunFunction(
     private val engine: RunEngine,
@@ -35,9 +41,34 @@ internal class LoginRunFunction(
         step: StepContext,
     ): ActionOutcome =
         engine.execute(name, runtime, step) {
+            if (args[LoginArgs.EXPECT] == LoginArgs.REFUSED) return@execute refused(args[LoginArgs.MESSAGE])
             val progress = FlowProgress()
             flows.run(this, FlowNames.LOGIN, progress, FailureReason.LOGIN_FAILED)
             if (!progress.sessionSaved) saveStorageState()
             succeeded("Logged in as ${runtime.identity.email}.")
         }
+
+    private suspend fun RunTrace.refused(message: String?): ActionOutcome {
+        val email = runtime.identity.email
+        val since = now()
+        val failure =
+            try {
+                flows.run(this, FlowNames.LOGIN, FlowProgress(), FailureReason.LOGIN_FAILED)
+                null
+            } catch (e: RunFailure) {
+                e
+            } ?: return failed(FailureReason.ACCESS_NOT_REFUSED, "The site signed $email in, but the step expects it to refuse.")
+        val said = failure.siteSaid?.takeIf { failure.reason == FailureReason.LOGIN_FAILED } ?: throw failure
+        runtime.session.mutations(since).firstOrNull { it.status >= SERVER_ERROR }?.let {
+            return failed(FailureReason.LOGIN_FAILED, "The site broke instead of refusing $email (${it.describe()}): $said")
+        }
+        if (message != null && !said.contains(message.trim(), ignoreCase = true)) {
+            return failed(FailureReason.LOGIN_FAILED, "The site refused $email with another message than '${message.trim()}': $said")
+        }
+        return succeeded("The site refused to sign $email in, as expected: $said")
+    }
+
+    private companion object {
+        const val SERVER_ERROR = 500
+    }
 }

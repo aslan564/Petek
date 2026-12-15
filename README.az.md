@@ -293,6 +293,7 @@ məcburidir.
 | `PETEK_KEEP_DATA` | `false` | `true` hər run-dan sonra (`petek run` və panel) test şirkətini saxlayır, `--keep-data` kimi; sonra `petek teardown --run` silir |
 | `PETEK_OVER_CAPACITY` | `false` | `true` hər run-a (`petek run` və panel) kompüterin yaddaşının götürdüyündən (`petek capacity`) çox testerlə başlamağa icazə verir, `--over-capacity` kimi; yoxsa belə run brauzer açmadan dayanır ki, kompüterin yaddaşı bitməsin (`campaign.wave_size` testerləri kiçik dalğalarla işlədir) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Sübut, hesabat, log və bazanın yeri |
+| `PETEK_SCREENSHOTS` | `every_action` | `do` addımlarının şəkilləri: hər əməliyyatdan sonra, `step_end` ilə isə yalnız addımın sonunda və keçməyən əməliyyatda (böyük keçiddə xeyli az yer tutur) |
 
 ## Ssenarilər
 

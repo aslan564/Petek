@@ -274,4 +274,46 @@ class SessionRunFunctionsTest {
             outcome.summary shouldContain "scripted failure: navigate /login"
             fixture.steps.first().status shouldBe StepStatus.ERROR
         }
+
+    private fun refusedAccount() =
+        fixture.site.existingAccount(AgentTestData.identity(4, password = "another-password", name = identity.displayName))
+
+    @Test
+    fun `an expected refusal passes on the site's own error, with the message asked for`() =
+        runTest {
+            refusedAccount()
+
+            val outcome = fixture.run("login", mapOf("expect" to "refused", "message" to "yanlış e-poçt"))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "Yanlış e-poçt və ya şifrə"
+            fixture.storageStateSaved() shouldBe false
+            fixture.run("login", mapOf("expect" to "refused", "message" to "dayandırılıb")).failureReason shouldBe
+                FailureReason.LOGIN_FAILED
+        }
+
+    @Test
+    fun `a sign-in that goes through where a refusal is expected is a defect of the site`() =
+        runTest {
+            fixture.site.existingAccount(identity)
+
+            val outcome = fixture.run("login", mapOf("expect" to "refused"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.failureReason shouldBe FailureReason.ACCESS_NOT_REFUSED
+        }
+
+    @Test
+    fun `a server error is no refusal`() =
+        runTest {
+            refusedAccount()
+            fixture.browser.onAction = { action ->
+                if (action == "clickSelector ${sel("login.submit")}") fixture.browser.mutated("POST", "/login", 503)
+            }
+
+            val outcome = fixture.run("login", mapOf("expect" to "refused"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.summary shouldContain "POST /login -> 503"
+        }
 }

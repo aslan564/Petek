@@ -20,4 +20,6 @@ internal class RunFailure(
     val reason: FailureReason,
     override val message: String,
     val status: ActionStatus = ActionStatus.FAILED,
+    /** What the page itself said about it, when a flow step named the element that shows its error (`fail.error`). */
+    val siteSaid: String? = null,
 ) : PetekException(message)

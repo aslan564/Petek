@@ -52,6 +52,8 @@ class PromptBuilder(
         val maxDecisions: Int,
         /** Placeholders that resolve right now, e.g. `{self.email}`, `{vars.email_code}`. */
         val placeholders: List<String>,
+        /** What the agent last looked for with `find_element` on this page: a long page lists those elements. */
+        val sought: String? = null,
     )
 
     fun system(runtime: AgentRuntime): String =
@@ -82,7 +84,7 @@ class PromptBuilder(
                 appendHistory(turn.history)
                 appendLine()
                 appendLine("Current page:")
-                append(turn.snapshot.render())
+                append(turn.snapshot.render(sought = turn.sought))
             },
         )
 

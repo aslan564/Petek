@@ -205,6 +205,15 @@ views may ignore them; the methods have no-op defaults):
   `PASSED` | `FAILED` | `BLOCKED` | `LOST_RACE`, or `SKIPPED` (agent failed earlier, run aborted, never reached).
 - `eventPublished(PublishedEvent)` and `eventReceived(event, agent, latencyMs, received)` for the event timeline.
 
+## What a tester sees of a page
+
+`page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
+those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
+first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
+page and its start, with every gap counted. The loop detector compares the whole page, so a change the list leaves out
+is progress too. `PETEK_SCREENSHOTS` (`ScreenshotPolicy`) decides which turns of a `do` step leave a screenshot; the last
+turn and those that did not pass always do.
+
 ## Target flows
 
 A site's sign-up, login and invitation are data, not code, so Pətək fits any site (a real site usually differs from
@@ -215,7 +224,7 @@ by name; the `run` functions execute them through the agent's `FlowRunner`:
 |---|---|
 | `register_owner` | `register_owner`, then (test API) the company id and code published for everyone; `login` when the page shows nobody signed in; `verify_identity` unless a flow asserted the identity; the storage state saved unless a flow saved it |
 | `register_and_login` | `join_by_invite` or `join_by_code` by the identity's registration mode, then as above; up to 3 attempts, and once the flow passed `account_created` a retry signs in with `login` instead of registering again. On a site without companies the tester's gate decides: `self` follows `sign_up` (name, e-mail, password), `login` signs in with the owner's account it was given, `guest` only opens the home page |
-| `login` / `verify_identity` | `login` / `verify_identity` |
+| `login` / `verify_identity` | `login` / `verify_identity`. `login` with `expect: refused` (and an optional `message`) passes only when the page shows its sign-in error (the flow's `fail.error`) and no request of it was answered with a 5xx; a sign-in that goes through is `access_not_refused`, and either way the tester is not marked active |
 | `site_health` | no flow: blind checks decided by code from what the browser saw (links, console/network errors, slow requests, back button, phone width, session expiry, then `login` again) over `pages`, and `perf`, which never fails a step: each page's own timing as the browser measured it (first byte, DOM ready, load, largest contentful paint, layout shift) is recorded per page and screen (`page_timing` table) for the report's "Səhifə sürəti" and `petek compare`; `look`, only when named and never failing a step either, takes each page's look on its screen by code (settled, at the top, CSS scale down to `look_max_height`, a second load; masks measured, never painted: `target_profile.visual.mask`, `look_mask`, `data-petek-mask`, embeds, date/time texts, the run's own texts) as `VISUAL` frames and a `page_look` row (`BrowserSession.look`, `look-settle.js`, `look-read.js`) for `petek compare`'s "Görünüş" (`CompareLooks`: the `RasterCodec` port, `ImageIoRasterCodec` in reporting infrastructure, pictures and `visual.json` under `report/visual/<baseline>/`; ADR-0014); `share: pages` deals the pages out among the step's testers, `share: links` has each tester check every page but ask about only its share of the links |
 | `page_checks` | no flow: what a visitor sees on each page, checked by code (in-page anchors, broken images, alt texts, title, one `h1`, description and language, duplicate titles, links to other sites asked once, language versions: each `hreflang` version answers, says its language and names the page back, lists: a list the explorer saw the visitor shown still shows an object, on the desktop) over `pages`; `share` as for `site_health` |
 | `direct_url` | no flow: opens someone else's object by its `path`; passes when the site refuses (401/403/404, another page, or the object's `text` not shown). Drafts write it only for objects the visitor never saw, or for a draft (`Drafts`, Faza 19) |

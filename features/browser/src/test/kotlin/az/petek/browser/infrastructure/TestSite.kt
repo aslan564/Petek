@@ -89,6 +89,7 @@ internal class TestSite : AutoCloseable {
                 }
                 get("/nothing") { call.respond(HttpStatusCode.NoContent) }
                 get("/guide.pdf") { call.respondText(GUIDE_PAGE, ContentType.Text.Html) }
+                get("/long") { call.respondText(LONG_PAGE, ContentType.Text.Html) }
                 get("/covered") { call.respondText(COVERED_PAGE, ContentType.Text.Html) }
                 get("/session-login") { call.respondText(SESSION_LOGIN_PAGE, ContentType.Text.Html) }
                 get("/session-me") { call.respondText(SESSION_ME_PAGE, ContentType.Text.Html) }
@@ -586,6 +587,19 @@ internal class TestSite : AutoCloseable {
             <!doctype html>
             <html><head><title>Bələdçi</title></head><body><h1>Guide</h1></body></html>
             """.trimIndent()
+
+        val LONG_PAGE = """
+            <!doctype html><html><head><title>Long</title></head><body><table id="rows"></table>
+            <script>
+              document.getElementById('rows').innerHTML = Array.from({length: 400}, (_, i) =>
+                '<tr><td>Employee number ' + (i + 1) + ' of the engineering department</td><td><button>Edit ' + (i + 1) +
+                '</button><button>View ' + (i + 1) + '</button><button class="recall">Recall ' + (i + 1) + '</button></td></tr>').join('');
+              document.querySelector('.recall').onclick = () => document.body.insertAdjacentHTML('beforeend',
+                '<div role="dialog" style="position:fixed;top:50px;left:50px;background:#fff"><h2>Recall the leave?</h2>' +
+                '<button>Keep it</button><button>Confirm the recall</button></div>' +
+                '<div role="dialog" style="display:none">Never shown</div>');
+            </script></body></html>
+        """
 
         val COVERED_PAGE =
             """

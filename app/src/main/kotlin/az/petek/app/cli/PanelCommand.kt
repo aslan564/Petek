@@ -102,7 +102,7 @@ class PanelCommand : PetekSubcommand(NAME) {
 
     /** Loads the configuration, starts the panel for it and says where it runs. */
     private fun startPanel(runtime: CliRuntime): WebPanel {
-        val config = session.loadConfig()
+        val config = loadConfig()
         session.configureLogging(config, interactive = false)
         val panel =
             WebPanel.start(
