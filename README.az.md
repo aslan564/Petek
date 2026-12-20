@@ -123,7 +123,7 @@ layihənizin artıq istifadə etdiyidir (`PETEK_LLM_PROVIDER=auto`).
 
 **npm.** Paketin adı `@aslanovaslan/petek`-dir (npm sadə `petek` adını başqa paketə çox oxşar sayıb rədd etdi):
 `npx @aslanovaslan/petek <əmr>`, ya da bir dəfə `npm install -g @aslanovaslan/petek`, sonra `petek <əmr>`. Paketi
-buraxılış dərc edir (Release workflow, `NPM_TOKEN` olanda). Versiya npm-də olmayana qədər buraxılış paketini işlədin, ya
+buraxılış dərc edir (Release workflow npm dərc workflow-unu işə salır, o da trusted publishing ilə daxil olur). Versiya npm-də olmayana qədər buraxılış paketini işlədin, ya
 da bu repozitoriyanın nüsxəsindən: `cd launcher && npm install -g .`.
 
 **Buraxılışdan (build də, JDK də lazım deyil).** [Releases](https://github.com/aslan564/Petek/releases) səhifəsindən

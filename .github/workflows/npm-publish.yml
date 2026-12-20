@@ -1,18 +1,17 @@
 name: Publish npm launcher
 
-# Publishes the npm launcher (`npx @aslanovaslan/petek`) for a version that is already released on GitHub. release.yml publishes it
-# with a new release when NPM_TOKEN is set; this workflow is for a release that went out without it (v0.5.0), so its
-# tag already exists and release.yml refuses it. Only by hand (Actions → Publish npm launcher → Run workflow, branch
-# main, the version): no push runs Actions (AGENTS.md). Nothing is published unless the GitHub Release of that version
-# has its SHA256SUMS (the launcher downloads and checks the bundle from there), the launcher's tests pass and npm does
-# not have that version yet.
+# Publishes the npm launcher (`npx @aslanovaslan/petek`) for a version that is already released on GitHub. release.yml
+# starts this workflow when its release is published; it can also be run by hand (Actions → Publish npm launcher → Run
+# workflow, branch main, the version) for a release whose npm package did not go out. No push runs Actions
+# (AGENTS.md). Nothing is published unless the GitHub Release of that version has its SHA256SUMS (the launcher
+# downloads and checks the bundle from there), the launcher's tests pass and npm does not have that version yet.
 #
-# Sign-in to npm, either:
-# - Trusted publishing (no secret): on npmjs.com, the package's Settings → Trusted publishing names this repository and
-#   this workflow file. It needs the package to exist, so the very first version goes with the token below.
-# - NPM_TOKEN: an npm access token that may publish `@aslanovaslan/petek`, as a repository secret (Settings → Secrets and variables →
-#   Actions). It is passed to npm only, never printed.
-# Either way npm adds provenance: a signed note that this repository and workflow built the package.
+# Sign-in to npm is trusted publishing (OIDC), with no secret: on npmjs.com the package's Settings → Trusted Publisher
+# names GitHub Actions, aslan564 / Petek and this workflow file (npm-publish.yml), with npm publish allowed. GitHub
+# hands this run a short-lived identity token (`id-token: write`) and npm 11.5.1 or later trades it for the publish.
+# npm checks the name of the workflow that started the run, so the publish must stay in this file and run as its own
+# workflow, not be called from release.yml with `workflow_call`. npm adds provenance by itself: a signed note that this
+# repository and workflow built the package.
 on:
   workflow_dispatch:
     inputs:
@@ -62,6 +61,12 @@ jobs:
             echo "${NAME}@${VERSION} is already on npm; bump the version to publish again"
             exit 1
           fi
+
+      - name: Use npm 11.5.1 or later (trusted publishing needs it)
+        run: |
+          if ! node -e "const [a,b,c]=process.argv[1].split('.').map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$(npm --version)"; then
+            npm install -g npm@11
+          fi
           npm --version
 
       - name: Test the launcher
@@ -70,6 +75,4 @@ jobs:
 
       - name: Publish
         working-directory: launcher
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public
+        run: npm publish --access public

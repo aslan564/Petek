@@ -4,7 +4,7 @@ name: Release
 # jars, a jlink runtime and the platform's Playwright driver, so the machine needs no JDK) and the generic distribution
 # (petek-<version>-any-jdk25.zip, runs wherever JDK 25 is on PATH), with a SHA256SUMS file over all of them; then the
 # Docker image ghcr.io/<owner>/petek:<version> (linux/amd64 + linux/arm64, from the two Linux bundles on Playwright's
-# image) and, when NPM_TOKEN is set, the npm launcher.
+# image); then it starts npm-publish.yml, which publishes the npm launcher with trusted publishing (no token).
 # Only by hand (Actions → Release → Run workflow, branch main, the version): the owner releases when everything is
 # finished, and no push spends Actions minutes. The tree is built and tested first, so a release is never cut from a
 # red tree; the version must match gradle.properties and launcher/package.json, and a version that already has its tag
@@ -21,6 +21,7 @@ on:
 permissions:
   contents: write
   packages: write
+  actions: write
 
 defaults:
   run:
@@ -158,10 +159,6 @@ jobs:
     if: needs.version.outputs.skip == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      # The npm launcher is published only when the repository has the token (Settings → Secrets → NPM_TOKEN);
-      # without it the release still happens and `npx @aslanovaslan/petek` is skipped, which the job log says.
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -235,14 +232,13 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/petek:${{ needs.version.outputs.version }}
             ghcr.io/${{ github.repository_owner }}/petek:latest
 
-      - name: Publish the npm launcher (npx @aslanovaslan/petek), when NPM_TOKEN is set
-        if: env.NPM_TOKEN != ''
-        working-directory: launcher
+      # npm trusted publishing checks the name of the workflow that started the run, and it names npm-publish.yml,
+      # so the npm launcher is published by that workflow as a run of its own (not with `workflow_call`, which npm
+      # would see as release.yml). A run started with GITHUB_TOKEN may do this for workflow_dispatch.
+      - name: Start the npm launcher publish (npm-publish.yml)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          npm test
-          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
-          npm publish --access public
-
-      - name: npm launcher not published
-        if: env.NPM_TOKEN == ''
-        run: echo "NPM_TOKEN is not set; the release is published without the npm launcher (add the secret to publish npx @aslanovaslan/petek)."
+          gh workflow run npm-publish.yml --repo "${GITHUB_REPOSITORY}" --ref main -f version="${VERSION}"
+          echo "Started Actions → Publish npm launcher for ${VERSION}; its run publishes npx @aslanovaslan/petek."
