@@ -12,6 +12,8 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   its time is the step's.
 - **A blank tab is shown to the AI at once.** The agent loop gave an empty page up to 4 s to draw before every
   decision, also on `about:blank`, where a tester's browser starts and nothing is ever drawn.
+- **A page that goes on through several documents no longer breaks a step.** Reading the page retried once after a
+  navigation; a page that lands on another page that forwards at once lost that race. It is now tried up to 4 times.
 
 ### Tests
 
