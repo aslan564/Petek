@@ -11,6 +11,7 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
@@ -109,8 +110,13 @@ data class PetekConfig(
     val targetsDir: Path? = null,
     /** `PETEK_UPLOADS_DIR`: the only folder testers may attach files from (`upload_file`, a flow's `upload`). */
     val uploadsDir: Path? = null,
-    /** `PETEK_SCREENSHOTS`: after every action of a `do` step, or only at its end and when something did not pass. */
-    val screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
+    /**
+     * Screenshots of `do` steps: the [evidence] level's, or an older env file's `PETEK_SCREENSHOTS` (after every action,
+     * or only at a step's end and when something did not pass).
+     */
+    val screenshots: ScreenshotPolicy = ScreenshotPolicy.STEP_END,
+    /** `PETEK_EVIDENCE`: how much a step keeps on disk (accessibility trees, prompts of failed decisions). */
+    val evidence: EvidenceLevel = EvidenceLevel.FAILURES,
     /** `PETEK_CORRELATION_HEADER`: testers send `X-Petek-Correlation-Id` (the site's CORS must allow it). */
     val correlationHeader: Boolean = false,
     /** `PETEK_TRACE_LOG`: the target's log file, searched for the correlation ids of a finding's step. */

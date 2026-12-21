@@ -31,6 +31,7 @@ internal object EnvKeys {
             "PETEK_CORRELATION_HEADER",
             "PETEK_DB",
             "PETEK_DOWNLOAD_BASE",
+            "PETEK_EVIDENCE",
             "PETEK_EVIDENCE_DIR",
             "PETEK_HOME",
             "PETEK_IDENTITY_SECRET",

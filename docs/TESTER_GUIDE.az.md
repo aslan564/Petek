@@ -162,4 +162,4 @@ Sonra:
 2. `summary.html`-in üç rəfini oxuyun: saytda düzəldilməli, Pətək bacarmadı, bir insan baxmalıdır. "Pətək bacarmadı"
    rəfi saytın xətası deyil, testin boşluğudur.
 3. Dəlil yer tutur. Lazım olmayan köhnə run qovluqlarını silin və ya arxivə köçürün. Böyük keçidlərdə
-   `PETEK_SCREENSHOTS=step_end` qoyun: hər `do` addımının sonunda bir şəkil, üstəgəl keçməyən hər əməliyyatın şəkli.
+   `PETEK_EVIDENCE=failures` (0.7.0-dan default): hər `do` addımının sonunda bir şəkil və səhifə ağacı, yıxılanda isə son qərarların səhifə ağacı və AI-ın gördüyü (`NNNN-prompt.txt`).

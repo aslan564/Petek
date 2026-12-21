@@ -20,6 +20,7 @@ import az.petek.agent.domain.AgentVariableKeys
 import az.petek.agent.domain.ContactPolicy
 import az.petek.agent.domain.DecisionParse
 import az.petek.agent.domain.DecisionProtocol
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.LoopDetector
 import az.petek.agent.domain.ProblemKind
@@ -29,6 +30,7 @@ import az.petek.agent.domain.UploadFiles
 import az.petek.browser.domain.PageSnapshot
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
+import az.petek.core.ids.StepId
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.ArtifactStore
@@ -117,8 +119,10 @@ class DefaultAgentLoop(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** The test files `upload_file` may attach (`PETEK_UPLOADS_DIR`); none by default. */
     private val uploads: UploadFiles = UploadFiles.NONE,
-    /** Which turns leave a screenshot (`PETEK_SCREENSHOTS`). */
+    /** Which turns leave a screenshot (`PETEK_SCREENSHOTS`, else the [level]'s). */
     private val screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
+    /** How much else a step keeps: accessibility trees and the prompts of failed decisions (`PETEK_EVIDENCE`). */
+    private val level: EvidenceLevel = EvidenceLevel.STANDARD,
 ) : AgentLoop {
     private val evidence = StepEvidence(recorder, artifacts, clock, ids)
 
@@ -181,6 +185,12 @@ class DefaultAgentLoop(
         /** The last page of the site under test the agent was on: where a page that left the site is brought back to. */
         private var lastOnSite: String? = null
         private var returns = 0
+
+        /** The prompt of the decision being made, until its turn is recorded. */
+        private var pendingPrompt: String? = null
+
+        /** The last decisions' prompts with the steps they led to, written when the step fails ([EvidenceLevel]). */
+        private val promptWindow = ArrayDeque<Pair<StepId, String>>()
 
         /** When the current turn started: before its snapshot and its AI call, which its first record includes. */
         private lateinit var turnStartedAt: HarnessTimestamp
@@ -297,9 +307,11 @@ class DefaultAgentLoop(
                     placeholders = resolver.available(runtime),
                     sought = sought?.takeIf { it.second == snapshot.address }?.first,
                 )
+            val user = prompts.user(runtime, turn)
+            pendingPrompt = "# System\n\n$system\n\n# User (decision ${decisions + 1})\n\n$user"
             return LlmRequest(
                 system = system,
-                messages = listOf(LlmMessage(LlmRole.USER, prompts.user(runtime, turn))),
+                messages = listOf(LlmMessage(LlmRole.USER, user)),
                 responseSchema = protocol.responseSchema(),
                 label = label,
             )
@@ -953,14 +965,14 @@ class DefaultAgentLoop(
                     announcedVersion,
                 )
             val last = outcome != null
+            val passed = turn.status == StepStatus.PASSED
             evidence.capture(
                 runtime,
                 stepId,
-                screenshot =
-                    last ||
-                        (turn.actionFailed != null && (screenshots == ScreenshotPolicy.EVERY_ACTION || turn.status != StepStatus.PASSED)),
-                accessibility = turns == 1 || last || turn.status != StepStatus.PASSED,
+                screenshot = last || (turn.actionFailed != null && (screenshots == ScreenshotPolicy.EVERY_ACTION || !passed)),
+                accessibility = level.keepsTree(first = turns == 1, last = last, passed = passed),
             )
+            keepPrompt(stepId, failed = !passed || (outcome != null && outcome.status != ActionStatus.SUCCEEDED))
             history += ActionHistoryEntry(turns, runtime.redact(turn.historyAction ?: turn.action), runtime.redact(observation))
             logger.debug { "$label turn $turns: ${runtime.redact(turn.action)} -> ${turn.status}" }
             return outcome
@@ -990,7 +1002,12 @@ class DefaultAgentLoop(
                     announcedHash,
                     announcedVersion,
                 )
-            evidence.capture(runtime, stepId, screenshot = screenshots == ScreenshotPolicy.EVERY_ACTION, accessibility = turns == 1)
+            evidence.capture(
+                runtime,
+                stepId,
+                screenshot = screenshots == ScreenshotPolicy.EVERY_ACTION,
+                accessibility = level == EvidenceLevel.FULL || (level == EvidenceLevel.STANDARD && turns == 1),
+            )
             logger.debug { "$label turn $turns: ${runtime.redact(turn.action)} -> ${turn.status}" }
         }
 
@@ -1036,7 +1053,29 @@ class DefaultAgentLoop(
                     announcedVersion,
                 )
             evidence.capture(runtime, stepId, screenshot = true, accessibility = true)
+            keepPrompt(stepId, failed = true)
             return result
+        }
+
+        /**
+         * Keeps the prompt of the decision recorded as [stepId]: at once at [EvidenceLevel.FULL], else in the window of the
+         * last decisions, which is written when the step [failed] (the decision that failed and those that led to it).
+         */
+        private suspend fun keepPrompt(
+            stepId: StepId,
+            failed: Boolean,
+        ) {
+            pendingPrompt?.let { prompt ->
+                pendingPrompt = null
+                if (level == EvidenceLevel.FULL) return evidence.prompt(runtime, stepId, prompt)
+                promptWindow.addLast(stepId to prompt)
+                while (promptWindow.size > level.promptWindow) promptWindow.removeFirst()
+            }
+            if (!failed) return
+            while (promptWindow.isNotEmpty()) {
+                val (id, prompt) = promptWindow.removeFirst()
+                evidence.prompt(runtime, id, prompt)
+            }
         }
 
         private fun failed(

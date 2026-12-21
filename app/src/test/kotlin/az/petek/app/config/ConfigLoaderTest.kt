@@ -11,6 +11,7 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.browser.domain.BrowserTopology
 import az.petek.campaign.domain.SecretRef
@@ -550,9 +551,22 @@ class ConfigLoaderTest {
     }
 
     @Test
-    fun `screenshots are taken after every action unless only the step's end is asked for`() {
-        load(target).screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
-        load(target, "PETEK_SCREENSHOTS" to "step_end").screenshots shouldBe ScreenshotPolicy.STEP_END
+    fun `the evidence level is failures by default and PETEK_EVIDENCE sets it with its screenshots`() {
+        load(target).evidence shouldBe EvidenceLevel.FAILURES
+        load(target).screenshots shouldBe ScreenshotPolicy.STEP_END
+        load(target, "PETEK_EVIDENCE" to "full").screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
+        load(target, "PETEK_EVIDENCE" to "Minimal").evidence shouldBe EvidenceLevel.MINIMAL
+        problems(target, "PETEK_EVIDENCE" to "everything") shouldContain
+            "PETEK_EVIDENCE must be minimal, failures, standard or full, was 'everything'"
+    }
+
+    @Test
+    fun `the older PETEK_SCREENSHOTS still works alone, with a note, and gives way to PETEK_EVIDENCE`() {
+        val legacy = load(target, "PETEK_SCREENSHOTS" to "every_action")
+        legacy.screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
+        legacy.evidence shouldBe EvidenceLevel.STANDARD
+        legacy.warnings.single() shouldContain "PETEK_EVIDENCE"
+        load(target, "PETEK_SCREENSHOTS" to "every_action", "PETEK_EVIDENCE" to "failures").screenshots shouldBe ScreenshotPolicy.STEP_END
         problems(target, "PETEK_SCREENSHOTS" to "never") shouldContain
             "PETEK_SCREENSHOTS must be every_action or step_end, was 'never'"
     }

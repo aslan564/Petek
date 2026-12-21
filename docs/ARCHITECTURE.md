@@ -211,8 +211,11 @@ views may ignore them; the methods have no-op defaults):
 those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
 first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
 page and its start, with every gap counted. The loop detector compares the whole page, so a change the list leaves out
-is progress too. `PETEK_SCREENSHOTS` (`ScreenshotPolicy`) decides which turns of a `do` step leave a screenshot; the last
-turn and those that did not pass always do.
+is progress too. `PETEK_EVIDENCE` (`EvidenceLevel`: `minimal`, `failures` default, `standard`, `full`) decides what a
+`do` step keeps: which turns leave a screenshot (`ScreenshotPolicy`; an older env file's `PETEK_SCREENSHOTS` still
+decides alone) and an accessibility tree, and which decisions keep their prompt (`NNNN-prompt.txt`). The last turn and
+those that did not pass always leave a screenshot. Below `full` the prompts of the last 3 decisions wait in memory and
+are written only when the step fails, so a failure can be read without running the test again (the testers' P7).
 
 ## Target flows
 

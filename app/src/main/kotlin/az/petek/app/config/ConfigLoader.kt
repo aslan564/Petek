@@ -11,6 +11,7 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.app.di.LlmProviders
 import az.petek.browser.domain.BrowserProxy
@@ -59,7 +60,7 @@ class ConfigLoader(
         val fileValues = envFile?.let { EnvFile.load(workingDirectory.resolve(it)) }.orEmpty()
         val config = fromValues(fileValues + environment)
         val ignored = environment[EnvKeys.IGNORE_KEYS] ?: fileValues[EnvKeys.IGNORE_KEYS]
-        return config.copy(warnings = EnvKeys.warnings(fileValues.keys, config.targets.map { it.spec }, ignored))
+        return config.copy(warnings = config.warnings + EnvKeys.warnings(fileValues.keys, config.targets.map { it.spec }, ignored))
     }
 
     /** Validates already merged values (`.env` + environment). */
@@ -70,6 +71,9 @@ class ConfigLoader(
         private val values: Map<String, String>,
     ) {
         private val problems = mutableListOf<String>()
+
+        /** Warnings about the values, not problems: the configuration still loads. */
+        private val notes = mutableListOf<String>()
 
         fun config(): PetekConfig {
             val profiles = targets()
@@ -150,7 +154,8 @@ class ConfigLoader(
             val dbPath = if (text(Keys.DB) != null) path(Keys.DB, default = null) else evidenceDir?.resolve(PetekConfig.DEFAULT_DB_FILE)
             val identitySecret = identitySecret()
             val telemetry = telemetry()
-            val screenshots = screenshots()
+            val evidence = evidence()
+            val screenshots = screenshots(evidence)
             val oracle = oracle()
             val proxies = proxies()
             val targetsDir = path(Keys.TARGETS_DIR, DEFAULT_TARGETS_DIR)
@@ -198,6 +203,8 @@ class ConfigLoader(
                     targetsDir = targetsDir,
                     uploadsDir = uploadsDir,
                     screenshots = screenshots,
+                    evidence = evidence,
+                    warnings = notes.toList(),
                     correlationHeader = correlationHeader,
                     traceLog = traceLog,
                     oracle = oracle,
@@ -516,11 +523,30 @@ class ConfigLoader(
                 else -> false.also { problems += "${Keys.TELEMETRY} must be off or local, was '$raw'" }
             }
 
-        private fun screenshots(): ScreenshotPolicy {
-            val raw = text(Keys.SCREENSHOTS) ?: return ScreenshotPolicy.EVERY_ACTION
-            return ScreenshotPolicy.fromKey(raw) ?: ScreenshotPolicy.EVERY_ACTION.also {
-                problems += "${Keys.SCREENSHOTS} must be ${ScreenshotPolicy.entries.joinToString(" or ") { it.key }}, was '$raw'"
+        /** `PETEK_EVIDENCE`; without it, a `PETEK_SCREENSHOTS` of an older env file keeps its old meaning (standard). */
+        private fun evidence(): EvidenceLevel {
+            val raw = text(Keys.EVIDENCE) ?: return if (text(Keys.SCREENSHOTS) != null) EvidenceLevel.STANDARD else EvidenceLevel.FAILURES
+            return EvidenceLevel.fromKey(raw) ?: EvidenceLevel.FAILURES.also {
+                val keys = EvidenceLevel.entries.map { it.key }
+                problems += "${Keys.EVIDENCE} must be ${keys.dropLast(1).joinToString(", ")} or ${keys.last()}, was '$raw'"
             }
+        }
+
+        /** The [evidence] level's screenshots; `PETEK_SCREENSHOTS` decides only without `PETEK_EVIDENCE`, with a note. */
+        private fun screenshots(evidence: EvidenceLevel): ScreenshotPolicy {
+            val raw = text(Keys.SCREENSHOTS) ?: return evidence.screenshots
+            val policy =
+                ScreenshotPolicy.fromKey(raw) ?: ScreenshotPolicy.EVERY_ACTION.also {
+                    problems += "${Keys.SCREENSHOTS} must be ${ScreenshotPolicy.entries.joinToString(" or ") { it.key }}, was '$raw'"
+                }
+            if (text(Keys.EVIDENCE) != null) {
+                notes +=
+                    "${Keys.SCREENSHOTS} is replaced by ${Keys.EVIDENCE}, which is set too, so ${Keys.SCREENSHOTS} has no effect; remove it"
+                return evidence.screenshots
+            }
+            notes += "${Keys.SCREENSHOTS} is replaced by ${Keys.EVIDENCE} (minimal, failures, standard or full; " +
+                "failures keeps far less on disk and everything about a failure); it still works for now"
+            return policy
         }
 
         private fun identitySecret(): Secret? {
@@ -557,6 +583,7 @@ class ConfigLoader(
         const val TARGETS_DIR = "PETEK_TARGETS_DIR"
         const val UPLOADS_DIR = "PETEK_UPLOADS_DIR"
         const val SCREENSHOTS = "PETEK_SCREENSHOTS"
+        const val EVIDENCE = "PETEK_EVIDENCE"
         const val CORRELATION_HEADER = "PETEK_CORRELATION_HEADER"
         const val TRACE_LOG = "PETEK_TRACE_LOG"
         const val IMAP_HOST = "PETEK_IMAP_HOST"

@@ -429,6 +429,7 @@ class AppContainer(
                 ids = ids,
                 uploads = uploads,
                 screenshots = config.screenshots,
+                level = config.evidence,
             )
         DefaultTesterAgentFactory(loop, runFunctions)
     }
