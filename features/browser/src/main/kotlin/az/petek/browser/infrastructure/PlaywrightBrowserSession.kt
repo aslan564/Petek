@@ -963,16 +963,22 @@ internal class PlaywrightBrowserSession private constructor(
 
     /**
      * Runs a page evaluation; when a navigation (e.g. one started by the previous click) replaces the document
-     * meanwhile, waits for the new document to load and evaluates once more instead of failing the agent's step.
+     * meanwhile, waits for the new document to load and evaluates again instead of failing the agent's step. A page
+     * can go on through several documents (a form that lands on a page that forwards at once), so this is tried up to
+     * [NAVIGATION_ATTEMPTS] times; one retry lost that race on a slow machine (the 0.7.1 release build).
      */
-    private fun <T> surviveNavigation(evaluation: () -> T): T =
-        try {
-            evaluation()
-        } catch (e: PlaywrightException) {
-            if (e.message?.contains(CONTEXT_DESTROYED) != true) throw e
-            page.waitForLoadState()
-            evaluation()
+    private fun <T> surviveNavigation(evaluation: () -> T): T {
+        var attempt = 1
+        while (true) {
+            try {
+                return evaluation()
+            } catch (e: PlaywrightException) {
+                if (e.message?.contains(CONTEXT_DESTROYED) != true || attempt >= NAVIGATION_ATTEMPTS) throw e
+                attempt++
+                page.waitForLoadState()
+            }
         }
+    }
 
     /**
      * Waits with [BundledScripts.visibilityProbe] polled inside the page every [PROBE_POLLING_INTERVAL_MS], so
@@ -1138,6 +1144,9 @@ internal class PlaywrightBrowserSession private constructor(
 
         /** Playwright's message when the document an evaluation ran in was replaced by a navigation. */
         private const val CONTEXT_DESTROYED = "Execution context was destroyed"
+
+        /** How many times an evaluation is tried while navigations keep replacing the document under it. */
+        private const val NAVIGATION_ATTEMPTS = 4
 
         /** `rw-------`: a saved storage state holds live session cookies. */
         private val OWNER_ONLY_FILE: Set<PosixFilePermission> = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)

@@ -222,6 +222,8 @@ internal class TestSite : AutoCloseable {
         }
         get("/look/wandering") { call.respondText(LOOK_WANDERING_PAGE, ContentType.Text.Html) }
         get("/look/jump") { call.respondText(LOOK_JUMP_PAGE, ContentType.Text.Html) }
+        get("/look/jump-twice") { call.respondText(LOOK_JUMP_TWICE_PAGE, ContentType.Text.Html) }
+        get("/look/hop") { call.respondText(LOOK_HOP_PAGE, ContentType.Text.Html) }
         get("/look/once/{how}") {
             val how = call.parameters["how"].orEmpty()
             when {
@@ -439,6 +441,21 @@ internal class TestSite : AutoCloseable {
             <html><head><title>Keçid</title></head><body>
             <input id="field" autofocus onblur="location.href = '/look/still'">
             </body></html>
+            """.trimIndent()
+
+        /** Like [LOOK_JUMP_PAGE], but the page it goes to goes on at once: two documents replace each other. */
+        val LOOK_JUMP_TWICE_PAGE =
+            """
+            <!doctype html>
+            <html><head><title>Keçid</title></head><body>
+            <input id="field" autofocus onblur="location.href = '/look/hop'">
+            </body></html>
+            """.trimIndent()
+
+        val LOOK_HOP_PAGE =
+            """
+            <!doctype html>
+            <html><head><title>Keçid</title><script>location.replace('/look/still')</script></head><body></body></html>
             """.trimIndent()
 
         val LOOK_MISSING_PAGE =
