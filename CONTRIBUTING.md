@@ -53,6 +53,12 @@ welcome under the terms below; the same rules apply to people and to AI coding a
   session on its own dispatcher; secrets travel as `Secret`; ask before adding a library.
 - Tests: JUnit 6 + Kotest assertions, no mocking library — fakes live in `testFixtures`. Test names are sentences in
   backticks. Real browser → `@Tag("e2e")`, real AI → `@Tag("live")`.
+- Three tests guard rules across every output at once, so a new step kind or output format is covered without a test
+  of its own: `SecretCanaryTest` (no link secret in any file, the database or command output), `FailedStepEvidenceTest`
+  (every failed step keeps a screenshot, the accessibility tree and, for an AI step, the prompt) and
+  `PublishedFormatsTest` (the shapes of `--json findings`, JUnit XML and SARIF in `app/src/test/resources/golden/`).
+  A format changed on purpose: run `PETEK_UPDATE_GOLDEN=true ./gradlew :app:test --tests '*PublishedFormatsTest'`,
+  commit the new shapes and name the change in the release notes.
 - Code, identifiers, KDoc and commit messages are English. Panel texts and owner-facing explanations are Azerbaijani.
 - Docs move with the code: `scenarios/*.yaml`, `docs/ARCHITECTURE.md`, the requirement document and `README.md`
   whenever the schema, a module boundary or a user-visible behaviour changes.

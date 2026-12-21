@@ -1,0 +1,37 @@
+{
+    "findings": [
+        {
+            "a": "string",
+            "agentId": "string",
+            "artifactIds": [],
+            "b": "string",
+            "c": "null",
+            "class": "string",
+            "evidence": [
+                {
+                    "artifactId": "string",
+                    "path": "string",
+                    "text": "string?",
+                    "type": "string"
+                }
+            ],
+            "evidenceTier": "string",
+            "findingId": "string",
+            "note": "string",
+            "serverLog": [],
+            "step": "string",
+            "stepRecord": {
+                "action": "string",
+                "correlationId": "string",
+                "detail": "string",
+                "durationMs": "number",
+                "kind": "string",
+                "startedAt": "string",
+                "status": "string",
+                "stepId": "string"
+            },
+            "target": "string"
+        }
+    ],
+    "runId": "string"
+}

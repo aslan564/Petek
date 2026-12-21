@@ -47,6 +47,34 @@ class CiReportWritersTest {
     }
 
     @Test
+    fun `JUnit XML has one case per tester and step, however many actions the step took`() {
+        val base = SampleReport.model()
+        val model =
+            base.copy(
+                steps =
+                    base.steps +
+                        listOf(
+                            // The agent's own actions inside the a07 `join` step: one passed, one failed with it.
+                            StepRow("join", "a07", "Vəli Həsənov", "RUN", "PASSED", 2_000, "opened /join", null),
+                            StepRow("join", "a07", "Vəli Həsənov", "RUN", "FAILED", 3_000, "mail_timeout: inbox empty", null),
+                        ),
+            )
+
+        val xml = JUnitReportWriter().render(model)
+
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+        val suite = document.getElementsByTagName("testsuite").item(0)
+        suite.attributes.getNamedItem("tests").nodeValue shouldBe "3"
+        suite.attributes.getNamedItem("failures").nodeValue shouldBe "1"
+        val failure = document.getElementsByTagName("failure").item(0)
+        // The step's own record (the longest) names the failure; the body keeps every failed action's detail.
+        failure.attributes.getNamedItem("message").nodeValue shouldBe "mail_timeout: no e-mail"
+        failure.textContent shouldBe "mail_timeout: no e-mail\nmail_timeout: inbox empty"
+        xml.split("name=\"join · Vəli Həsənov (a07)\"").size shouldBe 2
+        xml shouldContain "classname=\"${base.run.campaignName}.join\" name=\"join · Vəli Həsənov (a07)\" time=\"61.0\""
+    }
+
+    @Test
     fun `SARIF has one result per finding with its class, tier, sources and a safe evidence location`() {
         val sarif = Json.parseToJsonElement(SarifReportWriter().render(SampleReport.model())).jsonObject
 
