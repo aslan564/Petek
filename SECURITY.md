@@ -37,7 +37,9 @@ trusted.
   secret fields before it reaches evidence or the AI.
 - Evidence passes `SensitiveText` (`core/security`): the values of secret link parameters (`token`, `code`, `key`,
   `secret`, `signature`, `otp`, …), JWTs and long random path segments are stored and shown as `***` in steps,
-  findings, assertions and text artifacts, and a run stored before that rule is masked when its report is built.
+  findings, assertions, text artifacts and the log (`%maskedMsg`, `MaskedMessageConverter`), also inside a
+  percent-encoded address such as a sign-in redirect (`next=%2F%3Ftoken%3D…`), and a run stored before that rule is
+  masked when its report is built.
 - Triage and explorer prompts pass through redactors (`SecretRedactor`, `PromptRedaction`, `TextRedactor`) that strip
   configured secrets and known key formats.
 - Logs use MDC (`run_id`, `agent_id`) and never carry secrets.

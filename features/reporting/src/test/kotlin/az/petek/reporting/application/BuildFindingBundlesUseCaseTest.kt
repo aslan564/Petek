@@ -106,6 +106,34 @@ class BuildFindingBundlesUseCaseTest {
         }
 
     @Test
+    fun `an agent failure on its do step shows what the step's turns left, not another tester's`() =
+        runBlocking<Unit> {
+            val evidence = InMemoryEvidence()
+            val artifacts = InMemoryArtifactStore(root)
+            val run = ReportTestData.run()
+            evidence.create(run)
+            // As a run records it: the do step itself has no files; its turns, recorded as their own steps, have them.
+            evidence.step(ReportTestData.step("checkout", "a03"))
+            val turn = ReportTestData.step("checkout", "a03", stepId = "stp_turn_2_a03", action = "report_problem bug")
+            val other = ReportTestData.step("checkout", "a04", stepId = "stp_turn_1_a04", action = "click 3")
+            listOf(turn, other).forEach { evidence.step(it) }
+            val screenshot = artifacts.write(run.runId, turn.stepId, "a03", ArtifactType.SCREENSHOT, byteArrayOf(1, 2, 3))
+            val prompt = artifacts.write(run.runId, turn.stepId, "a03", ArtifactType.PROMPT, "# User (decision 2)".toByteArray())
+            val foreign = artifacts.write(run.runId, other.stepId, "a04", ArtifactType.SCREENSHOT, byteArrayOf(4))
+            listOf(screenshot, prompt, foreign).forEach { record ->
+                Files.createDirectories(artifacts.resolve(record).parent)
+                Files.write(artifacts.resolve(record), artifacts.contents.getValue(record.artifactId))
+                evidence.artifact(record)
+            }
+            evidence.finding(ReportTestData.finding("fnd_1", "checkout", "a03", note = "Agent failure: problem_reported."))
+
+            val bundle = BuildFindingBundlesUseCase(evidence, evidence, artifacts, Dispatchers.Unconfined).bundles(run.runId).single()
+
+            bundle.evidence.map { it.path } shouldBe listOf(artifacts.resolve(screenshot).toString(), artifacts.resolve(prompt).toString())
+            bundle.evidence[1].text shouldBe "# User (decision 2)"
+        }
+
+    @Test
     fun `the log file source returns the lines with the correlation id, bounded, and nothing for a missing file`() =
         runBlocking<Unit> {
             val log = Files.writeString(root.resolve("app.log"), "a cid-1 x\nb other\nc cid-1 y\n")

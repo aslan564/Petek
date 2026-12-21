@@ -11,6 +11,7 @@
 
 package az.petek.reporting.application
 
+import az.petek.core.ids.AgentId
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.FindingId
 import az.petek.core.ids.RunId
@@ -47,7 +48,9 @@ class BuildFindingBundlesUseCase(
         val run = runs.find(runId) ?: throw RunNotFoundException(runId)
         val findings = query.findings(runId).filter { findingId == null || it.findingId == findingId }
         if (findings.isEmpty()) return emptyList()
-        val steps = query.steps(runId).associateBy { it.stepId }
+        val stepList = query.steps(runId)
+        val steps = stepList.associateBy { it.stepId }
+        val turnsOf = stepList.groupBy({ it.scenarioStep to it.agentId }, { it.stepId })
         val records = query.artifacts(runId)
         val evidence = records.associateBy { it.artifactId }
         val byStep = records.groupBy { it.stepId }
@@ -59,7 +62,7 @@ class BuildFindingBundlesUseCase(
                         target = run.target,
                         step = finding.stepId?.let(steps::get),
                         evidence =
-                            ownOrStepEvidence(finding, byStep).mapNotNull { id ->
+                            ownOrStepEvidence(finding, byStep, turnsOf).mapNotNull { id ->
                                 val record = evidence[id] ?: return@mapNotNull null
                                 val path = artifacts.resolve(record)
                                 BundleEvidence(id.value, record.type, path.toString(), if (record.type in TEXT_TYPES) text(path) else null)
@@ -75,19 +78,20 @@ class BuildFindingBundlesUseCase(
 
     /**
      * The finding's own evidence, or, when it names none (an agent's failure is judged from its step alone), what its
-     * step left: the screenshot, accessibility tree and prompt that show why it failed.
+     * step left: the screenshot, accessibility tree and prompt that show why it failed. A `do` step keeps nothing itself;
+     * its turns are recorded as steps of their own with the same scenario step and tester, and those hold the files.
      */
     private fun ownOrStepEvidence(
         finding: FindingRecord,
         byStep: Map<StepId, List<ArtifactRecord>>,
-    ): List<ArtifactId> =
-        finding.artifactIds.ifEmpty {
-            finding.stepId
-                ?.let(byStep::get)
-                .orEmpty()
-                .filter { it.type in STEP_TYPES }
-                .map { it.artifactId }
-        }
+        turnsOf: Map<Pair<String, AgentId?>, List<StepId>>,
+    ): List<ArtifactId> {
+        if (finding.artifactIds.isNotEmpty()) return finding.artifactIds
+        val stepId = finding.stepId ?: return emptyList()
+        val own = byStep[stepId].orEmpty()
+        val left = own.ifEmpty { turnsOf[finding.scenarioStep to finding.agentId].orEmpty().flatMap { byStep[it].orEmpty() } }
+        return left.filter { it.type in STEP_TYPES }.map { it.artifactId }
+    }
 
     private fun text(path: java.nio.file.Path): String? =
         try {

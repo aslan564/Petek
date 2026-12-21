@@ -30,6 +30,14 @@ class SensitiveTextTest {
     }
 
     @Test
+    fun `a token inside an encoded address, as a sign-in redirect keeps it, is masked too`() {
+        SensitiveText.scrub("http://site.test/login?next=%2F%3Ftoken%3DZx9aB7cD3%2Bq%26lang%3Daz") shouldBe
+            "http://site.test/login?next=%2F%3Ftoken%3D***%26lang%3Daz"
+        SensitiveText.scrub("/login?next=%2Freset%3Freset_token%3Dabc") shouldBe "/login?next=%2Freset%3Freset_token%3D***"
+        SensitiveText.scrub("/login?next=%2Fnotes%3Fpage%3D2") shouldBe "/login?next=%2Fnotes%3Fpage%3D2"
+    }
+
+    @Test
     fun `a JWT is masked wherever it stands`() {
         SensitiveText.scrub("the token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl here") shouldBe "the token *** here"
     }

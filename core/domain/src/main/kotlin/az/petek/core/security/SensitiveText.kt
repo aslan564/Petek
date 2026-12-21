@@ -45,6 +45,10 @@ object SensitiveText {
     private val SECRET_NAMES = setOf("code", "key", "sig", "hash", "nonce", "ticket", "pin", "sid")
 
     private val PARAMETER = Regex("([?&#;])([A-Za-z0-9_.\\-\\[\\]]{1,64})=([^&#\\s\"'<>)\\]]+)")
+
+    /** The same inside a percent-encoded address (`next=%2F%3Ftoken%3D…%26…`), as sign-in redirects carry it. */
+    private val ENCODED_PARAMETER =
+        Regex("(%3[Ff]|%26|%23)([A-Za-z0-9_.\\-]{1,64})%3[Dd]((?:(?!%26|%23)[^&#\\s\"'<>)\\]])+)")
     private val JWT = Regex("eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}")
     private val LINK = Regex("https?://[^\\s\"'<>?#]+")
     private val PATH_TOKEN = Regex("(?<=/)(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}(?=/|$)")
@@ -57,7 +61,12 @@ object SensitiveText {
                 val (separator, name, value) = match.destructured
                 if (isSecretName(name) && value != MASK) "$separator$name=$MASK" else match.value
             }
-        return LINK.replace(withoutParameters) { link ->
+        val withoutEncoded =
+            ENCODED_PARAMETER.replace(withoutParameters) { match ->
+                val (separator, name, value) = match.destructured
+                if (isSecretName(name) && value != MASK) "$separator$name%3D$MASK" else match.value
+            }
+        return LINK.replace(withoutEncoded) { link ->
             val schemeEnd = link.value.indexOf("://") + 3
             val pathStart = link.value.indexOf('/', schemeEnd).takeIf { it >= 0 } ?: return@replace link.value
             link.value.substring(0, pathStart) + PATH_TOKEN.replace(link.value.substring(pathStart), MASK)

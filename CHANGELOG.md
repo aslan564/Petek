@@ -19,8 +19,9 @@ The answer to the testers' report on 0.6.0 (P1–P4, P6–P8) and to evidence fi
   (`expect_look`) stay PNG, because they are compared pixel by pixel. Older runs' PNG files are still shown.
 - **`share.html` embeds only the screenshots of failed steps and findings**; the others are listed by name.
   `petek report <run> --share-full` writes `share-full.html` with every screenshot.
-- **Link tokens are masked** (`***`) in steps, findings, text evidence and every report: the values of secret link
-  parameters (`token`, `code`, `signature`, …), JWTs and long random path segments. Screenshots are not changed.
+- **Link tokens are masked** (`***`) in steps, findings, text evidence, every report and the log: the values of secret
+  link parameters (`token`, `code`, `signature`, …, also percent-encoded inside a sign-in redirect's `next=`), JWTs and
+  long random path segments. Screenshots are not changed.
 - **The prompt names its page format.** Each decision's user turn has a `Page format: 2` line before `Current page:`.
   The prompt is not an interface for other programs (the MCP tools are) and may change in any release; when the page
   text changes visibly the number goes up and this file says so. Format 2 is 0.6.0's: an open dialog comes first,
