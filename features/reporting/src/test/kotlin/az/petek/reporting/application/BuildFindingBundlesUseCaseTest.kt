@@ -82,6 +82,30 @@ class BuildFindingBundlesUseCaseTest {
         }
 
     @Test
+    fun `an agent failure without evidence of its own shows the screenshot and texts of the step it failed at`() =
+        runBlocking<Unit> {
+            val evidence = InMemoryEvidence()
+            val artifacts = InMemoryArtifactStore(root)
+            val run = ReportTestData.run()
+            evidence.create(run)
+            val step = ReportTestData.step("checkout", "a03", stepId = "stp_checkout_a03", detail = "The pay button is missing")
+            evidence.step(step)
+            val screenshot = artifacts.write(run.runId, step.stepId, "a03", ArtifactType.SCREENSHOT, byteArrayOf(1, 2, 3))
+            val tree = artifacts.write(run.runId, step.stepId, "a03", ArtifactType.A11Y, "- button \"Back\"".toByteArray())
+            listOf(screenshot, tree).forEach { record ->
+                Files.createDirectories(artifacts.resolve(record).parent)
+                Files.write(artifacts.resolve(record), artifacts.contents.getValue(record.artifactId))
+                evidence.artifact(record)
+            }
+            evidence.finding(ReportTestData.finding("fnd_1", "checkout", "a03", note = "Agent failure: problem_reported."))
+
+            val bundle = BuildFindingBundlesUseCase(evidence, evidence, artifacts, Dispatchers.Unconfined).bundles(run.runId).single()
+
+            bundle.evidence.map { it.type } shouldBe listOf(ArtifactType.SCREENSHOT, ArtifactType.A11Y)
+            bundle.evidence[1].text shouldBe "- button \"Back\""
+        }
+
+    @Test
     fun `the log file source returns the lines with the correlation id, bounded, and nothing for a missing file`() =
         runBlocking<Unit> {
             val log = Files.writeString(root.resolve("app.log"), "a cid-1 x\nb other\nc cid-1 y\n")

@@ -20,6 +20,11 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   usage to one SQLite database (single writer, WAL) plus artifact files; `core/sqlite` owns the connection.
 - **Ids.** `core/domain` generates UUIDv7-based ids with prefixes (`run_`, `scn_`, …); agent ids are `a01…` without an
   upper bound (rule 4). `workspace_id` joins them in Faza 8 (ADR-0011).
+- **Failure evidence (0.7.0).** The action a step failed at keeps its screenshot and its accessibility tree: the
+  sub-action a `run:` flow stopped at (`RunTrace.captureScreenshot`) and the page the orchestrator photographs when an
+  agent crashed or got stuck (`HarnessEvidence.screenshot`). A finding that names no evidence of its own (an agent's
+  failure) is shown with what its step left (`BuildFindingBundlesUseCase`), and `petek findings` prints the step, what
+  the agent reported and every evidence path, not only the finding's key.
 - **Judge.** `features/reporting` `ThreeSourceJudge` folds A/B/C into `FindingRecord`s classified `BACKEND`,
   `DELIVERY_UI`, `SITE_CHECK`, `INVESTIGATE`, `FLAKY`, `AGENT_FAILURE` or `INCONCLUSIVE`. A check whose evidence
   cannot decide it (`Verdict.INCONCLUSIVE`, Faza 24.12: a race nobody attempted or with one racer, unreadable racer
