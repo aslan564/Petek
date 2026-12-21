@@ -1103,6 +1103,22 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a page that goes on through two documents while it settles is drawn as the last one`() =
+        withSession { session ->
+            session.navigate("/look/still")
+            val direct = session.look(LookRequest(maxHeight = 0, loads = 1, settle = 1.seconds)).shouldNotBeNull()
+            session.navigate("/look/jump-twice")
+
+            val look = session.look(LookRequest(maxHeight = 0, loads = 1, settle = 1.seconds)).shouldNotBeNull()
+
+            look.landedPath shouldBe "/look/still"
+            look.shots
+                .single()
+                .png
+                .contentEquals(direct.shots.single().png) shouldBe true
+        }
+
+    @Test
     fun `a look keeps the reloaded frame of a page that changes on every load`() =
         withSession { session ->
             session.navigate("/look/still")
