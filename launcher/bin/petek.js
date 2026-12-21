@@ -74,6 +74,8 @@ function fetch(url, redirects = 0) {
   });
 }
 
+const CHECKSUM_FILE = 'bundle.sha256';
+
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
@@ -111,8 +113,18 @@ async function install(version, target, home) {
   fs.rmSync(staging, { recursive: true, force: true });
   extract(file, staging);
   fs.rmSync(file, { force: true });
+  // Remembered for `petek --version`, which names the exact bundle that runs.
+  fs.writeFileSync(path.join(staging, CHECKSUM_FILE), `${actual}\n`);
   fs.mkdirSync(versions, { recursive: true });
   fs.renameSync(staging, path.join(versions, version));
+}
+
+function bundleChecksum(home, version) {
+  try {
+    return fs.readFileSync(path.join(home, 'versions', version, CHECKSUM_FILE), 'utf8').trim();
+  } catch {
+    return '';
+  }
 }
 
 function launcherPath(home, version, target) {
@@ -142,7 +154,8 @@ async function main() {
   }
   // Tells the bundle it was started by this launcher (npx or a global npm install), so `petek init` can write an MCP
   // entry that starts the same way on the project's machine.
-  const env = { ...process.env, PETEK_LAUNCHER: `npm@${version}` };
+  // PETEK_BUNDLE_SHA256 is the checked SHA-256 of the archive the bundle came from, for `petek --version`.
+  const env = { ...process.env, PETEK_LAUNCHER: `npm@${version}`, PETEK_BUNDLE_SHA256: bundleChecksum(home, version) };
   const result = spawnSync(launcher, process.argv.slice(2), { stdio: 'inherit', shell: target === 'win-x64', env });
   if (result.error) fail(`could not start ${launcher}: ${result.error.message}`);
   process.exit(result.status === null ? 130 : result.status);

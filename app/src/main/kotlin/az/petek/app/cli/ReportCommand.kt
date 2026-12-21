@@ -29,6 +29,10 @@ import kotlinx.serialization.json.put
 class ReportCommand : PetekSubcommand("report") {
     private val run by argument("run_id", help = "a run id such as run_0192…, or 'latest'")
     private val pdf by option("--pdf", help = "also print the report as report.pdf (Chromium's own print)").flag()
+    private val shareFull by option(
+        "--share-full",
+        help = "write share.html with every screenshot of the run inside it (by default only those of what went wrong)",
+    ).flag()
 
     override fun help(context: Context): String = "Regenerate the report of a stored run and print its path."
 
@@ -41,6 +45,7 @@ class ReportCommand : PetekSubcommand("report") {
                     RunId(run.trim())
                 }
             val directory = container.finalizeRun.finalize(runId)
+            val share = if (shareFull) container.writeFullShare(runId) else null
             val printed = if (pdf) container.reportPdf.export(runId) else null
             if (json) {
                 emitJson(
@@ -48,6 +53,7 @@ class ReportCommand : PetekSubcommand("report") {
                         put("runId", runId.value)
                         put("html", directory.resolve(RunCommand.HTML_REPORT).toAbsolutePath().toString())
                         put("markdown", directory.resolve(MARKDOWN_REPORT).toAbsolutePath().toString())
+                        share?.let { put("share", it.toAbsolutePath().toString()) }
                         printed?.let { put("pdf", it.toAbsolutePath().toString()) }
                     },
                 )
@@ -55,6 +61,7 @@ class ReportCommand : PetekSubcommand("report") {
             }
             echo("Report of $runId: ${directory.resolve(RunCommand.HTML_REPORT)}")
             echo("Markdown: ${directory.resolve(MARKDOWN_REPORT)}")
+            share?.let { echo("Shareable page with every screenshot: $it") }
             printed?.let { echo("PDF: $it") }
             ExitCodes.OK
         }

@@ -15,6 +15,7 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.AgentVariableKeys
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.JsonDecisionProtocol
 import az.petek.agent.domain.RepeatedStateLoopDetector
@@ -143,6 +144,8 @@ class DefaultAgentLoopTest {
         timeSource: TimeSource = TimeSource.Monotonic,
         uploads: UploadFiles = UploadFiles.NONE,
         screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
+        level: EvidenceLevel = EvidenceLevel.STANDARD,
+        nearlyFull: () -> Boolean = { false },
     ) = DefaultAgentLoop(
         llm = llm,
         protocol = protocol,
@@ -158,6 +161,8 @@ class DefaultAgentLoopTest {
         timeSource = timeSource,
         uploads = uploads,
         screenshots = screenshots,
+        level = level,
+        nearlyFull = nearlyFull,
     )
 
     private suspend fun execute(
@@ -1398,6 +1403,83 @@ class DefaultAgentLoopTest {
             val shot = artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId }
             evidence.stepList.filter { it.stepId in shot }.map { it.action } shouldContainExactly
                 listOf("read_text #missing", evidence.stepList.last().action)
+        }
+
+    @Test
+    fun `at the failures level a passing step keeps one screenshot and one page tree, at its end, and no prompt`() =
+        runTest {
+            val llm = scripted(decision("click", "\"ref\": 3"), decision("click", "\"ref\": 3"), DONE_ANSWER)
+
+            loop(llm, screenshots = ScreenshotPolicy.STEP_END, level = EvidenceLevel.FAILURES)
+                .execute(runtime, "Daxil ol", AgentTestData.step())
+                .status shouldBe ActionStatus.SUCCEEDED
+
+            val last = evidence.stepList.last().stepId
+            artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId } shouldContainExactly listOf(last)
+            artifactsOf(ArtifactType.A11Y).map { it.stepId } shouldContainExactly listOf(last)
+            artifactsOf(ArtifactType.PROMPT).shouldBeEmpty()
+        }
+
+    @Test
+    fun `a step that failed keeps the prompts of its last decisions, so what the agent saw can be read`() =
+        runTest {
+            val llm =
+                scripted(
+                    decision("click", "\"ref\": 3"),
+                    decision("click", "\"ref\": 3"),
+                    decision("click", "\"ref\": 3"),
+                    decision("report_problem", "\"kind\": \"bug\", \"note\": \"Ödə düyməsi yoxdur\""),
+                )
+
+            loop(llm, screenshots = ScreenshotPolicy.STEP_END, level = EvidenceLevel.FAILURES)
+                .execute(runtime, "Ödə", AgentTestData.step())
+
+            val prompts = artifactsOf(ArtifactType.PROMPT)
+            prompts.map { it.stepId } shouldContainExactly evidence.stepList.takeLast(3).map { it.stepId }
+            val text = artifacts.contents.getValue(prompts.last().artifactId).decodeToString()
+            text shouldContain "Elements:"
+            text shouldContain "Ödə"
+        }
+
+    @Test
+    fun `at the full level every decision keeps its screenshot, page tree and prompt`() =
+        runTest {
+            val llm = scripted(decision("click", "\"ref\": 3"), decision("click", "\"ref\": 3"), DONE_ANSWER)
+
+            loop(llm, level = EvidenceLevel.FULL).execute(runtime, "Daxil ol", AgentTestData.step())
+
+            val steps = evidence.stepList.map { it.stepId }
+            artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId } shouldContainExactly steps
+            artifactsOf(ArtifactType.A11Y).map { it.stepId } shouldContainExactly steps
+            artifactsOf(ArtifactType.PROMPT).map { it.stepId } shouldContainExactly steps
+        }
+
+    @Test
+    fun `at the minimal level a passing step keeps only its last screenshot`() =
+        runTest {
+            val llm = scripted(decision("click", "\"ref\": 3"), DONE_ANSWER)
+
+            loop(
+                llm,
+                screenshots = ScreenshotPolicy.STEP_END,
+                level = EvidenceLevel.MINIMAL,
+            ).execute(runtime, "Daxil ol", AgentTestData.step())
+
+            artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId } shouldContainExactly listOf(evidence.stepList.last().stepId)
+            artifactsOf(ArtifactType.A11Y).shouldBeEmpty()
+        }
+
+    @Test
+    fun `on a nearly full disk even the full level keeps only the minimum`() =
+        runTest {
+            val llm = scripted(decision("click", "\"ref\": 3"), decision("click", "\"ref\": 3"), DONE_ANSWER)
+
+            loop(llm, screenshots = ScreenshotPolicy.EVERY_ACTION, level = EvidenceLevel.FULL, nearlyFull = { true })
+                .execute(runtime, "Daxil ol", AgentTestData.step())
+
+            artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId } shouldContainExactly listOf(evidence.stepList.last().stepId)
+            artifactsOf(ArtifactType.A11Y).shouldBeEmpty()
+            artifactsOf(ArtifactType.PROMPT).shouldBeEmpty()
         }
 
     private companion object {

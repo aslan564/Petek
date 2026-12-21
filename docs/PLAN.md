@@ -1051,7 +1051,7 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
 | `PETEK_TEST_API_URL` | hədəf | `/test/...` API-nin ayrıca baza ünvanı (Faza 8-də var) |
 | `PETEK_TARGETS_DIR` | `targets` | hədəf profilləri qovluğu |
 | `PETEK_UPLOADS_DIR` | `uploads` | testerlərin fayl yükləyə biləcəyi yeganə qovluq (`upload_file`, flow-un `upload` addımı) |
-| `PETEK_SCREENSHOTS` | `every_action` | `do` addımlarının screenshot-ları: `every_action` və ya `step_end` (addımın sonu və keçməyən əməliyyatlar) |
+| `PETEK_EVIDENCE` | `failures` | Addımın diskdə saxladığı: `minimal`, `failures`, `standard`, `full` (`EvidenceLevel`); `PETEK_SCREENSHOTS` yalnız `PETEK_EVIDENCE` olmayanda keçərlidir |
 | `PETEK_HOME` | `~/.petek` | Pətəkin bu kompüterdəki qovluğu: başladıcının versiyaları və sahibin şəxsi iş qovluğu `workspace/` (layihədə `.env` olmayanda konfiqurasiya, sübutlar, ssenarilər, profillər) |
 
 ### Qərar gözləyən suallar (Pətək 2)

@@ -83,6 +83,7 @@ class PromptBuilder(
                 appendLine()
                 appendHistory(turn.history)
                 appendLine()
+                appendLine("Page format: ${PageSnapshot.FORMAT}")
                 appendLine("Current page:")
                 append(turn.snapshot.render(sought = turn.sought))
             },

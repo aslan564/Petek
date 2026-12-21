@@ -20,6 +20,7 @@ import az.petek.campaign.domain.StepPhase
 import az.petek.core.ids.AgentId
 import az.petek.core.ids.CorrelationId
 import az.petek.core.ids.StepId
+import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepRecord
 import az.petek.evidence.domain.StepStatus
@@ -40,6 +41,7 @@ import az.petek.orchestration.testing.managers
 import az.petek.orchestration.testing.selector
 import az.petek.orchestration.testing.step
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -333,7 +335,10 @@ class RunnerConcurrencyTest {
             val failed = f.step("work", StepKind.DO, "a04")
             failed.status shouldBe StepStatus.ERROR
             failed.detail shouldBe "IllegalStateException: page crashed"
-            f.evidence.artifactList.map { it.stepId } shouldContain failed.stepId
+            f.evidence.artifactList
+                .filter { it.stepId == failed.stepId }
+                .map { it.type } shouldContainExactlyInAnyOrder
+                listOf(ArtifactType.SCREENSHOT, ArtifactType.A11Y)
             f.steps("work", StepKind.DO).count { it.status == StepStatus.PASSED } shouldBe 3
             f.agents.callsFor("after") shouldHaveSize 4
             summary.outcome shouldBe RunOutcome.FAILED
@@ -413,7 +418,9 @@ class RunnerConcurrencyTest {
             record.detail shouldBe
                 "forbidden_accepted: POST /api/tickets/t1/approve/ -> 200 was accepted, although this step expects the site " +
                 "to refuse it; agent: Approved the ticket"
-            f.evidence.artifactList.map { it.stepId } shouldBe listOf(record.stepId)
+            f.evidence.artifactList
+                .map { it.stepId }
+                .distinct() shouldBe listOf(record.stepId)
             summary.outcome shouldBe RunOutcome.FAILED
             summary.stepsFailed shouldBe 1
         }

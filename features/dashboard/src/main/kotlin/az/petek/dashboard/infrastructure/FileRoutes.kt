@@ -192,7 +192,7 @@ private suspend fun ApplicationCall.respondArtifact(
     response.header(HttpHeaders.ETag, tag)
     response.header(CONTENT_SECURITY_POLICY, ARTIFACT_POLICY)
     if (request.headers[HttpHeaders.IfNoneMatch] == tag) return respond(HttpStatusCode.NotModified)
-    respond(LocalPathContent(file, ArtifactContent.type(record.type)))
+    respond(LocalPathContent(file, ArtifactContent.type(record.type, file)))
 }
 
 internal suspend fun ApplicationCall.notFound(message: String = "Tapılmadı.") {

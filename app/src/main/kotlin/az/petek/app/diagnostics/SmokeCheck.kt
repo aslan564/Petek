@@ -52,10 +52,10 @@ class SmokeCheck(
                 delay(observationWindow)
                 val snapshot = session.snapshot()
                 val network = session.networkObservation()
-                val png = session.screenshot()
+                val picture = session.screenshot()
                 withContext(Dispatchers.IO) {
                     screenshot.toAbsolutePath().parent?.let(Files::createDirectories)
-                    Files.write(screenshot, png)
+                    Files.write(screenshot, picture)
                 }
                 return SmokeResult(snapshot.url, snapshot.title, snapshot.elements.size, network, screenshot)
             } finally {

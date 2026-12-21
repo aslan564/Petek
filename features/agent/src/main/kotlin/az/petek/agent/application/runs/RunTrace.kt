@@ -262,9 +262,12 @@ internal class RunTrace(
     /** How [ref] reads in evidence: the key itself, or the literal selector shortened. */
     fun describe(ref: String): String = if (target.isSelectorKey(ref)) ref else ref.clip(MAX_SELECTOR_CHARS)
 
-    /** A screenshot of the page now, attached to the most recent sub-action (e.g. the one a flow failed at). */
+    /**
+     * A screenshot and the accessibility tree of the page now, attached to the most recent sub-action (e.g. the one a
+     * flow failed at): the tree says which elements were there when one could not be found.
+     */
     suspend fun captureScreenshot() {
-        lastStepId?.let { evidence.capture(runtime, it, screenshot = true, accessibility = false) }
+        lastStepId?.let { evidence.capture(runtime, it, screenshot = true, accessibility = true) }
     }
 
     /** Records the function's own step and its artifacts; returns [outcome] with the redacted summary and step count. */

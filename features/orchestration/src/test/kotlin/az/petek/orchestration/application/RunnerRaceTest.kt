@@ -325,7 +325,9 @@ class RunnerRaceTest {
             val failed = f.actionOf("a03")
             failed.status shouldBe StepStatus.ERROR
             failed.detail shouldBe "browser_error: page crashed; request: no matching request"
-            f.evidence.artifactList.map { it.stepId } shouldContainExactly listOf(failed.stepId)
+            f.evidence.artifactList
+                .map { it.stepId }
+                .distinct() shouldContainExactly listOf(failed.stepId)
             f.monitor.statesOf("race", "a03").last() shouldBe TaskState.FAILED
             summary.failedAgents shouldBe 1
         }

@@ -135,10 +135,11 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.6.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.6.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.6.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.6.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.7.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.7.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.7.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
+../petek-0.7.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.7.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
@@ -159,9 +160,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.6.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.6.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.6.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.7.0 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -295,7 +296,9 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_KEEP_DATA` | `false` | `true` keeps the test company after every run (`petek run` and the panel), as `--keep-data` does; `petek teardown --run` removes it later |
 | `PETEK_OVER_CAPACITY` | `false` | `true` lets every run (`petek run` and the panel) start with more testers at once than this machine's memory carries (`petek capacity`), as `--over-capacity` does; otherwise such a run stops before a browser opens, so the machine does not run out of memory (`campaign.wave_size` runs testers in smaller waves) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Where evidence, reports, logs and the database live |
-| `PETEK_SCREENSHOTS` | `every_action` | Screenshots of `do` steps: after every action, or with `step_end` only at the end of a step and of actions that did not pass (far less disk in a large pass) |
+| `PETEK_EVIDENCE` | `failures` | How much a step keeps on disk: `minimal` (last screenshot; page tree and AI prompt only of a failed action), `failures` (last screenshot and page tree; of a failure also the prompts of the last 3 decisions), `standard` (what 0.6.0 kept: a screenshot of every action, the first and last page tree; prompts as `failures`), `full` (screenshot, page tree and prompt of every action). Replaces `PETEK_SCREENSHOTS` (`every_action`/`step_end`), which still works alone |
+| `PETEK_IGNORE_KEYS` | — | Your own `PETEK_` names in the env file that `plan`/`run` should not warn about as unknown settings, comma-separated, `*` for any ending (`PETEK_KM_*`) |
+| `PETEK_KEEP_DAYS` / `PETEK_KEEP_RUNS` / `PETEK_EVIDENCE_MAX_GB` / `PETEK_KEEP_FAILED_DAYS` | — | Evidence limits checked after every `petek run`: run folders older than the days, beyond the newest runs or above the size go, oldest first (failed runs may stay longer); kept runs, runs still going and each scenario's newest finished run stay. Unset or 0: no limit (see Disk space) |
 
 ## Scenarios
 
@@ -379,8 +382,8 @@ headers are refused.
 Every run writes into `evidence/<run>/report/`: `index.html` and `report.md` (the detail layer: every step, its proof,
 latency, cost), `summary.html` (the customer layer: one page of short sentences on three shelves, *to fix on the site*,
 *Pətək could not do it*, *a person should look*; a problem that several testers saw, or that shows on several screens, is
-one line, and a page without a meta description is advice that fails no run), `share.html` (one file with the screenshots inside, the AI provider and
-model, and the evidence tiers, to send around), `junit.xml` (steps as test cases) and `findings.sarif` (findings for code
+one line, and a page without a meta description is advice that fails no run), `share.html` (one file with the screenshots of what went wrong inside, the AI provider and
+model, and the evidence tiers, to send around; `petek report <run> --share-full` puts every screenshot in), `junit.xml` (steps as test cases) and `findings.sarif` (findings for code
 scanning). The report as a PDF (`report.pdf`) is printed when you ask for it, by the same Chromium the testers use (no
 extra library): **PDF** on the panel's Reports screen or **PDF yüklə** in `index.html` (the panel prints it on the spot;
 a report opened from the disk has it once `petek report <run|latest> --pdf` printed it). Releases are compared too:
@@ -396,6 +399,19 @@ only with `--visual fail` (docs/adr/0014). Exit code 1 when something got worse,
 templates: `docs/ci/github-actions.yml`, `docs/ci/gitlab-ci.yml`. `petek --json findings <run|latest>` (and MCP
 `get_finding_bundle`) gives your coding AI each finding with its step, request and response, oracle answer and screenshot
 path, so it can look for the cause in your code.
+
+### Disk space
+
+What a step keeps is set by `PETEK_EVIDENCE` (default `failures`: the last screenshot and page tree of each step, and for
+a failure also what the AI saw in its last decisions, `NNNN-prompt.txt`); screenshots are JPEG. Before a run Pətək
+estimates its evidence and stops when the disk cannot take it (`--over-capacity` lets it go on), and on a nearly full
+disk (under 1 GB free) a running test keeps only the minimum. `petek storage` shows how much the evidence takes and its
+biggest runs; `petek clean --older-than 14 [--keep-runs N] [--max-size GB] --yes` deletes old run folders (without
+`--yes` it only lists them); `petek keep <run>` protects a run. With `PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`,
+`PETEK_EVIDENCE_MAX_GB` (and `PETEK_KEEP_FAILED_DAYS`) the same happens after every `petek run`; none is set by default. A run
+still going, a kept run and the newest finished run of each scenario (the baseline of `petek compare`) are never
+deleted, and the runs' records stay in the database. Secrets in links (`?token=…`, `code=`, JWTs) are stored and shown
+as `***` in every step, finding and report.
 
 ## MCP server and `--json`
 

@@ -139,5 +139,6 @@ After:
 1. Look at the exit code (section 3).
 2. Read the three shelves of `summary.html`: to fix on the site, what Pətək could not do, what a person should look at.
    The second one is a gap of the test, not a defect of the site.
-3. Evidence takes space. Delete or archive run folders you no longer need. For large passes set
-   `PETEK_SCREENSHOTS=step_end`: one screenshot at the end of each `do` step and one for every action that did not pass.
+3. Evidence takes space. `petek storage` shows it, `petek clean --older-than 7 --yes` deletes old run folders, and
+   `PETEK_KEEP_DAYS` / `PETEK_EVIDENCE_MAX_GB` do it after every `petek run`. For large passes keep
+   `PETEK_EVIDENCE=failures` (the default since 0.7.0): one screenshot and page tree at the end of each `do` step, and for a failure the page tree and what the AI saw (`NNNN-prompt.txt`) of its last decisions.

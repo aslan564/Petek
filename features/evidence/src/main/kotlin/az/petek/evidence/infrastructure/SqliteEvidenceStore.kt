@@ -26,6 +26,8 @@ import az.petek.evidence.domain.RunRepository
  * concurrent agents), reads through [SqliteDatabase.read].
  *
  * Behaviour beyond the port signatures:
+ * - The texts of steps, assertions and findings pass [az.petek.core.security.SensitiveText] when written and when read:
+ *   a link's token (`?token=…`, a JWT) is stored and shown as `***`, also for runs recorded before the rule.
  * - Query results are ordered by time, then by insertion order (receipts never received come last; records
  *   without a timestamp come in recording order). [latest] is the run with the most recent start and
  *   [byRepeatGroup] is ordered by repeat index.
@@ -41,8 +43,8 @@ import az.petek.evidence.domain.RunRepository
  */
 class SqliteEvidenceStore(
     db: SqliteDatabase,
-) : EvidenceRecorder by SqliteEvidenceRecorder(db),
-    EvidenceQuery by SqliteEvidenceQuery(db),
+) : EvidenceRecorder by SensitiveEvidenceRecorder(SqliteEvidenceRecorder(db)),
+    EvidenceQuery by SensitiveEvidenceQuery(SqliteEvidenceQuery(db)),
     RunRepository by SqliteRunRepository(db) {
     init {
         db.createMissing(*evidenceTables)

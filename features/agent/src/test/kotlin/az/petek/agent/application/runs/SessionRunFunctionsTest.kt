@@ -144,7 +144,9 @@ class SessionRunFunctionsTest {
             outcome.summary shouldContain "Yanlış e-poçt və ya şifrə"
             fixture.storageStateSaved() shouldBe false
             fixture.steps.last().status shouldBe StepStatus.FAILED
-            fixture.artifactsOf(ArtifactType.A11Y).single().stepId shouldBe fixture.steps.last().stepId
+            // The run's own record and the sub-action it failed at both keep the page's accessibility tree.
+            fixture.artifactsOf(ArtifactType.A11Y).last().stepId shouldBe fixture.steps.last().stepId
+            fixture.artifactsOf(ArtifactType.A11Y).size shouldBe 2
         }
 
     @Test

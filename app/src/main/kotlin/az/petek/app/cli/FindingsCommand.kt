@@ -14,6 +14,7 @@ package az.petek.app.cli
 import az.petek.core.error.PetekException
 import az.petek.core.ids.FindingId
 import az.petek.core.ids.RunId
+import az.petek.evidence.domain.StepKind
 import az.petek.reporting.domain.FindingBundle
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.arguments.argument
@@ -37,7 +38,8 @@ class FindingsCommand : PetekSubcommand("findings") {
     private val run by argument("run_id", help = "a run id such as run_0192…, or 'latest'")
     private val finding by option("--finding", help = "only this finding id", metavar = "ID")
 
-    override fun help(context: Context): String = "Print a run's findings with their step and evidence (root-cause bundles)."
+    override fun help(context: Context): String =
+        "Print a run's findings with their step, what the agent reported and the evidence files (root-cause bundles)."
 
     override suspend fun execute(): Int =
         withContainer { container ->
@@ -58,15 +60,26 @@ class FindingsCommand : PetekSubcommand("findings") {
                 return@withContainer ExitCodes.OK
             }
             if (bundles.isEmpty()) echo("Run $runId has no findings.")
-            bundles.forEach { bundle ->
-                val f = bundle.finding
-                echo("${f.findingId} ${f.findingClass} [${f.evidenceTier}] ${f.scenarioStep} ${f.agentId ?: ""}: ${f.note}")
-                bundle.evidence.forEach { echo("  ${it.type.name.lowercase()}: ${it.path}") }
-            }
+            bundles.forEach { bundle -> text(bundle).forEach(::echo) }
             ExitCodes.OK
         }
 
     companion object {
+        /**
+         * A finding as the terminal shows it: its headline, the step it happened at (action and result), what the
+         * agent or the harness saw there, and every evidence file by path.
+         */
+        fun text(bundle: FindingBundle): List<String> =
+            buildList {
+                val f = bundle.finding
+                add("${f.findingId} ${f.findingClass} [${f.evidenceTier}] ${f.scenarioStep} ${f.agentId ?: ""}: ${f.note}")
+                bundle.step?.let { step -> add("  step: ${step.action} (${step.status.name.lowercase()})") }
+                val said = bundle.step?.detail ?: f.b
+                val who = if (bundle.step?.kind == StepKind.DO) "agent" else "seen"
+                said?.takeIf { it.isNotBlank() }?.let { add("  $who: ${it.lines().joinToString(" ").trim()}") }
+                bundle.evidence.forEach { add("  ${it.type.name.lowercase()}: ${it.path}") }
+            }
+
         fun bundleJson(bundle: FindingBundle): JsonObject {
             val finding = bundle.finding
             return buildJsonObject {
