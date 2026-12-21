@@ -136,6 +136,7 @@ istifadədə özü yükləyir.
 ```bash
 tar xzf petek-0.6.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
 cp ../petek-0.6.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
+../petek-0.6.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
 ../petek-0.6.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
 ../petek-0.6.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
@@ -294,6 +295,7 @@ məcburidir.
 | `PETEK_OVER_CAPACITY` | `false` | `true` hər run-a (`petek run` və panel) kompüterin yaddaşının götürdüyündən (`petek capacity`) çox testerlə başlamağa icazə verir, `--over-capacity` kimi; yoxsa belə run brauzer açmadan dayanır ki, kompüterin yaddaşı bitməsin (`campaign.wave_size` testerləri kiçik dalğalarla işlədir) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Sübut, hesabat, log və bazanın yeri |
 | `PETEK_SCREENSHOTS` | `every_action` | `do` addımlarının şəkilləri: hər əməliyyatdan sonra, `step_end` ilə isə yalnız addımın sonunda və keçməyən əməliyyatda (böyük keçiddə xeyli az yer tutur) |
+| `PETEK_IGNORE_KEYS` | — | Env faylındakı öz `PETEK_` adlarınız: `plan`/`run` onları naməlum ayar kimi xəbərdarlıq etməsin; vergüllə, `*` istənilən sonluq üçün (`PETEK_KM_*`) |
 
 ## Ssenarilər
 

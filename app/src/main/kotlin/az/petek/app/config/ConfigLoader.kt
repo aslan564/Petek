@@ -58,7 +58,8 @@ class ConfigLoader(
     fun load(envFile: Path?): PetekConfig {
         val fileValues = envFile?.let { EnvFile.load(workingDirectory.resolve(it)) }.orEmpty()
         val config = fromValues(fileValues + environment)
-        return config.copy(warnings = EnvKeys.warnings(fileValues.keys, config.targets.map { it.spec }))
+        val ignored = environment[EnvKeys.IGNORE_KEYS] ?: fileValues[EnvKeys.IGNORE_KEYS]
+        return config.copy(warnings = EnvKeys.warnings(fileValues.keys, config.targets.map { it.spec }, ignored))
     }
 
     /** Validates already merged values (`.env` + environment). */

@@ -25,6 +25,7 @@ internal object EnvKeys {
             "PETEK_ALLOWED_HOSTS",
             "PETEK_ALLOW_PRODUCTION",
             "PETEK_BROWSER_HEADLESS",
+            "PETEK_BUNDLE_SHA256",
             "PETEK_BROWSER_IGNORE_TLS_ERRORS",
             "PETEK_BROWSER_TOPOLOGY",
             "PETEK_CORRELATION_HEADER",
@@ -33,6 +34,7 @@ internal object EnvKeys {
             "PETEK_EVIDENCE_DIR",
             "PETEK_HOME",
             "PETEK_IDENTITY_SECRET",
+            "PETEK_IGNORE_KEYS",
             "PETEK_IMAP_FOLDER",
             "PETEK_IMAP_HOST",
             "PETEK_IMAP_PASSWORD",
@@ -75,10 +77,17 @@ internal object EnvKeys {
             "PETEK_WS_ENDPOINT",
         )
 
+    /**
+     * The warnings for [names], leaving out a target profile's own names and those [ignored] lists
+     * (`PETEK_IGNORE_KEYS`: comma-separated names, `*` standing for any ending, e.g. `PETEK_KM_*`), which are the
+     * owner's own values kept in the same file.
+     */
     fun warnings(
         names: Collection<String>,
         targets: List<TargetSpec>,
+        ignored: String? = null,
     ): List<String> {
+        val skip = patterns(ignored)
         val own =
             targets
                 .flatMap { spec ->
@@ -86,12 +95,21 @@ internal object EnvKeys {
                 }.map { it.variable }
                 .toSet()
         return names
-            .filter { it.startsWith(PREFIX) && it !in KNOWN && it !in own }
+            .filter { it.startsWith(PREFIX) && it !in KNOWN && it !in own && skip.none { pattern -> pattern.matches(it) } }
             .map { name ->
                 val meant = nearest(name)?.let { "; did you mean $it?" } ?: "."
-                "$name in the configuration file is not a setting of Pətək and no target profile uses it, so it has no effect$meant"
+                "$name in the configuration file is not a setting of Pətək and no target profile uses it, so it has no effect$meant" +
+                    " (your own value? list it in $IGNORE_KEYS, e.g. $IGNORE_KEYS=${name.substringBeforeLast('_')}_*)"
             }
     }
+
+    private fun patterns(ignored: String?): List<Regex> =
+        ignored
+            .orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { pattern -> Regex(pattern.split('*').joinToString(".*") { Regex.escape(it) }) }
 
     private fun nearest(name: String): String? =
         KNOWN.filter { name.startsWith(it + "_") }.maxByOrNull { it.length }
@@ -119,5 +137,6 @@ internal object EnvKeys {
     }
 
     private const val PREFIX = "PETEK_"
+    const val IGNORE_KEYS = "PETEK_IGNORE_KEYS"
     private const val MAX_TYPOS = 3
 }

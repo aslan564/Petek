@@ -578,4 +578,22 @@ class ConfigLoaderTest {
         val spec = TargetSpec("demo", URI("https://staging.portal.example"), testToken = SecretRef("PETEK_TEST_TOKEN_DEMO"))
         EnvKeys.warnings(listOf("PETEK_TEST_TOKEN_DEMO"), listOf(spec)) shouldBe emptyList()
     }
+
+    @Test
+    fun `names the owner lists in PETEK_IGNORE_KEYS, with a star for any ending, are not warned about`() {
+        val names = listOf("PETEK_KM_PW2", "PETEK_KM_PW3", "PETEK_MY_NOTE", "PETEK_SCREENSHOTTS")
+
+        EnvKeys.warnings(names, emptyList(), ignored = "PETEK_KM_*, PETEK_MY_NOTE").single() shouldContain "PETEK_SCREENSHOTTS"
+        EnvKeys.warnings(names, emptyList(), ignored = "").size shouldBe 4
+    }
+
+    @Test
+    fun `PETEK_IGNORE_KEYS works from the env file and from the environment`() {
+        val env = dir.resolve("ignore.env")
+        Files.writeString(env, "PETEK_TARGET=https://staging.portal.example\nPETEK_KM_PW2=x\nPETEK_IGNORE_KEYS=PETEK_KM_*\n")
+
+        loader().load(env).warnings shouldBe emptyList()
+        Files.writeString(env, "PETEK_TARGET=https://staging.portal.example\nPETEK_KM_PW2=x\n")
+        loader(mapOf("PETEK_IGNORE_KEYS" to "PETEK_KM_*")).load(env).warnings shouldBe emptyList()
+    }
 }

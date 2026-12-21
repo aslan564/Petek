@@ -11,12 +11,14 @@
 
 package az.petek.app.cli
 
+import az.petek.app.PetekVersion
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.obj
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.path
 
 /**
@@ -30,6 +32,10 @@ class PetekCommand(
         .path()
     private val verbose by option("--verbose", "-v", help = "debug logging and stack traces on errors").flag()
     private val json by option("--json", help = "print the command's result as one JSON document on stdout (logs stay on stderr)").flag()
+
+    init {
+        versionOption(PetekVersion.current, help = "print the installed version and exit") { versionLine(runtime.environment()) }
+    }
 
     init {
         subcommands(
@@ -49,6 +55,7 @@ class PetekCommand(
             VerifyCommand(),
             PanelCommand(),
             McpCommand(),
+            VersionCommand(),
         )
     }
 
@@ -58,5 +65,30 @@ class PetekCommand(
 
     override suspend fun run() {
         currentContext.obj = CliSession(runtime, envFile, verbose, json)
+    }
+
+    companion object {
+        /**
+         * `petek 0.7.0`, and with the npm launcher `petek 0.7.0 (npm@0.7.0, bundle sha256 1a2b…)`: which bundle runs,
+         * for a bug report or a test log.
+         */
+        fun versionLine(environment: Map<String, String>): String {
+            val launcher = environment["PETEK_LAUNCHER"]?.trim().orEmpty()
+            val checksum = environment["PETEK_BUNDLE_SHA256"]?.trim().orEmpty()
+            val origin =
+                listOfNotNull(launcher.ifEmpty { null }, checksum.ifEmpty { null }?.let { "bundle sha256 $it" })
+                    .joinToString(", ")
+            return if (origin.isEmpty()) "petek ${PetekVersion.current}" else "petek ${PetekVersion.current} ($origin)"
+        }
+    }
+}
+
+/** `petek version`: the same line as `petek --version`. */
+class VersionCommand : PetekSubcommand("version") {
+    override fun help(context: Context): String = "Print the installed version (also: petek --version)."
+
+    override suspend fun execute(): Int {
+        echo(PetekCommand.versionLine(session.runtime.environment()))
+        return ExitCodes.OK
     }
 }
