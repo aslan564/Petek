@@ -14,6 +14,7 @@ package az.petek.reporting.infrastructure
 import az.petek.evidence.domain.FindingClass
 import az.petek.reporting.ReportTestData
 import az.petek.reporting.domain.Shelf
+import az.petek.reporting.domain.StepRow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -131,6 +132,33 @@ class CiReportWritersTest {
         html shouldContain "Sübut səviyyələri: Ekran / şəbəkə sübutu: 2"
         // Sent around on its own: no PDF lies beside it.
         html shouldNotContain "report.pdf"
+    }
+
+    @Test
+    fun `the shareable page embeds only the pictures of what went wrong, unless all are asked for`() {
+        val directory = root.resolve("run_test").resolve("report")
+        listOf("a01/0001-screenshot.png", "a02/0005-screenshot.jpg").forEach { name ->
+            val file = root.resolve("run_test/$name")
+            java.nio.file.Files
+                .createDirectories(file.parent)
+            java.nio.file.Files
+                .write(file, byteArrayOf(-119, 80, 78, 71))
+        }
+        val base = SampleReport.model()
+        val model =
+            base.copy(
+                steps = base.steps + StepRow("announce", "a02", null, "DO", "PASSED", 1_000, "ok", "art_9"),
+                artifactLinks = base.artifactLinks + ("art_9" to "../a02/0005-screenshot.jpg"),
+            )
+
+        val html = ShareableHtmlReportWriter("codex-cli", "model-1").render(model, directory)
+        val full = ShareableHtmlReportWriter("codex-cli", "model-1", allImages = true).render(model, directory)
+
+        html shouldContain "src=\"data:image/png;base64,iVBORw==\""
+        html shouldNotContain "data:image/jpeg"
+        html shouldNotContain "src=\"../a02/0005-screenshot.jpg\""
+        html shouldContain "0005-screenshot.jpg"
+        full shouldContain "data:image/jpeg;base64,iVBORw=="
     }
 
     @Test

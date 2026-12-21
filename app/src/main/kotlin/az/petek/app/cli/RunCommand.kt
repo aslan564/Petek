@@ -16,6 +16,8 @@ import az.petek.app.campaign.UploadWarnings
 import az.petek.app.config.MailSource
 import az.petek.app.config.PetekConfig
 import az.petek.app.di.AppContainer
+import az.petek.app.runs.DiskGuard
+import az.petek.app.runs.EvidenceCleanup
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignValidationException
 import az.petek.campaign.domain.DefaultCampaignValidator
@@ -26,6 +28,7 @@ import az.petek.campaign.domain.VisitorRun
 import az.petek.campaign.domain.apiOriginInUse
 import az.petek.campaign.infrastructure.YamlSuiteSource
 import az.petek.capacity.application.RecommendCapacityUseCase
+import az.petek.core.error.PetekException
 import az.petek.evidence.domain.ReleaseNames
 import az.petek.identity.domain.Identity
 import az.petek.orchestration.domain.DefaultActorResolver
@@ -134,6 +137,7 @@ class RunCommand : PetekSubcommand("run") {
                     summaries.forEach { printSummary(it, container.config.logDirectory.resolve(LOG_FILE)) }
                 }
                 if (ci) ciOutputs(summaries)
+                evidenceLimits(container)
                 exitCodeOf(summaries)
             }
         }
@@ -223,7 +227,42 @@ class RunCommand : PetekSubcommand("run") {
         reason?.let { echo("Error: $it", err = true) }
         stopped?.let { echo("The suite stopped at $it; go on from there with: petek run $file --from $it", err = true) }
         if (ci) ciOutputs(summaries)
+        evidenceLimits(container)
         return exitCode
+    }
+
+    /**
+     * After the runs: the evidence limits the owner set (`PETEK_KEEP_*`, `PETEK_EVIDENCE_MAX_GB`) delete the run folders
+     * past them; with none set, a large evidence directory or a nearly full disk is only pointed out. Never fails the run.
+     */
+    private suspend fun evidenceLimits(container: AppContainer) {
+        try {
+            val policy = container.config.retention
+            if (!policy.isOff) {
+                val deleted = container.evidenceCleanup.let { it.apply(it.plan(policy)) }
+                if (deleted.isNotEmpty() && !json) {
+                    echo(
+                        "Evidence limits: deleted ${deleted.size} run folder(s), ${EvidenceCleanup.size(deleted.sumOf { it.run.bytes })} " +
+                            "(petek storage shows the rest).",
+                    )
+                }
+                return
+            }
+            val folders = container.evidenceFolders
+            val (total, free) = withContext(Dispatchers.IO) { folders.totalBytes() to folders.freeBytes() }
+            if (total > LARGE_EVIDENCE || free < LOW_DISK) {
+                echo(
+                    "Warning: the evidence takes ${EvidenceCleanup.size(total)} and ${EvidenceCleanup.size(free)} is free on this disk; " +
+                        "petek storage shows the biggest runs, petek clean frees space, and PETEK_KEEP_DAYS / PETEK_EVIDENCE_MAX_GB " +
+                        "do it after every run.",
+                    err = true,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            echo("Warning: the evidence limits could not be checked: ${e.message}", err = true)
+        }
     }
 
     private fun sections(
@@ -303,6 +342,7 @@ class RunCommand : PetekSubcommand("run") {
         // Steps nobody would perform, waits and races the waves break: said on every run, scaled or not.
         CoverageWarnings.of(campaign, identities, testers = agents).forEach { echo("Warning: $it", err = true) }
         warnAboutCapacity(campaign, identities, container, allowsOverCapacity(config))
+        checkDisk(campaign, container, allowsOverCapacity(config))
         // Every tester's code typed by hand is for the explorer's few sessions, not for a swarm (R07).
         if (config.mailSource == MailSource.MANUAL && campaign.settings.testers > MANUAL_MAIL_TESTERS) {
             echo(
@@ -386,6 +426,26 @@ class RunCommand : PetekSubcommand("run") {
         )
     }
 
+    /** The run's evidence against the free disk ([DiskGuard]): said before the run, and stopped when it cannot fit. */
+    private suspend fun checkDisk(
+        campaign: Campaign,
+        container: AppContainer,
+        allowed: Boolean,
+    ) {
+        val need =
+            DiskGuard.estimate(
+                testers = campaign.settings.testers,
+                scenarioSteps = campaign.setup.size + campaign.steps.size,
+                maxDecisions = campaign.settings.budget.maxStepsPerAgent,
+                level = container.config.evidence,
+                repeat = repeat,
+            )
+        val free = withContext(Dispatchers.IO) { container.evidenceFolders.freeBytes() }
+        val advice = DiskGuard.advise(free, need, allowed)
+        if (advice.stop) throw PetekException(advice.message ?: "Not enough disk for the run's evidence.")
+        advice.message?.let { echo("Warning: $it", err = true) }
+    }
+
     private fun printSummary(
         summary: RunSummary,
         logFile: Path,
@@ -462,6 +522,12 @@ class RunCommand : PetekSubcommand("run") {
         private const val GITHUB_STEP_SUMMARY = "GITHUB_STEP_SUMMARY"
         private const val LOG_FILE = "petek.log"
         private const val MILLIS_PER_SECOND = 1000.0
+
+        /** Evidence above this, with no limit set, is pointed out after a run. */
+        private const val LARGE_EVIDENCE = 10L * 1024 * 1024 * 1024
+
+        /** Free disk below this is pointed out after a run (a run of many testers writes hundreds of MB). */
+        const val LOW_DISK = 2L * 1024 * 1024 * 1024
 
         /** More testers than the explorer's few sessions: typing every code by hand no longer suits. */
         private const val MANUAL_MAIL_TESTERS = 3

@@ -137,6 +137,14 @@ data class PageSnapshot(
     }
 
     companion object {
+        /**
+         * The version of the [render] text, named in every prompt (`Page format: 2`). It goes up whenever the text
+         * changes in a way a reader of saved prompts would notice: 2 is 0.6.0's, which put an open dialog first under
+         * its own heading. The prompt is not an interface for other programs (the MCP tools are); this number only
+         * tells a reader that it changed.
+         */
+        const val FORMAT = 2
+
         /** How many elements a prompt lists at most. */
         const val DEFAULT_MAX_ELEMENTS = 150
 
@@ -487,6 +495,7 @@ interface BrowserSession {
 
     suspend fun currentUrl(): String
 
+    /** The browser window as a picture (JPEG in the real browser; the artifact store names it by its bytes). */
     suspend fun screenshot(): ByteArray
 
     /** Accessibility tree as YAML (Playwright ARIA snapshot). */

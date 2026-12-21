@@ -362,7 +362,9 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun currentUrl(): String = perform("read the URL") { SecretRedactor.redactText(page.url(), masked()) }
 
-    override suspend fun screenshot(): ByteArray = perform("screenshot") { page.screenshot() }
+    /** A JPEG of the browser window: a step's screenshot is evidence to read, a fraction of a PNG's size (page looks stay PNG). */
+    override suspend fun screenshot(): ByteArray =
+        perform("screenshot") { page.screenshot(Page.ScreenshotOptions().setType(ScreenshotType.JPEG).setQuality(SCREENSHOT_JPEG_QUALITY)) }
 
     override suspend fun accessibilitySnapshot(): String =
         perform("accessibility snapshot") {
@@ -1034,6 +1036,9 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     companion object {
+        /** JPEG quality of a step's screenshot: text stays readable at a quarter or less of a PNG's size. */
+        private const val SCREENSHOT_JPEG_QUALITY = 75
+
         /** Whether an element is an `<input type="file">`, which takes a file without a chooser. */
         private const val IS_FILE_FIELD = "e => e instanceof HTMLInputElement && e.type === 'file'"
 

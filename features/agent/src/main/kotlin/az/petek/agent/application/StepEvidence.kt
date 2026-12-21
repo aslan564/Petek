@@ -197,6 +197,13 @@ internal class StepEvidence(
         }
     }
 
+    /** Keeps [prompt], what the AI was given for the decision recorded as [stepId], as a [ArtifactType.PROMPT] file. */
+    suspend fun prompt(
+        runtime: AgentRuntime,
+        stepId: StepId,
+        prompt: String,
+    ) = attach(runtime, stepId, ArtifactType.PROMPT) { runtime.redact(prompt).toByteArray() }
+
     private suspend fun attach(
         runtime: AgentRuntime,
         stepId: StepId,

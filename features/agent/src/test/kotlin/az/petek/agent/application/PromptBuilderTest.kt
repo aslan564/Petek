@@ -18,6 +18,7 @@ import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.model.Role
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -121,6 +122,13 @@ class PromptBuilderTest {
         user shouldContain "URL: https://staging.portal.test/tickets/7"
         user shouldContain "[1] button \"In progress\" (testid=ticket-set-in-progress)"
         user shouldContain "Noutbuk işləmir"
+    }
+
+    @Test
+    fun `the user turn names the page format, so a reader of saved prompts sees when it changes`() {
+        val user = prompts.user(runtime, turn())
+        user.lines() shouldContain "Page format: ${PageSnapshot.FORMAT}"
+        user.lines().indexOf("Page format: ${PageSnapshot.FORMAT}") shouldBe user.lines().indexOf("Current page:") - 1
     }
 
     @Test

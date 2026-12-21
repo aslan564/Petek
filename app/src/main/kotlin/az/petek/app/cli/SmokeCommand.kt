@@ -22,7 +22,7 @@ import kotlinx.serialization.json.putJsonArray
 /**
  * `petek smoke [--url <url>]`: opens the target (default `PETEK_TARGET`) in Chromium and prints its title, how many
  * interactive elements an agent would see and which live-update transports the page uses; saves
- * `<evidence>/smoke.png`. No login, no writes.
+ * `<evidence>/smoke.jpg`. No login, no writes.
  */
 class SmokeCommand : PetekSubcommand("smoke") {
     private val url by urlOption("page to open (default: PETEK_TARGET)")
@@ -69,6 +69,6 @@ class SmokeCommand : PetekSubcommand("smoke") {
         }
 
     companion object {
-        const val SCREENSHOT = "smoke.png"
+        const val SCREENSHOT = "smoke.jpg"
     }
 }

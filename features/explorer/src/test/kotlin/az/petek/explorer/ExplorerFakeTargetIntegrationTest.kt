@@ -34,6 +34,7 @@ import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.runBlocking
@@ -153,7 +154,9 @@ class ExplorerFakeTargetIntegrationTest {
                         .screenshotArtifactId
                         .shouldNotBeNull()
                 val file = artifacts.resolve(repository.artifact(screenshot).shouldNotBeNull())
-                Files.readAllBytes(file).take(4) shouldBe listOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())
+                // Screenshots are JPEG (smaller on disk), named as such.
+                Files.readAllBytes(file).take(3) shouldBe listOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
+                file.fileName.toString() shouldEndWith ".jpg"
                 // Prompts show page patterns, never addresses (which may carry tokens).
                 llm.requests.forEach { it.messages.single().content shouldNotContain server.baseUrl.toString() }
             }

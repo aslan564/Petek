@@ -11,6 +11,7 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
@@ -18,6 +19,7 @@ import az.petek.core.model.WorkingLanguage
 import az.petek.core.security.Secret
 import az.petek.core.security.TargetPolicy
 import az.petek.core.security.TargetVerdict
+import az.petek.evidence.domain.RetentionPolicy
 import az.petek.llm.domain.LlmProviderKey
 import az.petek.llm.infrastructure.http.StructuredMode
 import az.petek.mail.infrastructure.ImapSettings
@@ -109,8 +111,18 @@ data class PetekConfig(
     val targetsDir: Path? = null,
     /** `PETEK_UPLOADS_DIR`: the only folder testers may attach files from (`upload_file`, a flow's `upload`). */
     val uploadsDir: Path? = null,
-    /** `PETEK_SCREENSHOTS`: after every action of a `do` step, or only at its end and when something did not pass. */
-    val screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
+    /**
+     * Screenshots of `do` steps: the [evidence] level's, or an older env file's `PETEK_SCREENSHOTS` (after every action,
+     * or only at a step's end and when something did not pass).
+     */
+    val screenshots: ScreenshotPolicy = ScreenshotPolicy.STEP_END,
+    /** `PETEK_EVIDENCE`: how much a step keeps on disk (accessibility trees, prompts of failed decisions). */
+    val evidence: EvidenceLevel = EvidenceLevel.FAILURES,
+    /**
+     * The evidence limits (`PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`, `PETEK_EVIDENCE_MAX_GB`, `PETEK_KEEP_FAILED_DAYS`): run
+     * folders past them are deleted after each run; none set by default, then nothing is deleted by itself.
+     */
+    val retention: RetentionPolicy = RetentionPolicy(),
     /** `PETEK_CORRELATION_HEADER`: testers send `X-Petek-Correlation-Id` (the site's CORS must allow it). */
     val correlationHeader: Boolean = false,
     /** `PETEK_TRACE_LOG`: the target's log file, searched for the correlation ids of a finding's step. */

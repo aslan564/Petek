@@ -4,6 +4,8 @@
   (WARN under the live board, INFO in CI, DEBUG with verbose output). Every line carries run_id and agent_id (MDC).
 -->
 <configuration>
+  <!-- %maskedMsg is %msg with link tokens masked (MaskedMessageConverter, as in evidence and reports). -->
+  <conversionRule conversionWord="maskedMsg" class="az.petek.app.logging.MaskedMessageConverter"/>
   <property name="LOG_DIR" value="${petek.log.dir:-evidence/logs}"/>
 
   <!-- stderr, so command output on stdout stays machine-readable. -->
@@ -13,7 +15,7 @@
       <level>${petek.console.level:-WARN}</level>
     </filter>
     <encoder>
-      <pattern>%d{HH:mm:ss.SSS} %-5level [%X{run_id:--} %X{agent_id:--}] %logger{24} - %msg%n</pattern>
+      <pattern>%d{HH:mm:ss.SSS} %-5level [%X{run_id:--} %X{agent_id:--}] %logger{24} - %maskedMsg%n</pattern>
     </encoder>
   </appender>
 
@@ -26,7 +28,7 @@
       <totalSizeCap>1GB</totalSizeCap>
     </rollingPolicy>
     <encoder>
-      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] [run_id=%X{run_id:--} agent_id=%X{agent_id:--}] %logger - %msg%n</pattern>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] [run_id=%X{run_id:--} agent_id=%X{agent_id:--}] %logger - %maskedMsg%n</pattern>
     </encoder>
   </appender>
 

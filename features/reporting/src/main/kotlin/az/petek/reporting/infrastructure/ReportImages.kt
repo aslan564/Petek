@@ -18,18 +18,30 @@ import java.util.Base64
 /** Puts a report page's screenshots inside it as `data:` images, so the page needs nothing beside it. */
 internal object ReportImages {
     /**
-     * [page] (written in [directory], a run's `report/` folder) with every `<img>` it links to embedded, as long as the
-     * image stays inside the run's directory and is at most [maxImageBytes]; any other image stays a link.
+     * [page] (written in [directory], a run's `report/` folder) with the `<img>`s it links to embedded, as long as the
+     * image stays inside the run's directory and is at most [maxImageBytes]; a larger or outside image stays a link.
+     * An image [wanted] says no to is not embedded but named, its link (the `<a>` around it) still opening the file
+     * beside the report.
      */
     fun embed(
         page: String,
         directory: Path,
         maxImageBytes: Long,
+        wanted: (String) -> Boolean = { true },
     ): String =
-        IMAGE.replace(page) { match ->
-            val data = dataOf(directory, match.groupValues[2], maxImageBytes)
-            if (data == null) match.value else match.groupValues[1] + data + "\""
+        IMAGE_TAG.replace(page) { match ->
+            val link = SRC.find(match.value)?.groupValues?.get(1) ?: return@replace match.value
+            if (!wanted(link)) return@replace "<span class=\"file\">${escape(link.substringAfterLast('/'))}</span>"
+            val data = dataOf(directory, link, maxImageBytes) ?: return@replace match.value
+            match.value.replace("src=\"$link\"", "src=\"$data\"")
         }
+
+    private fun escape(text: String): String =
+        text
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
 
     /** A `data:` URI for the image [link] (relative to [directory]) when it stays inside the run and is small enough. */
     private fun dataOf(
@@ -45,7 +57,8 @@ internal object ReportImages {
         return "data:$mime;base64," + Base64.getEncoder().encodeToString(Files.readAllBytes(file))
     }
 
-    private val IMAGE = Regex("(<img[^>]*?src=\")([^\"]+)\"")
+    private val IMAGE_TAG = Regex("<img[^>]*>")
+    private val SRC = Regex("src=\"([^\"]+)\"")
     private val MIME =
         mapOf("png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "gif" to "image/gif", "webp" to "image/webp")
 }
