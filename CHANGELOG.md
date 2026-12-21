@@ -14,6 +14,9 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   decision, also on `about:blank`, where a tester's browser starts and nothing is ever drawn.
 - **A page that goes on through several documents no longer breaks a step.** Reading the page retried once after a
   navigation; a page that lands on another page that forwards at once lost that race. It is now tried up to 4 times.
+- **0.7.1 has no mac-arm64 bundle.** GitHub had no macOS runner free twice in a row, so the release was run with the
+  new `without_mac` switch of `release.yml`. On Apple silicon use `petek-0.7.1-any-jdk25.zip` (needs JDK 25) or 0.7.0;
+  `npx @aslanovaslan/petek@0.7.1` on a Mac stops with a download error that links the releases page.
 
 ### Tests
 

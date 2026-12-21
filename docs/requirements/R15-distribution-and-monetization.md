@@ -53,7 +53,8 @@ that the open core deliberately leaves to paid editions, without ever carrying t
 - Done: the linux-x64 bundle, extracted outside the repository and started with no JDK on `PATH` (through a symlink,
   from a site directory), runs `--help` and `doctor` against the real target (Chromium starts from the repacked
   driver); `build.yml` (run by hand) repeats the `--help` start, `release.yml` on every platform before
-  publishing.
+  publishing. When GitHub has no macOS runner free, `release.yml` run with `without_mac` publishes without the
+  mac-arm64 bundle and says so in the release notes.
 - Done: `build.yml` (run by hand) builds the image from the Linux bundle and checks with `--json doctor`
   that Chromium starts inside it; `release.yml` pushes the multi-architecture image to GHCR.
 - Planned: the Docker image runs the contract demo end to end; `petek init` on empty Node and Spring projects; the
