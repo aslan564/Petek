@@ -916,6 +916,20 @@ class DefaultAgentLoopTest {
         }
 
     @Test
+    fun `a blank tab is shown at once, since it never draws anything`() =
+        runTest {
+            browser.url = "about:blank"
+            browser.snapshotProvider = { PageSnapshot(url = "about:blank", title = "", elements = emptyList(), visibleText = "") }
+            val llm = scripted(decision("done", """"summary": "boş""""))
+
+            val before = testScheduler.currentTime
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            (testScheduler.currentTime - before) shouldBe 0
+            llm.userTurn(0) shouldContain "about:blank"
+        }
+
+    @Test
     fun `read_text and wait_text report what they observed without failing the task`() =
         runTest {
             browser.selectorTexts["#status"] = "  In progress\n"

@@ -94,7 +94,9 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   the machine's advised capacity says so next to its timings (`capacity`); the customer summary says how many testers
   did not get to all their steps, how many steps nobody ran and why the run stopped early. In JUnit the uncovered step
   and a `never_reached` row are failures; `run_aborted`, `wave_not_started` and `failed_earlier` rows of `not_reached`
-  are skipped cases. A `never_reached` record is no finding against the tester.
+  are skipped cases. JUnit has one case per tester and step: the step's own record and the agent's actions inside it
+  are one case, failed when any of them failed, so one failed step is one failure. A `never_reached` record is no
+  finding against the tester.
 
 ## Modules and key types
 

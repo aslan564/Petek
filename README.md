@@ -383,7 +383,7 @@ Every run writes into `evidence/<run>/report/`: `index.html` and `report.md` (th
 latency, cost), `summary.html` (the customer layer: one page of short sentences on three shelves, *to fix on the site*,
 *Pətək could not do it*, *a person should look*; a problem that several testers saw, or that shows on several screens, is
 one line, and a page without a meta description is advice that fails no run), `share.html` (one file with the screenshots of what went wrong inside, the AI provider and
-model, and the evidence tiers, to send around; `petek report <run> --share-full` puts every screenshot in), `junit.xml` (steps as test cases) and `findings.sarif` (findings for code
+model, and the evidence tiers, to send around; `petek report <run> --share-full` puts every screenshot in), `junit.xml` (one test case per tester and step) and `findings.sarif` (findings for code
 scanning). The report as a PDF (`report.pdf`) is printed when you ask for it, by the same Chromium the testers use (no
 extra library): **PDF** on the panel's Reports screen or **PDF yüklə** in `index.html` (the panel prints it on the spot;
 a report opened from the disk has it once `petek report <run|latest> --pdf` printed it). Releases are compared too:

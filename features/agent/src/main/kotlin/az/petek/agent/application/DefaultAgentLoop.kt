@@ -233,11 +233,12 @@ class DefaultAgentLoop(
          * The page as the model sees it. A single-page application answers `load` with an empty shell and draws the
          * page afterwards (seen on a real single-page application, 2026-09-26): an empty snapshot is retried every [PAGE_SETTLE_POLL] for at most
          * [PAGE_SETTLE_TIMEOUT], so the model's first decision and the step's first screenshot show the page, not the
-         * shell. A page that stays empty is shown as it is; the model then reports what it sees.
+         * shell. A page that stays empty is shown as it is; the model then reports what it sees. A blank tab
+         * (`about:blank`, where a tester's browser starts) never draws anything, so it is shown at once.
          */
         private suspend fun settledSnapshot(): PageSnapshot {
             var snapshot = runtime.session.snapshot()
-            if (snapshot.hasContent) return snapshot
+            if (snapshot.hasContent || snapshot.url == BLANK_PAGE) return snapshot
             withTimeoutOrNull(PAGE_SETTLE_TIMEOUT) {
                 do {
                     delay(PAGE_SETTLE_POLL)
@@ -1192,6 +1193,9 @@ class DefaultAgentLoop(
         /** How long an empty page (a single-page application's shell) is given to draw before the model sees it. */
         val PAGE_SETTLE_TIMEOUT: Duration = 4.seconds
         val PAGE_SETTLE_POLL: Duration = 250.milliseconds
+
+        /** The page of a tab nothing was opened in yet: it never draws, so it is not waited for. */
+        const val BLANK_PAGE = "about:blank"
 
         /** Pause between two `get_phone_code` lookups: the site may publish the code a moment after asking for it. */
         val PHONE_CODE_RETRY_DELAY: Duration = 1.seconds

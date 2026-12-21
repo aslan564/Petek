@@ -32,18 +32,19 @@ class JUnitReportWriter : ReportWriter {
 
     fun render(model: ReportModel): String {
         val rows = model.steps
-        val failures = rows.count { failed(it) }
-        val skipped = rows.count { it.status in SKIPPED_STATUSES }
+        val cases = cases(rows)
+        val failures = cases.count { it.failed }
+        val skipped = cases.count { it.skipped }
         val seconds = model.summary.durationMs / MILLIS_PER_SECOND
         return buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-            append("<testsuites name=\"").append(xml("Pətək")).append("\" tests=\"").append(rows.size)
+            append("<testsuites name=\"").append(xml("Pətək")).append("\" tests=\"").append(cases.size)
             append("\" failures=\"")
                 .append(failures)
                 .append("\" time=\"")
                 .append(seconds)
                 .append("\">\n")
-            append("  <testsuite name=\"").append(xml(model.run.campaignName)).append("\" tests=\"").append(rows.size)
+            append("  <testsuite name=\"").append(xml(model.run.campaignName)).append("\" tests=\"").append(cases.size)
             append("\" failures=\"").append(failures).append("\" errors=\"0\" skipped=\"").append(skipped)
             append("\" time=\"")
                 .append(seconds)
@@ -63,7 +64,7 @@ class JUnitReportWriter : ReportWriter {
             property("agent_failures", causes.agent.toString())
             property("environment_failures", causes.environment.toString())
             append("    </properties>\n")
-            rows.forEach { row -> testCase(model, row) }
+            cases.forEach { case -> testCase(model, case) }
             append("  </testsuite>\n</testsuites>\n")
         }
     }
@@ -79,20 +80,45 @@ class JUnitReportWriter : ReportWriter {
             .append("\"/>\n")
     }
 
+    /**
+     * One test case per tester and scenario step: the step's own record and the agent's actions inside it are rows of
+     * the step table, but a CI system counts tests, so one failed step is one failure. The case failed when any of its
+     * rows failed (as the stability table judges a step), was skipped when all of them were, and lasted as long as its
+     * longest row, the step's own record that spans the others.
+     */
+    private class Case(
+        val rows: List<StepRow>,
+    ) {
+        val first: StepRow = rows.first()
+        val failures: List<StepRow> = rows.filter(::failed)
+        val failed: Boolean = failures.isNotEmpty()
+        val skipped: Boolean = !failed && rows.all { it.status in SKIPPED_STATUSES }
+        val durationMs: Long = rows.maxOf { it.durationMs }
+
+        /** The longest failed row (the step's own record) names the failure; the body keeps every failed row's detail. */
+        val failure: StepRow? = failures.maxByOrNull { it.durationMs }
+    }
+
+    private fun cases(rows: List<StepRow>): List<Case> = rows.groupBy { it.scenarioStep to it.agentId }.values.map(::Case)
+
     private fun StringBuilder.testCase(
         model: ReportModel,
-        row: StepRow,
+        case: Case,
     ) {
+        val row = case.first
         val who = ReportFormat.agent(row.agentId, row.agentName)
         append("    <testcase classname=\"").append(xml("${model.run.campaignName}.${row.scenarioStep}")).append("\" name=\"")
-        append(xml("${row.scenarioStep} · $who")).append("\" time=\"").append(row.durationMs / MILLIS_PER_SECOND).append("\"")
+        append(xml("${row.scenarioStep} · $who")).append("\" time=\"").append(case.durationMs / MILLIS_PER_SECOND).append("\"")
+        val failure = case.failure
         when {
-            failed(row) -> {
-                append(">\n      <failure message=\"").append(xml(row.detail ?: row.status)).append("\" type=\"").append(row.status)
-                append("\">").append(xml(row.detail ?: row.status)).append("</failure>\n    </testcase>\n")
+            failure != null -> {
+                val message = failure.detail ?: failure.status
+                val body = (listOf(failure) + case.failures).map { it.detail ?: it.status }.distinct().joinToString("\n")
+                append(">\n      <failure message=\"").append(xml(message)).append("\" type=\"").append(failure.status)
+                append("\">").append(xml(body)).append("</failure>\n    </testcase>\n")
             }
 
-            row.status in SKIPPED_STATUSES -> {
+            case.skipped -> {
                 append(">\n      <skipped message=\"").append(xml(row.detail ?: row.status)).append("\"/>\n    </testcase>\n")
             }
 
@@ -102,9 +128,9 @@ class JUnitReportWriter : ReportWriter {
         }
     }
 
-    private fun failed(row: StepRow): Boolean = row.status in FAILED_STATUSES && !row.lostRace && !row.refused
-
     private companion object {
+        fun failed(row: StepRow): Boolean = row.status in FAILED_STATUSES && !row.lostRace && !row.refused
+
         const val MILLIS_PER_SECOND = 1000.0
         val FAILED_STATUSES = setOf("FAILED", "ERROR")
         val SKIPPED_STATUSES = setOf("SKIPPED", "BLOCKED")
