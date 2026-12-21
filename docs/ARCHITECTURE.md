@@ -217,6 +217,11 @@ decides alone) and an accessibility tree, and which decisions keep their prompt 
 those that did not pass always leave a screenshot. Below `full` the prompts of the last 3 decisions wait in memory and
 are written only when the step fails, so a failure can be read without running the test again (the testers' P7).
 
+The prompt's text is for the model and for a person reading a failure, not for other programs: it may change in any
+release. Every user turn names its version (`Page format: 2`, `PageSnapshot.FORMAT`), raised whenever the page text
+changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6), and CHANGELOG.md says what changed.
+A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
+
 ## Target flows
 
 A site's sign-up, login and invitation are data, not code, so Pətək fits any site (a real site usually differs from

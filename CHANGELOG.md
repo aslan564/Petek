@@ -1,0 +1,46 @@
+# Changelog
+
+What changed between releases, newest first. A release that changes a default, a file or a text people read says so
+under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
+
+## 0.7.0 (not released yet)
+
+The answer to the testers' report on 0.6.0 (P1–P4, P6–P8) and to evidence filling the disk.
+
+### Changes you will notice
+
+- **Less evidence by default.** `PETEK_EVIDENCE` (new) decides what a step keeps: `minimal`, `failures` (default),
+  `standard` (what 0.6.0 kept) or `full`. With `failures` a passed step keeps its last screenshot only; a failed one
+  keeps its screenshots, accessibility tree and the prompts of its last 3 decisions. Set `PETEK_EVIDENCE=standard`
+  for 0.6.0's amount.
+- **`PETEK_SCREENSHOTS` is deprecated.** An env file that sets it alone still works as before (it means `standard`
+  plus its screenshot rule) and the run warns once. When both are set, `PETEK_EVIDENCE` wins.
+- **Screenshots are JPEG** (`NNNN-screenshot.jpg`, quality 75), several times smaller than PNG. Page looks
+  (`expect_look`) stay PNG, because they are compared pixel by pixel. Older runs' PNG files are still shown.
+- **`share.html` embeds only the screenshots of failed steps and findings**; the others are listed by name.
+  `petek report <run> --share-full` writes `share-full.html` with every screenshot.
+- **Link tokens are masked** (`***`) in steps, findings, text evidence and every report: the values of secret link
+  parameters (`token`, `code`, `signature`, …), JWTs and long random path segments. Screenshots are not changed.
+- **The prompt names its page format.** Each decision's user turn has a `Page format: 2` line before `Current page:`.
+  The prompt is not an interface for other programs (the MCP tools are) and may change in any release; when the page
+  text changes visibly the number goes up and this file says so. Format 2 is 0.6.0's: an open dialog comes first,
+  under its own heading (0.6.0 changed that without a word; the testers' P6).
+- **A run refuses to start when its evidence will not fit** on the disk (`--over-capacity` or
+  `PETEK_OVER_CAPACITY=true` lets it start). When the disk is nearly full (under 1 GB free) during a run, steps fall
+  back to `minimal` with one warning instead of filling it.
+- **A failed action keeps its accessibility tree** next to its screenshot (the testers' P8).
+
+### New
+
+- `petek --version` and `petek version` print the version, and with the npm launcher its version and the bundle's
+  SHA-256 (the testers' P1).
+- `PETEK_IGNORE_KEYS` quiets the "unknown setting" warning for one's own names, with globs (`PETEK_KM_*`; the
+  testers' P2).
+- `petek findings` prints each finding's step, what the agent said or what was seen, and its evidence files, and a
+  finding without its own files shows its step's (the testers' P3).
+- Evidence limits, all off by default: `PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`, `PETEK_KEEP_FAILED_DAYS` and
+  `PETEK_EVIDENCE_MAX_GB`. They are applied after every run. A running run, a kept run and each campaign's newest
+  finished run are never deleted.
+- `petek storage` shows how much space each run's evidence takes and what the limits would delete. `petek clean`
+  deletes old runs (a dry run unless `--yes`), and `petek keep <run>` protects one (`--undo` lets it go).
+- After a run without limits, Pətək warns when the evidence passes 10 GB or the disk has under 2 GB free.
