@@ -66,6 +66,8 @@ object SensitiveText {
 
     private fun isSecretName(name: String): Boolean {
         val lower = name.lowercase()
-        return lower in SECRET_NAMES || SECRET_PARTS.any { it in lower }
+        // `author`, `authored` are ordinary; `authorization`, `auth_code`, `oauth_verifier` are not.
+        val ordinary = lower.startsWith("author") && !lower.startsWith("authoriz")
+        return lower in SECRET_NAMES || (!ordinary && SECRET_PARTS.any { it in lower })
     }
 }

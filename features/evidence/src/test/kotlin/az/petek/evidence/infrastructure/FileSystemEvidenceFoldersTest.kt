@@ -57,4 +57,16 @@ class FileSystemEvidenceFoldersTest {
                 listOf("logs", "run_b")
             store.find(RunId("run_a")) shouldBe run(RunId("run_a"))
         }
+
+    @Test
+    fun `a name link that points at its run folder relatively goes with it too`() =
+        withStore(dir) { store, _ ->
+            val root = dir.resolve("evidence")
+            FileSystemArtifactStore(root).write(RunId("run_c"), StepId("stp_1"), "a01", ArtifactType.SCREENSHOT, ByteArray(10))
+            Files.createSymbolicLink(root.resolve("run_c_checkout"), Path.of("run_c"))
+
+            FileSystemEvidenceFolders(root, store).delete(RunId("run_c"))
+
+            Files.list(root).use { entries -> entries.map { it.fileName.toString() }.toList() } shouldBe emptyList()
+        }
 }

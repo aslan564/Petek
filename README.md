@@ -296,9 +296,9 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_KEEP_DATA` | `false` | `true` keeps the test company after every run (`petek run` and the panel), as `--keep-data` does; `petek teardown --run` removes it later |
 | `PETEK_OVER_CAPACITY` | `false` | `true` lets every run (`petek run` and the panel) start with more testers at once than this machine's memory carries (`petek capacity`), as `--over-capacity` does; otherwise such a run stops before a browser opens, so the machine does not run out of memory (`campaign.wave_size` runs testers in smaller waves) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Where evidence, reports, logs and the database live |
-| `PETEK_EVIDENCE` | `failures` | How much a step keeps on disk: `minimal` (last screenshot; page tree and AI prompt only of a failed action), `failures` (last screenshot and page tree; of a failure also the prompts of the last 3 decisions), `standard` (plus the first action's page tree), `full` (screenshot, page tree and prompt of every action). Replaces `PETEK_SCREENSHOTS` (`every_action`/`step_end`), which still works alone |
+| `PETEK_EVIDENCE` | `failures` | How much a step keeps on disk: `minimal` (last screenshot; page tree and AI prompt only of a failed action), `failures` (last screenshot and page tree; of a failure also the prompts of the last 3 decisions), `standard` (what 0.6.0 kept: a screenshot of every action, the first and last page tree; prompts as `failures`), `full` (screenshot, page tree and prompt of every action). Replaces `PETEK_SCREENSHOTS` (`every_action`/`step_end`), which still works alone |
 | `PETEK_IGNORE_KEYS` | — | Your own `PETEK_` names in the env file that `plan`/`run` should not warn about as unknown settings, comma-separated, `*` for any ending (`PETEK_KM_*`) |
-| `PETEK_KEEP_DAYS` / `PETEK_KEEP_RUNS` / `PETEK_EVIDENCE_MAX_GB` / `PETEK_KEEP_FAILED_DAYS` | — | Evidence limits checked after every run: run folders older than the days, beyond the newest runs or above the size go, oldest first (failed runs may stay longer); kept runs, runs still going and each scenario's newest finished run stay. Unset or 0: no limit (see Disk space) |
+| `PETEK_KEEP_DAYS` / `PETEK_KEEP_RUNS` / `PETEK_EVIDENCE_MAX_GB` / `PETEK_KEEP_FAILED_DAYS` | — | Evidence limits checked after every `petek run`: run folders older than the days, beyond the newest runs or above the size go, oldest first (failed runs may stay longer); kept runs, runs still going and each scenario's newest finished run stay. Unset or 0: no limit (see Disk space) |
 
 ## Scenarios
 
@@ -408,7 +408,7 @@ estimates its evidence and stops when the disk cannot take it (`--over-capacity`
 disk (under 1 GB free) a running test keeps only the minimum. `petek storage` shows how much the evidence takes and its
 biggest runs; `petek clean --older-than 14 [--keep-runs N] [--max-size GB] --yes` deletes old run folders (without
 `--yes` it only lists them); `petek keep <run>` protects a run. With `PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`,
-`PETEK_EVIDENCE_MAX_GB` (and `PETEK_KEEP_FAILED_DAYS`) the same happens after every run; none is set by default. A run
+`PETEK_EVIDENCE_MAX_GB` (and `PETEK_KEEP_FAILED_DAYS`) the same happens after every `petek run`; none is set by default. A run
 still going, a kept run and the newest finished run of each scenario (the baseline of `petek compare`) are never
 deleted, and the runs' records stay in the database. Secrets in links (`?token=…`, `code=`, JWTs) are stored and shown
 as `***` in every step, finding and report.

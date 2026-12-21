@@ -10,7 +10,7 @@ The answer to the testers' report on 0.6.0 (P1–P4, P6–P8) and to evidence fi
 ### Changes you will notice
 
 - **Less evidence by default.** `PETEK_EVIDENCE` (new) decides what a step keeps: `minimal`, `failures` (default),
-  `standard` (what 0.6.0 kept) or `full`. With `failures` a passed step keeps its last screenshot only; a failed one
+  `standard` (what 0.6.0 kept: a screenshot after every action) or `full`. With `failures` a passed step keeps its last screenshot only; a failed one
   keeps its screenshots, accessibility tree and the prompts of its last 3 decisions. Set `PETEK_EVIDENCE=standard`
   for 0.6.0's amount.
 - **`PETEK_SCREENSHOTS` is deprecated.** An env file that sets it alone still works as before (it means `standard`
@@ -40,7 +40,7 @@ The answer to the testers' report on 0.6.0 (P1–P4, P6–P8) and to evidence fi
   finding without its own files shows its step's (the testers' P3).
 - Evidence limits, all off by default: `PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`, `PETEK_KEEP_FAILED_DAYS` and
   `PETEK_EVIDENCE_MAX_GB`. They are applied after every run. A running run, a kept run and each campaign's newest
-  finished run are never deleted.
+  finished run are never deleted. `petek run` applies them (runs started from the panel or MCP do not yet; `petek clean` does it any time).
 - `petek storage` shows how much space each run's evidence takes and what the limits would delete. `petek clean`
   deletes old runs (a dry run unless `--yes`), and `petek keep <run>` protects one (`--undo` lets it go).
 - After a run without limits, Pətək warns when the evidence passes 10 GB or the disk has under 2 GB free.

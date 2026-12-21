@@ -45,6 +45,9 @@ class SensitiveTextTest {
         val text = "clicked #12 \"Elan yarat\" on /announcements?page=2&sort=new; evidence run_0192ab34cd56ef7890ab12cd34ef5678/a01"
         SensitiveText.scrub(text) shouldBe text
         SensitiveText.scrub("https://portal.example/announcements/create") shouldBe "https://portal.example/announcements/create"
+        SensitiveText.scrub("/posts?author=Aysel&authored=1") shouldBe "/posts?author=Aysel&authored=1"
+        SensitiveText.scrub("/cb?auth_code=a1&Authorization=b2&oauth_verifier=c3") shouldBe
+            "/cb?auth_code=***&Authorization=***&oauth_verifier=***"
     }
 
     @Test

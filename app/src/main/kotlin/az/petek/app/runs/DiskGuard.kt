@@ -27,7 +27,7 @@ object DiskGuard {
         when (level) {
             EvidenceLevel.MINIMAL -> 200 * KB
             EvidenceLevel.FAILURES -> 300 * KB
-            EvidenceLevel.STANDARD -> 350 * KB
+            EvidenceLevel.STANDARD -> maxDecisions.coerceAtLeast(1) * 100 * KB
             EvidenceLevel.FULL -> maxDecisions.coerceAtLeast(1) * 250 * KB
         }
 

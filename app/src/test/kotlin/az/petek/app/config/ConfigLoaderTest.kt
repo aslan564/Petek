@@ -556,6 +556,8 @@ class ConfigLoaderTest {
         load(target).evidence shouldBe EvidenceLevel.FAILURES
         load(target).screenshots shouldBe ScreenshotPolicy.STEP_END
         load(target, "PETEK_EVIDENCE" to "full").screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
+        // standard is what 0.6.0 kept by default: a screenshot after every action.
+        load(target, "PETEK_EVIDENCE" to "standard").screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
         load(target, "PETEK_EVIDENCE" to "Minimal").evidence shouldBe EvidenceLevel.MINIMAL
         problems(target, "PETEK_EVIDENCE" to "everything") shouldContain
             "PETEK_EVIDENCE must be minimal, failures, standard or full, was 'everything'"

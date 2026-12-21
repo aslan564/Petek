@@ -102,7 +102,8 @@ class FileSystemEvidenceFolders(
     private fun aliasesOf(folder: Path): List<Path> =
         root.listDirectoryEntries().filter { entry ->
             Files.isSymbolicLink(entry) &&
-                runCatching { Files.readSymbolicLink(entry).toAbsolutePath().normalize() == folder }.getOrDefault(false)
+                // A relative target counts from the link's own folder, not from where Pətək was started.
+                runCatching { entry.parent.resolve(Files.readSymbolicLink(entry)).normalize() == folder }.getOrDefault(false)
         }
 
     private fun sizeOf(directory: Path): Long {

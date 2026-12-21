@@ -20,7 +20,7 @@ package az.petek.agent.domain
  * |---|---|---|---|
  * | [MINIMAL] | last turn, failed turns | failed turns | the failed decision |
  * | [FAILURES] | last turn, failed turns | last turn, failed turns | the failed decision and the [PROMPT_WINDOW] - 1 before it |
- * | [STANDARD] | last turn, failed turns | first and last turn, failed turns | as [FAILURES] |
+ * | [STANDARD] | every action (0.6.0's default) | first and last turn, failed turns | as [FAILURES] |
  * | [FULL] | every action | every turn | every decision |
  *
  * The prompts of a level below [FULL] are kept in memory for the last [PROMPT_WINDOW] decisions and written only when the
@@ -33,7 +33,7 @@ enum class EvidenceLevel(
 ) {
     MINIMAL("minimal", ScreenshotPolicy.STEP_END),
     FAILURES("failures", ScreenshotPolicy.STEP_END),
-    STANDARD("standard", ScreenshotPolicy.STEP_END),
+    STANDARD("standard", ScreenshotPolicy.EVERY_ACTION),
     FULL("full", ScreenshotPolicy.EVERY_ACTION),
     ;
 
