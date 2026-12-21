@@ -13,6 +13,7 @@ package az.petek.reporting.application
 
 import az.petek.core.ids.FindingId
 import az.petek.core.ids.RunId
+import az.petek.core.security.SensitiveText
 import az.petek.evidence.domain.ArtifactStore
 import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.EvidenceQuery
@@ -68,7 +69,7 @@ class BuildFindingBundlesUseCase(
 
     private fun text(path: java.nio.file.Path): String? =
         try {
-            Files.newInputStream(path).use { it.readNBytes(MAX_TEXT_BYTES) }.decodeToString()
+            SensitiveText.scrub(Files.newInputStream(path).use { it.readNBytes(MAX_TEXT_BYTES) }.decodeToString())
         } catch (_: IOException) {
             null
         }
