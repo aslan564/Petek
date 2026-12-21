@@ -1,0 +1,73 @@
+{
+    "$schema": "string",
+    "runs": [
+        {
+            "automationDetails": {
+                "id": "string"
+            },
+            "properties": {
+                "result": "string",
+                "target": "string",
+                "workspaceId": "string"
+            },
+            "results": [
+                {
+                    "level": "string",
+                    "locations": [
+                        {
+                            "logicalLocations": [
+                                {
+                                    "kind": "string",
+                                    "name": "string"
+                                }
+                            ],
+                            "physicalLocation": {
+                                "artifactLocation": {
+                                    "uri": "string"
+                                }
+                            }
+                        }
+                    ],
+                    "message": {
+                        "text": "string"
+                    },
+                    "partialFingerprints": {
+                        "petekFinding/v1": "string"
+                    },
+                    "properties": {
+                        "a": "string",
+                        "agentId": "string",
+                        "b": "string",
+                        "c": "null",
+                        "evidence": [
+                            "string"
+                        ],
+                        "evidenceTier": "string",
+                        "findingId": "string",
+                        "runId": "string"
+                    },
+                    "ruleId": "string"
+                }
+            ],
+            "tool": {
+                "driver": {
+                    "informationUri": "string",
+                    "name": "string",
+                    "rules": [
+                        {
+                            "defaultConfiguration": {
+                                "level": "string"
+                            },
+                            "id": "string",
+                            "name": "string",
+                            "shortDescription": {
+                                "text": "string"
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ],
+    "version": "string"
+}
