@@ -333,6 +333,30 @@ prefiksi və yaradılan ID-lərin haradan oxunduğu. `docs/examples/company-port
 saytı tamamilə bu yolla (kodsuz) təsvir edir, `scenarios/contract-demo.yaml` kontrakt saytını. Tam format, aktor qrammatikası, şablonlar və assert
 növləri: [docs/PLAN.md](docs/PLAN.md) ("Ssenari formatı") və [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+**Yalnız ekranı yox, bazanı da yoxlamaq.** `db` yoxlaması addımın bazaya həqiqətən nə yazdığını sizin öz bazanızdan
+soruşur, `db_checks` isə run-ın sonunda bir dəfə testerlərin bazada qoyduğu hər şeyi yoxlayır:
+
+```yaml
+    assert:
+      - db:
+          source: employee            # .env-də PETEK_SQL_URL_EMPLOYEE (sirr)
+          query: "select status, hire_date from employees where lower(email) = lower(:email)"
+          params: {email: "{self.email}"}
+          expect: {rows: 1, equals: {status: ACTIVE}, matches: {hire_date: "^\\d{4}-\\d{2}-\\d{2}$"}}
+          within_s: 20                # gec gələn yazı (növbə): hər saniyə yenidən soruşulur
+db_checks:
+  - name: every tester is active
+    source: auth
+    query: "select count(*) as n from users where status = 'ACTIVE' and email like '%@petek.test'"
+    expect: {equals: {n: 30}}
+```
+
+Yalnız bir `select` göndərilir, hər dəyər parametr kimi bağlanır, sorğu yalnız-oxu tranzaksiyasında gedir və geri
+qaytarılır (yazan select-i PostgreSQL özü rədd edir), 5 s və 100 sətir limiti ilə, yalnız loopback və ya özəl hədəfin
+loopback və ya özəl baza hostuna. Hər yoxlama sübut kimi `NNNN-db.json` saxlayır (sorğu, dəyərləri, sətirlər — parol,
+token, secret və hash sütunları `***` — və fərqlər); hər `db_checks` öz sətri və JUnit test case-idir. Cavab verməyən
+baza yoxlamanı uğursuz yox, qeyri-müəyyən (inconclusive) edir.
+
 Testerlərin təkrarladığı adi işi (formanı aç, doldur, saxla) bir dəfə **kərpic** kimi yazmaq olar: `target_profile.flows`
 altında öz adınızla axın; addım onu AI-sız və arqumentlə işlədir:
 

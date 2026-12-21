@@ -166,9 +166,11 @@ import az.petek.scenarios.infrastructure.SqliteScenarioRepository
 import az.petek.scenarios.infrastructure.SqliteTriageRepository
 import az.petek.verification.application.RecordingVerifyStepUseCase
 import az.petek.verification.application.VerifyStepUseCase
+import az.petek.verification.domain.DbProbe
 import az.petek.verification.domain.DefaultAssertionEvaluator
 import az.petek.verification.domain.SqlProbe
 import az.petek.verification.domain.UnavailableSqlProbe
+import az.petek.verification.infrastructure.JdbcDatabases
 import az.petek.verification.infrastructure.JdbcSqlProbe
 import com.github.ajalt.mordant.terminal.Terminal
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -450,9 +452,11 @@ class AppContainer(
 
     private val sqlProbe: SqlProbe by lazy { config.sqlUrl?.let { JdbcSqlProbe(it) } ?: UnavailableSqlProbe }
 
+    private val dbProbe: DbProbe by lazy { JdbcDatabases(config.sqlUrl, config.sqlUrls) }
+
     val verifyStep: VerifyStepUseCase by lazy {
         RecordingVerifyStepUseCase(
-            DefaultAssertionEvaluator(oracle, templateRenderer, fieldSelector, clock, sqlProbe),
+            DefaultAssertionEvaluator(oracle, templateRenderer, fieldSelector, clock, sqlProbe, dbProbe),
             recorder,
             artifacts,
             ids,

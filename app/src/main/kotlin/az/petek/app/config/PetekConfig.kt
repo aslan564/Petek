@@ -137,6 +137,8 @@ data class PetekConfig(
     val overCapacity: Boolean = false,
     /** `PETEK_SQL_URL`: read-only checks. A secret; only a local file or a loopback/private host is opened. */
     val sqlUrl: Secret? = null,
+    /** `PETEK_SQL_URL_<NAME>` by `<name>` (lower case): the databases `db` checks name with `source`. Secrets. */
+    val sqlUrls: Map<String, Secret> = emptyMap(),
     /** What the configuration file says that nothing reads, most likely a misspelt name; said, never an error. */
     val warnings: List<String> = emptyList(),
 ) {

@@ -98,6 +98,13 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   are one case, failed when any of them failed, so one failed step is one failure. A `never_reached` record is no
   finding against the tester.
 
+- A `db` check keeps `NNNN-db.json` (artifact type `DB`): the statement with `?` for each bound value, the values by
+  name (a secret-looking name as `***`), the expectation, how many times it asked, the columns and rows read (password,
+  token, secret, hash, otp, salt and api-key columns as `***`; text evidence also passes `SensitiveText`), the verdict
+  and every difference. A finding of a failed `db` check links it. A `db_checks` entry is a harness step record
+  `db_check:<name>` (action `db_check`, no agent): a row of the step table (`StepTable.isDbCheck`) and so its own JUnit
+  case; PASSED, FAILED, or SKIPPED when the database could not answer (counted as inconclusive).
+
 ## Modules and key types
 
 `evidence`: `EvidenceRecorder`, `EvidenceQuery`, `RunRepository`, `ArtifactStore`, `FindingRecord`, `UsageRecord`.

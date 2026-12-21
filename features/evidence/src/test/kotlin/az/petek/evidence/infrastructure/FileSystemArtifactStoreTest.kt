@@ -139,9 +139,10 @@ class FileSystemArtifactStoreTest {
                     "run_1/a07/0004-http.txt",
                     "run_1/a07/0005-mail.json",
                     "run_1/a07/0006-oracle.json",
-                    "run_1/a07/0007-prompt.txt",
-                    "run_1/a07/0008-log.txt",
-                    "run_1/a07/0009-visual.png",
+                    "run_1/a07/0007-db.json",
+                    "run_1/a07/0008-prompt.txt",
+                    "run_1/a07/0009-log.txt",
+                    "run_1/a07/0010-visual.png",
                 )
         }
 

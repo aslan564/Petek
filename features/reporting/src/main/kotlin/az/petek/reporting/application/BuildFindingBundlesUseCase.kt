@@ -103,7 +103,15 @@ class BuildFindingBundlesUseCase(
     private companion object {
         const val MAX_TEXT_BYTES = 16 * 1024
         val TEXT_TYPES =
-            setOf(ArtifactType.HTTP, ArtifactType.ORACLE, ArtifactType.MAIL, ArtifactType.LOG, ArtifactType.PROMPT, ArtifactType.A11Y)
+            setOf(
+                ArtifactType.HTTP,
+                ArtifactType.ORACLE,
+                ArtifactType.DB,
+                ArtifactType.MAIL,
+                ArtifactType.LOG,
+                ArtifactType.PROMPT,
+                ArtifactType.A11Y,
+            )
         val STEP_TYPES = setOf(ArtifactType.SCREENSHOT, ArtifactType.A11Y, ArtifactType.PROMPT, ArtifactType.DOM)
     }
 }

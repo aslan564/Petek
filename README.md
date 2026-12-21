@@ -335,6 +335,30 @@ prefix and where created ids are read from. `docs/examples/company-portal.yaml` 
 entirely this way (no code), `scenarios/contract-demo.yaml` the contract site. The full format, actor grammar, templates and
 assertion types are in [docs/PLAN.md](docs/PLAN.md) ("Ssenari formatı") and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+**Checking the database, not only the screen.** A `db` check asks one of your own databases what a step really wrote,
+and `db_checks` asks once at the end of the run about everything the testers left there:
+
+```yaml
+    assert:
+      - db:
+          source: employee            # PETEK_SQL_URL_EMPLOYEE in .env (a secret)
+          query: "select status, hire_date from employees where lower(email) = lower(:email)"
+          params: {email: "{self.email}"}
+          expect: {rows: 1, equals: {status: ACTIVE}, matches: {hire_date: "^\\d{4}-\\d{2}-\\d{2}$"}}
+          within_s: 20                # a write that arrives later (a queue): asked again once a second
+db_checks:
+  - name: every tester is active
+    source: auth
+    query: "select count(*) as n from users where status = 'ACTIVE' and email like '%@petek.test'"
+    expect: {equals: {n: 30}}
+```
+
+Only a single `select` is sent, with every value bound as a parameter, inside a read-only transaction that is rolled
+back (PostgreSQL itself refuses a select that would write), within 5 s and 100 rows, and only to a loopback or private
+database host of a loopback or private target. Each check keeps `NNNN-db.json` as evidence (the query, its values, the
+rows with password, token, secret and hash columns as `***`, and what differed); each `db_checks` entry is its own row
+and JUnit test case. A database that does not answer makes the check inconclusive, not failed.
+
 Routine work the testers repeat (open a form, fill it, save) can be written once as a **brick**: a flow under
 `target_profile.flows` with a name of your own, which a step runs without the AI and with arguments:
 

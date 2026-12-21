@@ -29,6 +29,7 @@ import az.petek.campaign.domain.OnFail
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
+import az.petek.campaign.domain.TemplateContext
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.domain.apiOriginInUse
 import az.petek.campaign.domain.expectsRefusedLogin
@@ -46,6 +47,7 @@ import az.petek.evidence.domain.ArtifactStore
 import az.petek.evidence.domain.CAPACITY_ACTION
 import az.petek.evidence.domain.COVERAGE_ACTION
 import az.petek.evidence.domain.CapacityDetail
+import az.petek.evidence.domain.DB_CHECK_ACTION
 import az.petek.evidence.domain.EvidenceRecorder
 import az.petek.evidence.domain.NOT_COVERED
 import az.petek.evidence.domain.ROLL_CALL_ACTION
@@ -55,8 +57,10 @@ import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.RunRepository
 import az.petek.evidence.domain.RunResource
 import az.petek.evidence.domain.RunResult
+import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
 import az.petek.evidence.domain.UNCOVERED_ACTION
+import az.petek.evidence.domain.Verdict
 import az.petek.evidence.domain.WAVE_COVERAGE_ACTION
 import az.petek.identity.application.PlanIdentitiesUseCase
 import az.petek.identity.domain.Identity
@@ -75,6 +79,7 @@ import az.petek.orchestration.domain.RunSummary
 import az.petek.orchestration.domain.WavePlan
 import az.petek.orchestration.domain.Waves
 import az.petek.verification.application.VerifyStepUseCase
+import az.petek.verification.domain.AssertionInput
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -857,6 +862,94 @@ class DefaultCampaignRunner(
         return true
     }
 
+    /**
+     * `db_checks`: each one once, after the steps and before `after_run` and teardown, as its own record
+     * `db_check:<name>` of the harness (no tester), so a report and the JUnit file show it as its own test. A check the
+     * database could not answer is SKIPPED, like a group check that could not decide.
+     */
+    private suspend fun dbChecks(run: RunState) {
+        val checks = run.campaign.dbChecks
+        if (checks.isEmpty()) return
+        val testers =
+            run.identities
+                .sortedBy { it.agentId }
+                .groupBy { it.role }
+                .flatMap { (role, members) ->
+                    members.mapIndexed { i, identity ->
+                        "${role.key}.${i + 1}" to mapOf("name" to identity.displayName, "email" to identity.email)
+                    }
+                }.toMap()
+        val templates =
+            TemplateContext(
+                lastId = null,
+                self = emptyMap(),
+                eventIds = emptyMap(),
+                testers = testers,
+                pass = run.passMark(),
+                today = run.today,
+            )
+        for (check in checks) {
+            val started = clock.now()
+            val stepId = ids.stepId()
+            val correlationId = ids.correlationId()
+            val input = AssertionInput(run.runId, stepId, check.scenarioStep, null, null, templates, eventTime = null)
+            val records =
+                try {
+                    verify.verifyActor(listOf(check.spec), input)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    val detail = "$DB_CHECK_ACTION: the check could not be made (${e.javaClass.simpleName}: ${e.message})"
+                    evidence.step(
+                        run,
+                        null,
+                        check.scenarioStep,
+                        StepKind.SYSTEM,
+                        DB_CHECK_ACTION,
+                        started,
+                        StepStatus.FAILED,
+                        detail,
+                        correlationId,
+                        Tally.FAIL,
+                        stepId = stepId,
+                    )
+                    continue
+                }
+            val failed = records.count { it.verdict == Verdict.FAILED }
+            repeat(failed) { run.tally.assertionFailed(null) }
+            val undecided = records.count { it.verdict == Verdict.INCONCLUSIVE }
+            repeat(undecided) { run.tally.assertionInconclusive() }
+            val status =
+                when {
+                    failed > 0 -> StepStatus.FAILED
+                    undecided > 0 -> StepStatus.SKIPPED
+                    else -> StepStatus.PASSED
+                }
+            val detail =
+                records.joinToString("; ") { record ->
+                    "${check.name}: ${record.verdict}" + (record.note ?: record.observed)?.let { " ($it)" }.orEmpty()
+                }
+            evidence.step(
+                run,
+                null,
+                check.scenarioStep,
+                StepKind.SYSTEM,
+                DB_CHECK_ACTION,
+                started,
+                status,
+                detail,
+                correlationId,
+                if (failed > 0) {
+                    Tally.FAIL
+                } else if (status == StepStatus.PASSED) {
+                    Tally.PASS
+                } else {
+                    Tally.NONE
+                },
+                stepId = stepId,
+            )
+        }
+    }
+
     // --- 4. conclusion --------------------------------------------------------------------------------------------
 
     private suspend fun conclude(
@@ -884,6 +977,7 @@ class DefaultCampaignRunner(
             discoverCompany(run)
         }
         if (run.abortedBecause == null || run.startedSteps.isNotEmpty()) {
+            safely(run, "db_checks") { dbChecks(run) }
             safely(run, "after_run") {
                 localHooks(run, run.campaign.settings.afterRun, AFTER_RUN, abortOnFailure = false)
             }

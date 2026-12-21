@@ -96,7 +96,39 @@ class DefaultCampaignValidator(
             checkSettings()
             checkTargetProfile()
             checkSteps()
+            checkDbChecks()
             return issues.toList()
+        }
+
+        /**
+         * `db_checks`: unique, short names and the rules of a `db` check. They run once for the whole run, after the
+         * steps, so only placeholders that need no tester or event (`{pass}`, `{date.*}`, `{tester.*}`) may be used.
+         */
+        private fun checkDbChecks() {
+            val seen = mutableSetOf<String>()
+            campaign.dbChecks.forEachIndexed { index, check ->
+                val path = "db_checks[$index]"
+                val context = "db_checks '${check.name}'"
+                if (check.name.isBlank() || check.name.length > DbCheck.MAX_NAME_CHARS || '\n' in check.name) {
+                    report("$path.name", "$path: name must be 1 to ${DbCheck.MAX_NAME_CHARS} characters on one line", check.line)
+                }
+                if (!seen.add(check.name)) report("$path.name", "$context: another db check has the same name", check.line)
+                DbQuery.problems(check.spec).forEach { report(path, "$context: $it", check.line) }
+                DbQuery.templates(check.spec).flatMap { templates.placeholders(it) }.distinct().forEach { name ->
+                    when (Placeholder.parse(name)) {
+                        is Placeholder.Pass, is Placeholder.Date, is Placeholder.Tester -> {}
+
+                        else -> {
+                            report(
+                                path,
+                                "$context: {$name} needs a tester or an event, but db_checks run once for the whole run " +
+                                    "(use {pass}, {date.*} or {tester.<role>.<n>.<field>})",
+                                check.line,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         /** Every step with its YAML path (`setup[0]`, `steps[3]`), in the order the run performs them. */
@@ -271,11 +303,12 @@ class DefaultCampaignValidator(
             val localOnly =
                 settings.beforeRun.isNotEmpty() ||
                     settings.afterRun.isNotEmpty() ||
-                    campaign.allSteps.any { step -> step.assertions.any { it is AssertionSpec.Sql } }
+                    campaign.allSteps.any { step -> step.assertions.any { it is AssertionSpec.Sql || it is AssertionSpec.Db } } ||
+                    campaign.dbChecks.isNotEmpty()
             if (localOnly && !LocalHosts.isLocal(settings.target.host.orEmpty())) {
                 report(
                     "campaign.target",
-                    "before_run, after_run and sql run only when campaign.target is a loopback or private host",
+                    "before_run, after_run, sql, db and db_checks run only when campaign.target is a loopback or private host",
                 )
             }
             settings.beforeRun.forEachIndexed { index, command -> checkCommand("campaign.before_run[$index]", command) }
@@ -771,6 +804,10 @@ class DefaultCampaignValidator(
                         )
                     }
 
+                    is AssertionSpec.Db -> {
+                        DbQuery.problems(assertion)
+                    }
+
                     is AssertionSpec.OnlyOneSucceeds -> {
                         listOfNotNull(
                             (
@@ -836,6 +873,7 @@ class DefaultCampaignValidator(
                 is AssertionSpec.Count -> listOf(assertion.selector)
                 is AssertionSpec.LatencyMax -> emptyList()
                 is AssertionSpec.Sql -> listOf(assertion.query, assertion.equals)
+                is AssertionSpec.Db -> DbQuery.templates(assertion)
                 is AssertionSpec.OnlyOneSucceeds -> listOfNotNull(assertion.oracle?.path, assertion.oracle?.equals)
             }
 

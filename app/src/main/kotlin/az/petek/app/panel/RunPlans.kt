@@ -13,6 +13,7 @@ package az.petek.app.panel
 
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.Campaign
+import az.petek.campaign.domain.DbQuery
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
@@ -92,6 +93,7 @@ internal object RunPlans {
             is AssertionSpec.Count -> "count ${assertion.selector} = ${assertion.equals}"
             is AssertionSpec.LatencyMax -> "latency_max ${assertion.max}"
             is AssertionSpec.Sql -> "sql ${assertion.query} = ${assertion.equals}"
+            is AssertionSpec.Db -> DbQuery.describe(assertion)
             is AssertionSpec.OnlyOneSucceeds -> "only_one_succeeds" + (assertion.request?.let { " ${it.describe()}" } ?: "")
         }
 

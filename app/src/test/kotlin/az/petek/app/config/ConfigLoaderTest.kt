@@ -63,6 +63,26 @@ class ConfigLoaderTest {
     private val hosts = "PETEK_PRODUCTION_HOSTS" to "portal.example,www.portal.example"
 
     @Test
+    fun `each PETEK_SQL_URL_ name is a database a db check can name, kept as a secret and never warned about`() {
+        val config =
+            loader().fromValues(
+                mapOf(
+                    target,
+                    "PETEK_SQL_URL" to "jdbc:sqlite:/tmp/app.db",
+                    "PETEK_SQL_URL_EMPLOYEE" to "jdbc:postgresql://127.0.0.1:5432/employee?user=ro&password=pw",
+                    "PETEK_SQL_URL_AUTH" to "jdbc:postgresql://10.0.0.5/auth",
+                ),
+            )
+
+        config.sqlUrl?.reveal() shouldBe "jdbc:sqlite:/tmp/app.db"
+        config.sqlUrls.keys shouldBe setOf("auth", "employee")
+        config.sqlUrls.getValue("employee").reveal() shouldContain "password=pw"
+        config.sqlUrls.getValue("employee").toString() shouldBe "Secret(***)"
+        EnvKeys.warnings(listOf("PETEK_SQL_URL_EMPLOYEE", "PETEK_SQL_URL_AUTH"), emptyList()) shouldBe emptyList()
+        problems(target, "PETEK_SQL_URL_1ST" to "jdbc:sqlite:x").single() shouldContain "PETEK_SQL_URL_1ST"
+    }
+
+    @Test
     fun `only the target is required and every other key has the documented default`() {
         val config = load(target)
 

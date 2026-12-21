@@ -75,6 +75,38 @@ class CiReportWritersTest {
     }
 
     @Test
+    fun `each db check is its own JUnit case, failed with its difference`() {
+        val base = SampleReport.model()
+        val model =
+            base.copy(
+                steps =
+                    base.steps +
+                        listOf(
+                            StepRow("db_check:all active", null, null, "SYSTEM", "PASSED", 40, "all active: PASSED", null),
+                            StepRow(
+                                "db_check:manager",
+                                null,
+                                null,
+                                "SYSTEM",
+                                "FAILED",
+                                30,
+                                "manager: FAILED (row 1: email is \"x\")",
+                                null,
+                            ),
+                        ),
+            )
+
+        val xml = JUnitReportWriter().render(model)
+
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+        val suite = document.getElementsByTagName("testsuite").item(0)
+        suite.attributes.getNamedItem("tests").nodeValue shouldBe "5"
+        suite.attributes.getNamedItem("failures").nodeValue shouldBe "2"
+        xml shouldContain "classname=\"${base.run.campaignName}.db_check:all active\""
+        xml shouldContain "<failure message=\"manager: FAILED (row 1: email is &quot;x&quot;)\""
+    }
+
+    @Test
     fun `SARIF has one result per finding with its class, tier, sources and a safe evidence location`() {
         val sarif = Json.parseToJsonElement(SarifReportWriter().render(SampleReport.model())).jsonObject
 

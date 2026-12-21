@@ -196,6 +196,23 @@ internal object CampaignYamlWriter {
                 "sql: {query: ${quote(spec.query)}, equals: ${quote(spec.equals)}}"
             }
 
+            is AssertionSpec.Db -> {
+                fun map(values: Map<String, String>) = values.entries.joinToString(", ", "{", "}") { "${it.key}: ${quote(it.value)}" }
+                val expect =
+                    listOfNotNull(
+                        spec.rows?.let { "rows: $it" },
+                        spec.equals.takeIf { it.isNotEmpty() }?.let { "equals: ${map(it)}" },
+                        spec.matches.takeIf { it.isNotEmpty() }?.let { "matches: ${map(it)}" },
+                    )
+                listOfNotNull(
+                    spec.source?.let { "source: ${quote(it)}" },
+                    "query: ${quote(spec.query)}",
+                    spec.params.takeIf { it.isNotEmpty() }?.let { "params: ${map(it)}" },
+                    expect.takeIf { it.isNotEmpty() }?.joinToString(", ", "expect: {", "}"),
+                    spec.within.takeIf { it.isPositive() }?.let { "within_s: ${it.inWholeMilliseconds / 1000.0}" },
+                ).joinToString(", ", "db: {", "}")
+            }
+
             is AssertionSpec.OnlyOneSucceeds -> {
                 val fields =
                     listOfNotNull(
