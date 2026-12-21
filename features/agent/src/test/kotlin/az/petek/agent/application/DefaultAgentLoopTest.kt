@@ -145,6 +145,7 @@ class DefaultAgentLoopTest {
         uploads: UploadFiles = UploadFiles.NONE,
         screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
         level: EvidenceLevel = EvidenceLevel.STANDARD,
+        nearlyFull: () -> Boolean = { false },
     ) = DefaultAgentLoop(
         llm = llm,
         protocol = protocol,
@@ -161,6 +162,7 @@ class DefaultAgentLoopTest {
         uploads = uploads,
         screenshots = screenshots,
         level = level,
+        nearlyFull = nearlyFull,
     )
 
     private suspend fun execute(
@@ -1465,6 +1467,19 @@ class DefaultAgentLoopTest {
 
             artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId } shouldContainExactly listOf(evidence.stepList.last().stepId)
             artifactsOf(ArtifactType.A11Y).shouldBeEmpty()
+        }
+
+    @Test
+    fun `on a nearly full disk even the full level keeps only the minimum`() =
+        runTest {
+            val llm = scripted(decision("click", "\"ref\": 3"), decision("click", "\"ref\": 3"), DONE_ANSWER)
+
+            loop(llm, screenshots = ScreenshotPolicy.EVERY_ACTION, level = EvidenceLevel.FULL, nearlyFull = { true })
+                .execute(runtime, "Daxil ol", AgentTestData.step())
+
+            artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId } shouldContainExactly listOf(evidence.stepList.last().stepId)
+            artifactsOf(ArtifactType.A11Y).shouldBeEmpty()
+            artifactsOf(ArtifactType.PROMPT).shouldBeEmpty()
         }
 
     private companion object {

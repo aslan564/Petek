@@ -487,6 +487,7 @@ interface BrowserSession {
 
     suspend fun currentUrl(): String
 
+    /** The browser window as a picture (JPEG in the real browser; the artifact store names it by its bytes). */
     suspend fun screenshot(): ByteArray
 
     /** Accessibility tree as YAML (Playwright ARIA snapshot). */

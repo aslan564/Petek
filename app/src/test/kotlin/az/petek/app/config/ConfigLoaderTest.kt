@@ -19,6 +19,7 @@ import az.petek.campaign.domain.TargetSpec
 import az.petek.core.model.WorkingLanguage
 import az.petek.core.security.Secret
 import az.petek.core.security.TargetVerdict
+import az.petek.evidence.domain.RetentionPolicy
 import az.petek.llm.domain.LlmProviderKey
 import az.petek.llm.infrastructure.http.StructuredMode
 import az.petek.mail.infrastructure.ImapSettings
@@ -609,5 +610,23 @@ class ConfigLoaderTest {
         loader().load(env).warnings shouldBe emptyList()
         Files.writeString(env, "PETEK_TARGET=https://staging.portal.example\nPETEK_KM_PW2=x\n")
         loader(mapOf("PETEK_IGNORE_KEYS" to "PETEK_KM_*")).load(env).warnings shouldBe emptyList()
+    }
+
+    @Test
+    fun `evidence limits are off unless set, and 0 switches one off`() {
+        load(target).retention shouldBe RetentionPolicy()
+        val set =
+            load(
+                target,
+                "PETEK_KEEP_DAYS" to "14",
+                "PETEK_KEEP_RUNS" to "100",
+                "PETEK_EVIDENCE_MAX_GB" to "2.5",
+                "PETEK_KEEP_FAILED_DAYS" to "30",
+            ).retention
+        set shouldBe RetentionPolicy(keepDays = 14, keepRuns = 100, maxBytes = (2.5 * 1024 * 1024 * 1024).toLong(), keepFailedDays = 30)
+        load(target, "PETEK_KEEP_DAYS" to "0").retention.keepDays shouldBe null
+        problems(target, "PETEK_KEEP_RUNS" to "many") shouldContain "PETEK_KEEP_RUNS must be a whole number of 0 or more, was 'many'"
+        problems(target, "PETEK_EVIDENCE_MAX_GB" to "-1") shouldContain
+            "PETEK_EVIDENCE_MAX_GB must be a number of gigabytes of 0 or more, was '-1'"
     }
 }

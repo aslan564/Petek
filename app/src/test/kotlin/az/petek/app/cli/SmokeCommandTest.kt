@@ -61,7 +61,7 @@ class SmokeCommandTest {
             result.stdout shouldContain "Interactive elements in the snapshot: 2"
             result.stdout shouldContain "Real-time transports: sse"
             result.stdout shouldContain "SSE GET /events"
-            val screenshot = cli.evidenceDir.resolve("smoke.png")
+            val screenshot = cli.evidenceDir.resolve("smoke.jpg")
             Files.readAllBytes(screenshot).decodeToString() shouldContain "png:smoke"
             browser.sessions.single().actions shouldContain "navigate https://staging.portal.test"
             browser.sessions.single().closed shouldBe true

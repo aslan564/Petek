@@ -25,6 +25,14 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   agent crashed or got stuck (`HarnessEvidence.screenshot`). A finding that names no evidence of its own (an agent's
   failure) is shown with what its step left (`BuildFindingBundlesUseCase`), and `petek findings` prints the step, what
   the agent reported and every evidence path, not only the finding's key.
+- **Evidence on disk (0.7.0).** `PETEK_EVIDENCE` (`EvidenceLevel`, default `failures`) sets what a step keeps; step
+  screenshots are JPEG (page looks stay PNG); `share.html` embeds only the pictures of what went wrong (`--share-full`
+  for all). `features/evidence` `Retention` plans which run folders the limits (`PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`,
+  `PETEK_EVIDENCE_MAX_GB`, `PETEK_KEEP_FAILED_DAYS`) let go, never a running, kept (`petek keep`, `.petek-keep`) or
+  baseline run; `FileSystemEvidenceFolders` measures and deletes them (folders only, records stay); `petek storage` and
+  `petek clean` (a dry run without `--yes`) use the same plan, and `petek run` applies the configured limits after the
+  runs. `DiskGuard` stops a run whose estimated evidence does not fit on the disk (`--over-capacity` allows it) and
+  `NearlyFullDisk` drops a running test to the minimum under 1 GB free.
 - **Judge.** `features/reporting` `ThreeSourceJudge` folds A/B/C into `FindingRecord`s classified `BACKEND`,
   `DELIVERY_UI`, `SITE_CHECK`, `INVESTIGATE`, `FLAKY`, `AGENT_FAILURE` or `INCONCLUSIVE`. A check whose evidence
   cannot decide it (`Verdict.INCONCLUSIVE`, Faza 24.12: a race nobody attempted or with one racer, unreadable racer

@@ -55,6 +55,9 @@ class PetekCommand(
             VerifyCommand(),
             PanelCommand(),
             McpCommand(),
+            StorageCommand(),
+            CleanCommand(),
+            KeepCommand(),
             VersionCommand(),
         )
     }

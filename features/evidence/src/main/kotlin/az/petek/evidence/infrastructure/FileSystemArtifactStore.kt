@@ -35,7 +35,8 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 
 /**
- * Stores evidence files under `<root>/<runId>/<owner>/<seq>-<type>.<ext>`, e.g. `run_…/a07/0003-screenshot.png`,
+ * Stores evidence files under `<root>/<runId>/<owner>/<seq>-<type>.<ext>`, e.g. `run_…/a07/0003-screenshot.jpg` (a JPEG
+ * picture is `.jpg`, a PNG one `.png`),
  * and returns their [ArtifactRecord] (the caller records it with the evidence recorder).
  *
  * - `seq` is a per-(run, owner) counter, safe under concurrent writers. It continues after the files already on
@@ -71,8 +72,8 @@ class FileSystemArtifactStore(
             val ownerDirectory = ArtifactPaths.sanitizeOwner(owner)
             val directory = root.resolve(runDirectory).resolve(ownerDirectory)
             Files.createDirectories(directory)
-            val fileName = nextFreeFileName(directory, type)
             val stored = if (type in TEXT_TYPES) masked(bytes) else bytes
+            val fileName = nextFreeFileName(directory, type, ArtifactPaths.extensionOf(type, stored))
             writeAtomically(directory, fileName, stored)
             ArtifactRecord(
                 artifactId = ids.artifactId(),
@@ -123,9 +124,10 @@ class FileSystemArtifactStore(
     private fun nextFreeFileName(
         directory: Path,
         type: ArtifactType,
+        extension: String,
     ): String {
         while (true) {
-            val fileName = ArtifactPaths.fileName(nextSeq(directory), type)
+            val fileName = ArtifactPaths.fileName(nextSeq(directory), type, extension)
             // exists() is false when existence cannot be determined; the write then fails with the real I/O error.
             if (!directory.resolve(fileName).exists(LinkOption.NOFOLLOW_LINKS)) return fileName
         }

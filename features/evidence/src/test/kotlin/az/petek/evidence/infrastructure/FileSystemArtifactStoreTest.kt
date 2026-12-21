@@ -91,6 +91,17 @@ class FileSystemArtifactStoreTest {
         }
 
     @Test
+    fun `a JPEG screenshot is named jpg and a PNG one png`() =
+        runTest {
+            val store = store()
+            val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2)
+            val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 1, 2)
+
+            store.write(run, step, "a07", ArtifactType.SCREENSHOT, jpeg).relativePath shouldBe "run_1/a07/0001-screenshot.jpg"
+            store.write(run, step, "a07", ArtifactType.SCREENSHOT, png).relativePath shouldBe "run_1/a07/0002-screenshot.png"
+        }
+
+    @Test
     fun `resolve points at the written file`() =
         runTest {
             val store = store()

@@ -123,7 +123,22 @@ class DefaultAgentLoop(
     private val screenshots: ScreenshotPolicy = ScreenshotPolicy.EVERY_ACTION,
     /** How much else a step keeps: accessibility trees and the prompts of failed decisions (`PETEK_EVIDENCE`). */
     private val level: EvidenceLevel = EvidenceLevel.STANDARD,
+    /** True while the evidence disk is nearly full: every step then keeps only the [EvidenceLevel.MINIMAL] evidence. */
+    private val nearlyFull: () -> Boolean = { false },
 ) : AgentLoop {
+    private val warnedFull =
+        java.util.concurrent.atomic
+            .AtomicBoolean(false)
+
+    /** The level and screenshot rule in force now: the configured ones, or the minimum on a nearly full disk. */
+    private fun keeping(): Pair<EvidenceLevel, ScreenshotPolicy> {
+        if (!nearlyFull()) return level to screenshots
+        if (warnedFull.compareAndSet(false, true)) {
+            logger.warn { "The evidence disk is nearly full: steps keep only the minimum evidence (PETEK_EVIDENCE=minimal) from now on." }
+        }
+        return EvidenceLevel.MINIMAL to ScreenshotPolicy.STEP_END
+    }
+
     private val evidence = StepEvidence(recorder, artifacts, clock, ids)
 
     override suspend fun execute(
@@ -966,13 +981,14 @@ class DefaultAgentLoop(
                 )
             val last = outcome != null
             val passed = turn.status == StepStatus.PASSED
+            val (level, screenshots) = keeping()
             evidence.capture(
                 runtime,
                 stepId,
                 screenshot = last || (turn.actionFailed != null && (screenshots == ScreenshotPolicy.EVERY_ACTION || !passed)),
                 accessibility = level.keepsTree(first = turns == 1, last = last, passed = passed),
             )
-            keepPrompt(stepId, failed = !passed || (outcome != null && outcome.status != ActionStatus.SUCCEEDED))
+            keepPrompt(stepId, failed = !passed || (outcome != null && outcome.status != ActionStatus.SUCCEEDED), level)
             history += ActionHistoryEntry(turns, runtime.redact(turn.historyAction ?: turn.action), runtime.redact(observation))
             logger.debug { "$label turn $turns: ${runtime.redact(turn.action)} -> ${turn.status}" }
             return outcome
@@ -1002,6 +1018,7 @@ class DefaultAgentLoop(
                     announcedHash,
                     announcedVersion,
                 )
+            val (level, screenshots) = keeping()
             evidence.capture(
                 runtime,
                 stepId,
@@ -1053,7 +1070,7 @@ class DefaultAgentLoop(
                     announcedVersion,
                 )
             evidence.capture(runtime, stepId, screenshot = true, accessibility = true)
-            keepPrompt(stepId, failed = true)
+            keepPrompt(stepId, failed = true, keeping().first)
             return result
         }
 
@@ -1064,6 +1081,7 @@ class DefaultAgentLoop(
         private suspend fun keepPrompt(
             stepId: StepId,
             failed: Boolean,
+            level: EvidenceLevel,
         ) {
             pendingPrompt?.let { prompt ->
                 pendingPrompt = null

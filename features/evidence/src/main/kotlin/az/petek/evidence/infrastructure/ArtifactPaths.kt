@@ -42,11 +42,26 @@ internal object ArtifactPaths {
         return runId.value
     }
 
-    /** `0003-screenshot.png`; the sequence is zero-padded to four digits (and simply grows past 9999). */
+    /**
+     * `0003-screenshot.png`; the sequence is zero-padded to four digits (and simply grows past 9999). [extension] is the
+     * type's own unless the bytes say otherwise (a JPEG screenshot is `.jpg`).
+     */
     fun fileName(
         seq: Int,
         type: ArtifactType,
-    ): String = "${seq.toString().padStart(SEQ_DIGITS, '0')}-${type.name.lowercase()}.${type.extension}"
+        extension: String = type.extension,
+    ): String = "${seq.toString().padStart(SEQ_DIGITS, '0')}-${type.name.lowercase()}.$extension"
+
+    /** The extension [bytes] of a picture [type] are written with: `jpg` for JPEG data, else the type's own. */
+    fun extensionOf(
+        type: ArtifactType,
+        bytes: ByteArray,
+    ): String = if ((type == ArtifactType.SCREENSHOT || type == ArtifactType.VISUAL) && isJpeg(bytes)) JPEG_EXTENSION else type.extension
+
+    private fun isJpeg(bytes: ByteArray): Boolean =
+        bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+
+    const val JPEG_EXTENSION = "jpg"
 
     /** The sequence number a file name starts with, or null for anything else (temporary files, strays). */
     fun seqOf(fileName: String): Int? =

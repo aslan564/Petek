@@ -161,5 +161,6 @@ Sonra:
 1. Çıxış koduna baxın (bölmə 3).
 2. `summary.html`-in üç rəfini oxuyun: saytda düzəldilməli, Pətək bacarmadı, bir insan baxmalıdır. "Pətək bacarmadı"
    rəfi saytın xətası deyil, testin boşluğudur.
-3. Dəlil yer tutur. Lazım olmayan köhnə run qovluqlarını silin və ya arxivə köçürün. Böyük keçidlərdə
+3. Dəlil yer tutur. `petek storage` nə qədər tutduğunu göstərir, `petek clean --older-than 7 --yes` köhnə run
+   qovluqlarını silir, `PETEK_KEEP_DAYS` / `PETEK_EVIDENCE_MAX_GB` isə bunu hər run-dan sonra edir. Böyük keçidlərdə
    `PETEK_EVIDENCE=failures` (0.7.0-dan default): hər `do` addımının sonunda bir şəkil və səhifə ağacı, yıxılanda isə son qərarların səhifə ağacı və AI-ın gördüyü (`NNNN-prompt.txt`).
