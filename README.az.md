@@ -134,11 +134,11 @@ olsun: login olduğunuz AI CLI və ya OpenAI-uyğun bir xidmətin API açarı (b
 istifadədə özü yükləyir.
 
 ```bash
-tar xzf petek-0.7.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
-cp ../petek-0.7.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
-../petek-0.7.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
-../petek-0.7.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
-../petek-0.7.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.7.1-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
+cp ../petek-0.7.1-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
+../petek-0.7.1-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
+../petek-0.7.1-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
+../petek-0.7.1-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
 Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır.
@@ -159,9 +159,9 @@ image-i üstündə qurulmuş halıdır: Chromium və kitabxanaları içindədir;
 CI əmrlərdən və `--json`-dan istifadə edir. Test olunan layihə üçün hazır workflow: `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.7.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.1 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.1 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.7.1 panel --no-open
 ```
 
 **Mənbədən.** Tələblər: Gradle-ı işlətmək üçün JDK 21+ (build öz JDK 25 toolchain-ini yükləyir) və eyni AI; Docker
@@ -381,7 +381,7 @@ Hər run `evidence/<run>/report/`-a yazır: `index.html` və `report.md` (detal 
 `summary.html` (müştəri qatı: qısa cümlələrlə bir səhifə, üç rəf — *saytda düzəldilməli*, *Pətək bacarmadı*, *bir insan
 baxmalıdır*; bir neçə testerin gördüyü və ya bir neçə ekranda görünən problem bir sətirdir, meta description-u olmayan
 səhifə isə run-ı qırmayan məsləhətdir), `share.html` (screenshot-lar içində tək fayl; AI provayderi, model və sübut səviyyələri ilə, göndərmək
-üçün), `junit.xml` (addımlar test kimi) və `findings.sarif` (tapıntılar code scanning üçün). Hesabatın PDF-i
+üçün), `junit.xml` (hər tester və addım bir test kimi) və `findings.sarif` (tapıntılar code scanning üçün). Hesabatın PDF-i
 (`report.pdf`) istədiyiniz anda testerlərin işlətdiyi eyni Chromium ilə çap olunur (əlavə kitabxana yoxdur): panelin
 Hesabatlar ekranında **PDF** və ya `index.html`-də **PDF yüklə** (panel onu həmin anda çap edir; diskdən açılan
 hesabatda isə `petek report <run|latest> --pdf` çap etdikdən sonra açılır). Versiyalar da müqayisə olunur: run

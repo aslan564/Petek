@@ -135,11 +135,11 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.7.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.7.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.7.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
-../petek-0.7.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.7.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.7.1-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.7.1-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.7.1-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
+../petek-0.7.1-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.7.1-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
@@ -160,9 +160,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.7.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.1 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.1 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.7.1 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -383,7 +383,7 @@ Every run writes into `evidence/<run>/report/`: `index.html` and `report.md` (th
 latency, cost), `summary.html` (the customer layer: one page of short sentences on three shelves, *to fix on the site*,
 *Pətək could not do it*, *a person should look*; a problem that several testers saw, or that shows on several screens, is
 one line, and a page without a meta description is advice that fails no run), `share.html` (one file with the screenshots of what went wrong inside, the AI provider and
-model, and the evidence tiers, to send around; `petek report <run> --share-full` puts every screenshot in), `junit.xml` (steps as test cases) and `findings.sarif` (findings for code
+model, and the evidence tiers, to send around; `petek report <run> --share-full` puts every screenshot in), `junit.xml` (one test case per tester and step) and `findings.sarif` (findings for code
 scanning). The report as a PDF (`report.pdf`) is printed when you ask for it, by the same Chromium the testers use (no
 extra library): **PDF** on the panel's Reports screen or **PDF yüklə** in `index.html` (the panel prints it on the spot;
 a report opened from the disk has it once `petek report <run|latest> --pdf` printed it). Releases are compared too:

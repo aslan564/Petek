@@ -1,0 +1,6 @@
+/testsuites @failures @name @tests @time
+/testsuites/testsuite @errors @failures @name @skipped @tests @time @timestamp
+/testsuites/testsuite/properties
+/testsuites/testsuite/properties/property @name @value
+/testsuites/testsuite/testcase @classname @name @time
+/testsuites/testsuite/testcase/failure @message @type
