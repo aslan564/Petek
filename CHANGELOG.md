@@ -3,6 +3,23 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.7.1 (2026-12-21)
+
+### Changes you will notice
+
+- **JUnit XML has one test case per tester and step.** The step's own record and each agent action inside it used to be
+  separate cases, so one failed step counted as two failures. A case now fails when any of its actions failed, and
+  its time is the step's.
+- **A blank tab is shown to the AI at once.** The agent loop gave an empty page up to 4 s to draw before every
+  decision, also on `about:blank`, where a tester's browser starts and nothing is ever drawn.
+
+### Tests
+
+- Three tests check a rule across every output at once: no link secret in any file, the database or command output
+  (`SecretCanaryTest`); every failed step keeps its screenshot, accessibility tree and, for an AI step, its prompt
+  (`FailedStepEvidenceTest`); the shapes of `--json findings`, JUnit XML and SARIF stay as published
+  (`PublishedFormatsTest`, golden files in `app/src/test/resources/golden/`).
+
 ## 0.7.0 (2026-12-21)
 
 The answer to the testers' report on 0.6.0 (P1–P4, P6–P8) and to evidence filling the disk.
