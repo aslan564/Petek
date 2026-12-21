@@ -25,7 +25,9 @@ class PageSnapshotTest {
         name: String = "Row $ref",
         inDialog: Boolean = false,
         inView: Boolean = false,
-    ) = PageElement(ref, "button", name, "button", null, null, true, inDialog, inView)
+        description: String? = null,
+        section: String? = null,
+    ) = PageElement(ref, "button", name, "button", null, null, true, inDialog, inView, description, section)
 
     private fun page(
         elements: List<PageElement>,
@@ -86,5 +88,41 @@ class PageSnapshotTest {
     fun `a page with more matches than fit says how many it lists`() {
         page((1..400).map { element(it, "Edit $it") }).listed("edit") shouldBe 150
         page((1..400).map { element(it, if (it > 390) "Save" else "Row") }).listed("save") shouldBe 10
+    }
+
+    @Test
+    fun `a description is shown after the name and found by find_element`() {
+        val page = page(listOf(element(1, "Sinxronlaşdır", description = "Planları mağazadan çək"), element(2, "Saxla")))
+
+        page.render() shouldContain "[1] button \"Sinxronlaşdır\" (description: \"Planları mağazadan çək\")\n[2] button \"Saxla\"\n"
+        page.matching("mağazadan").map { it.ref } shouldContainExactly listOf(1)
+    }
+
+    @Test
+    fun `a gap of left-out elements names the headings they are under`() {
+        val sections = listOf("General", "Leave", "Payroll", "Reports", "Audit")
+        val rows = (1..400).map { element(it, section = sections[(it - 1) / 80]) }
+        val text = page(rows).render()
+        val many = page((1..400).map { element(it, section = "Part ${(it - 1) / 40}") }).render()
+
+        many shouldContain Regex("""\(under "Part 2", "Part 3", "Part 4" and 5 more headings\)""")
+
+        text shouldContain Regex("""… \d+ elements omitted here \(under "Leave", "Payroll", "Reports" and 1 more heading\)""")
+        page((1..400).map { element(it, section = if (it in 200..260) "Leave" else null) }).render() shouldContain
+            Regex("""… \d+ elements omitted here \(under "Leave"\)\n""")
+    }
+
+    @Test
+    fun `a gap among elements under no heading says only how many it leaves out`() {
+        page((1..400).map { element(it) }).render() shouldContain Regex("""… \d+ elements omitted here\n""")
+    }
+
+    @Test
+    fun `text cut short says how much is shown and where to look for the rest`() {
+        val long = PageSnapshot("https://staging.portal.test/roles", "Roles", emptyList(), "x".repeat(5000))
+
+        long.render(maxTextChars = 4000) shouldContain
+            "\n… (text cut: 4000 of 5000 characters shown; wait_text looks at the whole page)"
+        page(emptyList()).render() shouldNotContain "text cut"
     }
 }

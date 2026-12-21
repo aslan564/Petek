@@ -17,7 +17,8 @@
 // and `visibility:hidden` content), open shadow roots included like `getByText` does. Selector: any match in the
 // document or in open shadow roots with a non-empty box and visible CSS visibility.
 ({ text, selector }) => {
-  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  // "İ" lowercases to "i" plus a combining dot; dropping the dot lets "icazə" match "İcazə" (the testers' P10).
+  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307/g, 'i');
 
   const shadowRoots = () => {
     const roots = [];
