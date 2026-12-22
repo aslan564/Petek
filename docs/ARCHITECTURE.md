@@ -210,7 +210,11 @@ views may ignore them; the methods have no-op defaults):
 `page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
 those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
 first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
-page and its start, with every gap counted. The loop detector compares the whole page, so a change the list leaves out
+page and its start, with every gap counted and named by the headings it is under (`… 9 elements omitted here (under
+"Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text cut short says how much is
+shown. An element's name follows W3C accname as Chromium computes it (`aria-labelledby`, `aria-label`, its label, its
+own text, then `title` and `placeholder`); a `title` or `aria-describedby` that is not the name is shown as
+`(description: "…")` and found by `find_element`. The loop detector compares the whole page, so a change the list leaves out
 is progress too. `PETEK_EVIDENCE` (`EvidenceLevel`: `minimal`, `failures` default, `standard`, `full`) decides what a
 `do` step keeps: which turns leave a screenshot (`ScreenshotPolicy`; an older env file's `PETEK_SCREENSHOTS` still
 decides alone) and an accessibility tree, and which decisions keep their prompt (`NNNN-prompt.txt`). The last turn and
@@ -218,8 +222,9 @@ those that did not pass always leave a screenshot. Below `full` the prompts of t
 are written only when the step fails, so a failure can be read without running the test again (the testers' P7).
 
 The prompt's text is for the model and for a person reading a failure, not for other programs: it may change in any
-release. Every user turn names its version (`Page format: 2`, `PageSnapshot.FORMAT`), raised whenever the page text
-changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6), and CHANGELOG.md says what changed.
+release. Every user turn names its version (`Page format: 3`, `PageSnapshot.FORMAT`), raised whenever the page text
+changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6; 3 brought accname names, descriptions
+and named gaps), and CHANGELOG.md says what changed.
 A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
 
 ## Target flows

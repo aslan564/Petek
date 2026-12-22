@@ -5,6 +5,24 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 
 ## Unreleased
 
+The answer to the testers' report on 0.7.0 (P9–P11), and database checks.
+
+### Changes you will notice
+
+- **A button is named by its own text, not by its `title`** (P9). Names follow W3C accname as Chromium computes it:
+  `aria-labelledby`, `aria-label`, the label, the element's own text, then `title` and `placeholder` (a field with
+  both is named by its `title`, as in Chromium). A `title` or `aria-describedby` that is not the name now shows as
+  `[28] button "Sync" (description: "Pull plans from the store")`, and `find_element` finds it. The page text the AI
+  reads is `Page format: 3`.
+- **An option whose label starts with a capital "İ" is found** (P10). JavaScript lowercases "İ" to "i" plus a
+  combining dot, so "işə qəbul" never matched "İşə Qəbul". `select` now also compares labels with case and accents
+  folded, and takes the one option that holds the text as a word start ("auditor" for "Auditor (observer)") or as a
+  piece spanning words (a label whose first letter was lost). A piece that fits more than one option is not guessed:
+  the error lists them, as before. `wait_text` had the same fault: "icazələr" now finds "İcazələr".
+- **Left-out elements say where they are** (P11). A long page's gap reads `… 9 elements omitted here (under
+  "Leave")`, naming up to 3 headings, so the AI knows what to ask `find_element` for. Page text cut short ends with
+  `… (text cut: 4000 of 9000 characters shown; wait_text looks at the whole page)`.
+
 ### New
 
 - **Database checks.** A step's `assert` can hold `db: {source, query, params, expect: {rows, equals, matches},

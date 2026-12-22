@@ -38,8 +38,12 @@
 
   const collapse = (text) => (text == null ? '' : String(text)).replace(/\s+/g, ' ').trim();
   const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
+  const textOf = (el) => collapse(el.innerText !== undefined ? el.innerText : el.textContent);
 
+  const HEADING = 'h1,h2,h3,h4,h5,h6,legend,[role~="heading" i]';
   const candidates = [];
+  const sections = new Map();
+  let section = null;
   const dialogs = [];
   const shadowRoots = [];
   const walk = (root) => {
@@ -47,7 +51,14 @@
     for (let node = walker.currentNode; node; node = walker.nextNode()) {
       if (node.nodeType !== Node.ELEMENT_NODE) continue;
       if (node.hasAttribute(REF)) node.removeAttribute(REF);
-      if (node.matches(INTERACTIVE)) candidates.push(node);
+      // The last heading before an element in document order names the part of the page it belongs to.
+      if (node.matches(HEADING) && (typeof node.checkVisibility !== 'function' || node.checkVisibility())) {
+        section = collapse(textOf(node)) || section;
+      }
+      if (node.matches(INTERACTIVE)) {
+        candidates.push(node);
+        if (section) sections.set(node, section);
+      }
       if (node.matches(DIALOG)) dialogs.push(node);
       if (node.shadowRoot) {
         shadowRoots.push(node.shadowRoot);
@@ -71,7 +82,6 @@
     ((el.getAttribute('type') || '').toLowerCase() === 'password' ||
       /password/i.test(el.getAttribute('autocomplete') || ''));
 
-  const textOf = (el) => collapse(el.innerText !== undefined ? el.innerText : el.textContent);
 
   const labelledBy = (el) => {
     const ids = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
@@ -83,22 +93,55 @@
       .join(' ');
   };
 
-  const nameOf = (el) => {
+  const altInside = (el) => (el.querySelector('img[alt]') || { getAttribute: () => '' }).getAttribute('alt');
+
+  // The accessible name in the order of W3C accname and HTML-AAM, as Chromium computes it: aria-labelledby, aria-label,
+  // the element's own label (a <label>, a button input's value, an image's alt), its content (not for form fields),
+  // then title and placeholder. A title that does not become the name is the element's description.
+  const nameParts = (el) => {
+    const field = FORM_FIELDS.has(el.tagName);
+    const button = el.tagName === 'INPUT' && BUTTON_INPUTS.has(el.type);
+    return [
+      ['labelledby', () => labelledBy(el)],
+      ['aria-label', () => el.getAttribute('aria-label')],
+      ['label', () => (el.labels ? Array.from(el.labels).map(textOf).join(' ') : '')],
+      ['value', () => (button ? el.value : '')],
+      ['alt', () => el.getAttribute('alt')],
+      ['content', () => (field ? '' : textOf(el) || altInside(el))],
+      ['title', () => el.getAttribute('title')],
+      ['placeholder', () => (field && !button ? el.getAttribute('placeholder') : '')],
+    ];
+  };
+
+  const named = (el) => {
+    for (const [source, read] of nameParts(el)) {
+      const name = collapse(read());
+      if (name) return { source, name };
+    }
+    return { source: null, name: '' };
+  };
+
+  const describedBy = (el) => {
+    const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    const root = el.getRootNode();
+    return ids
+      .map((id) => (root.getElementById ? root.getElementById(id) : null) || document.getElementById(id))
+      .filter(Boolean)
+      .map(textOf)
+      .join(' ');
+  };
+
+  const descriptionOf = (el, nameSource, name) => {
     const sources = [
-      () => el.getAttribute('aria-label'),
-      () => labelledBy(el),
-      () => (el.labels ? Array.from(el.labels).map(textOf).join(' ') : ''),
-      () => (el.tagName === 'INPUT' && BUTTON_INPUTS.has(el.type) ? el.value : ''),
-      () => el.getAttribute('placeholder'),
-      () => el.getAttribute('title'),
-      () => el.getAttribute('alt') || (el.querySelector('img[alt]') || { getAttribute: () => '' }).getAttribute('alt'),
-      () => (FORM_FIELDS.has(el.tagName) ? '' : textOf(el)),
+      () => describedBy(el),
+      () => el.getAttribute('aria-description'),
+      () => (nameSource === 'title' ? '' : el.getAttribute('title')),
     ];
     for (const source of sources) {
-      const name = collapse(source());
-      if (name) return clip(name, maxNameChars);
+      const text = collapse(source());
+      if (text && text !== name) return clip(text, maxNameChars);
     }
-    return '';
+    return null;
   };
 
   const roleOf = (el) => {
@@ -162,10 +205,14 @@
   for (const { el, dialog } of kept) {
     const ref = elements.length + 1;
     el.setAttribute(REF, String(ref));
+    const { source, name } = named(el);
+    const heading = sections.get(el);
     elements.push({
       ref,
       role: roleOf(el),
-      name: nameOf(el),
+      name: clip(name, maxNameChars),
+      description: descriptionOf(el, source, name),
+      section: heading ? clip(heading, maxNameChars) : null,
       tag: el.tagName.toLowerCase(),
       testId: el.getAttribute('data-testid'),
       value: valueOf(el),
