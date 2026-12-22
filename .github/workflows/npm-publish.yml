@@ -1,4 +1,6 @@
 name: Publish npm launcher
+# release.yml finds the run it started by this name.
+run-name: Publish npm launcher ${{ inputs.version }}
 
 # Publishes the npm launcher (`npx @aslanovaslan/petek`) for a version that is already released on GitHub. release.yml
 # starts this workflow when its release is published; it can also be run by hand (Actions → Publish npm launcher → Run

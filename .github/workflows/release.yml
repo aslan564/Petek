@@ -4,7 +4,8 @@ name: Release
 # jars, a jlink runtime and the platform's Playwright driver, so the machine needs no JDK) and the generic distribution
 # (petek-<version>-any-jdk25.zip, runs wherever JDK 25 is on PATH), with a SHA256SUMS file over all of them; then the
 # Docker image ghcr.io/<owner>/petek:<version> (linux/amd64 + linux/arm64, from the two Linux bundles on Playwright's
-# image); then it starts npm-publish.yml, which publishes the npm launcher with trusted publishing (no token).
+# image); then it starts npm-publish.yml, which publishes the npm launcher with trusted publishing (no token), and fails
+# when that run fails.
 # Only by hand (Actions → Release → Run workflow, branch main, the version): the owner releases when everything is
 # finished, and no push spends Actions minutes. The tree is built and tested first, so a release is never cut from a
 # red tree; the version must match gradle.properties and launcher/package.json, and a version that already has its tag
@@ -27,7 +28,6 @@ on:
 permissions:
   contents: write
   packages: write
-  actions: write
 
 defaults:
   run:
@@ -239,13 +239,48 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/petek:${{ needs.version.outputs.version }}
             ghcr.io/${{ github.repository_owner }}/petek:latest
 
-      # npm trusted publishing checks the name of the workflow that started the run, and it names npm-publish.yml,
-      # so the npm launcher is published by that workflow as a run of its own (not with `workflow_call`, which npm
-      # would see as release.yml). A run started with GITHUB_TOKEN may do this for workflow_dispatch.
-      - name: Start the npm launcher publish (npm-publish.yml)
+  # npm trusted publishing checks the name of the workflow that started the run, and it names npm-publish.yml, so the
+  # npm launcher is published by that workflow as a run of its own (not with `workflow_call`, which npm would see as
+  # release.yml). A run started with GITHUB_TOKEN may do this for workflow_dispatch. This job waits for that run and
+  # fails with it, so a release whose npm package did not go out is red; "Re-run failed jobs" repeats only this job.
+  npm:
+    name: Publish the npm launcher (npm-publish.yml)
+    needs: [version, publish]
+    if: needs.version.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+    steps:
+      - name: Start npm-publish.yml and wait for its result
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          if npm view "@aslanovaslan/petek@${VERSION}" version > /dev/null 2>&1; then
+            echo "@aslanovaslan/petek@${VERSION} is already on npm"
+            exit 0
+          fi
+          RUNS="repos/${GITHUB_REPOSITORY}/actions/workflows/npm-publish.yml/runs?event=workflow_dispatch&per_page=20"
+          BEFORE=$(gh api "$RUNS" --jq '[.workflow_runs[].id] | max // 0')
           gh workflow run npm-publish.yml --repo "${GITHUB_REPOSITORY}" --ref main -f version="${VERSION}"
-          echo "Started Actions → Publish npm launcher for ${VERSION}; its run publishes npx @aslanovaslan/petek."
+          # The new run is the first one after BEFORE with this version in its name (run-name in npm-publish.yml).
+          RUN=""
+          for _ in $(seq 30); do
+            sleep 5
+            RUN=$(gh api "$RUNS" --jq "[.workflow_runs[] | select(.id > ${BEFORE} and .display_title == \"Publish npm launcher ${VERSION}\") | .id] | min // empty") || RUN=""
+            [ -z "$RUN" ] || break
+          done
+          [ -n "$RUN" ] || { echo "::error::npm-publish.yml did not start for ${VERSION}; run Actions → Publish npm launcher by hand"; exit 1; }
+          URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN}"
+          echo "Waiting for ${URL}"
+          for _ in $(seq 90); do
+            RESULT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}" --jq 'select(.status == "completed") | .conclusion') || RESULT=""
+            case "$RESULT" in
+              "") sleep 10 ;;
+              success) echo "@aslanovaslan/petek@${VERSION} is published (npm can take a few minutes to show it)"; exit 0 ;;
+              *) echo "::error::the npm launcher ${VERSION} was not published (${RESULT}): ${URL}"; exit 1 ;;
+            esac
+          done
+          echo "::error::the npm publish did not finish in 15 minutes: ${URL}"
+          exit 1

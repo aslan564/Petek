@@ -23,7 +23,7 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 - ~~**npm dərcini tokensiz yola keçirmək**~~ (2026-12-20). npmjs.com-da paketin **Trusted Publisher** bölməsində
   GitHub Actions qeyd olunub (`aslan564` / `Petek` / `npm-publish.yml`, npm publish icazəli). `npm-publish.yml` tokensiz
-  (OIDC, npm 11.5.1+) dərc edir; `release.yml` öz npm addımını saxlamır, `npm-publish.yml`-i işə salır, çünki npm
+  (OIDC, npm 11.5.1+) dərc edir; `release.yml` öz npm addımını saxlamır, `npm-publish.yml`-i işə salıb nəticəsini gözləyir, çünki npm
   run-ı başladan workflow-un adını yoxlayır. Qalan: bir tokensiz dərc uğurlu olandan sonra `NPM_TOKEN` secret-i və
   npm-dəki `petek-github` tokeni silinir.
 

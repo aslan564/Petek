@@ -21,9 +21,10 @@ dəqiqə limiti, hər şey bitməmiş deploy yoxdur): `build.yml`, `release.yml`
 `launcher/package.json`-da `version`-ı qaldır, `develop`-u `main`-ə fast-forward et, Actions → Release → Run
 workflow (branch `main`, versiya) — GitHub Release-ə `petek-X.Y.Z-<platform>.tar.gz|zip` (`:app:bundle`, jlink
 runtime, JDK lazım deyil), `petek-X.Y.Z-any-jdk25.zip`, `SHA256SUMS` və GHCR image gedir; mövcud teq rədd edilir.
-Sonra Release `npm-publish.yml`-i işə salır, o da npm paketini trusted publishing (OIDC, tokensiz) ilə dərc edir; npm
-yalnız `npm-publish.yml`-ə etibar edir, ona görə dərc o faylda qalır. npm paketi getməyibsə, Actions → Publish npm
-launcher (`npm-publish.yml`, branch `main`, versiya) əl ilə də işləyir: GitHub Release-də `SHA256SUMS` olmalı,
+Sonra Release `npm-publish.yml`-i işə salıb nəticəsini gözləyir, o da npm paketini trusted publishing (OIDC, tokensiz)
+ilə dərc edir; dərc alınmasa, Release də qırmızı olur. npm yalnız `npm-publish.yml`-ə etibar edir, ona görə dərc o
+faylda qalır. npm paketi getməyibsə, Actions → Publish npm launcher (`npm-publish.yml`, branch `main`, versiya) əl
+ilə də işləyir: GitHub Release-də `SHA256SUMS` olmalı,
 npm-də o versiya olmamalıdır. Commit, PR və kodda model/alət adı yazılmır.
 
 ## Stack (versiyalar `gradle/libs.versions.toml`-da)
