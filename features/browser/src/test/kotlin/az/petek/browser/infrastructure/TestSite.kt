@@ -81,6 +81,7 @@ internal class TestSite : AutoCloseable {
                     call.respondText(HOME_PAGE, ContentType.Text.Html)
                 }
                 get("/form") { call.respondText(FORM_PAGE, ContentType.Text.Html) }
+                get("/names") { call.respondText(NAMES_PAGE, ContentType.Text.Html) }
                 get("/export") { call.respondText(EXPORT_PAGE, ContentType.Text.Html) }
                 get("/files/export.xlsx") { call.respondText("export-bytes") }
                 get("/Export") {
@@ -624,6 +625,36 @@ internal class TestSite : AutoCloseable {
             <html><head><title>Örtük</title></head><body>
             <button id="under">Bas</button>
             <div id="cover" style="position:fixed;inset:0;background:rgba(0,0,0,.2)"></div>
+            </body></html>
+            """.trimIndent()
+
+        /**
+         * Accessible names and descriptions in accname order, the headings of a page's parts, and a list of roles whose
+         * labels start with the Azerbaijani capital "İ".
+         */
+        val NAMES_PAGE =
+            """
+            <!doctype html>
+            <html><head><title>Adlar</title></head><body>
+            <h2>Sinxron</h2>
+            <button title="Planları mağazadan çək">Sinxronlaşdır</button>
+            <button title="Bağla"><svg width="10" height="10"></svg></button>
+            <a href="/me" title="Profilə keç">Profil</a>
+            <input title="Axtarış" placeholder="Ad yazın">
+            <span id="lbl">Etiket</span><button aria-labelledby="lbl" aria-label="Aria adı">X</button>
+            <button aria-describedby="hint">Saxla</button><span id="hint">Dəyişiklikləri yazır</span>
+            <fieldset><legend>İcazələr</legend>
+              <select id="role" aria-label="Rol">
+                <option value="">—</option>
+                <option value="hr">İşə Qəbul Mütəxəssisi</option>
+                <option value="it">İT Dəstək</option>
+                <option value="audit">Auditor (müşahidəçi)</option>
+                <option value="ia">İnsan Resursları Analitiki</option>
+                <option value="ib">İnsan Resursları Bölməsi</option>
+              </select>
+            </fieldset>
+            <h2 style="display:none">Gizli bölmə</h2>
+            <button>Sonuncu</button>
             </body></html>
             """.trimIndent()
 

@@ -63,6 +63,8 @@ internal object SnapshotParser {
             enabled = fields["enabled"] as? Boolean ?: true,
             inDialog = fields["inDialog"] as? Boolean ?: false,
             inView = fields["inView"] as? Boolean ?: false,
+            description = (fields["description"] as? String)?.takeIf { it.isNotBlank() },
+            section = (fields["section"] as? String)?.takeIf { it.isNotBlank() },
         )
     }
 
