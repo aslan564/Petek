@@ -295,7 +295,7 @@ məcburidir.
 | `PETEK_OVER_CAPACITY` | `false` | `true` hər run-a (`petek run` və panel) kompüterin yaddaşının götürdüyündən (`petek capacity`) çox testerlə başlamağa icazə verir, `--over-capacity` kimi; yoxsa belə run brauzer açmadan dayanır ki, kompüterin yaddaşı bitməsin (`campaign.wave_size` testerləri kiçik dalğalarla işlədir) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Sübut, hesabat, log və bazanın yeri |
 | `PETEK_EVIDENCE` | `failures` | Addımın diskdə nə saxladığı: `minimal` (son şəkil; səhifə ağacı və AI-ın promptu yalnız yıxılan əməliyyatda), `failures` (son şəkil və səhifə ağacı; yıxılanda son 3 qərarın promptu da), `standard` (0.6.0-ın saxladığı: hər əməliyyatın şəkli, ilk və son səhifə ağacı; promptlar `failures` kimi), `full` (hər əməliyyatın şəkli, ağacı və promptu). `PETEK_SCREENSHOTS`-u (`every_action`/`step_end`) əvəz edir; o, tək olanda hələ işləyir |
-| `PETEK_IGNORE_KEYS` | — | Env faylındakı öz `PETEK_` adlarınız: `plan`/`run` onları naməlum ayar kimi xəbərdarlıq etməsin; vergüllə, `*` istənilən sonluq üçün (`PETEK_KM_*`) |
+| `PETEK_IGNORE_KEYS` | — | Env faylındakı öz `PETEK_` adlarınız: `plan`/`run` onları naməlum ayar kimi xəbərdarlıq etməsin; vergüllə, `*` istənilən sonluq üçün (`PETEK_OWN_*`) |
 | `PETEK_KEEP_DAYS` / `PETEK_KEEP_RUNS` / `PETEK_EVIDENCE_MAX_GB` / `PETEK_KEEP_FAILED_DAYS` | — | Hər `petek run`-dan sonra yoxlanan sübut limitləri: günlərdən köhnə, son run-lardan artıq və ya ölçünü aşan run qovluqları silinir, əvvəl ən köhnəsi (yıxılan run-lar daha uzun qala bilər); saxlanmış, gedən və hər ssenarinin son bitmiş run-u qalır. Boş və ya 0: limit yoxdur (Disk yeri bölməsinə baxın) |
 
 ## Ssenarilər

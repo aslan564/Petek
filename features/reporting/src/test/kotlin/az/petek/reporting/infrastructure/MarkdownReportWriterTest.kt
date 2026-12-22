@@ -180,6 +180,20 @@ class MarkdownReportWriterTest {
     }
 
     @Test
+    fun `campaign-end db checks get their own section, and a run without them does not`() {
+        val model = SampleReport.model()
+        val failed = StepRow("db_check:five people", null, null, "SYSTEM", "FAILED", 40, "row 1: n is \"2\", expected \"5\"", null)
+        val passed = StepRow("db_check:two people", null, null, "SYSTEM", "PASSED", 12, null, null)
+
+        val md = writer.render(model.copy(steps = model.steps + failed + passed))
+
+        md shouldContain "## Baza yoxlamaları (2)"
+        md shouldContain "| five people | keçmədi | 40 ms | row 1: n is \"2\", expected \"5\" |"
+        md shouldContain "| two people | keçdi | 12 ms | — |"
+        writer.render(model) shouldNotContain "Baza yoxlamaları"
+    }
+
+    @Test
     fun `an actor that lost a race is shown as such, not as passed or failed`() {
         val model = SampleReport.model()
         val lost =

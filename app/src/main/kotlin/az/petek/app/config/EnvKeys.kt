@@ -84,7 +84,7 @@ internal object EnvKeys {
 
     /**
      * The warnings for [names], leaving out a target profile's own names and those [ignored] lists
-     * (`PETEK_IGNORE_KEYS`: comma-separated names, `*` standing for any ending, e.g. `PETEK_KM_*`), which are the
+     * (`PETEK_IGNORE_KEYS`: comma-separated names, `*` standing for any ending, e.g. `PETEK_OWN_*`), which are the
      * owner's own values kept in the same file.
      */
     fun warnings(
