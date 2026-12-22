@@ -5,7 +5,7 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 
 ## Unreleased
 
-The answer to the testers' report on 0.7.0 (P9–P11).
+The answer to the testers' report on 0.7.0 (P9–P11), and database checks.
 
 ### Changes you will notice
 
@@ -22,6 +22,18 @@ The answer to the testers' report on 0.7.0 (P9–P11).
 - **Left-out elements say where they are** (P11). A long page's gap reads `… 9 elements omitted here (under
   "Leave")`, naming up to 3 headings, so the AI knows what to ask `find_element` for. Page text cut short ends with
   `… (text cut: 4000 of 9000 characters shown; wait_text looks at the whole page)`.
+
+### New
+
+- **Database checks.** A step's `assert` can hold `db: {source, query, params, expect: {rows, equals, matches},
+  within_s}`: a read-only query against one of your own databases (`source: employee` reads `PETEK_SQL_URL_EMPLOYEE`,
+  no source `PETEK_SQL_URL`), with `:name` parameters bound to templates such as `{self.email}`, and asked again once
+  a second while `within_s` allows (a write that arrives through a queue). `db_checks:` are made once at the end of the
+  run, each its own step row and JUnit test case. Every check keeps `NNNN-db.json` with secret-looking columns as `***`.
+  The PostgreSQL JDBC driver now ships with Pətək; queries run in a read-only transaction that is rolled back, within
+  5 s and 100 rows, only on loopback or private hosts. The older `sql` check is unchanged. The
+  HTML and Markdown reports show `db_checks` in their own «Baza yoxlamaları» section, and a failed one says the data
+  is not what the check expected instead of speaking of a sender that does not exist.
 
 ## 0.7.1 (2026-12-21)
 
@@ -77,7 +89,7 @@ The answer to the testers' report on 0.6.0 (P1–P4, P6–P8) and to evidence fi
 
 - `petek --version` and `petek version` print the version, and with the npm launcher its version and the bundle's
   SHA-256 (the testers' P1).
-- `PETEK_IGNORE_KEYS` quiets the "unknown setting" warning for one's own names, with globs (`PETEK_KM_*`; the
+- `PETEK_IGNORE_KEYS` quiets the "unknown setting" warning for one's own names, with globs (`PETEK_OWN_*`; the
   testers' P2).
 - `petek findings` prints each finding's step, what the agent said or what was seen, and its evidence files, and a
   finding without its own files shows its step's (the testers' P3).

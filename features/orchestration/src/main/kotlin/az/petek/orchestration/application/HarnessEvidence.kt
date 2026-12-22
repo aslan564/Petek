@@ -13,6 +13,7 @@ package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserSession
 import az.petek.campaign.domain.AssertionSpec
+import az.petek.campaign.domain.DbQuery
 import az.petek.core.ids.AgentId
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.CorrelationId
@@ -183,6 +184,7 @@ internal class HarnessEvidence(
                 is AssertionSpec.Count -> "count ${spec.selector} == ${spec.equals}"
                 is AssertionSpec.LatencyMax -> "latency_max ${spec.max}"
                 is AssertionSpec.Sql -> "sql ${spec.query} == ${spec.equals}"
+                is AssertionSpec.Db -> DbQuery.describe(spec)
                 is AssertionSpec.OnlyOneSucceeds -> "only_one_succeeds" + (spec.request?.let { " ${it.describe()}" } ?: "")
             }
     }

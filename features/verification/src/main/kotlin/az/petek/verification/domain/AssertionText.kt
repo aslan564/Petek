@@ -12,6 +12,7 @@
 package az.petek.verification.domain
 
 import az.petek.campaign.domain.AssertionSpec
+import az.petek.campaign.domain.DbQuery
 import az.petek.campaign.domain.OracleCondition
 import kotlin.time.Duration
 
@@ -37,6 +38,7 @@ internal object AssertionText {
             is AssertionSpec.Count -> "count of `${spec.selector}` = ${spec.equals}"
             is AssertionSpec.LatencyMax -> "latency <= ${ms(spec.max)}"
             is AssertionSpec.Sql -> "sql `${spec.query}` = ${quote(spec.equals)}"
+            is AssertionSpec.Db -> DbQuery.describe(spec)
             is AssertionSpec.OnlyOneSucceeds -> describeRace(spec)
         }
 

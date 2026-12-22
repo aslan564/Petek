@@ -178,6 +178,7 @@ class FileSystemArtifactStore(
                 ArtifactType.HTTP,
                 ArtifactType.MAIL,
                 ArtifactType.ORACLE,
+                ArtifactType.DB,
                 ArtifactType.PROMPT,
                 ArtifactType.LOG,
             )

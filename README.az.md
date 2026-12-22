@@ -295,7 +295,7 @@ məcburidir.
 | `PETEK_OVER_CAPACITY` | `false` | `true` hər run-a (`petek run` və panel) kompüterin yaddaşının götürdüyündən (`petek capacity`) çox testerlə başlamağa icazə verir, `--over-capacity` kimi; yoxsa belə run brauzer açmadan dayanır ki, kompüterin yaddaşı bitməsin (`campaign.wave_size` testerləri kiçik dalğalarla işlədir) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Sübut, hesabat, log və bazanın yeri |
 | `PETEK_EVIDENCE` | `failures` | Addımın diskdə nə saxladığı: `minimal` (son şəkil; səhifə ağacı və AI-ın promptu yalnız yıxılan əməliyyatda), `failures` (son şəkil və səhifə ağacı; yıxılanda son 3 qərarın promptu da), `standard` (0.6.0-ın saxladığı: hər əməliyyatın şəkli, ilk və son səhifə ağacı; promptlar `failures` kimi), `full` (hər əməliyyatın şəkli, ağacı və promptu). `PETEK_SCREENSHOTS`-u (`every_action`/`step_end`) əvəz edir; o, tək olanda hələ işləyir |
-| `PETEK_IGNORE_KEYS` | — | Env faylındakı öz `PETEK_` adlarınız: `plan`/`run` onları naməlum ayar kimi xəbərdarlıq etməsin; vergüllə, `*` istənilən sonluq üçün (`PETEK_KM_*`) |
+| `PETEK_IGNORE_KEYS` | — | Env faylındakı öz `PETEK_` adlarınız: `plan`/`run` onları naməlum ayar kimi xəbərdarlıq etməsin; vergüllə, `*` istənilən sonluq üçün (`PETEK_OWN_*`) |
 | `PETEK_KEEP_DAYS` / `PETEK_KEEP_RUNS` / `PETEK_EVIDENCE_MAX_GB` / `PETEK_KEEP_FAILED_DAYS` | — | Hər `petek run`-dan sonra yoxlanan sübut limitləri: günlərdən köhnə, son run-lardan artıq və ya ölçünü aşan run qovluqları silinir, əvvəl ən köhnəsi (yıxılan run-lar daha uzun qala bilər); saxlanmış, gedən və hər ssenarinin son bitmiş run-u qalır. Boş və ya 0: limit yoxdur (Disk yeri bölməsinə baxın) |
 
 ## Ssenarilər
@@ -332,6 +332,30 @@ steps:
 prefiksi və yaradılan ID-lərin haradan oxunduğu. `docs/examples/company-portal.yaml` axınları kontraktdan fərqlənən
 saytı tamamilə bu yolla (kodsuz) təsvir edir, `scenarios/contract-demo.yaml` kontrakt saytını. Tam format, aktor qrammatikası, şablonlar və assert
 növləri: [docs/PLAN.md](docs/PLAN.md) ("Ssenari formatı") və [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Yalnız ekranı yox, bazanı da yoxlamaq.** `db` yoxlaması addımın bazaya həqiqətən nə yazdığını sizin öz bazanızdan
+soruşur, `db_checks` isə run-ın sonunda bir dəfə testerlərin bazada qoyduğu hər şeyi yoxlayır:
+
+```yaml
+    assert:
+      - db:
+          source: employee            # .env-də PETEK_SQL_URL_EMPLOYEE (sirr)
+          query: "select status, hire_date from employees where lower(email) = lower(:email)"
+          params: {email: "{self.email}"}
+          expect: {rows: 1, equals: {status: ACTIVE}, matches: {hire_date: "^\\d{4}-\\d{2}-\\d{2}$"}}
+          within_s: 20                # gec gələn yazı (növbə): hər saniyə yenidən soruşulur
+db_checks:
+  - name: every tester is active
+    source: auth
+    query: "select count(*) as n from users where status = 'ACTIVE' and email like '%@petek.test'"
+    expect: {equals: {n: 30}}
+```
+
+Yalnız bir `select` göndərilir, hər dəyər parametr kimi bağlanır, sorğu yalnız-oxu tranzaksiyasında gedir və geri
+qaytarılır (yazan select-i PostgreSQL özü rədd edir), 5 s və 100 sətir limiti ilə, yalnız loopback və ya özəl hədəfin
+loopback və ya özəl baza hostuna. Hər yoxlama sübut kimi `NNNN-db.json` saxlayır (sorğu, dəyərləri, sətirlər — parol,
+token, secret və hash sütunları `***` — və fərqlər); hər `db_checks` öz sətri və JUnit test case-idir. Cavab verməyən
+baza yoxlamanı uğursuz yox, qeyri-müəyyən (inconclusive) edir.
 
 Testerlərin təkrarladığı adi işi (formanı aç, doldur, saxla) bir dəfə **kərpic** kimi yazmaq olar: `target_profile.flows`
 altında öz adınızla axın; addım onu AI-sız və arqumentlə işlədir:

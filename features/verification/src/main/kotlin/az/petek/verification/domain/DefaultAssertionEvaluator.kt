@@ -66,8 +66,10 @@ class DefaultAssertionEvaluator(
     fields: JsonFieldSelector,
     private val clock: HarnessClock,
     private val sqlProbe: SqlProbe = UnavailableSqlProbe,
+    dbProbe: DbProbe = UnavailableDbProbe,
 ) : AssertionEvaluator {
     private val matcher = OracleMatcher(fields)
+    private val db = DbAssertion(dbProbe, clock)
 
     override suspend fun evaluate(
         specs: List<AssertionSpec>,
@@ -102,6 +104,13 @@ class DefaultAssertionEvaluator(
 
                 is AssertionSpec.Sql -> {
                     guarded(spec, input) { sql(spec, input) }
+                }
+
+                is AssertionSpec.Db -> {
+                    guarded(spec, input) {
+                        val outcome = db.check(spec) { template(it, input) }
+                        result(spec, outcome.verdict, outcome.expected, outcome.observed, outcome.note, outcome.rawEvidence)
+                    }
                 }
 
                 is AssertionSpec.OnlyOneSucceeds -> {
@@ -593,6 +602,7 @@ class DefaultAssertionEvaluator(
                     is AssertionSpec.Oracle -> spec.rendered(input)
                     is AssertionSpec.HttpStatus -> spec.rendered(input)
                     is AssertionSpec.Sql -> spec.rendered(input)
+                    is AssertionSpec.Db -> spec.copy(equals = spec.equals.mapValues { template(it.value, input) })
                     is AssertionSpec.LatencyMax, is AssertionSpec.OnlyOneSucceeds -> spec
                 }
             } catch (e: CancellationException) {
@@ -749,7 +759,7 @@ class DefaultAssertionEvaluator(
     private fun sourceOf(spec: AssertionSpec): EvidenceSource =
         when (spec) {
             is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count -> EvidenceSource.RECEIVER
-            is AssertionSpec.Oracle, is AssertionSpec.HttpStatus, is AssertionSpec.Sql -> EvidenceSource.ORACLE
+            is AssertionSpec.Oracle, is AssertionSpec.HttpStatus, is AssertionSpec.Sql, is AssertionSpec.Db -> EvidenceSource.ORACLE
             is AssertionSpec.LatencyMax -> EvidenceSource.HARNESS
             is AssertionSpec.OnlyOneSucceeds -> EvidenceSource.SENDER
         }

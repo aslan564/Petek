@@ -16,6 +16,7 @@ import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.app.di.LlmProviders
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
+import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.SecretRef
 import az.petek.campaign.domain.TargetSpecException
 import az.petek.campaign.infrastructure.YamlTargetSpecSource
@@ -165,6 +166,7 @@ class ConfigLoader(
             val correlationHeader = flag(Keys.CORRELATION_HEADER, default = false)
             val traceLog = if (text(Keys.TRACE_LOG) != null) path(Keys.TRACE_LOG, default = null) else null
             val sqlUrl = token(Keys.SQL_URL)
+            val sqlUrls = namedSqlUrls()
             // Every value is read above this line, so no problem is found too late to be reported.
             if (problems.isNotEmpty()) throw ConfigException(problems.distinct())
             val loaded =
@@ -215,6 +217,7 @@ class ConfigLoader(
                     keepData = keepData,
                     overCapacity = overCapacity,
                     sqlUrl = sqlUrl,
+                    sqlUrls = sqlUrls,
                 )
             // PETEK_TARGET naming a profile takes that profile's settings; a URL keeps the .env ones.
             return if (named != null) TargetProfileConfig.apply(loaded, named) else loaded
@@ -274,6 +277,20 @@ class ConfigLoader(
                 else -> default.also { problems += "$key must be true or false" }
             }
         }
+
+        /** `PETEK_SQL_URL_<NAME>`: the databases a `db` check names by `source: <name>` (lower case). */
+        private fun namedSqlUrls(): Map<String, Secret> =
+            values.keys
+                .filter { it.startsWith(Keys.SQL_URL + "_") }
+                .sorted()
+                .mapNotNull { key ->
+                    val name = key.removePrefix(Keys.SQL_URL + "_").lowercase()
+                    if (!AssertionSpec.Db.NAME_PATTERN.matches(name)) {
+                        problems += "$key: the name after ${Keys.SQL_URL}_ must be letters, digits and '_', starting with a letter"
+                        return@mapNotNull null
+                    }
+                    token(key)?.let { name to it }
+                }.toMap()
 
         /** The value is never echoed: a mistyped token is still a token. */
         private fun token(key: String): Secret? {

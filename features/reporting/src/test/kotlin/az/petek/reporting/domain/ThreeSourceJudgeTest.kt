@@ -104,6 +104,17 @@ class ThreeSourceJudgeTest {
         }
 
         @Test
+        fun `a failed check of the target's own data with no sender does not speak of a sender`() {
+            val alone = judge.classify(null, null, obs("C", 'F')).shouldBeInstanceOf<JudgeVerdict.Finding>()
+            alone.findingClass shouldBe FindingClass.BACKEND
+            alone.note shouldNotContain "sender"
+            alone.note shouldContain "not what the check expected"
+
+            val withSender = judge.classify(obs("A", 'P'), null, obs("C", 'F')).shouldBeInstanceOf<JudgeVerdict.Finding>()
+            withSender.note shouldContain "contradicts what the sender did"
+        }
+
+        @Test
         fun `every combination is classified by the three-source rule`() {
             truthTable.forEach { (row, expected) ->
                 withClue("A B C = $row") {

@@ -33,7 +33,7 @@ internal object ArtifactContent {
     ): ContentType =
         when (type) {
             ArtifactType.SCREENSHOT, ArtifactType.VISUAL -> if (isJpeg(file)) ContentType.Image.JPEG else ContentType.Image.PNG
-            ArtifactType.MAIL, ArtifactType.ORACLE -> ContentType.Application.Json.withCharset(Charsets.UTF_8)
+            ArtifactType.MAIL, ArtifactType.ORACLE, ArtifactType.DB -> ContentType.Application.Json.withCharset(Charsets.UTF_8)
             ArtifactType.A11Y, ArtifactType.DOM, ArtifactType.HTTP, ArtifactType.PROMPT, ArtifactType.LOG -> TEXT
         }
 
