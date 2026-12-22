@@ -35,6 +35,16 @@ The answer to the testers' report on 0.7.0 (P9–P11), and database checks.
   HTML and Markdown reports show `db_checks` in their own «Baza yoxlamaları» section, and a failed one says the data
   is not what the check expected instead of speaking of a sender that does not exist.
 
+### Tests
+
+- `petek --json compare` is a published format too: its shape is in `app/src/test/resources/golden/compare.shape.json`,
+  built from a comparison with every part filled in (steps, deliveries, pages, looks). The text and JSON of
+  `compare` moved to `CompareOutput` and are tested directly; the output did not change.
+- Every MCP tool is called once as meant and once with a mistake (`McpToolsTest`): an unknown id, an answered
+  question, a write in a read-only session and an unexpected failure each give a readable tool error.
+- `RunLockTest` reads the other process's answer from its stdout only, so it no longer fails where
+  `JAVA_TOOL_OPTIONS` is set (the JVM writes "Picked up …" to stderr).
+
 ## 0.7.1 (2026-12-21)
 
 ### Changes you will notice
