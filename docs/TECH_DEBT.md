@@ -21,12 +21,11 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Müddətli
 
-- **npm dərcini tokensiz yola keçirmək** (2027-ci ilin yanvarına qədər). `release.yml` `npx @aslanovaslan/petek` paketini
-  `NPM_TOKEN` (2FA-nı keçən granular token) ilə dərc edir; npm bu cür tokenlə birbaşa dərci 2027-ci ilin yanvarında
-  bağlayır. Yol: paket bir dəfə dərc olunur, sahib npmjs.com-da paketin **Settings → Trusted publishing** bölməsində
-  GitHub Actions-ı (`aslan564` / `Petek` / `release.yml`, əl ilə dərc üçün `npm-publish.yml` də) qeyd edir, workflow
-  `id-token: write` icazəsi və npm 11.5.1+ ilə tokensiz dərc edir, sonra token silinir. `npm-publish.yml` artıq
-  `id-token: write` və `--provenance` ilə işləyir; `release.yml`-ə hələ əlavə olunmayıb.
+- ~~**npm dərcini tokensiz yola keçirmək**~~ (2026-12-20). npmjs.com-da paketin **Trusted Publisher** bölməsində
+  GitHub Actions qeyd olunub (`aslan564` / `Petek` / `npm-publish.yml`, npm publish icazəli). `npm-publish.yml` tokensiz
+  (OIDC, npm 11.5.1+) dərc edir; `release.yml` öz npm addımını saxlamır, `npm-publish.yml`-i işə salıb nəticəsini gözləyir, çünki npm
+  run-ı başladan workflow-un adını yoxlayır. Qalan: bir tokensiz dərc uğurlu olandan sonra `NPM_TOKEN` secret-i və
+  npm-dəki `petek-github` tokeni silinir.
 
 ## Adi prioritet
 

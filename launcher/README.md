@@ -12,8 +12,9 @@ npx @aslanovaslan/petek panel                                          # the web
 Or install it once with `npm install -g @aslanovaslan/petek` and run `petek …`. The package is scoped (`@aslanovaslan/`)
 because npm refused the bare name `petek` as too close to another package; the command it installs is still `petek`.
 
-The package needs to be on npm. A release publishes it when `NPM_TOKEN` is set; a version that was released
-without it is published by hand with Actions → Publish npm launcher (`npm-publish.yml`, branch `main`, the version).
+The package needs to be on npm. A release starts Actions → Publish npm launcher (`npm-publish.yml`), which publishes it
+with npm trusted publishing (no token); if a version's package did not go out, run that workflow by hand (branch
+`main`, the version).
 Until then, from a checkout: `cd launcher && npm install -g .`. A release bundle does not need this package.
 
 The first run downloads the release bundle for this machine (Linux x64/arm64, macOS Apple silicon, Windows x64;

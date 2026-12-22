@@ -920,9 +920,9 @@ Məqsəd: BMAD kimi bir əmrlə hər layihəyə qoşulsun; layihə qalxanda Pət
   `-Dpetek.home` verir, `petek init` MCP qeydini onunla yazır — `McpLaunch`, 2026-09-29); ~~`npx petek` başladıcı~~ hazırdır (`launcher/`: asılılıqsız Node skripti, GitHub Release-dən
   öz versiyasının bundle-ını `~/.petek/versions/<v>`-yə bir dəfə endirir, `SHA256SUMS` ilə yoxlayır, `tar` ilə açır,
   `bin/petek`-i eyni arqumentlərlə işə salır; `PETEK_VERSION`, `PETEK_DOWNLOAD_BASE`, `PETEK_HOME`; `node --test`
-  ilə lokal stand-in release üzərində 3 test, `build.yml`-də işləyir; `release.yml` `NPM_TOKEN` secret-i olanda
-  `npm publish` edir, versiya `gradle.properties` ilə eyni olmalıdır — **sahib: npm-də `petek` adını tutub
-  `NPM_TOKEN` secret-ini əlavə etsin**); ~~Docker image~~ hazırdır (Faza 12c: `docker/Dockerfile` — Playwright-ın
+  ilə lokal stand-in release üzərində 3 test, `build.yml`-də işləyir; `release.yml` buraxılışdan sonra
+  `npm-publish.yml`-i işə salıb nəticəsini gözləyir, o da `@aslanovaslan/petek`-i trusted publishing ilə, tokensiz
+  dərc edir; versiya `gradle.properties` ilə eyni olmalıdır); ~~Docker image~~ hazırdır (Faza 12c: `docker/Dockerfile` — Playwright-ın
   rəsmi `mcr.microsoft.com/playwright:v<playwright>-noble` image-i üstündə Linux bundle-ı, Chromium daxildə,
   `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, `/work` mount, `ENTRYPOINT petek`; `docker/prepare-context.sh` bundle-ı
   `docker/context/<arch>/`-ə açır, buildx `TARGETARCH` ilə bir build-də linux/amd64 + linux/arm64; `release.yml`
@@ -1355,7 +1355,7 @@ layihənin `.env`-i, `--env-file` və CI-ın mühit dəyişənləri əvvəlki ki
   düşür. Panelin öz saytı, tanınan sayt və ya ad, istehsal hostu rədd olunur; profil və ya konfiqurasiya yüklənmirsə
   hər iki fayl geri qaytarılır. Yol üstündə tapıldı və düzəldi: token yazmayan başqa saytın profili panelin öz
   `PETEK_TEST_TOKEN`-ini miras alırdı (o saytın test API-sinə gedirdi); indi yalnız öz saytın profili alır.
-- [ ] Quraşdırma kanalları: `brew` (macOS), `scoop` (Windows); npm paketinin dərci (`NPM_TOKEN`).
+- [ ] Quraşdırma kanalları: `brew` (macOS), `scoop` (Windows). (npm paketi dərc olunur: `@aslanovaslan/petek`.)
 
 ### Faza 24 — Orkestratorun kompozisiya auditi (2026-09-28)
 

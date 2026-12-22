@@ -124,8 +124,8 @@ it. The AI is whatever your project already uses (`PETEK_LLM_PROVIDER=auto`).
 
 **npm.** The package is `@aslanovaslan/petek` (npm refused the bare name `petek` as too close to another package):
 `npx @aslanovaslan/petek <command>`, or `npm install -g @aslanovaslan/petek` once and then `petek <command>`. A release
-publishes it (the release workflow, when `NPM_TOKEN` is set). Until a version is on npm, use a release bundle, or from a
-checkout of this repository: `cd launcher && npm install -g .`.
+publishes it (the release workflow starts the npm publish workflow, which signs in with trusted publishing). Until a
+version is on npm, use a release bundle, or from a checkout of this repository: `cd launcher && npm install -g .`.
 
 **From a release (no build, no JDK).** Download the bundle for your machine from the
 [releases page](https://github.com/aslan564/Petek/releases): `petek-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`,
