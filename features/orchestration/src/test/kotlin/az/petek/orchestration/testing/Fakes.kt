@@ -195,6 +195,10 @@ class FakeVerify(
     @Volatile
     var oracleVerdict: (String, AssertionInput) -> Verdict = { _, _ -> Verdict.PASSED }
 
+    /** The verdict of a `db` check, by the check and its input. */
+    @Volatile
+    var dbVerdict: (AssertionSpec.Db, AssertionInput) -> Verdict = { _, _ -> Verdict.PASSED }
+
     /** Judge visible_text and latency_max with the real evaluator (see the class KDoc). */
     @Volatile
     var realScreenChecks: Boolean = false
@@ -248,6 +252,10 @@ class FakeVerify(
                         } catch (e: TemplateException) {
                             record(input, spec, EvidenceSource.ORACLE, spec.path, Verdict.FAILED, null, e.message)
                         }
+                    }
+
+                    is AssertionSpec.Db -> {
+                        record(input, spec, EvidenceSource.ORACLE, spec.query, dbVerdict(spec, input), null)
                     }
 
                     else -> {

@@ -223,6 +223,18 @@ internal object ReportFormat {
     const val ROLL_CALL_TITLE = "Testerlərin yoxlaması"
 
     /** The section of testers that finished their work while a check of the site itself failed. */
+    const val DB_CHECKS_TITLE = "Baza yoxlamaları"
+
+    const val DB_CHECKS_INTRO = "Kampaniyanın sonunda saytın bazasında (yalnız oxumaqla) aparılan yoxlamalar (`db_checks`)."
+
+    /** A `db_checks` entry's row: the harness's (no agent), named `db_check:<name>`. */
+    fun isDbCheck(row: StepRow): Boolean = row.agentId == null && row.scenarioStep.startsWith(DB_CHECK_PREFIX)
+
+    /** A `db_checks` row's own name, without its `db_check:` prefix. */
+    fun dbCheckName(row: StepRow): String = row.scenarioStep.removePrefix(DB_CHECK_PREFIX)
+
+    private const val DB_CHECK_PREFIX = "db_check:"
+
     const val SITE_CHECKS_TITLE = "Saytın keçməyən yoxlamaları"
 
     const val SITE_CHECKS_INTRO = "Bu sətirlərdə tester işini bitirib; keçməyən saytın özünün yoxlamasıdır."

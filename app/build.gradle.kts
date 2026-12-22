@@ -32,6 +32,8 @@ dependencies {
     implementation(project(":features:explorer"))
     implementation(project(":features:scenarios"))
     implementation(project(":features:ownership"))
+    // Read-only `db` checks of the owner's PostgreSQL databases (`PETEK_SQL_URL_<NAME>`); loaded by JDBC at run time.
+    runtimeOnly(libs.postgresql)
     implementation(libs.clikt)
     // The explorer's stored answers (a small JSON file next to the evidence).
     implementation(libs.kotlinx.serialization.json)
@@ -162,6 +164,8 @@ val runtimeModules =
         "jdk.naming.dns",
         "java.net.http",
         "java.sql",
+        // The PostgreSQL driver of the `db` checks (jdeps: java.security.jgss for Kerberos sign-in to a database).
+        "java.security.jgss",
         "jdk.management",
         "jdk.unsupported",
         "jdk.localedata",

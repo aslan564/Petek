@@ -135,11 +135,11 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.7.1-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.7.1-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.7.1-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
-../petek-0.7.1-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.7.1-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.8.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.8.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.8.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
+../petek-0.8.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.8.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
@@ -160,9 +160,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.1 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.7.1 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.7.1 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.8.0 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -297,7 +297,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_OVER_CAPACITY` | `false` | `true` lets every run (`petek run` and the panel) start with more testers at once than this machine's memory carries (`petek capacity`), as `--over-capacity` does; otherwise such a run stops before a browser opens, so the machine does not run out of memory (`campaign.wave_size` runs testers in smaller waves) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Where evidence, reports, logs and the database live |
 | `PETEK_EVIDENCE` | `failures` | How much a step keeps on disk: `minimal` (last screenshot; page tree and AI prompt only of a failed action), `failures` (last screenshot and page tree; of a failure also the prompts of the last 3 decisions), `standard` (what 0.6.0 kept: a screenshot of every action, the first and last page tree; prompts as `failures`), `full` (screenshot, page tree and prompt of every action). Replaces `PETEK_SCREENSHOTS` (`every_action`/`step_end`), which still works alone |
-| `PETEK_IGNORE_KEYS` | — | Your own `PETEK_` names in the env file that `plan`/`run` should not warn about as unknown settings, comma-separated, `*` for any ending (`PETEK_KM_*`) |
+| `PETEK_IGNORE_KEYS` | — | Your own `PETEK_` names in the env file that `plan`/`run` should not warn about as unknown settings, comma-separated, `*` for any ending (`PETEK_OWN_*`) |
 | `PETEK_KEEP_DAYS` / `PETEK_KEEP_RUNS` / `PETEK_EVIDENCE_MAX_GB` / `PETEK_KEEP_FAILED_DAYS` | — | Evidence limits checked after every `petek run`: run folders older than the days, beyond the newest runs or above the size go, oldest first (failed runs may stay longer); kept runs, runs still going and each scenario's newest finished run stay. Unset or 0: no limit (see Disk space) |
 
 ## Scenarios
@@ -334,6 +334,30 @@ steps:
 prefix and where created ids are read from. `docs/examples/company-portal.yaml` describes a site whose flows differ from the contract
 entirely this way (no code), `scenarios/contract-demo.yaml` the contract site. The full format, actor grammar, templates and
 assertion types are in [docs/PLAN.md](docs/PLAN.md) ("Ssenari formatı") and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Checking the database, not only the screen.** A `db` check asks one of your own databases what a step really wrote,
+and `db_checks` asks once at the end of the run about everything the testers left there:
+
+```yaml
+    assert:
+      - db:
+          source: employee            # PETEK_SQL_URL_EMPLOYEE in .env (a secret)
+          query: "select status, hire_date from employees where lower(email) = lower(:email)"
+          params: {email: "{self.email}"}
+          expect: {rows: 1, equals: {status: ACTIVE}, matches: {hire_date: "^\\d{4}-\\d{2}-\\d{2}$"}}
+          within_s: 20                # a write that arrives later (a queue): asked again once a second
+db_checks:
+  - name: every tester is active
+    source: auth
+    query: "select count(*) as n from users where status = 'ACTIVE' and email like '%@petek.test'"
+    expect: {equals: {n: 30}}
+```
+
+Only a single `select` is sent, with every value bound as a parameter, inside a read-only transaction that is rolled
+back (PostgreSQL itself refuses a select that would write), within 5 s and 100 rows, and only to a loopback or private
+database host of a loopback or private target. Each check keeps `NNNN-db.json` as evidence (the query, its values, the
+rows with password, token, secret and hash columns as `***`, and what differed); each `db_checks` entry is its own row
+and JUnit test case. A database that does not answer makes the check inconclusive, not failed.
 
 Routine work the testers repeat (open a form, fill it, save) can be written once as a **brick**: a flow under
 `target_profile.flows` with a name of your own, which a step runs without the AI and with arguments:

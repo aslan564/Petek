@@ -56,7 +56,8 @@ welcome under the terms below; the same rules apply to people and to AI coding a
 - Three tests guard rules across every output at once, so a new step kind or output format is covered without a test
   of its own: `SecretCanaryTest` (no link secret in any file, the database or command output), `FailedStepEvidenceTest`
   (every failed step keeps a screenshot, the accessibility tree and, for an AI step, the prompt) and
-  `PublishedFormatsTest` (the shapes of `--json findings`, JUnit XML and SARIF in `app/src/test/resources/golden/`).
+  `PublishedFormatsTest` (the shapes of `--json findings`, `--json compare`, JUnit XML and SARIF in
+  `app/src/test/resources/golden/`).
   A format changed on purpose: run `PETEK_UPDATE_GOLDEN=true ./gradlew :app:test --tests '*PublishedFormatsTest'`,
   commit the new shapes and name the change in the release notes.
 - Code, identifiers, KDoc and commit messages are English. Panel texts and owner-facing explanations are Azerbaijani.

@@ -34,8 +34,8 @@ import java.nio.file.Path
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * The shapes of the files other programs read: `petek --json findings` (a coding AI), the JUnit XML and the SARIF
- * file (CI systems and code scanning). A shape is every key, element and attribute with the kind of its value, not
+ * The shapes of the files other programs read: `petek --json findings` and `petek --json compare` (a coding AI, CI),
+ * the JUnit XML and the SARIF file (CI systems and code scanning). A shape is every key, element and attribute with the kind of its value, not
  * the value: a reworded message passes, a renamed, moved or dropped field fails, so a format never changes without
  * notice again (the testers' 0.6.0 report, P6).
  *
@@ -72,12 +72,25 @@ class PublishedFormatsTest {
                     "sarif.shape.json" to jsonShape(Files.readString(sarif)),
                 )
 
-            if (System.getenv("PETEK_UPDATE_GOLDEN") == "true") {
-                shapes.forEach { (name, shape) -> Files.writeString(goldenSource(name), shape) }
-                return@runBlocking
-            }
-            shapes.mapValues { (name, _) -> golden(name) } shouldBe shapes
+            shapes.shouldMatchGolden()
         }
+
+    /** Built from a comparison with every part filled in: a CLI run of the fake browser takes no page looks. */
+    @Test
+    fun `compare json keeps its published shape`() {
+        val document = CompareOutput.document(ComparisonTestData.result(dir.resolve("report")), dir)
+
+        mapOf("compare.shape.json" to jsonShape(document.toString())).shouldMatchGolden()
+    }
+
+    /** Each shape against its golden file, or, with `PETEK_UPDATE_GOLDEN=true`, written as the new golden file. */
+    private fun Map<String, String>.shouldMatchGolden() {
+        if (System.getenv("PETEK_UPDATE_GOLDEN") == "true") {
+            forEach { (name, shape) -> Files.writeString(goldenSource(name), shape) }
+            return
+        }
+        mapValues { (name, _) -> golden(name) } shouldBe this
+    }
 
     private fun golden(name: String): String? = javaClass.getResource("/golden/$name")?.readText()
 

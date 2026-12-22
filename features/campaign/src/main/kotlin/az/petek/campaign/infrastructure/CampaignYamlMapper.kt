@@ -18,6 +18,7 @@ import az.petek.campaign.domain.Budget
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignSettings
 import az.petek.campaign.domain.CampaignValidationException
+import az.petek.campaign.domain.DbCheck
 import az.petek.campaign.domain.EmitSpec
 import az.petek.campaign.domain.IdSource
 import az.petek.campaign.domain.LocalCommand
@@ -43,6 +44,7 @@ import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
 import java.net.URI
 import java.net.URISyntaxException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -87,7 +89,19 @@ internal class CampaignYamlMapper(
             val setup = steps(top, "setup", StepPhase.SETUP)
             val steps = steps(top, "steps", StepPhase.MAIN)
             val coverage = coverage(top)
-            return Campaign(settings ?: return null, target, setup, steps, sourceHash, coverage = coverage)
+            val dbChecks = dbChecks(top)
+            return Campaign(settings ?: return null, target, setup, steps, sourceHash, coverage = coverage, dbChecks = dbChecks)
+        }
+
+        /** `db_checks:`: `{name, source, query, params, expect, within_s}` each, made once at the end of the run. */
+        private fun dbChecks(top: YamlFields): List<DbCheck> {
+            val items = reader.list(top.valued(DB_CHECKS), top.pathOf(DB_CHECKS)) ?: return emptyList()
+            return items.mapNotNull { item ->
+                val fields = reader.map(item.node, item.path, DB_CHECK_KEYS) ?: return@mapNotNull null
+                val name = fields.text("name", required = true)
+                val spec = db(fields, item.path)
+                if (name != null && spec != null) DbCheck(name.trim(), spec, item.line) else null
+            }
         }
 
         /** `coverage:`: plain lines naming what the scenario leaves unchecked. */
@@ -569,6 +583,7 @@ internal class CampaignYamlMapper(
                 "latency_max" -> latencyMax(body, path)
                 "only_one_succeeds" -> onlyOneSucceeds(body, path)
                 "sql" -> sql(body, path)
+                "db" -> body(body, path, DB_KEYS)?.let { db(it, path) }
                 else -> reader.problem(path, "unknown assertion '$type' (known: ${ASSERTION_TYPES.joinToString(", ")})")
             }
         }
@@ -658,6 +673,24 @@ internal class CampaignYamlMapper(
             return if (query != null && equals != null) AssertionSpec.Sql(query, equals) else null
         }
 
+        /** The body of a `db` check or a `db_checks` entry: `{source, query, params, expect: {rows, equals, matches}, within_s}`. */
+        private fun db(
+            fields: YamlFields,
+            path: String,
+        ): AssertionSpec.Db? {
+            val source = fields.text("source")?.trim()
+            val query = fields.text("query", required = true)
+            val params = reader.textMap(fields.valued("params"), fields.pathOf("params")).orEmpty()
+            val expect = fields.map("expect", DB_EXPECT_KEYS)
+            val rows = expect?.int("rows", required = false)
+            val equals = expect?.let { reader.textMap(it.valued("equals"), it.pathOf("equals")) }.orEmpty()
+            val matches = expect?.let { reader.textMap(it.valued("matches"), it.pathOf("matches")) }.orEmpty()
+            val within = fields.seconds("within_s") ?: Duration.ZERO
+            if (query == null) return null
+            if (within.isNegative()) return reader.problem(fields.pathOf("within_s"), "'$path.within_s' cannot be negative")
+            return AssertionSpec.Db(source, query, params, rows, equals, matches, within)
+        }
+
         /** `true`, or the map `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (both optional). */
         private fun onlyOneSucceeds(
             node: YamlNode?,
@@ -691,7 +724,8 @@ internal class CampaignYamlMapper(
         val DEFAULT_VISIBLE_WITHIN = 5.seconds
 
         const val COVERAGE = "coverage"
-        val ROOT_KEYS = linkedSetOf("campaign", "target_profile", "setup", "steps", COVERAGE)
+        const val DB_CHECKS = "db_checks"
+        val ROOT_KEYS = linkedSetOf("campaign", "target_profile", "setup", "steps", COVERAGE, DB_CHECKS)
         val SETTINGS_KEYS =
             linkedSetOf(
                 "name",
@@ -726,7 +760,7 @@ internal class CampaignYamlMapper(
         val EMITS_KEYS = linkedSetOf("event", "id_from", "request")
         val WAIT_FOR_KEYS = linkedSetOf("event", "timeout_s")
         val ASSERTION_TYPES =
-            listOf("visible_text", "not_visible", "oracle", "http_status", "count", "latency_max", "only_one_succeeds", "sql")
+            listOf("visible_text", "not_visible", "oracle", "http_status", "count", "latency_max", "only_one_succeeds", "sql", "db")
         val VISIBLE_TEXT_KEYS = linkedSetOf("text", "within_s")
         val NOT_VISIBLE_KEYS = linkedSetOf("text", "selector")
         val ORACLE_KEYS = linkedSetOf("path", "field", "equals", "contains")
@@ -735,6 +769,9 @@ internal class CampaignYamlMapper(
         val LATENCY_KEYS = linkedSetOf("ms")
         val ONLY_ONE_SUCCEEDS_KEYS = linkedSetOf("request", "oracle")
         val SQL_KEYS = linkedSetOf("query", "equals")
+        val DB_KEYS = linkedSetOf("source", "query", "params", "expect", "within_s")
+        val DB_CHECK_KEYS = linkedSetOf("name") + DB_KEYS
+        val DB_EXPECT_KEYS = linkedSetOf("rows", "equals", "matches")
         val RACE_ORACLE_KEYS = linkedSetOf("path", "field", "equals")
         const val RACE_FORM = "request (\"<METHOD> <path regex>\") and/or oracle ({path, field, equals})"
     }

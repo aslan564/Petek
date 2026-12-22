@@ -38,6 +38,7 @@ class MarkdownReportWriter : ReportWriter {
             summary(model)
             findings(model)
             steps(model)
+            dbChecks(model)
             latency(model)
             pageSpeed(model)
             stability(model)
@@ -144,6 +145,24 @@ class MarkdownReportWriter : ReportWriter {
                     ReportFormat.duration(row.durationMs),
                     md(row.detail ?: NONE),
                     link(model, row.screenshot) ?: NONE,
+                )
+            },
+        )
+    }
+
+    private fun StringBuilder.dbChecks(model: ReportModel) {
+        val checks = model.steps.filter(ReportFormat::isDbCheck)
+        if (checks.isEmpty()) return
+        section("${ReportFormat.DB_CHECKS_TITLE} (${checks.size})")
+        paragraph(ReportFormat.DB_CHECKS_INTRO)
+        table(
+            listOf("Yoxlama", "Nəticə", "Müddət", "Detal"),
+            checks.map { row ->
+                listOf(
+                    md(ReportFormat.dbCheckName(row)),
+                    ReportFormat.stepStatus(row),
+                    ReportFormat.duration(row.durationMs),
+                    md(row.detail ?: NONE),
                 )
             },
         )

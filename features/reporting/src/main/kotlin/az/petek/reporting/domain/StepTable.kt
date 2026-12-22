@@ -11,6 +11,7 @@
 
 package az.petek.reporting.domain
 
+import az.petek.evidence.domain.DB_CHECK_ACTION
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.SKIP_ACTION
 import az.petek.evidence.domain.SkipDetail
@@ -41,7 +42,7 @@ object StepTable {
     private val ROLL_CALL_ACTIONS = setOf(NOT_REACHED_ACTION, UNCOVERED_ACTION)
 
     fun isRow(step: StepRecord): Boolean =
-        step.kind in ACTION_KINDS || step.action in ROLL_CALL_ACTIONS || isWaveGap(step) || isLeftOut(step)
+        step.kind in ACTION_KINDS || step.action in ROLL_CALL_ACTIONS || isWaveGap(step) || isLeftOut(step) || isDbCheck(step)
 
     fun rows(steps: List<StepRecord>): List<StepRecord> = steps.filter(::isRow)
 
@@ -61,6 +62,9 @@ object StepTable {
     /** A wave's receivers that no wave could serve: the runner's agent-less FAILED `coverage` record (`not_covered`). */
     fun isWaveGap(step: StepRecord): Boolean =
         step.kind == StepKind.SYSTEM && step.agentId == null && step.action == WAVE_COVERAGE_ACTION && step.status == StepStatus.FAILED
+
+    /** A `db_checks` entry's own record: the harness's, about the whole run. */
+    fun isDbCheck(step: StepRecord): Boolean = step.kind == StepKind.SYSTEM && step.agentId == null && step.action == DB_CHECK_ACTION
 
     /** The runner's record of a tester out since an earlier failure in a step that began without it. */
     fun isLeftOut(step: StepRecord): Boolean =

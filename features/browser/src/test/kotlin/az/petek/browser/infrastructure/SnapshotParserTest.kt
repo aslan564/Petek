@@ -54,6 +54,22 @@ class SnapshotParserTest {
     }
 
     @Test
+    fun `an element's description and section are read, and blank ones are none`() {
+        val raw =
+            mapOf(
+                "elements" to
+                    listOf(
+                        mapOf("ref" to 1, "name" to "Sinxronlaşdır", "description" to "Planları çək", "section" to "Sinxron"),
+                        mapOf("ref" to 2, "name" to "Saxla", "description" to " ", "section" to null),
+                    ),
+            )
+
+        val elements = SnapshotParser.parse(raw).elements
+
+        elements.map { it.description to it.section } shouldContainExactly listOf("Planları çək" to "Sinxron", null to null)
+    }
+
+    @Test
     fun `elements without a ref are dropped and missing fields get neutral defaults`() {
         val snapshot = SnapshotParser.parse(mapOf("elements" to listOf(mapOf("name" to "x"), mapOf("ref" to 3), "junk")))
 

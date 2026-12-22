@@ -84,7 +84,7 @@ internal object EnvKeys {
 
     /**
      * The warnings for [names], leaving out a target profile's own names and those [ignored] lists
-     * (`PETEK_IGNORE_KEYS`: comma-separated names, `*` standing for any ending, e.g. `PETEK_KM_*`), which are the
+     * (`PETEK_IGNORE_KEYS`: comma-separated names, `*` standing for any ending, e.g. `PETEK_OWN_*`), which are the
      * owner's own values kept in the same file.
      */
     fun warnings(
@@ -101,6 +101,7 @@ internal object EnvKeys {
                 .toSet()
         return names
             .filter { it.startsWith(PREFIX) && it !in KNOWN && it !in own && skip.none { pattern -> pattern.matches(it) } }
+            .filterNot { it.startsWith(NAMED_SQL_URL) }
             .map { name ->
                 val meant = nearest(name)?.let { "; did you mean $it?" } ?: "."
                 "$name in the configuration file is not a setting of Pətək and no target profile uses it, so it has no effect$meant" +
@@ -142,6 +143,9 @@ internal object EnvKeys {
     }
 
     private const val PREFIX = "PETEK_"
+
+    /** `PETEK_SQL_URL_<NAME>`: a database a `db` check names; any name is a setting. */
+    private const val NAMED_SQL_URL = "PETEK_SQL_URL_"
     const val IGNORE_KEYS = "PETEK_IGNORE_KEYS"
     private const val MAX_TYPOS = 3
 }

@@ -191,3 +191,20 @@ steps:
 # and its report's summary names them, so a passed run is never read as "everything was checked".
 coverage:
   - "Approving a leave request from the link in the manager's email is not tested here, only the page's own button."
+
+# Database checks need a loopback or private target and database (a local staging copy), so they are shown here as
+# comments. `source: leave` reads PETEK_SQL_URL_LEAVE from .env; see docs/PLAN.md ("db").
+#   - id: leave_stored                        # a step: what the form really wrote, for this tester only
+#     actor: employee[n=1]
+#     wait_for: leave_request_created
+#     assert:
+#       - db:
+#           source: leave
+#           query: "select status, manager_email from leave_requests where id = {last_id}"
+#           expect: {rows: 1, equals: {status: PENDING}, matches: {manager_email: ".+@.+"}}
+#           within_s: 10
+# db_checks:                                  # once, at the end of the run
+#   - name: no request is left without a manager
+#     source: leave
+#     query: "select count(*) as n from leave_requests where manager_email is null"
+#     expect: {equals: {n: 0}}

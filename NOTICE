@@ -8,6 +8,6 @@ permission to use them (Apache License 2.0, section 6). Contributions are
 accepted under the terms in CONTRIBUTING.md.
 
 Third-party software used by Pətək (Kotlin, kotlinx, Ktor, Playwright, SQLite,
-Exposed, Clikt, Mordant, kotlin-logging, Logback, the Anthropic Java SDK, Angus
-Mail, JUnit, Kotest, Konsist, Spotless, ktlint, Kover, Mailpit) is distributed
+Exposed, the PostgreSQL JDBC driver, Clikt, Mordant, kotlin-logging, Logback, the
+Anthropic Java SDK, Angus Mail, JUnit, Kotest, Konsist, Spotless, ktlint, Kover, Mailpit) is distributed
 under its own licenses; see gradle/libs.versions.toml for the exact versions.

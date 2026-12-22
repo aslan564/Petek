@@ -31,6 +31,13 @@ data class PageElement(
     val inDialog: Boolean = false,
     /** Within the part of the page the browser window shows now. */
     val inView: Boolean = false,
+    /**
+     * What the page says about the element besides its name (accname description): `aria-describedby`,
+     * `aria-description`, or a `title` that did not become the name, e.g. a tooltip on a button with its own text.
+     */
+    val description: String? = null,
+    /** The last heading (`h1`–`h6`, `legend`, `role=heading`) before the element: the part of the page it is in. */
+    val section: String? = null,
 )
 
 /** Compact, LLM-friendly view of the page: numbered interactive elements plus visible text (no raw HTML). */
@@ -48,8 +55,8 @@ data class PageSnapshot(
      *
      * An open dialog always comes first, under its own heading. A page with more than [maxElements] elements shows the
      * ones a tester needs most: the dialog's, those matching [sought] (`find_element`), those in the browser window, the
-     * last of the page (where long forms keep their buttons) and then the first. Every gap says how many it leaves out,
-     * so nothing is hidden without a word.
+     * last of the page (where long forms keep their buttons) and then the first. Every gap says how many it leaves out
+     * and under which headings, so nothing is hidden without a word; text cut short says so too.
      */
     fun render(
         maxElements: Int = DEFAULT_MAX_ELEMENTS,
@@ -73,14 +80,19 @@ data class PageSnapshot(
             }
             appendLine("Visible text:")
             append(visibleText.take(maxTextChars))
+            if (visibleText.length > maxTextChars) {
+                append("\n… (text cut: $maxTextChars of ${visibleText.length} characters shown; wait_text looks at the whole page)")
+            }
         }
 
-    /** The elements whose name, test id or value contains [text], ignoring case. */
+    /** The elements whose name, description, test id or value contains [text], ignoring case. */
     fun matching(text: String): List<PageElement> {
         val wanted = text.trim()
         if (wanted.isEmpty()) return emptyList()
         return elements.filter { element ->
-            listOfNotNull(element.name, element.testId, element.value).any { it.contains(wanted, ignoreCase = true) }
+            listOfNotNull(element.name, element.description, element.testId, element.value).any {
+                it.contains(wanted, ignoreCase = true)
+            }
         }
     }
 
@@ -115,19 +127,20 @@ data class PageSnapshot(
         section: List<PageElement>,
         shown: Set<Int>,
     ) {
-        var omitted = 0
+        val omitted = mutableListOf<PageElement>()
 
         fun gap() {
-            if (omitted > 0) appendLine("… $omitted elements omitted here")
-            omitted = 0
+            if (omitted.isNotEmpty()) appendLine("… ${omitted.size} elements omitted here${headings(omitted)}")
+            omitted.clear()
         }
         section.forEach { e ->
             if (e.ref !in shown) {
-                omitted++
+                omitted += e
                 return@forEach
             }
             gap()
             append("[${e.ref}] ${e.role} \"${e.name}\"")
+            if (!e.description.isNullOrBlank()) append(" (description: \"${e.description}\")")
             if (e.testId != null) append(" (testid=${e.testId})")
             if (!e.value.isNullOrEmpty()) append(" value=\"${e.value}\"")
             if (!e.enabled) append(" [disabled]")
@@ -136,17 +149,35 @@ data class PageSnapshot(
         gap()
     }
 
+    /** ` (under "Leave", "Payroll" and 2 more headings)`: where the left-out elements are, for find_element. */
+    private fun headings(omitted: List<PageElement>): String {
+        val names = omitted.mapNotNull { it.section?.takeIf(String::isNotBlank) }.distinct()
+        if (names.isEmpty()) return ""
+        val named = names.take(MAX_GAP_HEADINGS).joinToString(", ") { "\"$it\"" }
+        val more = names.size - MAX_GAP_HEADINGS
+        return when {
+            more > 1 -> " (under $named and $more more headings)"
+            more == 1 -> " (under $named and 1 more heading)"
+            else -> " (under $named)"
+        }
+    }
+
     companion object {
         /**
-         * The version of the [render] text, named in every prompt (`Page format: 2`). It goes up whenever the text
+         * The version of the [render] text, named in every prompt (`Page format: 3`). It goes up whenever the text
          * changes in a way a reader of saved prompts would notice: 2 is 0.6.0's, which put an open dialog first under
-         * its own heading. The prompt is not an interface for other programs (the MCP tools are); this number only
+         * its own heading; 3 (after 0.7.1) takes names in accname order (a button's own text before its `title`),
+         * shows a `title` that is not the name as `(description: "…")`, names the headings of left-out elements and says
+         * when the text is cut. The prompt is not an interface for other programs (the MCP tools are); this number only
          * tells a reader that it changed.
          */
-        const val FORMAT = 2
+        const val FORMAT = 3
 
         /** How many elements a prompt lists at most. */
         const val DEFAULT_MAX_ELEMENTS = 150
+
+        /** How many headings a gap of left-out elements names. */
+        private const val MAX_GAP_HEADINGS = 3
 
         /** One in this many of the listed elements is kept for the end of a long page. */
         private const val END_SHARE = 4

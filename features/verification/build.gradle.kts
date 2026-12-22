@@ -20,9 +20,12 @@ dependencies {
     api(project(":features:oracle"))
     api(project(":features:evidence"))
     implementation(libs.kotlin.logging)
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(testFixtures(project(":core:domain")))
     testImplementation(testFixtures(project(":features:browser")))
     testImplementation(testFixtures(project(":features:oracle")))
     testImplementation(testFixtures(project(":features:evidence")))
     testImplementation(libs.sqlite.jdbc)
+    // A real PostgreSQL server (started by the test from the local binaries when they exist) proves read-only mode.
+    testImplementation(libs.postgresql)
 }

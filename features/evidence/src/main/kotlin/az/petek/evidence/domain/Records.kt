@@ -241,6 +241,12 @@ object NotReached {
 const val UNCOVERED_ACTION = "uncovered"
 
 /**
+ * The action of a `db_checks` entry's record: a harness step (agent id null) named `db_check:<name>`, PASSED, FAILED, or
+ * SKIPPED when the database could not answer. A row of the step table and its own JUnit test case.
+ */
+const val DB_CHECK_ACTION = "db_check"
+
+/**
  * The action of the harness step (agent id null, PASSED) that closes the roll call once its `not_reached` and
  * `uncovered` records are written: `done`. A report claims that every tester got to its steps only when this record is
  * there; a run killed before its end (or one recorded before roll calls) has none, and its report says so.
@@ -445,6 +451,9 @@ enum class ArtifactType(
 
     /** The oracle's JSON answer. */
     ORACLE("json"),
+
+    /** A `db` check: the query with its bound values, the rows read (secret-looking columns as `***`) and what differed. */
+    DB("json"),
     PROMPT("txt"),
     LOG("txt"),
 

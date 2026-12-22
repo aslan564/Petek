@@ -268,6 +268,7 @@ steps:
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |
 | `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil. `{last_id}` kimi yer tutucu SQL mətninə yapışdırılmır, parametr kimi bağlanır (`'{last_id}'` və `{last_id}` hər ikisi `?` olur); uzun mətnin içində (`'%{last_id}%'`) qəbul olunmur, `'%' \|\| {last_id} \|\| '%'` yazılır. Dırnaq içindəki söz (`'update'`) yazma sayılmır. Server bazası yalnız oxuma tranzaksiyasında soruşulur və geri qaytarılır |
+| `db` | `source`, `query`, `params`, `expect: {rows, equals, matches}`, `within_s` | sahibin bazasına yalnız-oxu sorğu, sətirlər sütun adı ilə yoxlanır. `source: employee` bağlantını `.env`-dəki `PETEK_SQL_URL_EMPLOYEE`-dən götürür (sirr; `source` yoxdursa `PETEK_SQL_URL`). `:email` parametri `params.email`-ə (`"{self.email}"` kimi şablon) bağlanır, `{last_id}` də `?` olur: dəyər heç vaxt SQL mətninə yapışmır; Postgres `::text` parametr deyil. `rows` sətir sayıdır; `equals` və `matches` (bütün dəyər regex-ə uyğun olmalıdır) **hər sətirdə** keçməlidir; heç bir gözlənti yoxdursa ən azı bir sətir gəlməlidir. `within_s` (≤ 120): şərt ödənənə qədər hər saniyə yenidən soruşur (növbə/outbox ilə gec gələn yazı). Postgres bazası `BEGIN READ ONLY` tranzaksiyasında soruşulur (yazan funksiyalı select-i baza özü rədd edir) və geri qaytarılır; 5 s vaxt limiti, 100 sətir limiti. Sübut `NNNN-db.json`: `?`-li sorğu, adlı dəyərlər, sətirlər (adında `password`, `token`, `secret`, `hash`, `otp`, `salt`, `api_key` olan sütunlar `***`) və fərqlər. Baza cavab vermirsə və ya `PETEK_SQL_URL_<AD>` yoxdursa hökm `INCONCLUSIVE`-dir. Yalnız loopback/özəl hədəf və baza hostu |
 
 `{last_id}` və `{self.email}` kimi şablonlar orkestrator tərəfindən run vaxtı doldurulur: `last_id` = addımın öz hadisəsinin obyekt id-si — gözlədiyi hadisə, yoxlamalarında isə emit etdiyi (Faza 24.6); başqa addımın obyekti `{event.<ad>.id}` ilə adlanır.
 
@@ -283,6 +284,31 @@ yazır və hesabatın xülasəsi göstərir ("Bu ssenarinin yoxlamadıqları"), 
 (sahibin qərarı, 2026-09-30). Sətirlər şablon deyil, heç vaxt doldurulmur.
 
 `budget`-ə istəyə bağlı `max_cost_usd` yazıla bilər: qeydə alınmış model xərci bu həddə çatanda agentlər dayanır. `petek plan` run başlamazdan əvvəl təxmini xərci yazır: AI `do` addımlarının sayı (hər `do` addımı seçdiyi hər tester üçün bir dəfə) vurulsun son 10 run-un bir `do` addımına düşən orta xərcinə; yalnız AI-nin özünün bildirdiyi xərc sayılır, heç biri yoxdursa "no estimate" yazılır, qiymət uydurulmur.
+
+İstəyə bağlı `db_checks:` (siyahı, hər biri `name` + `db` yoxlamasının sahələri) bütün addımlardan sonra, `after_run` və
+teardown-dan əvvəl **bir dəfə** işləyir: bütün testerlərin bazada qoyduğu izi yoxlayır (məs. "hamısı `ACTIVE`-dir",
+"filan nəfərin rəhbəri sahibdir"). Hər biri öz qeydidir (`db_check:<ad>`, agentsiz), addım cədvəlində sətir, JUnit-də ayrıca
+test case, keçməyəndə tapıntıdır. Tester olmadığı üçün yalnız `{pass}`, `{date.*}` və `{tester.<rol>.<n>.<sahə>}`
+şablonları işləyir.
+
+```yaml
+steps:
+  - id: saved
+    actor: employee[*]
+    do: "Profilini yadda saxla"
+    assert:
+      - db:
+          source: employee
+          query: "select status, hire_date from employees where lower(email) = lower(:email)"
+          params: {email: "{self.email}"}
+          expect: {rows: 1, equals: {status: ACTIVE}, matches: {hire_date: "^\\d{4}-\\d{2}-\\d{2}$"}}
+          within_s: 20
+db_checks:
+  - name: every tester is active
+    source: auth
+    query: "select count(*) as n from users where status = 'ACTIVE' and email like '%@petek.test'"
+    expect: {equals: {n: 30}}
+```
 
 `campaign.before_run` və `campaign.after_run` bu maşında proqram işlədir (arqument siyahısı, shell yoxdur; iş qovluğu
 ssenari faylının qovluğudur). Yalnız loopback və ya özəl hədəfdə. `before_run` sıfırdan fərqli çıxış kodu ilə run

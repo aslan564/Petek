@@ -91,6 +91,7 @@ class HtmlReportWriter : ReportWriter {
                             summary(model)
                             findings(model)
                             steps(model)
+                            dbChecks(model)
                             latency(model)
                             pageSpeed(model)
                             stability(model)
@@ -310,6 +311,25 @@ class HtmlReportWriter : ReportWriter {
                                 a(href = link) { img(src = link, alt = "screenshot", classes = "thumb") { attributes["loading"] = "lazy" } }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun FlowContent.dbChecks(model: ReportModel) {
+        val checks = model.steps.filter(ReportFormat::isDbCheck)
+        if (checks.isEmpty()) return
+        section {
+            h2 { +"${ReportFormat.DB_CHECKS_TITLE} (${checks.size})" }
+            p { +ReportFormat.DB_CHECKS_INTRO }
+            dataTable(listOf("Yoxlama", "Nəticə", "Müddət", "Detal"), numeric = setOf(2)) {
+                checks.forEach { row ->
+                    tr {
+                        td { +ReportFormat.dbCheckName(row) }
+                        td { pill(ReportFormat.stepStatus(row), ReportFormat.stepTone(row)) }
+                        td("num") { +ReportFormat.duration(row.durationMs) }
+                        td("detail") { +(row.detail ?: NONE) }
                     }
                 }
             }

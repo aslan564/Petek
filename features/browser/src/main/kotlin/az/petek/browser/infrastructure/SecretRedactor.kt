@@ -60,6 +60,8 @@ internal object SecretRedactor {
                 snapshot.elements.map { element ->
                     element.copy(
                         name = redactText(element.name, wanted),
+                        description = element.description?.let { redactText(it, wanted) },
+                        section = element.section?.let { redactText(it, wanted) },
                         value = element.value?.let { value -> if (value in wanted) MASK else redactText(value, wanted) },
                     )
                 },

@@ -14,6 +14,7 @@ package az.petek.verification.infrastructure
 import az.petek.campaign.domain.ReadOnlySql
 import az.petek.core.security.LocalHosts
 import az.petek.core.security.Secret
+import az.petek.verification.domain.DbRows
 import az.petek.verification.domain.SqlProbe
 import az.petek.verification.domain.SqlQueryException
 import kotlinx.coroutines.Dispatchers
@@ -22,26 +23,45 @@ import java.net.URI
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
+import java.util.Properties
 
 /**
- * One read-only query through JDBC. Only a SQLite file or a loopback/private host is opened. The URL is a [Secret]
- * and is not copied into the error. Drivers that are not on the classpath fail as a query error; no driver is added
- * for this.
+ * Read-only queries through JDBC. Only a SQLite file or a loopback/private host is opened. The URL is a [Secret]
+ * and is not copied into the error. SQLite and PostgreSQL drivers ship with Pətək; another driver that is not on the
+ * classpath fails as a query error.
+ *
+ * A server database is asked inside a transaction the driver opens as read-only (PostgreSQL: `BEGIN READ ONLY`, so
+ * even a select calling a function that writes is refused by the database) and rolls back afterwards.
  */
 class JdbcSqlProbe(
     private val url: Secret,
     private val timeoutSeconds: Int = DEFAULT_TIMEOUT_SECONDS,
+    /** The `.env` key the URL came from, for messages. */
+    private val key: String = "PETEK_SQL_URL",
 ) : SqlProbe {
     override suspend fun query(
         statement: String,
         parameters: List<String>,
-    ): String =
+    ): String {
+        val answer = rows(statement, parameters, maxRows = 1)
+        return answer.rows
+            .firstOrNull()
+            ?.firstOrNull()
+            .orEmpty()
+    }
+
+    /** At most [maxRows] rows of [statement]; one more is read to tell whether the answer was cut. */
+    suspend fun rows(
+        statement: String,
+        parameters: List<String>,
+        maxRows: Int,
+    ): DbRows =
         withContext(Dispatchers.IO) {
             val jdbc = url.reveal()
             locality(jdbc)?.let { throw SqlQueryException(it) }
             ReadOnlySql.problem(statement)?.let { throw SqlQueryException(it) }
             try {
-                DriverManager.getConnection(jdbc).use { connection ->
+                DriverManager.getConnection(jdbc, properties(jdbc)).use { connection ->
                     val sqlite = jdbc.startsWith("jdbc:sqlite:")
                     if (sqlite) {
                         connection.createStatement().use { pragma -> pragma.execute("PRAGMA query_only = ON") }
@@ -51,9 +71,21 @@ class JdbcSqlProbe(
                     try {
                         connection.prepareStatement(statement).use { query ->
                             query.queryTimeout = timeoutSeconds
+                            query.maxRows = maxRows + 1
                             parameters.forEachIndexed { index, value -> query.setString(index + 1, value) }
-                            query.executeQuery().use { rows ->
-                                if (!rows.next()) "" else rows.getString(1).orEmpty()
+                            query.executeQuery().use { result ->
+                                val meta = result.metaData
+                                val columns = (1..meta.columnCount).map { meta.getColumnLabel(it).lowercase() }
+                                val rows = mutableListOf<List<String?>>()
+                                var truncated = false
+                                while (result.next()) {
+                                    if (rows.size == maxRows) {
+                                        truncated = true
+                                        break
+                                    }
+                                    rows += columns.indices.map { result.getString(it + 1) }
+                                }
+                                DbRows(columns, rows, truncated)
                             }
                         }
                     } finally {
@@ -67,6 +99,16 @@ class JdbcSqlProbe(
                         .replace(jdbc, "jdbc:***")
                         .take(MAX_ERROR_CHARS)
                 throw SqlQueryException("the query failed: $shown")
+            }
+        }
+
+    /** A server is given as long to answer the connection as a query has: a database that is down fails fast. */
+    private fun properties(jdbc: String): Properties =
+        Properties().apply {
+            if (jdbc.startsWith("jdbc:postgresql:")) {
+                setProperty("connectTimeout", timeoutSeconds.toString())
+                setProperty("socketTimeout", (timeoutSeconds * 2).toString())
+                setProperty("ApplicationName", "petek")
             }
         }
 
@@ -88,7 +130,7 @@ class JdbcSqlProbe(
 
     private fun locality(jdbc: String): String? {
         val trimmed = jdbc.trim()
-        if (!trimmed.startsWith("jdbc:")) return "PETEK_SQL_URL must be a jdbc URL"
+        if (!trimmed.startsWith("jdbc:")) return "$key must be a jdbc URL"
         if (trimmed.startsWith("jdbc:sqlite:")) return null
         val host =
             try {
@@ -96,8 +138,8 @@ class JdbcSqlProbe(
             } catch (_: Exception) {
                 null
             }
-        if (host.isNullOrBlank()) return "PETEK_SQL_URL must name a host"
-        if (!LocalHosts.isLocal(host)) return "PETEK_SQL_URL is not a loopback or private host"
+        if (host.isNullOrBlank()) return "$key must name a host"
+        if (!LocalHosts.isLocal(host)) return "$key is not a loopback or private host"
         return null
     }
 

@@ -33,6 +33,8 @@ data class Campaign(
      * decision of 2026-09-30), so a passed run is never read as "everything was checked".
      */
     val coverage: List<String> = emptyList(),
+    /** `db_checks:`: database checks made once at the end of the run. */
+    val dbChecks: List<DbCheck> = emptyList(),
 ) {
     val allSteps: List<ScenarioStep> get() = setup + steps
 
@@ -374,6 +376,63 @@ sealed interface AssertionSpec {
         val equals: String,
     ) : AssertionSpec {
         override val type = "sql"
+    }
+
+    /**
+     * `db`: a read-only query against one of the owner's databases, checked by code (AGENTS.md rule 2).
+     *
+     * - [source] names the connection `PETEK_SQL_URL_<SOURCE>` of the `.env` file (upper case); null is `PETEK_SQL_URL`.
+     * - [query] is a single select; `:name` is bound to [params]`[name]` (a template such as `{self.email}`), and a bare
+     *   `{placeholder}` is bound too, so a value is never part of the SQL text.
+     * - [rows]: how many rows must come back. [equals] and [matches] (a regular expression the whole value must match)
+     *   hold for every row, by column name; with them and no row the check fails. With no expectation at all, at least
+     *   one row must come back.
+     * - [within]: the database is asked again, once a second, until the expectation holds or this much time passed (a
+     *   write that reaches the database later, through a queue). Zero: asked once.
+     */
+    data class Db(
+        val source: String?,
+        val query: String,
+        val params: Map<String, String> = emptyMap(),
+        val rows: Int? = null,
+        val equals: Map<String, String> = emptyMap(),
+        val matches: Map<String, String> = emptyMap(),
+        val within: Duration = Duration.ZERO,
+    ) : AssertionSpec {
+        override val type = "db"
+
+        companion object {
+            /** Source and parameter names: lower-case letters, digits and `_`. */
+            val NAME_PATTERN: Regex = Regex("[a-z][a-z0-9_]*")
+
+            /** A longer wait would hide a write that never comes; a run step has its own time limit too. */
+            val MAX_WITHIN: Duration = 120.seconds
+
+            /** The most rows a check reads; a longer answer is cut and says so. */
+            const val MAX_ROWS = 100
+
+            /** The `.env` key of [source]. */
+            fun urlKey(source: String?): String = if (source == null) "PETEK_SQL_URL" else "PETEK_SQL_URL_${source.uppercase()}"
+        }
+    }
+}
+
+/**
+ * A `db_checks:` entry: a database check made once, after every step ran and before teardown, about the whole run
+ * (the rows all testers left behind). Recorded as its own step `db_check:<name>` and its own JUnit test case.
+ */
+data class DbCheck(
+    val name: String,
+    val spec: AssertionSpec.Db,
+    /** 1-based line in the campaign file. */
+    val line: Int,
+) {
+    /** The step name the check is recorded under. */
+    val scenarioStep: String get() = "$STEP_PREFIX$name"
+
+    companion object {
+        const val STEP_PREFIX = "db_check:"
+        const val MAX_NAME_CHARS = 120
     }
 }
 

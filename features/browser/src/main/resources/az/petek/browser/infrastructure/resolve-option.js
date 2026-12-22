@@ -9,19 +9,36 @@
  * See the License for the specific language governing permissions and limitations under the License.
  */
 
-// Finds the <option> the caller means: exact label first, then exact value, then a case-insensitive label.
-// Returns its index, or the labels that exist when nothing matches: those containing the wanted text first, so a long
-// list (every person of a company) still shows the likely ones within what the caller keeps of the answer.
+// Finds the <option> the caller means: exact label first, then exact value, then a case-insensitive label, then the
+// one option whose label is the same with case and accents folded, then the one option holding the wanted text as a
+// specific part of its folded label. Folding decomposes (NFKD), drops combining marks and lowercases, so an
+// Azerbaijani or Turkish capital "İ" (lowercased by JavaScript to "i" plus a combining dot) still matches "i", and "ı"
+// matches "i". Returns its index, or the labels that exist when nothing (or more than one option) matches: those
+// containing the wanted text first, so a long list (every person of a company) still shows the likely ones within what
+// the caller keeps of the answer.
 (select, wanted) => {
   if (!(select instanceof HTMLSelectElement)) return { error: 'not a <select> element' };
   const options = Array.from(select.options);
   const label = (option) => (option.label || option.text || '').replace(/\s+/g, ' ').trim();
-  const needle = String(wanted).trim();
+  const fold = (text) =>
+    text.normalize('NFKD').replace(/\p{M}+/gu, '').replace(/ı/g, 'i').toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '');
+  const needle = String(wanted).replace(/\s+/g, ' ').trim();
+  const folded = fold(needle);
   let index = options.findIndex((option) => label(option) === needle);
   if (index < 0) index = options.findIndex((option) => option.value === String(wanted));
   if (index < 0) index = options.findIndex((option) => label(option).toLowerCase() === needle.toLowerCase());
-  if (index >= 0) return { index };
+  const only = (test) => {
+    const found = options.flatMap((option, at) => (test(fold(label(option))) ? [at] : []));
+    return found.length === 1 ? found[0] : -1;
+  };
+  if (index < 0) index = only((text) => text === folded);
+  // A part of a label is taken only when it is specific: it starts a word ("auditor" for "Auditor (observer)") or
+  // spans words ("t support" for "IT support", a label whose first letter was lost); a bare inner piece ("atı") is not.
+  const startsWord = (text) => (' ' + text).includes(' ' + folded) || text.includes('(' + folded);
+  if (index < 0 && folded.length >= 3) index = only(startsWord);
+  if (index < 0 && folded.length >= 6 && folded.includes(' ')) index = only((text) => text.includes(folded));
+  if (index >= 0) return { index, label: label(options[index]) };
   const labels = options.map(label);
-  const near = labels.filter((text) => needle && text.toLowerCase().includes(needle.toLowerCase()));
+  const near = labels.filter((text) => folded && fold(text).includes(folded));
   return { available: near.concat(labels.filter((text) => !near.includes(text))) };
 }

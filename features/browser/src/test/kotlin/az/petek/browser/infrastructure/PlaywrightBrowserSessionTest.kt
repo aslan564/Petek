@@ -169,6 +169,29 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a name comes from the element's own text before its title, and a title that is not the name is its description`() =
+        withSession { session ->
+            session.navigate("/names")
+            val elements = session.snapshot().elements
+
+            elements.map { Triple(it.role, it.name, it.description) } shouldContainExactly
+                listOf(
+                    Triple("button", "Sinxronlaşdır", "Planları mağazadan çək"),
+                    Triple("button", "Bağla", null),
+                    Triple("link", "Profil", "Profilə keç"),
+                    Triple("textbox", "Axtarış", null),
+                    Triple("button", "Etiket", null),
+                    Triple("button", "Saxla", "Dəyişiklikləri yazır"),
+                    Triple("combobox", "Rol", null),
+                    Triple("button", "Sonuncu", null),
+                )
+            elements.map { it.section } shouldContainExactly
+                listOf("Sinxron", "Sinxron", "Sinxron", "Sinxron", "Sinxron", "Sinxron", "İcazələr", "İcazələr")
+            session.snapshot().render() shouldContain
+                "[1] button \"Sinxronlaşdır\" (description: \"Planları mağazadan çək\")"
+        }
+
+    @Test
     fun `snapshot tags elements with their refs and reassigns them on every snapshot`() =
         withSession { session ->
             session.navigate("/dynamic")
@@ -330,6 +353,48 @@ class PlaywrightBrowserSessionTest {
 
             failure.message shouldBe
                 "option \"atı\" not found; available options, those containing it first: \"Satış\", \"—\", \"Marketinq\""
+        }
+
+    @Test
+    fun `an option starting with a capital İ is found however the caller wrote its case, or lost its first letter`() =
+        withSession { session ->
+            session.navigate("/names")
+            session.snapshot()
+
+            mapOf(
+                "işə qəbul mütəxəssisi" to "İşə Qəbul Mütəxəssisi",
+                "İT DƏSTƏK" to "İT Dəstək",
+                "şə qəbul mütəxəssisi" to "İşə Qəbul Mütəxəssisi",
+                "t dəstək" to "İT Dəstək",
+                "auditor" to "Auditor (müşahidəçi)",
+                "müşahidəçi" to "Auditor (müşahidəçi)",
+            ).forEach { (wanted, chosen) ->
+                withClue(wanted) {
+                    session.select(7, wanted)
+                    session.snapshot().elements[6].value shouldBe chosen
+                }
+            }
+        }
+
+    @Test
+    fun `waiting for a text finds a capital İ written in lower case`() =
+        withSession { session ->
+            session.navigate("/names")
+
+            session.waitForText("icazələr", 1.seconds).found shouldBe true
+            session.isTextVisible("İCAZƏLƏR") shouldBe true
+        }
+
+    @Test
+    fun `a part of a label that fits more than one option is not guessed`() =
+        withSession { session ->
+            session.navigate("/names")
+            session.snapshot()
+
+            val failure = shouldThrow<BrowserActionException> { session.select(7, "insan resursları") }
+
+            failure.message shouldContain "option \"insan resursları\" not found"
+            failure.message shouldContain "those containing it first: \"İnsan Resursları Analitiki\", \"İnsan Resursları Bölməsi\""
         }
 
     @Test

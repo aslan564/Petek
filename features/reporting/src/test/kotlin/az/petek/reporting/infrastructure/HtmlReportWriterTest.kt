@@ -91,6 +91,19 @@ class HtmlReportWriterTest {
     }
 
     @Test
+    fun `campaign-end db checks get their own section only when the run had them`() {
+        val model = SampleReport.model()
+        val failed = StepRow("db_check:five people", null, null, "SYSTEM", "FAILED", 40, "row 1: n is 2, expected 5", null)
+
+        val text = visibleText(writer.render(model.copy(steps = model.steps + failed)))
+
+        text shouldContain "Baza yoxlamaları (1)"
+        text shouldContain "five people"
+        text shouldContain "row 1: n is 2, expected 5"
+        writer.render(model) shouldNotContain "Baza yoxlamaları"
+    }
+
+    @Test
     fun `every section has its Azerbaijani title`() {
         val headings = Regex("<h2>(.*?)</h2>").findAll(writer.render(SampleReport.model())).map { it.groupValues[1] }.toList()
 
