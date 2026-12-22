@@ -15,6 +15,7 @@ import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.RunId
 import az.petek.core.ids.StepId
 import az.petek.core.ids.UuidV7IdGenerator
+import az.petek.core.security.SensitiveText
 import az.petek.evidence.domain.ArtifactRecord
 import az.petek.evidence.domain.ArtifactStore
 import az.petek.evidence.domain.ArtifactType
@@ -34,7 +35,8 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 
 /**
- * Stores evidence files under `<root>/<runId>/<owner>/<seq>-<type>.<ext>`, e.g. `run_…/a07/0003-screenshot.png`,
+ * Stores evidence files under `<root>/<runId>/<owner>/<seq>-<type>.<ext>`, e.g. `run_…/a07/0003-screenshot.jpg` (a JPEG
+ * picture is `.jpg`, a PNG one `.png`),
  * and returns their [ArtifactRecord] (the caller records it with the evidence recorder).
  *
  * - `seq` is a per-(run, owner) counter, safe under concurrent writers. It continues after the files already on
@@ -43,6 +45,8 @@ import kotlin.io.path.name
  *   stores racing for the very same name in the same instant remain the only case the check cannot close.
  * - Each file is written to a temporary sibling and then moved into place with an atomic move, so readers see
  *   either nothing or the complete file. Blocking I/O runs on [Dispatchers.IO].
+ * - Text evidence (accessibility tree, DOM, mail, HTTP and oracle answers, prompts, logs) is written with
+ *   [SensitiveText] applied, so a link's token never lands on disk; pictures are written byte for byte.
  * - `owner` is sanitized to `[A-Za-z0-9_-]` and run ids must be safe directory names; [resolve] rejects any
  *   recorded path that would leave [root].
  *
@@ -68,16 +72,17 @@ class FileSystemArtifactStore(
             val ownerDirectory = ArtifactPaths.sanitizeOwner(owner)
             val directory = root.resolve(runDirectory).resolve(ownerDirectory)
             Files.createDirectories(directory)
-            val fileName = nextFreeFileName(directory, type)
-            writeAtomically(directory, fileName, bytes)
+            val stored = if (type in TEXT_TYPES) masked(bytes) else bytes
+            val fileName = nextFreeFileName(directory, type, ArtifactPaths.extensionOf(type, stored))
+            writeAtomically(directory, fileName, stored)
             ArtifactRecord(
                 artifactId = ids.artifactId(),
                 runId = runId,
                 stepId = stepId,
                 type = type,
                 relativePath = ArtifactPaths.relativePath(runDirectory, ownerDirectory, fileName),
-                sha256 = sha256Hex(bytes),
-                sizeBytes = bytes.size.toLong(),
+                sha256 = sha256Hex(stored),
+                sizeBytes = stored.size.toLong(),
             )
         }
 
@@ -119,9 +124,10 @@ class FileSystemArtifactStore(
     private fun nextFreeFileName(
         directory: Path,
         type: ArtifactType,
+        extension: String,
     ): String {
         while (true) {
-            val fileName = ArtifactPaths.fileName(nextSeq(directory), type)
+            val fileName = ArtifactPaths.fileName(nextSeq(directory), type, extension)
             // exists() is false when existence cannot be determined; the write then fails with the real I/O error.
             if (!directory.resolve(fileName).exists(LinkOption.NOFOLLOW_LINKS)) return fileName
         }
@@ -154,9 +160,28 @@ class FileSystemArtifactStore(
         }
     }
 
+    /** [bytes] with [SensitiveText] applied, or the very same bytes when there was nothing to mask. */
+    private fun masked(bytes: ByteArray): ByteArray {
+        val text = bytes.decodeToString()
+        val scrubbed = SensitiveText.scrub(text)
+        return if (scrubbed == text) bytes else scrubbed.toByteArray()
+    }
+
     private fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 
     private companion object {
+        /** Text evidence passes [SensitiveText] before it is written; pictures are kept byte for byte. */
+        val TEXT_TYPES =
+            setOf(
+                ArtifactType.A11Y,
+                ArtifactType.DOM,
+                ArtifactType.HTTP,
+                ArtifactType.MAIL,
+                ArtifactType.ORACLE,
+                ArtifactType.DB,
+                ArtifactType.PROMPT,
+                ArtifactType.LOG,
+            )
         val UNSAFE_NAME = Regex("[^a-z0-9_.-]")
         val ALIAS = Regex("[A-Za-z0-9][A-Za-z0-9_.-]*")
         const val MAX_SLUG = 40

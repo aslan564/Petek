@@ -32,6 +32,8 @@ import az.petek.app.diagnostics.HttpProbe
 import az.petek.app.diagnostics.HttpTargetReachability
 import az.petek.app.diagnostics.TargetReachability
 import az.petek.app.logging.MdcDiagnosticContext
+import az.petek.app.runs.EvidenceCleanup
+import az.petek.app.runs.NearlyFullDisk
 import az.petek.app.runs.RunLock
 import az.petek.app.runtime.ProcessLocalCommands
 import az.petek.app.telemetry.CountingCampaignRunner
@@ -51,6 +53,7 @@ import az.petek.capacity.application.RecommendCapacityUseCase
 import az.petek.capacity.domain.HostResourceProbe
 import az.petek.capacity.infrastructure.SystemHostResourceProbe
 import az.petek.core.ids.IdGenerator
+import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTags
 import az.petek.core.ids.UuidV7IdGenerator
 import az.petek.core.model.Role
@@ -61,10 +64,12 @@ import az.petek.core.telemetry.UsageSink
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.SystemHarnessClock
 import az.petek.evidence.domain.ArtifactStore
+import az.petek.evidence.domain.EvidenceFolders
 import az.petek.evidence.domain.EvidenceQuery
 import az.petek.evidence.domain.EvidenceRecorder
 import az.petek.evidence.domain.RunRepository
 import az.petek.evidence.infrastructure.FileSystemArtifactStore
+import az.petek.evidence.infrastructure.FileSystemEvidenceFolders
 import az.petek.evidence.infrastructure.SqliteEvidenceStore
 import az.petek.explorer.application.CompareExplorationsUseCase
 import az.petek.explorer.application.GenerateScenarioUseCase
@@ -129,6 +134,7 @@ import az.petek.reporting.application.CompareLooks
 import az.petek.reporting.application.CompareRunsUseCase
 import az.petek.reporting.application.ExportReportPdfUseCase
 import az.petek.reporting.application.FinalizeRunUseCase
+import az.petek.reporting.application.ReportLayout
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
 import az.petek.reporting.domain.ThreeSourceJudge
@@ -160,13 +166,17 @@ import az.petek.scenarios.infrastructure.SqliteScenarioRepository
 import az.petek.scenarios.infrastructure.SqliteTriageRepository
 import az.petek.verification.application.RecordingVerifyStepUseCase
 import az.petek.verification.application.VerifyStepUseCase
+import az.petek.verification.domain.DbProbe
 import az.petek.verification.domain.DefaultAssertionEvaluator
 import az.petek.verification.domain.SqlProbe
 import az.petek.verification.domain.UnavailableSqlProbe
+import az.petek.verification.infrastructure.JdbcDatabases
 import az.petek.verification.infrastructure.JdbcSqlProbe
 import com.github.ajalt.mordant.terminal.Terminal
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.net.URI
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
@@ -232,6 +242,11 @@ class AppContainer(
     val recorder: EvidenceRecorder by lazy { overrides.recorderDecorator?.invoke(evidenceStore) ?: evidenceStore }
 
     val artifacts: ArtifactStore by lazy { FileSystemArtifactStore(config.evidenceDir, ids) }
+
+    /** The run folders of the evidence directory, for `petek storage`, `petek clean`, `petek keep` and the limits. */
+    val evidenceFolders: EvidenceFolders by lazy { FileSystemEvidenceFolders(config.evidenceDir, runs) }
+
+    val evidenceCleanup: EvidenceCleanup by lazy { EvidenceCleanup(evidenceFolders) { clock.now().wall } }
 
     // --- campaign and identities --------------------------------------------------------------------------------
 
@@ -429,15 +444,19 @@ class AppContainer(
                 ids = ids,
                 uploads = uploads,
                 screenshots = config.screenshots,
+                level = config.evidence,
+                nearlyFull = NearlyFullDisk(evidenceFolders::freeBytes),
             )
         DefaultTesterAgentFactory(loop, runFunctions)
     }
 
     private val sqlProbe: SqlProbe by lazy { config.sqlUrl?.let { JdbcSqlProbe(it) } ?: UnavailableSqlProbe }
 
+    private val dbProbe: DbProbe by lazy { JdbcDatabases(config.sqlUrl, config.sqlUrls) }
+
     val verifyStep: VerifyStepUseCase by lazy {
         RecordingVerifyStepUseCase(
-            DefaultAssertionEvaluator(oracle, templateRenderer, fieldSelector, clock, sqlProbe),
+            DefaultAssertionEvaluator(oracle, templateRenderer, fieldSelector, clock, sqlProbe, dbProbe),
             recorder,
             artifacts,
             ids,
@@ -471,6 +490,18 @@ class AppContainer(
                     CustomerSummaryWriter(english = config.language.value.startsWith("en", ignoreCase = true)),
                 ),
         )
+    }
+
+    /**
+     * `share.html` again with every screenshot of the run inside it (`petek report --share-full`), where the run's own
+     * carries only the pictures of what went wrong. Returns the file.
+     */
+    suspend fun writeFullShare(runId: RunId): Path {
+        val model = BuildReportUseCase(runs, evidenceQuery, artifacts, IdentityAgentDirectory(identities)).build(runId)
+        val directory = ReportLayout.directory(artifacts, runId)
+        return withContext(Dispatchers.IO) {
+            ShareableHtmlReportWriter(config.llmProvider.value, config.llmModelLabel, allImages = true).write(model, directory)
+        }
     }
 
     /**

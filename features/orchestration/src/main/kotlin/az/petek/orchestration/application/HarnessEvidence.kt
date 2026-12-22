@@ -13,6 +13,7 @@ package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserSession
 import az.petek.campaign.domain.AssertionSpec
+import az.petek.campaign.domain.DbQuery
 import az.petek.core.ids.AgentId
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.CorrelationId
@@ -134,20 +135,39 @@ internal class HarnessEvidence(
         }
     }
 
-    /** Best-effort screenshot of [session] linked to [stepId]; a broken session only costs the picture. */
+    /**
+     * Best-effort screenshot of [session] linked to [stepId], with the page's accessibility tree beside it (which
+     * elements were there when the action failed); a broken session only costs what it cannot give. Returns the
+     * screenshot's id.
+     */
     suspend fun screenshot(
         run: RunState,
         stepId: StepId,
         agentId: AgentId,
         session: BrowserSession,
+    ): ArtifactId? {
+        val picture = capture(run, stepId, agentId, "failure screenshot") { ArtifactType.SCREENSHOT to session.screenshot() }
+        capture(run, stepId, agentId, "failure accessibility tree") {
+            ArtifactType.A11Y to session.accessibilitySnapshot().toByteArray()
+        }
+        return picture
+    }
+
+    private suspend fun capture(
+        run: RunState,
+        stepId: StepId,
+        agentId: AgentId,
+        what: String,
+        bytes: suspend () -> Pair<ArtifactType, ByteArray>,
     ): ArtifactId? =
         try {
-            val record = artifacts.write(run.runId, stepId, agentId.value, ArtifactType.SCREENSHOT, session.screenshot())
+            val (type, content) = bytes()
+            val record = artifacts.write(run.runId, stepId, agentId.value, type, content)
             recorder.artifact(record)
             record.artifactId
         } catch (e: Exception) {
             rethrowIfCancelled(e)
-            logger.warn { "run ${run.runId} agent $agentId: failure screenshot not taken (${e::class.simpleName}: ${e.message})" }
+            logger.warn { "run ${run.runId} agent $agentId: $what not taken (${e::class.simpleName}: ${e.message})" }
             null
         }
 
@@ -164,6 +184,7 @@ internal class HarnessEvidence(
                 is AssertionSpec.Count -> "count ${spec.selector} == ${spec.equals}"
                 is AssertionSpec.LatencyMax -> "latency_max ${spec.max}"
                 is AssertionSpec.Sql -> "sql ${spec.query} == ${spec.equals}"
+                is AssertionSpec.Db -> DbQuery.describe(spec)
                 is AssertionSpec.OnlyOneSucceeds -> "only_one_succeeds" + (spec.request?.let { " ${it.describe()}" } ?: "")
             }
     }

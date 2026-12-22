@@ -46,6 +46,6 @@ data class BundleEvidence(
     val artifactId: String,
     val type: ArtifactType,
     val path: String,
-    /** The file's text for HTTP, oracle, mail, log and prompt evidence, cut at a bounded size; null for images and DOM. */
+    /** The file's text for HTTP, oracle, mail, log, prompt and accessibility-tree evidence, cut at a bounded size; null for images and DOM. */
     val text: String?,
 )

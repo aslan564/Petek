@@ -9,7 +9,8 @@ name: Release
 # finished, and no push spends Actions minutes. The tree is built and tested first, so a release is never cut from a
 # red tree; the version must match gradle.properties and launcher/package.json, and a version that already has its tag
 # is refused. Each bundle is built on its own platform (jlink cannot cross-build), and every bundle's launcher is
-# started once before anything is published.
+# started once before anything is published. When GitHub has no macOS runner free, without_mac publishes the release
+# without the mac-arm64 bundle (the release notes say so; Apple silicon then takes the generic archive).
 on:
   workflow_dispatch:
     inputs:
@@ -17,6 +18,11 @@ on:
         description: Version to release (must equal `version` in gradle.properties and launcher/package.json, e.g. 0.1.1)
         required: true
         type: string
+      without_mac:
+        description: Publish without the mac-arm64 bundle (only when GitHub has no macOS runner free and the release cannot wait)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -39,6 +45,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       skip: ${{ steps.version.outputs.skip }}
+      platforms: ${{ steps.version.outputs.platforms }}
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +63,9 @@ jobs:
             exit 1
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
+          P='{"platform":"linux-x64","os":"ubuntu-latest"},{"platform":"linux-arm64","os":"ubuntu-24.04-arm"},{"platform":"win-x64","os":"windows-latest"}'
+          if [ "${{ inputs.without_mac }}" != "true" ]; then P="$P"',{"platform":"mac-arm64","os":"macos-latest"}'; fi
+          echo "platforms=[$P]" >> "$GITHUB_OUTPUT"
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
   test:
@@ -104,11 +114,8 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        include:
-          - { platform: linux-x64, os: ubuntu-latest }
-          - { platform: linux-arm64, os: ubuntu-24.04-arm }
-          - { platform: mac-arm64, os: macos-latest }
-          - { platform: win-x64, os: windows-latest }
+        # Every platform, or every one but mac-arm64 when the release is run with without_mac.
+        include: ${{ fromJSON(needs.version.outputs.platforms) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -188,7 +195,7 @@ jobs:
             |---|---|
             | Linux x64 | `petek-${{ needs.version.outputs.version }}-linux-x64.tar.gz` |
             | Linux arm64 | `petek-${{ needs.version.outputs.version }}-linux-arm64.tar.gz` |
-            | macOS Apple silicon | `petek-${{ needs.version.outputs.version }}-mac-arm64.tar.gz` |
+            | macOS Apple silicon | ${{ inputs.without_mac && 'not in this release (no macOS runner was free); use the generic archive or the previous release' || format('`petek-{0}-mac-arm64.tar.gz`', needs.version.outputs.version) }} |
             | Windows x64 | `petek-${{ needs.version.outputs.version }}-win-x64.zip` |
             | Anything with JDK 25 (Intel Mac, ...) | `petek-${{ needs.version.outputs.version }}-any-jdk25.zip` |
 

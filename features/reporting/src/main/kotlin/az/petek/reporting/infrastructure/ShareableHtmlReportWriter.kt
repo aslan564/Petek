@@ -17,15 +17,18 @@ import az.petek.reporting.domain.ReportWriter
 import java.nio.file.Path
 
 /**
- * The HTML report as one file to send around (`report/share.html`, Faza 12): the page of [HtmlReportWriter] with every
- * screenshot embedded as a `data:` image, so it opens anywhere without the evidence directory, and a header line naming
- * the AI that drove the testers ([aiProvider], [aiModel]) and how the findings' proof splits by evidence tier.
- * Images outside the run's directory, or larger than [maxImageBytes], stay links.
+ * The HTML report as one file to send around (`report/share.html`, Faza 12): the page of [HtmlReportWriter] with the
+ * screenshots of what went wrong (steps that did not pass, the findings' evidence) embedded as `data:` images, so it
+ * opens anywhere without the evidence directory, and a header line naming the AI that drove the testers ([aiProvider],
+ * [aiModel]) and how the findings' proof splits by evidence tier. The screenshots of passing steps are only named (a
+ * large pass would otherwise copy every picture of the run into this one file); [allImages] embeds them too
+ * (`petek report --share-full`). Images outside the run's directory, or larger than [maxImageBytes], stay links.
  */
 class ShareableHtmlReportWriter(
     private val aiProvider: String?,
     private val aiModel: String?,
     private val maxImageBytes: Long = 2L * 1024 * 1024,
+    private val allImages: Boolean = false,
 ) : ReportWriter {
     override val fileName: String = "share.html"
 
@@ -42,8 +45,17 @@ class ShareableHtmlReportWriter(
     ): String {
         // Sent around on its own, so it offers no PDF beside it.
         val page = base.render(model, pdfLink = false)
-        val withImages = ReportImages.embed(page, directory, maxImageBytes)
+        val wanted = if (allImages) null else wantedImages(model)
+        val withImages = ReportImages.embed(page, directory, maxImageBytes) { link -> wanted == null || link in wanted }
         return withImages.replaceFirst("<ul class=\"meta\">", "<ul class=\"meta\">" + header(model))
+    }
+
+    /** The links of the pictures worth carrying: of steps that did not pass and of every finding's evidence. */
+    private fun wantedImages(model: ReportModel): Set<String> {
+        val ids =
+            model.steps.filter { it.status != PASSED }.mapNotNull { it.screenshot } +
+                model.findings.flatMap { finding -> finding.artifactIds.map { it.value } }
+        return ids.mapNotNull { model.artifactLinks[it] }.toSet()
     }
 
     private fun header(model: ReportModel): String {
@@ -58,4 +70,8 @@ class ShareableHtmlReportWriter(
     }
 
     private fun escape(text: String): String = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    private companion object {
+        const val PASSED = "PASSED"
+    }
 }

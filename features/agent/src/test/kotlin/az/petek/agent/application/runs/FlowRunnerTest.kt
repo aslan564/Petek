@@ -144,6 +144,18 @@ class FlowRunnerTest {
         }
 
     @Test
+    fun `the sub-action a flow failed at keeps the accessibility tree beside its screenshot`() =
+        runTest {
+            val (fixture, _) = fixture(employee, FlowNames.LOGIN to PORTAL_LOGIN)
+            fixture.shared.put(SharedRunState.COMPANY_CODE, "WRONG123")
+
+            fixture.run("login")
+
+            val failedAt = fixture.steps.single { it.action == "login: read login.error" }
+            fixture.artifactsOf(ArtifactType.A11Y).map { it.stepId } shouldContain failedAt.stepId
+        }
+
+    @Test
     fun `a shared value that is not published yet is awaited before it is typed`() =
         runTest {
             val (fixture, _) = fixture(employee, FlowNames.LOGIN to PORTAL_LOGIN)

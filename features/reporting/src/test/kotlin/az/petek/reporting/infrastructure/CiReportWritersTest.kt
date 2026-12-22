@@ -14,6 +14,7 @@ package az.petek.reporting.infrastructure
 import az.petek.evidence.domain.FindingClass
 import az.petek.reporting.ReportTestData
 import az.petek.reporting.domain.Shelf
+import az.petek.reporting.domain.StepRow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -43,6 +44,66 @@ class CiReportWritersTest {
         document.getElementsByTagName("failure").item(0).textContent shouldBe "mail_timeout: no e-mail"
         xml shouldContain "name=\"join · Vəli Həsənov (a07)\""
         xml shouldContain "<property name=\"workspace_id\" value=\"local\"/>"
+    }
+
+    @Test
+    fun `JUnit XML has one case per tester and step, however many actions the step took`() {
+        val base = SampleReport.model()
+        val model =
+            base.copy(
+                steps =
+                    base.steps +
+                        listOf(
+                            // The agent's own actions inside the a07 `join` step: one passed, one failed with it.
+                            StepRow("join", "a07", "Vəli Həsənov", "RUN", "PASSED", 2_000, "opened /join", null),
+                            StepRow("join", "a07", "Vəli Həsənov", "RUN", "FAILED", 3_000, "mail_timeout: inbox empty", null),
+                        ),
+            )
+
+        val xml = JUnitReportWriter().render(model)
+
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+        val suite = document.getElementsByTagName("testsuite").item(0)
+        suite.attributes.getNamedItem("tests").nodeValue shouldBe "3"
+        suite.attributes.getNamedItem("failures").nodeValue shouldBe "1"
+        val failure = document.getElementsByTagName("failure").item(0)
+        // The step's own record (the longest) names the failure; the body keeps every failed action's detail.
+        failure.attributes.getNamedItem("message").nodeValue shouldBe "mail_timeout: no e-mail"
+        failure.textContent shouldBe "mail_timeout: no e-mail\nmail_timeout: inbox empty"
+        xml.split("name=\"join · Vəli Həsənov (a07)\"").size shouldBe 2
+        xml shouldContain "classname=\"${base.run.campaignName}.join\" name=\"join · Vəli Həsənov (a07)\" time=\"61.0\""
+    }
+
+    @Test
+    fun `each db check is its own JUnit case, failed with its difference`() {
+        val base = SampleReport.model()
+        val model =
+            base.copy(
+                steps =
+                    base.steps +
+                        listOf(
+                            StepRow("db_check:all active", null, null, "SYSTEM", "PASSED", 40, "all active: PASSED", null),
+                            StepRow(
+                                "db_check:manager",
+                                null,
+                                null,
+                                "SYSTEM",
+                                "FAILED",
+                                30,
+                                "manager: FAILED (row 1: email is \"x\")",
+                                null,
+                            ),
+                        ),
+            )
+
+        val xml = JUnitReportWriter().render(model)
+
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+        val suite = document.getElementsByTagName("testsuite").item(0)
+        suite.attributes.getNamedItem("tests").nodeValue shouldBe "5"
+        suite.attributes.getNamedItem("failures").nodeValue shouldBe "2"
+        xml shouldContain "classname=\"${base.run.campaignName}.db_check:all active\""
+        xml shouldContain "<failure message=\"manager: FAILED (row 1: email is &quot;x&quot;)\""
     }
 
     @Test
@@ -131,6 +192,33 @@ class CiReportWritersTest {
         html shouldContain "Sübut səviyyələri: Ekran / şəbəkə sübutu: 2"
         // Sent around on its own: no PDF lies beside it.
         html shouldNotContain "report.pdf"
+    }
+
+    @Test
+    fun `the shareable page embeds only the pictures of what went wrong, unless all are asked for`() {
+        val directory = root.resolve("run_test").resolve("report")
+        listOf("a01/0001-screenshot.png", "a02/0005-screenshot.jpg").forEach { name ->
+            val file = root.resolve("run_test/$name")
+            java.nio.file.Files
+                .createDirectories(file.parent)
+            java.nio.file.Files
+                .write(file, byteArrayOf(-119, 80, 78, 71))
+        }
+        val base = SampleReport.model()
+        val model =
+            base.copy(
+                steps = base.steps + StepRow("announce", "a02", null, "DO", "PASSED", 1_000, "ok", "art_9"),
+                artifactLinks = base.artifactLinks + ("art_9" to "../a02/0005-screenshot.jpg"),
+            )
+
+        val html = ShareableHtmlReportWriter("codex-cli", "model-1").render(model, directory)
+        val full = ShareableHtmlReportWriter("codex-cli", "model-1", allImages = true).render(model, directory)
+
+        html shouldContain "src=\"data:image/png;base64,iVBORw==\""
+        html shouldNotContain "data:image/jpeg"
+        html shouldNotContain "src=\"../a02/0005-screenshot.jpg\""
+        html shouldContain "0005-screenshot.jpg"
+        full shouldContain "data:image/jpeg;base64,iVBORw=="
     }
 
     @Test

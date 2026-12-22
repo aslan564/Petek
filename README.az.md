@@ -134,10 +134,11 @@ olsun: login olduğunuz AI CLI və ya OpenAI-uyğun bir xidmətin API açarı (b
 istifadədə özü yükləyir.
 
 ```bash
-tar xzf petek-0.6.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
-cp ../petek-0.6.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
-../petek-0.6.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
-../petek-0.6.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.8.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
+cp ../petek-0.8.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
+../petek-0.8.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
+../petek-0.8.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
+../petek-0.8.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
 Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır.
@@ -158,9 +159,9 @@ image-i üstündə qurulmuş halıdır: Chromium və kitabxanaları içindədir;
 CI əmrlərdən və `--json`-dan istifadə edir. Test olunan layihə üçün hazır workflow: `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.6.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.6.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.6.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.8.0 panel --no-open
 ```
 
 **Mənbədən.** Tələblər: Gradle-ı işlətmək üçün JDK 21+ (build öz JDK 25 toolchain-ini yükləyir) və eyni AI; Docker
@@ -293,7 +294,9 @@ məcburidir.
 | `PETEK_KEEP_DATA` | `false` | `true` hər run-dan sonra (`petek run` və panel) test şirkətini saxlayır, `--keep-data` kimi; sonra `petek teardown --run` silir |
 | `PETEK_OVER_CAPACITY` | `false` | `true` hər run-a (`petek run` və panel) kompüterin yaddaşının götürdüyündən (`petek capacity`) çox testerlə başlamağa icazə verir, `--over-capacity` kimi; yoxsa belə run brauzer açmadan dayanır ki, kompüterin yaddaşı bitməsin (`campaign.wave_size` testerləri kiçik dalğalarla işlədir) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Sübut, hesabat, log və bazanın yeri |
-| `PETEK_SCREENSHOTS` | `every_action` | `do` addımlarının şəkilləri: hər əməliyyatdan sonra, `step_end` ilə isə yalnız addımın sonunda və keçməyən əməliyyatda (böyük keçiddə xeyli az yer tutur) |
+| `PETEK_EVIDENCE` | `failures` | Addımın diskdə nə saxladığı: `minimal` (son şəkil; səhifə ağacı və AI-ın promptu yalnız yıxılan əməliyyatda), `failures` (son şəkil və səhifə ağacı; yıxılanda son 3 qərarın promptu da), `standard` (0.6.0-ın saxladığı: hər əməliyyatın şəkli, ilk və son səhifə ağacı; promptlar `failures` kimi), `full` (hər əməliyyatın şəkli, ağacı və promptu). `PETEK_SCREENSHOTS`-u (`every_action`/`step_end`) əvəz edir; o, tək olanda hələ işləyir |
+| `PETEK_IGNORE_KEYS` | — | Env faylındakı öz `PETEK_` adlarınız: `plan`/`run` onları naməlum ayar kimi xəbərdarlıq etməsin; vergüllə, `*` istənilən sonluq üçün (`PETEK_OWN_*`) |
+| `PETEK_KEEP_DAYS` / `PETEK_KEEP_RUNS` / `PETEK_EVIDENCE_MAX_GB` / `PETEK_KEEP_FAILED_DAYS` | — | Hər `petek run`-dan sonra yoxlanan sübut limitləri: günlərdən köhnə, son run-lardan artıq və ya ölçünü aşan run qovluqları silinir, əvvəl ən köhnəsi (yıxılan run-lar daha uzun qala bilər); saxlanmış, gedən və hər ssenarinin son bitmiş run-u qalır. Boş və ya 0: limit yoxdur (Disk yeri bölməsinə baxın) |
 
 ## Ssenarilər
 
@@ -329,6 +332,30 @@ steps:
 prefiksi və yaradılan ID-lərin haradan oxunduğu. `docs/examples/company-portal.yaml` axınları kontraktdan fərqlənən
 saytı tamamilə bu yolla (kodsuz) təsvir edir, `scenarios/contract-demo.yaml` kontrakt saytını. Tam format, aktor qrammatikası, şablonlar və assert
 növləri: [docs/PLAN.md](docs/PLAN.md) ("Ssenari formatı") və [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Yalnız ekranı yox, bazanı da yoxlamaq.** `db` yoxlaması addımın bazaya həqiqətən nə yazdığını sizin öz bazanızdan
+soruşur, `db_checks` isə run-ın sonunda bir dəfə testerlərin bazada qoyduğu hər şeyi yoxlayır:
+
+```yaml
+    assert:
+      - db:
+          source: employee            # .env-də PETEK_SQL_URL_EMPLOYEE (sirr)
+          query: "select status, hire_date from employees where lower(email) = lower(:email)"
+          params: {email: "{self.email}"}
+          expect: {rows: 1, equals: {status: ACTIVE}, matches: {hire_date: "^\\d{4}-\\d{2}-\\d{2}$"}}
+          within_s: 20                # gec gələn yazı (növbə): hər saniyə yenidən soruşulur
+db_checks:
+  - name: every tester is active
+    source: auth
+    query: "select count(*) as n from users where status = 'ACTIVE' and email like '%@petek.test'"
+    expect: {equals: {n: 30}}
+```
+
+Yalnız bir `select` göndərilir, hər dəyər parametr kimi bağlanır, sorğu yalnız-oxu tranzaksiyasında gedir və geri
+qaytarılır (yazan select-i PostgreSQL özü rədd edir), 5 s və 100 sətir limiti ilə, yalnız loopback və ya özəl hədəfin
+loopback və ya özəl baza hostuna. Hər yoxlama sübut kimi `NNNN-db.json` saxlayır (sorğu, dəyərləri, sətirlər — parol,
+token, secret və hash sütunları `***` — və fərqlər); hər `db_checks` öz sətri və JUnit test case-idir. Cavab verməyən
+baza yoxlamanı uğursuz yox, qeyri-müəyyən (inconclusive) edir.
 
 Testerlərin təkrarladığı adi işi (formanı aç, doldur, saxla) bir dəfə **kərpic** kimi yazmaq olar: `target_profile.flows`
 altında öz adınızla axın; addım onu AI-sız və arqumentlə işlədir:
@@ -378,7 +405,7 @@ Hər run `evidence/<run>/report/`-a yazır: `index.html` və `report.md` (detal 
 `summary.html` (müştəri qatı: qısa cümlələrlə bir səhifə, üç rəf — *saytda düzəldilməli*, *Pətək bacarmadı*, *bir insan
 baxmalıdır*; bir neçə testerin gördüyü və ya bir neçə ekranda görünən problem bir sətirdir, meta description-u olmayan
 səhifə isə run-ı qırmayan məsləhətdir), `share.html` (screenshot-lar içində tək fayl; AI provayderi, model və sübut səviyyələri ilə, göndərmək
-üçün), `junit.xml` (addımlar test kimi) və `findings.sarif` (tapıntılar code scanning üçün). Hesabatın PDF-i
+üçün), `junit.xml` (hər tester və addım bir test kimi) və `findings.sarif` (tapıntılar code scanning üçün). Hesabatın PDF-i
 (`report.pdf`) istədiyiniz anda testerlərin işlətdiyi eyni Chromium ilə çap olunur (əlavə kitabxana yoxdur): panelin
 Hesabatlar ekranında **PDF** və ya `index.html`-də **PDF yüklə** (panel onu həmin anda çap edir; diskdən açılan
 hesabatda isə `petek report <run|latest> --pdf` çap etdikdən sonra açılır). Versiyalar da müqayisə olunur: run
@@ -394,6 +421,19 @@ ilə sayılır (docs/adr/0014). Nəsə pisləşibsə çıxış kodu 1-dir (CI ü
 SARIF yollarını çap edir, Markdown hesabatı GitHub job summary-yə əlavə edir; şablonlar: `docs/ci/github-actions.yml`,
 `docs/ci/gitlab-ci.yml`. `petek --json findings <run|latest>` (və MCP `get_finding_bundle`) kodlaşdıran AI-nıza hər
 tapıntını addımı, sorğu və cavabı, oracle cavabı və screenshot yolu ilə verir ki, səbəbi kodunuzda axtarsın.
+
+### Disk yeri
+
+Addımın nə saxladığını `PETEK_EVIDENCE` təyin edir (default `failures`: hər addımın son şəkli və səhifə ağacı, yıxılanda
+isə son qərarlarda AI-ın gördüyü də, `NNNN-prompt.txt`); şəkillər JPEG-dir. `share.html` yalnız yıxılan addımların
+şəkillərini içində saxlayır (`petek report <run> --share-full` hamısını qoyur). Run-dan əvvəl Pətək sübutun həcmini
+təxmin edir və disk çatmırsa dayanır (`--over-capacity` davam etdirir); disk az qalanda (1 GB-dan az) gedən test yalnız
+minimumu saxlayır. `petek storage` sübutun nə qədər yer tutduğunu və ən böyük run-ları göstərir; `petek clean
+--older-than 14 [--keep-runs N] [--max-size GB] --yes` köhnə run qovluqlarını silir (`--yes` olmadan yalnız siyahını
+göstərir); `petek keep <run>` run-u qoruyur. `PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`, `PETEK_EVIDENCE_MAX_GB` (və
+`PETEK_KEEP_FAILED_DAYS`) ilə eyni iş hər `petek run`-dan sonra özü olur; default olaraq heç biri qoyulmayıb. Gedən run, saxlanmış
+run və hər ssenarinin son bitmiş run-u (`petek compare`-in bazası) heç vaxt silinmir, run-ların qeydləri bazada qalır.
+Linklərdəki sirlər (`?token=…`, `code=`, JWT) hər addımda, tapıntıda və hesabatda `***` kimi saxlanır və göstərilir.
 
 ## MCP serveri və `--json`
 

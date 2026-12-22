@@ -11,6 +11,7 @@
 
 package az.petek.reporting.domain
 
+import az.petek.evidence.domain.DB_CHECK_ACTION
 import az.petek.evidence.domain.NOT_COVERED
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.NotReached
@@ -46,6 +47,21 @@ class StepTableTest {
             )
 
         StepTable.counts(steps) shouldBe StepCounts(passed = 2, failed = 3)
+    }
+
+    @Test
+    fun `each db check is a row of its own, passed or failed`() {
+        val steps =
+            listOf(
+                step("read", "a02", StepStatus.PASSED, StepKind.DO),
+                step("db_check:all active", null, StepStatus.PASSED, StepKind.SYSTEM, "all active: PASSED", DB_CHECK_ACTION, "db1"),
+                step("db_check:manager", null, StepStatus.FAILED, StepKind.SYSTEM, "manager: FAILED", DB_CHECK_ACTION, "db2"),
+                step("db_check:outbox", null, StepStatus.SKIPPED, StepKind.SYSTEM, "outbox: INCONCLUSIVE", DB_CHECK_ACTION, "db3"),
+            )
+
+        StepTable.rows(steps).map { it.scenarioStep } shouldContainExactly
+            listOf("read", "db_check:all active", "db_check:manager", "db_check:outbox")
+        StepTable.counts(steps) shouldBe StepCounts(passed = 2, failed = 1)
     }
 
     @Test

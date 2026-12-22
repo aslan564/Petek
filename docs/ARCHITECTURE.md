@@ -25,7 +25,7 @@ ordered by number everywhere.
 | `features/browser` | Isolated browser sessions, snapshots for the LLM, real-time transport detection, accepted-and-recorded JavaScript dialogs, localStorage seeded before page scripts, the mutating requests each page sends to the target (race evidence), the credential headers the page itself sends the target (`PageCredentials`: its token for `http_status` probes, masked everywhere), a click the server answers with a file (a `download` link or any attachment) saved and told to the agent as `downloaded <name> (<size>, <type>)` | `BrowserEngine`, `BrowserSessionFactory`, `BrowserSession` | Playwright (browser servers sharded by load, thread-confined sessions) |
 | `features/llm` | Structured-output LLM calls, retries, concurrency limit, usage metering; open provider keys (`LlmProviderKey`) | `LlmClient` | Command-line AI agents through one `CliAgentLlmClient` with a profile each (any tool the owner describes in `.env`, `codex exec`, `gemini -p`, `opencode run`), the Anthropic Java SDK, and one Ktor `OpenAiCompatibleLlmClient` (OpenAI, Ollama, Groq, Mistral, OpenRouter, LM Studio; strict `json_schema` → `json_object` → schema in the prompt) |
 | `features/agent` | Tool whitelist, decision protocol, agent loop, deterministic `run` functions that execute the target's flows | `DecisionProtocol`, `LoopDetector`, `AgentLoop`, `RunFunction`, `TesterAgent` | — |
-| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds, sql), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe` | JDBC for `sql`, drivers already on the classpath |
+| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds, sql, db), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe`, `DbProbe` (`JdbcDatabases`: `PETEK_SQL_URL[_<NAME>]`) | JDBC for `sql` and `db` (SQLite, PostgreSQL) |
 | `features/orchestration` | Run lifecycle, actor resolution, event bus, scheduler with pacing, watchdog, teardown, repeat, live board, the orchestrator's task plan for live views | `EventBus`, `ActorResolver`, `MonitorView`, `CampaignRunner`, `RunFinalizer` | in-process bus, Mordant board |
 | `features/reporting` | Three-source judge, stability analysis, Markdown + HTML report | `Judge`, `ReportWriter` | kotlinx.html |
 | `features/capacity` | Recommends (never enforces) the maximum number of testers for this machine | `HostResourceProbe`, `SessionCostProbe`, `CapacityAdvisor` | `/proc` + cgroup v2 memory, measured browser sessions |
@@ -210,9 +210,22 @@ views may ignore them; the methods have no-op defaults):
 `page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
 those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
 first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
-page and its start, with every gap counted. The loop detector compares the whole page, so a change the list leaves out
-is progress too. `PETEK_SCREENSHOTS` (`ScreenshotPolicy`) decides which turns of a `do` step leave a screenshot; the last
-turn and those that did not pass always do.
+page and its start, with every gap counted and named by the headings it is under (`… 9 elements omitted here (under
+"Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text cut short says how much is
+shown. An element's name follows W3C accname as Chromium computes it (`aria-labelledby`, `aria-label`, its label, its
+own text, then `title` and `placeholder`); a `title` or `aria-describedby` that is not the name is shown as
+`(description: "…")` and found by `find_element`. The loop detector compares the whole page, so a change the list leaves out
+is progress too. `PETEK_EVIDENCE` (`EvidenceLevel`: `minimal`, `failures` default, `standard`, `full`) decides what a
+`do` step keeps: which turns leave a screenshot (`ScreenshotPolicy`; an older env file's `PETEK_SCREENSHOTS` still
+decides alone) and an accessibility tree, and which decisions keep their prompt (`NNNN-prompt.txt`). The last turn and
+those that did not pass always leave a screenshot. Below `full` the prompts of the last 3 decisions wait in memory and
+are written only when the step fails, so a failure can be read without running the test again (the testers' P7).
+
+The prompt's text is for the model and for a person reading a failure, not for other programs: it may change in any
+release. Every user turn names its version (`Page format: 3`, `PageSnapshot.FORMAT`), raised whenever the page text
+changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6; 3 brought accname names, descriptions
+and named gaps), and CHANGELOG.md says what changed.
+A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
 
 ## Target flows
 

@@ -11,10 +11,12 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.app.di.LlmProviders
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
+import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.SecretRef
 import az.petek.campaign.domain.TargetSpecException
 import az.petek.campaign.infrastructure.YamlTargetSpecSource
@@ -22,6 +24,7 @@ import az.petek.core.model.WorkingLanguage
 import az.petek.core.security.Secret
 import az.petek.core.security.TargetPolicy
 import az.petek.core.security.TargetVerdict
+import az.petek.evidence.domain.RetentionPolicy
 import az.petek.llm.domain.LlmProviderKey
 import az.petek.llm.infrastructure.cli.CliArguments
 import az.petek.llm.infrastructure.http.StructuredMode
@@ -58,7 +61,8 @@ class ConfigLoader(
     fun load(envFile: Path?): PetekConfig {
         val fileValues = envFile?.let { EnvFile.load(workingDirectory.resolve(it)) }.orEmpty()
         val config = fromValues(fileValues + environment)
-        return config.copy(warnings = EnvKeys.warnings(fileValues.keys, config.targets.map { it.spec }))
+        val ignored = environment[EnvKeys.IGNORE_KEYS] ?: fileValues[EnvKeys.IGNORE_KEYS]
+        return config.copy(warnings = config.warnings + EnvKeys.warnings(fileValues.keys, config.targets.map { it.spec }, ignored))
     }
 
     /** Validates already merged values (`.env` + environment). */
@@ -69,6 +73,9 @@ class ConfigLoader(
         private val values: Map<String, String>,
     ) {
         private val problems = mutableListOf<String>()
+
+        /** Warnings about the values, not problems: the configuration still loads. */
+        private val notes = mutableListOf<String>()
 
         fun config(): PetekConfig {
             val profiles = targets()
@@ -149,7 +156,9 @@ class ConfigLoader(
             val dbPath = if (text(Keys.DB) != null) path(Keys.DB, default = null) else evidenceDir?.resolve(PetekConfig.DEFAULT_DB_FILE)
             val identitySecret = identitySecret()
             val telemetry = telemetry()
-            val screenshots = screenshots()
+            val evidence = evidence()
+            val retention = retention()
+            val screenshots = screenshots(evidence)
             val oracle = oracle()
             val proxies = proxies()
             val targetsDir = path(Keys.TARGETS_DIR, DEFAULT_TARGETS_DIR)
@@ -157,6 +166,7 @@ class ConfigLoader(
             val correlationHeader = flag(Keys.CORRELATION_HEADER, default = false)
             val traceLog = if (text(Keys.TRACE_LOG) != null) path(Keys.TRACE_LOG, default = null) else null
             val sqlUrl = token(Keys.SQL_URL)
+            val sqlUrls = namedSqlUrls()
             // Every value is read above this line, so no problem is found too late to be reported.
             if (problems.isNotEmpty()) throw ConfigException(problems.distinct())
             val loaded =
@@ -197,6 +207,9 @@ class ConfigLoader(
                     targetsDir = targetsDir,
                     uploadsDir = uploadsDir,
                     screenshots = screenshots,
+                    evidence = evidence,
+                    retention = retention,
+                    warnings = notes.toList(),
                     correlationHeader = correlationHeader,
                     traceLog = traceLog,
                     oracle = oracle,
@@ -204,6 +217,7 @@ class ConfigLoader(
                     keepData = keepData,
                     overCapacity = overCapacity,
                     sqlUrl = sqlUrl,
+                    sqlUrls = sqlUrls,
                 )
             // PETEK_TARGET naming a profile takes that profile's settings; a URL keeps the .env ones.
             return if (named != null) TargetProfileConfig.apply(loaded, named) else loaded
@@ -263,6 +277,20 @@ class ConfigLoader(
                 else -> default.also { problems += "$key must be true or false" }
             }
         }
+
+        /** `PETEK_SQL_URL_<NAME>`: the databases a `db` check names by `source: <name>` (lower case). */
+        private fun namedSqlUrls(): Map<String, Secret> =
+            values.keys
+                .filter { it.startsWith(Keys.SQL_URL + "_") }
+                .sorted()
+                .mapNotNull { key ->
+                    val name = key.removePrefix(Keys.SQL_URL + "_").lowercase()
+                    if (!AssertionSpec.Db.NAME_PATTERN.matches(name)) {
+                        problems += "$key: the name after ${Keys.SQL_URL}_ must be letters, digits and '_', starting with a letter"
+                        return@mapNotNull null
+                    }
+                    token(key)?.let { name to it }
+                }.toMap()
 
         /** The value is never echoed: a mistyped token is still a token. */
         private fun token(key: String): Secret? {
@@ -515,11 +543,59 @@ class ConfigLoader(
                 else -> false.also { problems += "${Keys.TELEMETRY} must be off or local, was '$raw'" }
             }
 
-        private fun screenshots(): ScreenshotPolicy {
-            val raw = text(Keys.SCREENSHOTS) ?: return ScreenshotPolicy.EVERY_ACTION
-            return ScreenshotPolicy.fromKey(raw) ?: ScreenshotPolicy.EVERY_ACTION.also {
-                problems += "${Keys.SCREENSHOTS} must be ${ScreenshotPolicy.entries.joinToString(" or ") { it.key }}, was '$raw'"
+        /** The evidence limits; each is off when missing, blank or 0. */
+        private fun retention(): RetentionPolicy =
+            RetentionPolicy(
+                keepDays = count(Keys.KEEP_DAYS),
+                keepRuns = count(Keys.KEEP_RUNS),
+                maxBytes = gigabytes(Keys.EVIDENCE_MAX_GB),
+                keepFailedDays = count(Keys.KEEP_FAILED_DAYS),
+            )
+
+        private fun count(key: String): Int? {
+            val raw = text(key) ?: return null
+            val value = raw.toIntOrNull()
+            if (value == null || value < 0) {
+                problems += "$key must be a whole number of 0 or more, was '$raw'"
+                return null
             }
+            return value.takeIf { it > 0 }
+        }
+
+        private fun gigabytes(key: String): Long? {
+            val raw = text(key) ?: return null
+            val value = raw.replace(',', '.').toDoubleOrNull()
+            if (value == null || value < 0 || value.isNaN() || value.isInfinite()) {
+                problems += "$key must be a number of gigabytes of 0 or more, was '$raw'"
+                return null
+            }
+            return (value * BYTES_PER_GB).toLong().takeIf { it > 0 }
+        }
+
+        /** `PETEK_EVIDENCE`; without it, a `PETEK_SCREENSHOTS` of an older env file keeps its old meaning (standard). */
+        private fun evidence(): EvidenceLevel {
+            val raw = text(Keys.EVIDENCE) ?: return if (text(Keys.SCREENSHOTS) != null) EvidenceLevel.STANDARD else EvidenceLevel.FAILURES
+            return EvidenceLevel.fromKey(raw) ?: EvidenceLevel.FAILURES.also {
+                val keys = EvidenceLevel.entries.map { it.key }
+                problems += "${Keys.EVIDENCE} must be ${keys.dropLast(1).joinToString(", ")} or ${keys.last()}, was '$raw'"
+            }
+        }
+
+        /** The [evidence] level's screenshots; `PETEK_SCREENSHOTS` decides only without `PETEK_EVIDENCE`, with a note. */
+        private fun screenshots(evidence: EvidenceLevel): ScreenshotPolicy {
+            val raw = text(Keys.SCREENSHOTS) ?: return evidence.screenshots
+            val policy =
+                ScreenshotPolicy.fromKey(raw) ?: ScreenshotPolicy.EVERY_ACTION.also {
+                    problems += "${Keys.SCREENSHOTS} must be ${ScreenshotPolicy.entries.joinToString(" or ") { it.key }}, was '$raw'"
+                }
+            if (text(Keys.EVIDENCE) != null) {
+                notes +=
+                    "${Keys.SCREENSHOTS} is replaced by ${Keys.EVIDENCE}, which is set too, so ${Keys.SCREENSHOTS} has no effect; remove it"
+                return evidence.screenshots
+            }
+            notes += "${Keys.SCREENSHOTS} is replaced by ${Keys.EVIDENCE} (minimal, failures, standard or full; " +
+                "failures keeps far less on disk and everything about a failure); it still works for now"
+            return policy
         }
 
         private fun identitySecret(): Secret? {
@@ -556,6 +632,11 @@ class ConfigLoader(
         const val TARGETS_DIR = "PETEK_TARGETS_DIR"
         const val UPLOADS_DIR = "PETEK_UPLOADS_DIR"
         const val SCREENSHOTS = "PETEK_SCREENSHOTS"
+        const val EVIDENCE = "PETEK_EVIDENCE"
+        const val KEEP_DAYS = "PETEK_KEEP_DAYS"
+        const val KEEP_RUNS = "PETEK_KEEP_RUNS"
+        const val KEEP_FAILED_DAYS = "PETEK_KEEP_FAILED_DAYS"
+        const val EVIDENCE_MAX_GB = "PETEK_EVIDENCE_MAX_GB"
         const val CORRELATION_HEADER = "PETEK_CORRELATION_HEADER"
         const val TRACE_LOG = "PETEK_TRACE_LOG"
         const val IMAP_HOST = "PETEK_IMAP_HOST"
@@ -601,6 +682,7 @@ class ConfigLoader(
         const val MIN_LLM_TIMEOUT_SECONDS = 10
         const val MAX_LLM_TIMEOUT_SECONDS = 3600
         const val MAX_PORT = 65_535
+        const val BYTES_PER_GB = 1024.0 * 1024 * 1024
         val PROXY_SCHEMES = setOf("http", "https", "socks5")
         const val DEFAULT_TARGETS_DIR = "targets"
         const val DEFAULT_UPLOADS_DIR = "uploads"

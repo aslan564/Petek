@@ -1,0 +1,132 @@
+{
+    "baseline": "string",
+    "baselineRelease": "string",
+    "deliveries": [
+        {
+            "afterP50Ms": "number",
+            "afterP95Ms": "number",
+            "beforeP50Ms": "number",
+            "beforeP95Ms": "number",
+            "event": "string",
+            "speed": "string"
+        }
+    ],
+    "files": [
+        "string"
+    ],
+    "looks": [
+        {
+            "after": {
+                "agentId": "string",
+                "artifactId": "string",
+                "path": "string",
+                "renderer": "string",
+                "runId": "string",
+                "samples": "number",
+                "sha256": "string",
+                "stepId": "string",
+                "verified": "boolean"
+            },
+            "bands": [
+                {
+                    "at": "number",
+                    "counted": "boolean",
+                    "height": "number",
+                    "kind": "string",
+                    "y": "number"
+                }
+            ],
+            "before": {
+                "agentId": "string",
+                "artifactId": "string",
+                "path": "string",
+                "renderer": "string",
+                "runId": "string",
+                "samples": "number",
+                "sha256": "string",
+                "stepId": "string",
+                "verified": "boolean"
+            },
+            "change": "string",
+            "changedPixels": "number",
+            "comparedPixels": "number",
+            "crops": [
+                {
+                    "after": "string",
+                    "before": "string",
+                    "diff": "string"
+                }
+            ],
+            "device": "string",
+            "facts": [
+                {
+                    "after": "string",
+                    "before": "string",
+                    "kind": "string"
+                }
+            ],
+            "ignored": {
+                "run_text": "number?"
+            },
+            "index": "number",
+            "overlay": "string?",
+            "page": "string",
+            "reason": "string?",
+            "regions": [
+                {
+                    "height": "number",
+                    "pixels": "number",
+                    "runContent": "boolean",
+                    "width": "number",
+                    "x": "number",
+                    "y": "number"
+                }
+            ],
+            "step": "string",
+            "suggestions": [
+                "string"
+            ]
+        }
+    ],
+    "pages": [
+        {
+            "afterLargestPaintMs": "number",
+            "afterLayoutShift": "number",
+            "afterLoadMs": "number",
+            "beforeLargestPaintMs": "number",
+            "beforeLayoutShift": "number",
+            "beforeLoadMs": "number",
+            "device": "string",
+            "layoutShiftGrew": "boolean",
+            "page": "string",
+            "speed": "string"
+        }
+    ],
+    "regressed": "boolean",
+    "release": "string",
+    "runId": "string",
+    "scenario": "string",
+    "scenarioChanged": "boolean",
+    "steps": [
+        {
+            "afterMs": "number?",
+            "beforeMs": "number?",
+            "change": "string",
+            "speed": "string?",
+            "step": "string"
+        }
+    ],
+    "thresholds": {
+        "atLeastMs": "number",
+        "ratio": "number",
+        "visual": {
+            "bandRows": "number",
+            "cell": "number",
+            "colorDelta": "number",
+            "regionCells": "number",
+            "shiftRadius": "number"
+        }
+    },
+    "visualDirectory": "string",
+    "visualGate": "string"
+}

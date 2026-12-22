@@ -20,6 +20,19 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   usage to one SQLite database (single writer, WAL) plus artifact files; `core/sqlite` owns the connection.
 - **Ids.** `core/domain` generates UUIDv7-based ids with prefixes (`run_`, `scn_`, …); agent ids are `a01…` without an
   upper bound (rule 4). `workspace_id` joins them in Faza 8 (ADR-0011).
+- **Failure evidence (0.7.0).** The action a step failed at keeps its screenshot and its accessibility tree: the
+  sub-action a `run:` flow stopped at (`RunTrace.captureScreenshot`) and the page the orchestrator photographs when an
+  agent crashed or got stuck (`HarnessEvidence.screenshot`). A finding that names no evidence of its own (an agent's
+  failure) is shown with what its step left (`BuildFindingBundlesUseCase`), and `petek findings` prints the step, what
+  the agent reported and every evidence path, not only the finding's key.
+- **Evidence on disk (0.7.0).** `PETEK_EVIDENCE` (`EvidenceLevel`, default `failures`) sets what a step keeps; step
+  screenshots are JPEG (page looks stay PNG); `share.html` embeds only the pictures of what went wrong (`--share-full`
+  for all). `features/evidence` `Retention` plans which run folders the limits (`PETEK_KEEP_DAYS`, `PETEK_KEEP_RUNS`,
+  `PETEK_EVIDENCE_MAX_GB`, `PETEK_KEEP_FAILED_DAYS`) let go, never a running, kept (`petek keep`, `.petek-keep`) or
+  baseline run; `FileSystemEvidenceFolders` measures and deletes them (folders only, records stay); `petek storage` and
+  `petek clean` (a dry run without `--yes`) use the same plan, and `petek run` applies the configured limits after the
+  runs. `DiskGuard` stops a run whose estimated evidence does not fit on the disk (`--over-capacity` allows it) and
+  `NearlyFullDisk` drops a running test to the minimum under 1 GB free.
 - **Judge.** `features/reporting` `ThreeSourceJudge` folds A/B/C into `FindingRecord`s classified `BACKEND`,
   `DELIVERY_UI`, `SITE_CHECK`, `INVESTIGATE`, `FLAKY`, `AGENT_FAILURE` or `INCONCLUSIVE`. A check whose evidence
   cannot decide it (`Verdict.INCONCLUSIVE`, Faza 24.12: a race nobody attempted or with one racer, unreadable racer
@@ -81,7 +94,19 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   the machine's advised capacity says so next to its timings (`capacity`); the customer summary says how many testers
   did not get to all their steps, how many steps nobody ran and why the run stopped early. In JUnit the uncovered step
   and a `never_reached` row are failures; `run_aborted`, `wave_not_started` and `failed_earlier` rows of `not_reached`
-  are skipped cases. A `never_reached` record is no finding against the tester.
+  are skipped cases. JUnit has one case per tester and step: the step's own record and the agent's actions inside it
+  are one case, failed when any of them failed, so one failed step is one failure. A `never_reached` record is no
+  finding against the tester.
+
+- A `db` check keeps `NNNN-db.json` (artifact type `DB`): the statement with `?` for each bound value, the values by
+  name (a secret-looking name as `***`), the expectation, how many times it asked, the columns and rows read (password,
+  token, secret, hash, otp, salt and api-key columns as `***`; text evidence also passes `SensitiveText`), the verdict
+  and every difference. A finding of a failed `db` check links it. A `db_checks` entry is a harness step record
+  `db_check:<name>` (action `db_check`, no agent): a row of the step table (`StepTable.isDbCheck`) and so its own JUnit
+  case; PASSED, FAILED, or SKIPPED when the database could not answer (counted as inconclusive). The HTML and Markdown
+  reports list these rows again in their own section, «Baza yoxlamaları», after the step table. A failed check of the
+  target's own data with no sender beside it (a `db_checks` entry, a check-only step) is a BACKEND finding whose note
+  says the data is not what the check expected, not that it contradicts a sender (`ThreeSourceJudge.NOTE_TARGET_ONLY`).
 
 ## Modules and key types
 

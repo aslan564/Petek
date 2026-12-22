@@ -11,6 +11,7 @@
 
 package az.petek.app.config
 
+import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.browser.domain.BrowserTopology
 import az.petek.campaign.domain.SecretRef
@@ -18,6 +19,7 @@ import az.petek.campaign.domain.TargetSpec
 import az.petek.core.model.WorkingLanguage
 import az.petek.core.security.Secret
 import az.petek.core.security.TargetVerdict
+import az.petek.evidence.domain.RetentionPolicy
 import az.petek.llm.domain.LlmProviderKey
 import az.petek.llm.infrastructure.http.StructuredMode
 import az.petek.mail.infrastructure.ImapSettings
@@ -59,6 +61,26 @@ class ConfigLoaderTest {
 
     /** No host is production by default; these tests name the portal's. */
     private val hosts = "PETEK_PRODUCTION_HOSTS" to "portal.example,www.portal.example"
+
+    @Test
+    fun `each PETEK_SQL_URL_ name is a database a db check can name, kept as a secret and never warned about`() {
+        val config =
+            loader().fromValues(
+                mapOf(
+                    target,
+                    "PETEK_SQL_URL" to "jdbc:sqlite:/tmp/app.db",
+                    "PETEK_SQL_URL_EMPLOYEE" to "jdbc:postgresql://127.0.0.1:5432/employee?user=ro&password=pw",
+                    "PETEK_SQL_URL_AUTH" to "jdbc:postgresql://10.0.0.5/auth",
+                ),
+            )
+
+        config.sqlUrl?.reveal() shouldBe "jdbc:sqlite:/tmp/app.db"
+        config.sqlUrls.keys shouldBe setOf("auth", "employee")
+        config.sqlUrls.getValue("employee").reveal() shouldContain "password=pw"
+        config.sqlUrls.getValue("employee").toString() shouldBe "Secret(***)"
+        EnvKeys.warnings(listOf("PETEK_SQL_URL_EMPLOYEE", "PETEK_SQL_URL_AUTH"), emptyList()) shouldBe emptyList()
+        problems(target, "PETEK_SQL_URL_1ST" to "jdbc:sqlite:x").single() shouldContain "PETEK_SQL_URL_1ST"
+    }
 
     @Test
     fun `only the target is required and every other key has the documented default`() {
@@ -550,9 +572,24 @@ class ConfigLoaderTest {
     }
 
     @Test
-    fun `screenshots are taken after every action unless only the step's end is asked for`() {
-        load(target).screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
-        load(target, "PETEK_SCREENSHOTS" to "step_end").screenshots shouldBe ScreenshotPolicy.STEP_END
+    fun `the evidence level is failures by default and PETEK_EVIDENCE sets it with its screenshots`() {
+        load(target).evidence shouldBe EvidenceLevel.FAILURES
+        load(target).screenshots shouldBe ScreenshotPolicy.STEP_END
+        load(target, "PETEK_EVIDENCE" to "full").screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
+        // standard is what 0.6.0 kept by default: a screenshot after every action.
+        load(target, "PETEK_EVIDENCE" to "standard").screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
+        load(target, "PETEK_EVIDENCE" to "Minimal").evidence shouldBe EvidenceLevel.MINIMAL
+        problems(target, "PETEK_EVIDENCE" to "everything") shouldContain
+            "PETEK_EVIDENCE must be minimal, failures, standard or full, was 'everything'"
+    }
+
+    @Test
+    fun `the older PETEK_SCREENSHOTS still works alone, with a note, and gives way to PETEK_EVIDENCE`() {
+        val legacy = load(target, "PETEK_SCREENSHOTS" to "every_action")
+        legacy.screenshots shouldBe ScreenshotPolicy.EVERY_ACTION
+        legacy.evidence shouldBe EvidenceLevel.STANDARD
+        legacy.warnings.single() shouldContain "PETEK_EVIDENCE"
+        load(target, "PETEK_SCREENSHOTS" to "every_action", "PETEK_EVIDENCE" to "failures").screenshots shouldBe ScreenshotPolicy.STEP_END
         problems(target, "PETEK_SCREENSHOTS" to "never") shouldContain
             "PETEK_SCREENSHOTS must be every_action or step_end, was 'never'"
     }
@@ -577,5 +614,41 @@ class ConfigLoaderTest {
         EnvKeys.warnings(listOf("PETEK_LLM_TIMEOUT_SECONDS", "PETEK_TEST_TOKEN_DEMO", "OTHER"), emptyList()).size shouldBe 2
         val spec = TargetSpec("demo", URI("https://staging.portal.example"), testToken = SecretRef("PETEK_TEST_TOKEN_DEMO"))
         EnvKeys.warnings(listOf("PETEK_TEST_TOKEN_DEMO"), listOf(spec)) shouldBe emptyList()
+    }
+
+    @Test
+    fun `names the owner lists in PETEK_IGNORE_KEYS, with a star for any ending, are not warned about`() {
+        val names = listOf("PETEK_OWN_PW2", "PETEK_OWN_PW3", "PETEK_MY_NOTE", "PETEK_SCREENSHOTTS")
+
+        EnvKeys.warnings(names, emptyList(), ignored = "PETEK_OWN_*, PETEK_MY_NOTE").single() shouldContain "PETEK_SCREENSHOTTS"
+        EnvKeys.warnings(names, emptyList(), ignored = "").size shouldBe 4
+    }
+
+    @Test
+    fun `PETEK_IGNORE_KEYS works from the env file and from the environment`() {
+        val env = dir.resolve("ignore.env")
+        Files.writeString(env, "PETEK_TARGET=https://staging.portal.example\nPETEK_OWN_PW2=x\nPETEK_IGNORE_KEYS=PETEK_OWN_*\n")
+
+        loader().load(env).warnings shouldBe emptyList()
+        Files.writeString(env, "PETEK_TARGET=https://staging.portal.example\nPETEK_OWN_PW2=x\n")
+        loader(mapOf("PETEK_IGNORE_KEYS" to "PETEK_OWN_*")).load(env).warnings shouldBe emptyList()
+    }
+
+    @Test
+    fun `evidence limits are off unless set, and 0 switches one off`() {
+        load(target).retention shouldBe RetentionPolicy()
+        val set =
+            load(
+                target,
+                "PETEK_KEEP_DAYS" to "14",
+                "PETEK_KEEP_RUNS" to "100",
+                "PETEK_EVIDENCE_MAX_GB" to "2.5",
+                "PETEK_KEEP_FAILED_DAYS" to "30",
+            ).retention
+        set shouldBe RetentionPolicy(keepDays = 14, keepRuns = 100, maxBytes = (2.5 * 1024 * 1024 * 1024).toLong(), keepFailedDays = 30)
+        load(target, "PETEK_KEEP_DAYS" to "0").retention.keepDays shouldBe null
+        problems(target, "PETEK_KEEP_RUNS" to "many") shouldContain "PETEK_KEEP_RUNS must be a whole number of 0 or more, was 'many'"
+        problems(target, "PETEK_EVIDENCE_MAX_GB" to "-1") shouldContain
+            "PETEK_EVIDENCE_MAX_GB must be a number of gigabytes of 0 or more, was '-1'"
     }
 }

@@ -55,8 +55,24 @@ class RunLockTest {
         otherProcessTries(file) shouldBe "locked"
     }
 
-    /** Runs a separate JVM that tries the lock on [file] once and says `locked` or `busy`. */
-    private fun otherProcessTries(file: Path): String {
+    @Test
+    fun `the other process's answer is read from its output alone, whatever the JVM prints on stderr`() {
+        val file = dir.resolve("evidence").resolve(RunLock.FILE_NAME)
+        val first = lock().acquire("the panel")
+
+        // A JVM started with JAVA_TOOL_OPTIONS (proxies, CI images) writes "Picked up JAVA_TOOL_OPTIONS: ..." to stderr.
+        otherProcessTries(file, mapOf("JAVA_TOOL_OPTIONS" to "-Dpetek.probe=1")) shouldBe "busy"
+        first.close()
+    }
+
+    /**
+     * Runs a separate JVM that tries the lock on [file] once and says `locked` or `busy` on stdout; [env] is added to its
+     * environment. Its stderr is dropped: the JVM writes notes there that are not the probe's answer.
+     */
+    private fun otherProcessTries(
+        file: Path,
+        env: Map<String, String> = emptyMap(),
+    ): String {
         val probe =
             dir.resolve("LockProbe.java").also {
                 if (!Files.exists(it)) {
@@ -84,7 +100,11 @@ class RunLockTest {
                 .info()
                 .command()
                 .orElseThrow()
-        val process = ProcessBuilder(java, probe.toString(), file.toString()).redirectErrorStream(true).start()
+        val process =
+            ProcessBuilder(java, probe.toString(), file.toString())
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .also { it.environment().putAll(env) }
+                .start()
         check(process.waitFor(60, TimeUnit.SECONDS)) { "the lock probe did not finish" }
         return process.inputStream
             .bufferedReader()

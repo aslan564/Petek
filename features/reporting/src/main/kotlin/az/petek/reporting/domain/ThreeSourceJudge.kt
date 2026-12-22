@@ -61,6 +61,10 @@ class ThreeSourceJudge(
         if (listOf(sa, sb, sc).none { it == SourceState.FAILED }) return JudgeVerdict.Pass
         val verdict =
             when {
+                sc == SourceState.FAILED && sa == SourceState.ABSENT -> {
+                    FindingClass.BACKEND to NOTE_TARGET_ONLY
+                }
+
                 sc == SourceState.FAILED && sa != SourceState.FAILED -> {
                     FindingClass.BACKEND to NOTE_BACKEND
                 }
@@ -335,6 +339,9 @@ class ThreeSourceJudge(
 
         const val NO_EMAIL_SENT = "no e-mail sent"
         const val NOTE_BACKEND = "The target (C) contradicts what the sender did (A): backend error."
+
+        /** A check of the target's own data with no sender to compare: a `db_checks` entry, a check-only step. */
+        const val NOTE_TARGET_ONLY = "The target's own data (C) is not what the check expected: backend or data error."
         const val NOTE_DELIVERY = "The target (C) confirms the change but the receiver (B) did not see it: delivery or UI error."
         const val NOTE_SENDER_ONLY = "The sender's check (A) failed and there is no receiver or oracle evidence to attribute it."
         const val NOTE_NO_ORACLE = "The receiver (B) disagrees and there is no oracle evidence (C) to attribute it."

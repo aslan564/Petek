@@ -11,11 +11,17 @@
 
 package az.petek.reporting.application
 
+import az.petek.core.ids.AgentId
+import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.FindingId
 import az.petek.core.ids.RunId
+import az.petek.core.ids.StepId
+import az.petek.core.security.SensitiveText
+import az.petek.evidence.domain.ArtifactRecord
 import az.petek.evidence.domain.ArtifactStore
 import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.EvidenceQuery
+import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.RunRepository
 import az.petek.reporting.domain.BundleEvidence
 import az.petek.reporting.domain.FindingBundle
@@ -42,8 +48,12 @@ class BuildFindingBundlesUseCase(
         val run = runs.find(runId) ?: throw RunNotFoundException(runId)
         val findings = query.findings(runId).filter { findingId == null || it.findingId == findingId }
         if (findings.isEmpty()) return emptyList()
-        val steps = query.steps(runId).associateBy { it.stepId }
-        val evidence = query.artifacts(runId).associateBy { it.artifactId }
+        val stepList = query.steps(runId)
+        val steps = stepList.associateBy { it.stepId }
+        val turnsOf = stepList.groupBy({ it.scenarioStep to it.agentId }, { it.stepId })
+        val records = query.artifacts(runId)
+        val evidence = records.associateBy { it.artifactId }
+        val byStep = records.groupBy { it.stepId }
         val bundles =
             withContext(io) {
                 findings.map { finding ->
@@ -52,7 +62,7 @@ class BuildFindingBundlesUseCase(
                         target = run.target,
                         step = finding.stepId?.let(steps::get),
                         evidence =
-                            finding.artifactIds.mapNotNull { id ->
+                            ownOrStepEvidence(finding, byStep, turnsOf).mapNotNull { id ->
                                 val record = evidence[id] ?: return@mapNotNull null
                                 val path = artifacts.resolve(record)
                                 BundleEvidence(id.value, record.type, path.toString(), if (record.type in TEXT_TYPES) text(path) else null)
@@ -66,15 +76,42 @@ class BuildFindingBundlesUseCase(
         }
     }
 
+    /**
+     * The finding's own evidence, or, when it names none (an agent's failure is judged from its step alone), what its
+     * step left: the screenshot, accessibility tree and prompt that show why it failed. A `do` step keeps nothing itself;
+     * its turns are recorded as steps of their own with the same scenario step and tester, and those hold the files.
+     */
+    private fun ownOrStepEvidence(
+        finding: FindingRecord,
+        byStep: Map<StepId, List<ArtifactRecord>>,
+        turnsOf: Map<Pair<String, AgentId?>, List<StepId>>,
+    ): List<ArtifactId> {
+        if (finding.artifactIds.isNotEmpty()) return finding.artifactIds
+        val stepId = finding.stepId ?: return emptyList()
+        val own = byStep[stepId].orEmpty()
+        val left = own.ifEmpty { turnsOf[finding.scenarioStep to finding.agentId].orEmpty().flatMap { byStep[it].orEmpty() } }
+        return left.filter { it.type in STEP_TYPES }.map { it.artifactId }
+    }
+
     private fun text(path: java.nio.file.Path): String? =
         try {
-            Files.newInputStream(path).use { it.readNBytes(MAX_TEXT_BYTES) }.decodeToString()
+            SensitiveText.scrub(Files.newInputStream(path).use { it.readNBytes(MAX_TEXT_BYTES) }.decodeToString())
         } catch (_: IOException) {
             null
         }
 
     private companion object {
         const val MAX_TEXT_BYTES = 16 * 1024
-        val TEXT_TYPES = setOf(ArtifactType.HTTP, ArtifactType.ORACLE, ArtifactType.MAIL, ArtifactType.LOG, ArtifactType.PROMPT)
+        val TEXT_TYPES =
+            setOf(
+                ArtifactType.HTTP,
+                ArtifactType.ORACLE,
+                ArtifactType.DB,
+                ArtifactType.MAIL,
+                ArtifactType.LOG,
+                ArtifactType.PROMPT,
+                ArtifactType.A11Y,
+            )
+        val STEP_TYPES = setOf(ArtifactType.SCREENSHOT, ArtifactType.A11Y, ArtifactType.PROMPT, ArtifactType.DOM)
     }
 }

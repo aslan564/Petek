@@ -27,10 +27,13 @@ import kotlin.io.path.isRegularFile
  * scripts next to the dashboard.
  */
 internal object ArtifactContent {
-    fun type(type: ArtifactType): ContentType =
+    fun type(
+        type: ArtifactType,
+        file: Path,
+    ): ContentType =
         when (type) {
-            ArtifactType.SCREENSHOT, ArtifactType.VISUAL -> ContentType.Image.PNG
-            ArtifactType.MAIL, ArtifactType.ORACLE -> ContentType.Application.Json.withCharset(Charsets.UTF_8)
+            ArtifactType.SCREENSHOT, ArtifactType.VISUAL -> if (isJpeg(file)) ContentType.Image.JPEG else ContentType.Image.PNG
+            ArtifactType.MAIL, ArtifactType.ORACLE, ArtifactType.DB -> ContentType.Application.Json.withCharset(Charsets.UTF_8)
             ArtifactType.A11Y, ArtifactType.DOM, ArtifactType.HTTP, ArtifactType.PROMPT, ArtifactType.LOG -> TEXT
         }
 
@@ -38,9 +41,12 @@ internal object ArtifactContent {
     fun forFile(file: Path): ContentType =
         when (file.extension.lowercase()) {
             "png" -> ContentType.Image.PNG
+            "jpg", "jpeg" -> ContentType.Image.JPEG
             "json" -> ContentType.Application.Json.withCharset(Charsets.UTF_8)
             else -> TEXT
         }
+
+    private fun isJpeg(file: Path): Boolean = file.extension.lowercase() in setOf("jpg", "jpeg")
 
     private val TEXT = ContentType.Text.Plain.withCharset(Charsets.UTF_8)
 }

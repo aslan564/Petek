@@ -55,6 +55,8 @@ object PromptRedaction {
     private fun element(element: PageElement): PageElement =
         element.copy(
             name = scrub(element.name),
+            description = element.description?.let(::scrub),
+            section = element.section?.let(::scrub),
             value = element.value?.let { value -> if (value.isNotEmpty() && isSecretField(element)) MASK else scrub(value) },
         )
 }
