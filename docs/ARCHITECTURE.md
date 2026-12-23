@@ -214,8 +214,9 @@ views may ignore them; the methods have no-op defaults):
 those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
 first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
 page and its start, with every gap counted and named by the headings it is under (`… 9 elements omitted here (under
-"Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text cut short says how much is
-shown. An element's name follows W3C accname as Chromium computes it (`aria-labelledby`, `aria-label`, its label, its
+"Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text longer than
+4000 characters is shown in parts that overlap by 100, says how much is shown and names `read_page`, which moves the next
+turn to the next part (after the last, the first; any action on the page starts at the first part again). An element's name follows W3C accname as Chromium computes it (`aria-labelledby`, `aria-label`, its label, its
 own text, then `title` and `placeholder`); a `title` or `aria-describedby` that is not the name is shown as
 `(description: "…")` and found by `find_element`. The loop detector compares the whole page, so a change the list leaves out
 is progress too. `PETEK_EVIDENCE` (`EvidenceLevel`: `minimal`, `failures` default, `standard`, `full`) decides what a
@@ -225,10 +226,22 @@ those that did not pass always leave a screenshot. Below `full` the prompts of t
 are written only when the step fails, so a failure can be read without running the test again (the testers' P7).
 
 The prompt's text is for the model and for a person reading a failure, not for other programs: it may change in any
-release. Every user turn names its version (`Page format: 3`, `PageSnapshot.FORMAT`), raised whenever the page text
+release. Every user turn names its version (`Page format: 4`, `PageSnapshot.FORMAT`), raised whenever the page text
 changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6; 3 brought accname names, descriptions
-and named gaps), and CHANGELOG.md says what changed.
+and named gaps; 4 the true length of a cut text and `read_page`), and CHANGELOG.md says what changed.
 A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
+
+## How fast the pages a tester opens are
+
+`page-watch.js` runs in every page before its own scripts and only listens: to paints and layout shifts, and, through the
+Navigation API, to a change of the page's path that loads nothing. `BrowserSession.takeOpenedPages()` hands over what
+opened since it was last asked (`opened-pages.js`): `OpenedPage.Loaded` with the browser's own numbers, or
+`OpenedPage.ScreenChanged` with the time until the screen's last change that no pause of 500 ms separates from the change
+of path (waiting for a server is no pause), an estimate by nature. The session reads the page once more just before an
+action leaves it, so a page is not lost to the next one, and gives an answer that is still ending 100 ms; pages answered with 400 or more are dropped. `StepEvidence` asks after each step's
+record is written, for at most 2 s, so the step's result never depends on it, and stores the pages of the
+site under test in `page_timing` by path (`/orders/{id}`, no query; `screen_ms` only for a change of screen).
+`site_health` discards what its checks opened (a reload, other screens, no cookies) and times pages itself (`perf`).
 
 ## Target flows
 
@@ -240,7 +253,7 @@ by name; the `run` functions execute them through the agent's `FlowRunner`:
 |---|---|
 | `register_owner` | `register_owner`, then (test API) the company id and code published for everyone; `login` when the page shows nobody signed in; `verify_identity` unless a flow asserted the identity; the storage state saved unless a flow saved it |
 | `register_and_login` | `join_by_invite` or `join_by_code` by the identity's registration mode, then as above; up to 3 attempts, and once the flow passed `account_created` a retry signs in with `login` instead of registering again. On a site without companies the tester's gate decides: `self` follows `sign_up` (name, e-mail, password), `login` signs in with the owner's account it was given, `guest` only opens the home page |
-| `login` / `verify_identity` | `login` / `verify_identity`. `login` with `expect: refused` (and an optional `message`) passes only when the page shows its sign-in error (the flow's `fail.error`) and no request of it was answered with a 5xx (a 5xx of an address the profile does not name as the API leaves it undecided: `missing_prerequisite`); a sign-in that goes through is `access_not_refused`, and either way the tester is not marked active |
+| `login` / `verify_identity` | `login` / `verify_identity`. `login` with `expect: refused` (and an optional `message`) passes only when the page shows its sign-in error (the flow's `fail.error`) and no request of it was answered with a 5xx (a 5xx of an address the profile does not name as the API leaves it undecided: `missing_prerequisite`); a sign-in that goes through is `access_not_refused`, a 5xx is `unhealthy_page` (the site's defect, not the tester's), and either way the tester is not marked active |
 | `site_health` | no flow: blind checks decided by code from what the browser saw (links, console/network errors, slow requests, back button, phone width, session expiry, then `login` again) over `pages`, and `perf`, which never fails a step: each page's own timing as the browser measured it (first byte, DOM ready, load, largest contentful paint, layout shift) is recorded per page and screen (`page_timing` table) for the report's "Səhifə sürəti" and `petek compare`; `look`, only when named and never failing a step either, takes each page's look on its screen by code (settled, at the top, CSS scale down to `look_max_height`, a second load; masks measured, never painted: `target_profile.visual.mask`, `look_mask`, `data-petek-mask`, embeds, date/time texts, the run's own texts) as `VISUAL` frames and a `page_look` row (`BrowserSession.look`, `look-settle.js`, `look-read.js`) for `petek compare`'s "Görünüş" (`CompareLooks`: the `RasterCodec` port, `ImageIoRasterCodec` in reporting infrastructure, pictures and `visual.json` under `report/visual/<baseline>/`; ADR-0014); `share: pages` deals the pages out among the step's testers, `share: links` has each tester check every page but ask about only its share of the links |
 | `page_checks` | no flow: what a visitor sees on each page, checked by code (in-page anchors, broken images, alt texts, title, one `h1`, description and language, duplicate titles, links to other sites asked once, language versions: each `hreflang` version answers, says its language and names the page back, lists: a list the explorer saw the visitor shown still shows an object, on the desktop) over `pages`; `share` as for `site_health` |
 | `direct_url` | no flow: opens someone else's object by its `path`; passes when the site refuses (401/403/404, another page, or the object's `text` not shown). Drafts write it only for objects the visitor never saw, or for a draft (`Drafts`, Faza 19) |

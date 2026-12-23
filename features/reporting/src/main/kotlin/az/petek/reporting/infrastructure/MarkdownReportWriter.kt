@@ -196,8 +196,24 @@ class MarkdownReportWriter : ReportWriter {
     }
 
     private fun StringBuilder.pageSpeed(model: ReportModel) {
-        if (model.pageSpeed.isEmpty()) return
+        if (model.pageSpeed.isEmpty() && model.screenChanges.isEmpty()) return
         section(ReportFormat.PAGE_SPEED_TITLE)
+        if (model.pageSpeed.isNotEmpty()) loadedPages(model)
+        if (model.screenChanges.isNotEmpty()) {
+            line("### ${ReportFormat.SCREENS_TITLE}")
+            line()
+            paragraph(ReportFormat.SCREENS_NOTE)
+            table(
+                ReportFormat.SCREENS_COLUMNS,
+                model.screenChanges.map {
+                    listOf(md(it.page), it.testers.toString(), it.changes.toString(), ReportFormat.latency(it.settledMs))
+                },
+            )
+            line()
+        }
+    }
+
+    private fun StringBuilder.loadedPages(model: ReportModel) {
         paragraph(ReportFormat.PAGE_SPEED_NOTE)
         table(
             ReportFormat.PAGE_SPEED_COLUMNS,

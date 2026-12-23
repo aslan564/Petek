@@ -96,6 +96,14 @@ sealed interface AgentAction {
         override val toolName = "find_element"
     }
 
+    /**
+     * Shows the next part of the current page's text from now on: a long page's text does not fit into one prompt. After
+     * the last part it starts again. Changes nothing on the page; an action on the page goes back to the first part.
+     */
+    data object ReadPage : AgentAction {
+        override val toolName = "read_page"
+    }
+
     data class ReadText(
         val selector: String,
     ) : AgentAction {

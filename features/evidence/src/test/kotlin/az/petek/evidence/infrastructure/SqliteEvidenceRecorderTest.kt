@@ -26,6 +26,7 @@ import az.petek.evidence.domain.LookFrameKind
 import az.petek.evidence.domain.LookMask
 import az.petek.evidence.domain.LookMaskReason
 import az.petek.evidence.domain.PageLookRecord
+import az.petek.evidence.domain.PageTimingRecord
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
 import az.petek.evidence.domain.Verdict
@@ -114,6 +115,27 @@ class SqliteEvidenceRecorderTest {
             artifacts.forEach { store.artifact(it) }
 
             store.artifacts(RUN) shouldContainExactly artifacts
+        }
+
+    @Test
+    fun `a page's timing and a screen change round-trip apart`() =
+        withStore(dir) { store, _ ->
+            val loaded = PageTimingRecord(RUN, StepId("stp_1"), A07, "read", "/tickets", null, 90, 300, 900, 700, 0.01, at(1))
+            val screen =
+                loaded.copy(
+                    page = "/orders",
+                    ttfbMs = null,
+                    domContentLoadedMs = null,
+                    loadMs = null,
+                    largestPaintMs = null,
+                    layoutShift = null,
+                    screenMs = 640,
+                )
+
+            store.pageTiming(loaded)
+            store.pageTiming(screen)
+
+            store.pageTimings(RUN) shouldContainExactly listOf(loaded, screen)
         }
 
     @Test

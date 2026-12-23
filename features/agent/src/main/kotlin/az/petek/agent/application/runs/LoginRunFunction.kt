@@ -67,11 +67,11 @@ internal class LoginRunFunction(
             } ?: return failed(FailureReason.ACCESS_NOT_REFUSED, "The site signed $email in, but the step expects it to refuse.")
         val said = failure.siteSaid?.takeIf { failure.reason == FailureReason.LOGIN_FAILED } ?: throw failure
         runtime.session.mutations(since).firstOrNull { it.status >= SERVER_ERROR }?.let {
-            return failed(FailureReason.LOGIN_FAILED, "The site broke instead of refusing $email (${it.describe()}): $said")
+            return failed(FailureReason.UNHEALTHY_PAGE, "The site broke instead of refusing $email (${it.describe()}): $said")
         }
         val health = runtime.session.health(since, Duration.INFINITE)
         health.failedRequests.firstOrNull(::brokenPreflight)?.let {
-            return failed(FailureReason.LOGIN_FAILED, "The site broke instead of refusing $email ($it): $said")
+            return failed(FailureReason.UNHEALTHY_PAGE, "The site broke instead of refusing $email ($it): $said")
         }
         brokenElsewhere(since, health)?.let {
             return failed(

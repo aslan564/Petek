@@ -362,23 +362,43 @@ class HtmlReportWriter : ReportWriter {
         }
     }
 
-    /** How fast each page became usable per screen (`site_health`'s `perf`); shown only when the run timed pages. */
+    /** How fast each page the testers opened became usable; shown only when the run timed pages. */
     private fun FlowContent.pageSpeed(model: ReportModel) {
-        if (model.pageSpeed.isEmpty()) return
+        if (model.pageSpeed.isEmpty() && model.screenChanges.isEmpty()) return
         section {
             h2 { +ReportFormat.PAGE_SPEED_TITLE }
-            p("muted") { +ReportFormat.PAGE_SPEED_NOTE }
-            dataTable(ReportFormat.PAGE_SPEED_COLUMNS, numeric = setOf(1, 2, 3, 4, 5, 6)) {
-                model.pageSpeed.forEach { row ->
-                    tr {
-                        td { +(row.page + (row.device?.let { " ($it)" } ?: "")) }
-                        td("num") { +row.testers.toString() }
-                        td("num") { +ReportFormat.latency(row.ttfbMs) }
-                        td("num") { +ReportFormat.latency(row.domContentLoadedMs) }
-                        td("num") { +ReportFormat.latency(row.loadMs) }
-                        td("num") { +ReportFormat.latency(row.largestPaintMs) }
-                        td("num") { +ReportFormat.shift(row.layoutShift) }
-                    }
+            if (model.pageSpeed.isNotEmpty()) loadedPages(model)
+            if (model.screenChanges.isNotEmpty()) screenChanges(model)
+        }
+    }
+
+    private fun FlowContent.loadedPages(model: ReportModel) {
+        p("muted") { +ReportFormat.PAGE_SPEED_NOTE }
+        dataTable(ReportFormat.PAGE_SPEED_COLUMNS, numeric = setOf(1, 2, 3, 4, 5, 6)) {
+            model.pageSpeed.forEach { row ->
+                tr {
+                    td { +(row.page + (row.device?.let { " ($it)" } ?: "")) }
+                    td("num") { +row.testers.toString() }
+                    td("num") { +ReportFormat.latency(row.ttfbMs) }
+                    td("num") { +ReportFormat.latency(row.domContentLoadedMs) }
+                    td("num") { +ReportFormat.latency(row.loadMs) }
+                    td("num") { +ReportFormat.latency(row.largestPaintMs) }
+                    td("num") { +ReportFormat.shift(row.layoutShift) }
+                }
+            }
+        }
+    }
+
+    private fun FlowContent.screenChanges(model: ReportModel) {
+        h3 { +ReportFormat.SCREENS_TITLE }
+        p("muted") { +ReportFormat.SCREENS_NOTE }
+        dataTable(ReportFormat.SCREENS_COLUMNS, numeric = setOf(1, 2, 3)) {
+            model.screenChanges.forEach { row ->
+                tr {
+                    td { +row.page }
+                    td("num") { +row.testers.toString() }
+                    td("num") { +row.changes.toString() }
+                    td("num") { +ReportFormat.latency(row.settledMs) }
                 }
             }
         }

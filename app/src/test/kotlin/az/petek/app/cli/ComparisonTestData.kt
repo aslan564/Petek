@@ -23,6 +23,7 @@ import az.petek.reporting.application.CompareRunsUseCase
 import az.petek.reporting.domain.DeliveryComparison
 import az.petek.reporting.domain.PageComparison
 import az.petek.reporting.domain.RunComparison
+import az.petek.reporting.domain.ScreenComparison
 import az.petek.reporting.domain.SpeedChange
 import az.petek.reporting.domain.SpeedThresholds
 import az.petek.reporting.domain.StepChange
@@ -144,6 +145,7 @@ internal object ComparisonTestData {
         deliveries = listOf(DeliveryComparison("message.sent", 120, 300, 400, 1_500, SpeedChange.SLOWER)),
         thresholds = SpeedThresholds(),
         pages = listOf(PageComparison("/prices", "phone", 800, 2_000, 600, 1_800, 0.02, 0.2, SpeedChange.SLOWER, shiftGrew = true)),
+        screens = listOf(ScreenComparison("/orders", 400, 900, SpeedChange.SLOWER)),
         looks = looks,
         visualGate = gate,
         visualThresholds = if (looks.isEmpty()) null else VisualThresholds(),

@@ -26,6 +26,7 @@ import az.petek.browser.domain.LookAreaReason
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookSelector
 import az.petek.browser.domain.LookShotKind
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageAnchor
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -108,6 +109,17 @@ class BlindCheckRunFunctionsTest {
                     .single { step -> step.stepId == it.stepId }
                     .action shouldContain "read the timing of /"
             }
+        }
+
+    @Test
+    fun `the pages site_health opens for its checks are timed by its own perf only`() =
+        runTest {
+            browser.openedPages += OpenedPage.Loaded("https://staging.portal.test/", PageTiming(120, 480, 900, 1_400, 0.02))
+
+            fixture.run("site_health", mapOf("checks" to "console"))
+
+            fixture.evidence.pageTimingList.shouldBeEmpty()
+            browser.openedPages.shouldBeEmpty()
         }
 
     @Test

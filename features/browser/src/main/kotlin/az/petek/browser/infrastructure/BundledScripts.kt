@@ -25,6 +25,12 @@ internal object BundledScripts {
     /** Page function returning how fast the current page became usable ([az.petek.browser.domain.PageTiming]). */
     val pageTiming: String = load("page-timing.js")
 
+    /** Script every page runs first: it keeps what [openedPages] reads. Listens only, changes nothing of the page. */
+    val pageWatch: String = load("page-watch.js")
+
+    /** Page function (`{acting, screens, take}` -> list) returning the opened pages that can be timed now; see [OpenedPages]. */
+    val openedPages: String = load("opened-pages.js")
+
     /** Page function returning `page.content()`-equivalent HTML with secret input values blanked. */
     val domSnapshot: String = load("dom-snapshot.js")
 

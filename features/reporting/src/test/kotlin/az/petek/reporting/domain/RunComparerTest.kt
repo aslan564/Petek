@@ -269,6 +269,38 @@ class RunComparerTest {
     }
 
     @Test
+    fun `screen changes are compared apart from the pages and never make the run worse`() {
+        fun changed(
+            runId: RunId,
+            ms: Long,
+        ) = PageTimingRecord(
+            runId,
+            StepId("stp_a01"),
+            AgentId("a01"),
+            "orders",
+            "/orders",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            START,
+            screenMs = ms,
+        )
+
+        val comparison =
+            RunComparer().compare(
+                evidence(before).copy(pageTimings = listOf(changed(before, 400))),
+                evidence(after).copy(pageTimings = listOf(changed(after, 2_000))),
+            )
+
+        comparison.pages.shouldBeEmpty()
+        comparison.screens shouldContainExactly listOf(ScreenComparison("/orders", 400, 2_000, SpeedChange.SLOWER))
+        comparison.regressed shouldBe false
+    }
+
+    @Test
     fun `real-time delivery is compared per event name over every receiver, by its p95`() {
         fun delivered(
             runId: RunId,
