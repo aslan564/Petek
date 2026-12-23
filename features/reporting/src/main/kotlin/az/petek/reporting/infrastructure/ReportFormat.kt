@@ -281,4 +281,9 @@ internal object ReportFormat {
             }
         return "$head: gec görünən ekranlar və yavaş səhifələr saytdan yox, maşından ola bilər."
     }
+
+    /** Which other addresses the pages called, and what the owner should do when one of them is the site's API. */
+    fun otherOrigins(origins: List<String>): String =
+        "Saytın səhifələri başqa ünvanlara da sorğu göndərir: ${origins.joinToString(", ")}. Onlardan biri saytın öz API-sidirsə, " +
+            "ünvanını target_profile.api_prefix-də yazın: yazılmayana qədər onun xətaları (429, 500) nəzərə alınmır."
 }

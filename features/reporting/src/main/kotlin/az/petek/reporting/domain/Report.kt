@@ -194,7 +194,8 @@ data class ReportSummary(
 /**
  * The run's roll call: who the run planned (its `roster` record), who acted, and every planned tester × step that has
  * no result of its own and why (the runner's `not_reached` records), every step nobody ran (`uncovered`), why the run
- * stopped early (`abort`) and whether it ran more testers at once than this machine is advised for (`capacity`). The
+ * stopped early (`abort`) whether it ran more testers at once than this machine is advised for (`capacity`) and which other addresses its
+ * pages called while the campaign names no API of its own (`other_origins`). The
  * report says "every tester finished its steps" only when [complete]: nobody is left out silently, whatever N is. A run
  * whose roll call was never closed (killed before its end, still going, or recorded before roll calls) is never
  * [complete]: its report says the roll call is missing instead ([recorded]).
@@ -210,6 +211,8 @@ data class RollCall(
     val abortReason: String? = null,
     /** The machine's capacity record when the run was over it (`over_capacity: ...`); null otherwise. */
     val overCapacity: String? = null,
+    /** Other origins the site's pages called while no API was declared (`other_origins`); empty when there is no doubt. */
+    val otherOrigins: List<String> = emptyList(),
     /** The run concluded with its roster and a closed roll call (`roll_call`), so what is missing is known. */
     val recorded: Boolean = false,
 ) {

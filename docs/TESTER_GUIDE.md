@@ -50,7 +50,11 @@ time (open the form, fill it, save) is a brick: a flow of your own under `target
 `run: {function: <name>, args: {...}}`.
 
 - Name selectors under `target_profile.selectors` and use the names in flows. When a form changes, one line changes.
-- Give `wait_for` and `expect_url` a `fail: {reason, message}`, so a missing field fails with a clear reason.
+- Give `wait_for` and `expect_url` a `fail: {reason, message}`, so a missing field fails with a clear reason. Add
+  `error: <selector>` where the site shows its error: the wait then ends about 2 s after a new error appears instead of
+  running out. That place must show errors only: a "signed in, one moment" that stays there for 2 s ends the wait too.
+- If the site's API is on another address (`https://api.example.com`), write it in full in `target_profile.api_prefix`.
+  Otherwise its `429` and `500` answers are not counted; the report warns you and names the addresses.
 - Never pass a failed `run` step to an AI to finish. Either the site changed or it is broken, and you want to know
   which. Fix the flow itself.
 - To test that the site turns somebody away (a suspended company, a blocked account), use

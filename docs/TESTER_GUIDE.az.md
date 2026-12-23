@@ -57,6 +57,11 @@ kimi hər dəfə eyni olan iş kərpic olmalıdır: `target_profile.flows` altı
 - Selektorları `target_profile.selectors` altında adlandırın və axında adla işlədin. Forma dəyişəndə bir sətir
   dəyişir, bütün ssenarilər yox.
 - `wait_for` və `expect_url` addımlarına `fail: {reason, message}` yazın. Sahə tapılmayanda addım aydın səbəblə düşür.
+  Saytın xətanı göstərdiyi yeri də yazın: `error: <selektor>`. Onda yeni xəta görünəndən təxminən 2 saniyə sonra
+  gözləmə bitir, vaxtın axırına qədər getmir. Həmin yerdə yalnız xəta görünməlidir: orada 2 saniyə qalan
+  "daxil oldunuz, bir an" yazısı da gözləməni bitirir.
+- Saytın API-si başqa ünvandadırsa (`https://api.example.com`), onu `target_profile.api_prefix`-də tam yazın. Yoxsa onun
+  `429` və `500` cavabları nəzərə alınmır; hesabat xəbərdarlıq edir və ünvanları göstərir.
 - Düşən `run` addımını AI-yə ötürməyin. Sahə tapılmırsa bu, ya saytın dəyişməsi, ya saytın xətasıdır. Hər ikisini
   bilmək lazımdır. Düzəliş axının özündə edilir.
 - Saytın kimisə içəri buraxmadığını yoxlamaq üçün (dayandırılmış şirkət, bloklanmış hesab):

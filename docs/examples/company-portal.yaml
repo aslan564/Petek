@@ -21,6 +21,7 @@ campaign:
 
 target_profile:
   api_prefix: /api/v1                     # an API on its own host: the full address, e.g. https://api.portal.example/v1
+                                          # (without it that API's 429 and 500 answers are not counted)
   local_storage:
     "portal:domain_dialog_dismissed": "1"  # no "Use your own server?" dialog on the first visit
     "portal:lang": az                       # the labels below are the Azerbaijani UI
@@ -122,6 +123,7 @@ target_profile:
       - fill: {selector: login.password, value: "{self.password}"}
       - fill: {selector: login.company_code, value: "{shared.company_code}"}
       - click: login.submit
+      # `error` ends the wait about 2 s after the portal shows a new error, so a refused sign-in does not take 30 s.
       - wait_for: {selector: session.user_name, timeout_s: 30, fail: {reason: login_failed, message: "Login as {self.email} failed", error: login.error}}
       - save_session
 

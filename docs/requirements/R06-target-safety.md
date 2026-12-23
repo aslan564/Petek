@@ -36,7 +36,8 @@ destroying a customer's data.
 - **An API on its own host.** A full `api_prefix` (`https://api.example.com/v1`, 2026-09-30) is the only other origin a
   run may call, and only from `http_status` checks: before the run starts it passes the production-host policy and
   proves its own ownership like the target (`petek run` exits 2 with the proof to publish; the panel refuses under
-  "Hədəf sayt"); oracle paths there are refused, the test API stays on the target.
+  "Hədəf sayt"); oracle paths there are refused, the test API stays on the target. What the pages themselves send there is
+  only watched (`SessionOptions.observedApi`, 2026-12-23): that opens no host, sends no credentials and needs no proof.
 - **Teardown.** Every run ends with teardown (also when aborted or interrupted); `petek teardown --run` repeats it;
   `--keep-data` (or `PETEK_KEEP_DATA=true` in the owner's `.env`, for every run of the CLI and the panel) is explicit and
   for debugging.

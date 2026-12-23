@@ -28,12 +28,15 @@ import az.petek.campaign.domain.TargetProfile
 import az.petek.core.security.Secret
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 
 class ExplorerLoginFlowTest {
     private val email = "[data-testid=\"login-email\"]"
@@ -203,5 +206,34 @@ class ExplorerLoginFlowTest {
                 ExplorerLoginFlow.Outcome.Played
 
             page.actions.take(2) shouldContainExactly listOf("clickSelector #consent-ok", "navigate /login")
+        }
+
+    @Test
+    fun `a refused sign-in ends when the site says so and repeats its words`() =
+        runBlocking<Unit> {
+            val error = "[data-testid=\"login-error\"]"
+            val page =
+                FakeBrowserSession().apply {
+                    visibleSelectors += email
+                    onAction = {
+                        if (it == "clickSelector $submit") {
+                            visibleSelectors += error
+                            selectorTexts[error] = "Hesab dayandırılıb"
+                        }
+                    }
+                }
+            val steps =
+                companyLogin.map { step ->
+                    if (step is WaitFor && step.failure != null) {
+                        step.copy(timeout = 30.seconds, failure = FlowFailure(message = "Login failed", error = "login.error"))
+                    } else {
+                        step
+                    }
+                }
+
+            val (outcome, took) = measureTimedValue { ExplorerLoginFlow(profile(steps)).play(page, account) }
+
+            outcome shouldBe ExplorerLoginFlow.Outcome.Failed("Login failed: Hesab dayandırılıb")
+            took shouldBeLessThan 10.seconds
         }
 }

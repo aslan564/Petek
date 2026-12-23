@@ -254,9 +254,10 @@ class FakeBrowserSession(
         method: String,
         path: String,
         status: Int,
+        origin: String? = null,
     ): ObservedMutation {
         val at = clock?.now() ?: HarnessTimestamp(Instant.EPOCH, 0)
-        return ObservedMutation(method.uppercase(), path, status, at).also { observedMutations += it }
+        return ObservedMutation(method.uppercase(), path, status, at, origin).also { observedMutations += it }
     }
 
     /** When set, [mutations] throws it, as a broken session would. */

@@ -235,6 +235,12 @@ data class SessionOptions(
      * kept for the session's own probes to it ([BrowserSession.request]), as those it sends [baseUrl]. Null: none.
      */
     val apiOrigin: URI? = null,
+    /**
+     * The origin of the site's API on its own host, as the target profile declares it (a full `api_prefix`): what the
+     * page sends there counts as sent to the site ([BrowserSession.mutations], [BrowserSession.health]). It only looks:
+     * it allows nothing, so [blockedHosts] and [apiOrigin] are not affected. Null: only [baseUrl]'s origin is the site.
+     */
+    val observedApi: URI? = null,
 )
 
 /** Result of waiting for something to appear. [observedAt] is the harness time it was seen (t1). */
@@ -280,6 +286,16 @@ enum class RealtimeTransport { WEBSOCKET, SSE, POLLING }
 data class NetworkObservation(
     val transports: Set<RealtimeTransport>,
     val details: List<String>,
+    /**
+     * The origins (`https://api.example.com`) the page's own calls (`fetch`, XHR) went to besides the site's, the most
+     * called first: an analytics service, or an API nobody declared ([SessionOptions.observedApi]).
+     */
+    val otherOrigins: List<String> = emptyList(),
+    /**
+     * How many of the page's own calls (`fetch`, XHR) and page loads are still without a complete answer now, whatever
+     * their address: while there are any, the page may not have said its last word.
+     */
+    val pendingCalls: Int = 0,
 )
 
 /** The kinds of JavaScript dialog a page can open (`window.alert`, `confirm`, `prompt`, and the leave-page prompt). */
@@ -307,7 +323,8 @@ data class DialogEvent(
 
 /**
  * A mutating request (`POST`, `PUT`, `PATCH`, `DELETE`) the session's page sent to the target's origin and the answer it
- * got: a form post as well as a `fetch`/XHR call. It is what a race verdict rests on (`only_one_succeeds`): code reads
+ * got: a form post as well as a `fetch`/XHR call. The site's API on its own host counts as the target when it is declared
+ * ([SessionOptions.observedApi]); an answer the browser hid from the page (no CORS headers) counts as well. It is what a race verdict rests on (`only_one_succeeds`): code reads
  * which request the target accepted or refused instead of trusting the agent's summary (AGENTS.md rule 2).
  *
  * [path] is the URL path without query string or fragment (those may carry tokens), [status] the HTTP status of the
@@ -319,9 +336,11 @@ data class ObservedMutation(
     val path: String,
     val status: Int,
     val at: HarnessTimestamp,
+    /** The API's origin (`https://api.example.com`) for a request that went there; null for the target's own origin. */
+    val origin: String? = null,
 ) {
-    /** `POST /tickets/t2/approve -> 303`, the form used in verdicts and reports. */
-    fun describe(): String = "$method $path -> $status"
+    /** `POST /tickets/t2/approve -> 303`, the form used in verdicts and reports; the API's address is written in full. */
+    fun describe(): String = "$method ${origin.orEmpty()}$path -> $status"
 
     companion object {
         /** The methods that change something on the target; only these are recorded. */
@@ -331,7 +350,7 @@ data class ObservedMutation(
 
 /**
  * What went wrong on the pages a session loaded, as the browser itself saw it (Faza 13 blind patterns: console and
- * network errors, slow endpoints). Only the target's origin counts for requests; texts are redacted like the rest of
+ * network errors, slow endpoints). Only the target's origin, and its declared API's, count for requests; texts are redacted like the rest of
  * the session's output.
  */
 data class PageHealth(
@@ -341,12 +360,31 @@ data class PageHealth(
     val failedRequests: List<String>,
     /** Requests to the target that took at least the asked threshold. */
     val slowResponses: List<SlowResponse>,
+    /**
+     * The errors (status 400 or more) other origins answered the page's own calls with, oldest first. They never make a
+     * page unhealthy: an analytics service may fail all day. They are kept for the one question they matter to, whether
+     * a site whose API was not declared refused somebody or broke.
+     */
+    val errorsElsewhere: List<ErrorElsewhere> = emptyList(),
 ) {
     val isHealthy: Boolean get() = consoleErrors.isEmpty() && failedRequests.isEmpty() && slowResponses.isEmpty()
 
     companion object {
         val NONE: PageHealth = PageHealth(emptyList(), emptyList(), emptyList())
     }
+}
+
+/** An error another origin than the site's answered a page's own call with; [address] has no query string. */
+data class ErrorElsewhere(
+    val method: String,
+    /** Scheme, host, port and path: `https://api.example.com/login`. */
+    val address: String,
+    val status: Int,
+) {
+    val origin: String get() = URI(address).let { "${it.scheme}://${it.rawAuthority}" }
+
+    /** `POST https://api.example.com/login -> 500`. */
+    fun describe(): String = "$method $address -> $status"
 }
 
 /**

@@ -172,6 +172,30 @@ object CapacityDetail {
 }
 
 /**
+ * The action of the harness step (agent id null, SKIPPED: a note, never a verdict) of a run whose pages called other
+ * origins than the site's while the campaign declares no API on its own host. One of them may be the site's API, whose
+ * errors Pətək then cannot count. Detail ([OtherOriginsDetail]).
+ */
+const val OTHER_ORIGINS_ACTION = "other_origins"
+
+/** The detail of an [OTHER_ORIGINS_ACTION] record, written by the runner and read by the reports. */
+object OtherOriginsDetail {
+    private const val LEAD = "the site's pages also call "
+    private const val ADVICE = "; if one of them is the site's API, name it in target_profile.api_prefix"
+
+    fun of(origins: List<String>): String = LEAD + origins.joinToString(", ") + ADVICE
+
+    /** The origins of an [of] detail. */
+    fun origins(detail: String?): List<String> =
+        detail
+            .orEmpty()
+            .substringAfter(LEAD, "")
+            .substringBefore(ADVICE)
+            .split(", ")
+            .filter { it.isNotEmpty() }
+}
+
+/**
  * The action of the harness step (agent id null, SKIPPED) of a run that stopped early. Detail ([AbortDetail]):
  * `run aborted: <reason>; steps not run: <steps>`, where `<steps>` lists the steps that never began, per wave when the
  * run had waves (`wave 4: read, approve; wave 5: join, read, approve`), `-` when every step began. The reason may itself

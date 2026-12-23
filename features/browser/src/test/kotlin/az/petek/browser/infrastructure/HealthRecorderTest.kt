@@ -20,7 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class HealthRecorderTest {
     private val at = HarnessTimestamp(Instant.EPOCH, 0)
-    private val recorder = HealthRecorder(URI("https://shop.test"))
+    private val recorder = HealthRecorder(SiteOrigins(URI("https://shop.test"), URI("https://api.shop.test")))
 
     @Test
     fun `a resource that failed to load is named by its address, without its query`() {
@@ -38,5 +38,28 @@ class HealthRecorderTest {
                 "TypeError: x is undefined",
                 "Failed to load resource: the server responded with a status of 404 ()",
             )
+    }
+
+    private val hiddenAnswer = "POST" to "https://api.shop.test/pay?token=x"
+
+    private fun failures() = recorder.since(at, 3.seconds) { it }.failedRequests
+
+    @Test
+    fun `a hidden answer and the failure without a status are one failed request, whichever comes first`() {
+        val (method, url) = hiddenAnswer
+        recorder.answeredHidden(method, url, 500, at)
+        recorder.failed(method, url, "net::ERR_FAILED", at)
+        recorder.failed(method, url, "net::ERR_FAILED", at)
+        recorder.answeredHidden(method, url, 429, at)
+
+        failures() shouldContainExactly listOf("POST https://api.shop.test/pay -> 500", "POST https://api.shop.test/pay -> 429")
+    }
+
+    @Test
+    fun `a request without an answer keeps the browser's reason`() {
+        recorder.failed("GET", "https://api.shop.test/a", "net::ERR_CONNECTION_REFUSED", at)
+        recorder.failed("GET", "https://stats.example/a", "net::ERR_CONNECTION_REFUSED", at)
+
+        failures() shouldContainExactly listOf("GET https://api.shop.test/a -> net::ERR_CONNECTION_REFUSED")
     }
 }

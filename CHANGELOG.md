@@ -3,6 +3,27 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Changes you will notice
+
+- **Some green checks turn red: errors of an API on its own host now count.** When `target_profile.api_prefix` is a full
+  address (`https://api.example.com/v1`), what the pages send there is watched like the site itself. A `429` from it is
+  waited out and reported as `rate_limited`, a `500` during `login` with `expect: refused` is a broken site and no longer
+  a pass, a race and a forbidden action are decided by what the API answered, and `site_health` reports its failed and
+  slow requests. Answers the browser hides from the page because they carry no CORS headers, refused preflights
+  included, are read too. Watching allows nothing: the production-host guard and the ownership proof are as they were.
+- **An API you did not declare is named.** When the pages call other addresses and `api_prefix` is no full address, the
+  report says which, and asks you to declare the one that is your API. `login` with `expect: refused` fails with
+  `missing_prerequisite` and names the address when that address answered with a server error and the site itself
+  answered nothing: Pətək cannot tell a refusal from a breakdown there. Errors of analytics services change nothing else.
+- **A refused sign-in ends about 2 seconds after the site says why.** A `wait_for` or `expect_url` whose `fail` names an
+  `error` element used to wait out its whole `timeout_s`. It now ends once that element shows a text that was not there
+  before the click and has stood unchanged for 2 s, if the success sign is still missing and the page awaits no answer
+  from a server. Point `error` at a place that shows errors only: a note such as "signed in, one moment" that stays there
+  for 2 s ends the wait as well. The same holds for the contract's
+  sign-in and for the explorer in the panel, which now also repeats the site's words.
+
 ## 0.8.0 (2026-12-22)
 
 The answer to the testers' report on 0.7.0 (P9–P11), and database checks.

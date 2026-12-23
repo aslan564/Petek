@@ -249,6 +249,7 @@ class MarkdownReportWriterTest {
                         uncovered = listOf(UncoveredRow("second_manager", "no tester matched 'manager[n=2]' in the run")),
                         abortReason = "time budget of 2m used up",
                         overCapacity = "over_capacity: 4 testers at once (4 in the run); this machine is advised for up to 2 at once",
+                        otherOrigins = listOf("https://api.example.test"),
                         recorded = true,
                     ),
             )
@@ -263,6 +264,7 @@ class MarkdownReportWriterTest {
         text shouldContain "Run vaxtından əvvəl dayandı:** time budget of 2m used up"
         text shouldContain "Eyni anda 4 tester işlədi (run-da 4), bu maşın isə ən çox 2 üçün tövsiyə olunur"
         text shouldContain "a04"
+        text shouldContain "başqa ünvanlara da sorğu göndərir: https://api.example.test."
         text shouldNotContain "Bütün agentlər addımlarını tamamladı."
         text shouldContain "Uğursuz agent yoxdur."
     }

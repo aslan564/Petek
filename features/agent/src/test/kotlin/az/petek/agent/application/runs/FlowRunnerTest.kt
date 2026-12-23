@@ -18,6 +18,7 @@ import az.petek.agent.domain.UploadFiles
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.agent.testing.ScriptedSite
+import az.petek.browser.domain.NetworkObservation
 import az.petek.campaign.domain.Flow
 import az.petek.campaign.domain.FlowFailure
 import az.petek.campaign.domain.FlowFailureReason
@@ -52,6 +53,7 @@ import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -141,6 +143,102 @@ class FlowRunnerTest {
             val screenshots = fixture.artifactsOf(ArtifactType.SCREENSHOT).map { it.stepId }
             screenshots shouldContainExactly listOf(waited.stepId, fixture.steps.last().stepId)
             fixture.storageStateSaved() shouldBe false
+        }
+
+    @Test
+    fun `a refused login ends as soon as the site has said so, not when the wait runs out`() =
+        runTest {
+            val (fixture, _) = fixture(employee, FlowNames.LOGIN to PORTAL_LOGIN)
+            fixture.shared.put(SharedRunState.COMPANY_CODE, "WRONG123")
+
+            fixture.run("login").summary shouldBe "Login as ${employee.email} failed: Şifrə və ya şirkət kodu yanlışdır"
+
+            currentTime shouldBeInRange 2_000L..5_000L
+        }
+
+    @Test
+    fun `a wait for an address ends early on the site's error as well`() =
+        runTest {
+            val login =
+                Flow(
+                    listOf(
+                        Goto("login"),
+                        Click("login.submit"),
+                        ExpectUrl("/home", 30.seconds, FlowFailure(FlowFailureReason.LOGIN_FAILED, "Refused", "login.error")),
+                    ),
+                )
+            val (fixture, _) = fixture(employee, FlowNames.LOGIN to login)
+
+            fixture.run("login").summary shouldBe "Refused: Şifrə və ya şirkət kodu yanlışdır"
+
+            currentTime shouldBeInRange 2_000L..5_000L
+        }
+
+    @Test
+    fun `a progress note in the error's place does not end a login that is still going on`() =
+        runTest {
+            val (fixture, site) = fixture(employee, FlowNames.LOGIN to PORTAL_LOGIN)
+            fixture.shared.put(SharedRunState.COMPANY_CODE, CODE)
+            site.on("clickSelector $SUBMIT") {
+                fixture.browser.visibleSelectors += ALERT
+                fixture.browser.selectorTexts[ALERT] = "Daxil olunur…"
+                launch {
+                    delay(1.seconds)
+                    fixture.browser.visibleSelectors -= ALERT
+                    delay(3.seconds)
+                    site.show("/home")
+                }
+            }
+
+            fixture.run("login").status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a text that stands long is only progress while the page still awaits an answer`() =
+        runTest {
+            val (fixture, site) = fixture(employee, FlowNames.LOGIN to PORTAL_LOGIN)
+            fixture.shared.put(SharedRunState.COMPANY_CODE, CODE)
+            site.on("clickSelector $SUBMIT") {
+                fixture.browser.visibleSelectors += ALERT
+                fixture.browser.selectorTexts[ALERT] = "Daxil olunur…"
+                fixture.browser.observation = NetworkObservation(emptySet(), emptyList(), pendingCalls = 1)
+                launch {
+                    delay(12.seconds)
+                    fixture.browser.observation = NetworkObservation(emptySet(), emptyList())
+                    site.show("/home")
+                }
+            }
+
+            fixture.run("login").status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a text that stood in the error's place before the click does not end a slow login`() =
+        runTest {
+            val (fixture, site) = fixture(employee, FlowNames.LOGIN to PORTAL_LOGIN)
+            fixture.shared.put(SharedRunState.COMPANY_CODE, CODE)
+            site.page("/login", LOGIN_EMAIL, LOGIN_PASSWORD, LOGIN_CODE, SUBMIT, ALERT, texts = mapOf(ALERT to "Texniki işlər gedir"))
+            site.on("clickSelector $SUBMIT") {
+                launch {
+                    delay(10.seconds)
+                    site.show("/home")
+                }
+            }
+
+            fixture.run("login").status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a site that never says why is waited for to the end`() =
+        runTest {
+            val (fixture, site) = fixture(employee, FlowNames.LOGIN to PORTAL_LOGIN)
+            fixture.shared.put(SharedRunState.COMPANY_CODE, CODE)
+            site.on("clickSelector $SUBMIT") {}
+
+            fixture.run("login").summary shouldBe
+                "Login as ${employee.email} failed: session.user_name did not appear within 20s (/login)"
+
+            currentTime shouldBe 20_000L
         }
 
     @Test
