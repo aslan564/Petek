@@ -64,9 +64,12 @@ internal object ComparisonText {
     const val SCENARIO_CHANGED =
         "İki run fərqli ssenari faylından gəlib (heş fərqlidir): addımlar id-ləri ilə tutuşdurulur, yalnız birində olan " +
             "addım \"yeni addım\" və ya \"çıxarılıb\" sayılır."
+    const val SCREENS_NOTE =
+        "Sayt yeni səhifə yükləmədən ekranı özü dəyişəndə keçən vaxt, median. Təxminidir, ona görə müqayisəni pisləşmiş saymır."
+
     const val NOT_TIMED =
         "Sürət yalnız saytın özünün təyin etdiyi yerdə tutuşdurulur: canlı çatdırılma (t1 − t0), deterministik `run` " +
-            "addımları və brauzerin ölçdüyü səhifə vaxtları (yüklənmə, LCP, CLS; `site_health`-in `perf`-i). AI addımının " +
+            "addımları və brauzerin ölçdüyü səhifə vaxtları (yüklənmə, LCP, CLS). AI addımının " +
             "müddəti əsasən AI-ın düşünmə vaxtıdır, ona görə tutuşdurulmur."
 
     fun change(value: StepChange): String =
@@ -165,6 +168,7 @@ class ComparisonHtmlWriter : ComparisonWriter {
                             steps(comparison)
                             deliveries(comparison)
                             pages(comparison)
+                            screens(comparison)
                             looks(comparison)
                         }
                         footer {
@@ -300,6 +304,34 @@ class ComparisonHtmlWriter : ComparisonWriter {
                                 td("num") { +ComparisonText.times(page.beforePaintMs, page.afterPaintMs) }
                                 td("num") { +ComparisonText.shift(page.beforeShift, page.afterShift) }
                                 td { +ComparisonText.pageVerdict(page) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun FlowContent.screens(comparison: RunComparison) {
+        if (comparison.screens.isEmpty()) return
+        section {
+            h2 { +"${ReportFormat.SCREENS_TITLE} (${comparison.screens.size})" }
+            p("muted") { +ComparisonText.SCREENS_NOTE }
+            div("scroll") {
+                table {
+                    thead {
+                        tr {
+                            th { +"Ekran" }
+                            th(classes = "num") { +"Vaxt əvvəl → indi" }
+                            th { +"Dəyişiklik" }
+                        }
+                    }
+                    tbody {
+                        comparison.screens.forEach { screen ->
+                            tr {
+                                td { +screen.page }
+                                td("num") { +ComparisonText.times(screen.beforeMs, screen.afterMs) }
+                                td { +ComparisonText.speed(screen.speed) }
                             }
                         }
                     }
@@ -497,6 +529,21 @@ class ComparisonMarkdownWriter : ComparisonWriter {
                         "| ${cell(ComparisonText.page(page))} | ${ComparisonText.times(page.beforeLoadMs, page.afterLoadMs)} | " +
                             "${ComparisonText.times(page.beforePaintMs, page.afterPaintMs)} | " +
                             "${ComparisonText.shift(page.beforeShift, page.afterShift)} | ${ComparisonText.pageVerdict(page)} |",
+                    )
+                }
+            }
+            if (comparison.screens.isNotEmpty()) {
+                appendLine()
+                appendLine("## ${ReportFormat.SCREENS_TITLE}")
+                appendLine()
+                appendLine(ComparisonText.SCREENS_NOTE)
+                appendLine()
+                appendLine("| Ekran | Vaxt əvvəl → indi | Dəyişiklik |")
+                appendLine("|---|---:|---|")
+                comparison.screens.forEach { screen ->
+                    appendLine(
+                        "| ${cell(screen.page)} | ${ComparisonText.times(screen.beforeMs, screen.afterMs)} | " +
+                            "${ComparisonText.speed(screen.speed)} |",
                     )
                 }
             }

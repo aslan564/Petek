@@ -36,7 +36,7 @@ import java.time.Duration
  * - Speed is compared only where the site sets it: the delivery of real-time events (t1 − t0, per event name), the
  *   deterministic `run` steps the site passed in both runs (per actor from the step's first to its last run record,
  *   the median over actors; a fixed or undecided step takes a time of its own, never a regression) and the
- *   pages' own timing as the browser measured it (`site_health`'s `perf`: load and largest contentful paint, the
+ *   pages' own timing as the browser measured it (every page a tester opened: load and largest contentful paint, the
  *   median over testers per page and screen; a layout shift that grew past 0.1 counts too). An AI step's time is
  *   mostly the AI thinking, so it is not compared.
  * - [scenarioChanged]: the two runs came from different campaign files (another hash). Steps are still matched by their
@@ -57,6 +57,8 @@ data class RunComparison(
     val visualGate: VisualGate = VisualGate.REPORT,
     /** The thresholds [looks] were compared with; null when no look was compared. */
     val visualThresholds: VisualThresholds? = null,
+    /** Screens of a single-page application both runs changed to; shown, never a regression (the time is an estimate). */
+    val screens: List<ScreenComparison> = emptyList(),
 ) {
     val newFailures: List<StepComparison> get() = steps.filter { it.change == StepChange.NEW_FAILURE }
     val fixed: List<StepComparison> get() = steps.filter { it.change == StepChange.FIXED }
@@ -147,6 +149,14 @@ data class PageComparison(
     val afterShift: Double?,
     val speed: SpeedChange? = null,
     val shiftGrew: Boolean = false,
+)
+
+/** One screen change inside a single-page application in both runs: the medians of the time until it went quiet. */
+data class ScreenComparison(
+    val page: String,
+    val beforeMs: Long,
+    val afterMs: Long,
+    val speed: SpeedChange? = null,
 )
 
 /**
@@ -261,7 +271,8 @@ class RunComparer(
             steps,
             deliveries(baseline, current),
             thresholds,
-            pages(baseline.pageTimings, current.pageTimings),
+            pages(baseline.pageTimings.filter { it.screenMs == null }, current.pageTimings.filter { it.screenMs == null }),
+            screens = screens(baseline.pageTimings, current.pageTimings),
         )
     }
 
@@ -303,6 +314,19 @@ class RunComparer(
             val shiftGrew =
                 beforeShift != null && afterShift != null && afterShift > STEADY_SHIFT && afterShift - beforeShift >= SHIFT_GROWTH
             PageComparison(key.first, key.second, beforeLoad, afterLoad, beforePaint, afterPaint, beforeShift, afterShift, speed, shiftGrew)
+        }
+    }
+
+    /** Per screen both runs changed to, the medians of the time until it went quiet. */
+    private fun screens(
+        before: List<PageTimingRecord>,
+        after: List<PageTimingRecord>,
+    ): List<ScreenComparison> {
+        fun medians(records: List<PageTimingRecord>) =
+            records.filter { it.screenMs != null }.groupBy { it.page }.mapValues { (_, own) -> median(own.mapNotNull { it.screenMs }) }
+        val earlier = medians(before)
+        return medians(after).mapNotNull { (page, now) ->
+            earlier[page]?.let { then -> ScreenComparison(page, then, now, thresholds.change(then, now)) }
         }
     }
 

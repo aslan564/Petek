@@ -412,7 +412,7 @@ hesabatda isə `petek report <run|latest> --pdf` çap etdikdən sonra açılır)
 başlayanda saytın versiyasını adlandırın (`petek run --release v1.4.2` və ya paneldə "Saytın versiyası"), sonra
 `petek compare <run|latest>` (və ya Hesabatlar ekranında **Müqayisə**) run-ı ssenarinin əvvəlki run-ı, adlı run və ya
 versiya (`--baseline`) ilə tutuşdurur və `compare-<baseline run>.html`, `.md` yazır: sayt nəyi sındırıb, nəyi düzəldib, nə hələ də
-sınıqdır və nəyi yavaşladıb (canlı çatdırılma və deterministik `run` addımları; AI addımının vaxtı əsasən AI-ın özünündür).
+sınıqdır və nəyi yavaşladıb (canlı çatdırılma, testerlərin açdığı səhifələr və deterministik `run` addımları; AI addımının vaxtı əsasən AI-ın özünündür).
 Ssenari səhifələrin görünüşünü çəkibsə (`site_health`, `checks: look`; draftlar ziyarətçi səhifələrini hər ekranda
 çəkir), **Görünüş** bölməsi hansı səhifənin hansı ekranda fərqli göründüyünü əvvəl, indi və fərq şəkilləri ilə
 göstərir; tarix, saat, run-ın öz mətnləri və öz-özünə dəyişən hissələr tutuşdurulmur, `target_profile.visual.mask`

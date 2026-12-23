@@ -62,12 +62,19 @@ internal object ReportFormat {
     /** How the reports head what the run's scenario left unchecked (its `coverage:` lines, 2026-09-30). */
     const val COVERAGE_TITLE = "Bu ssenarinin yoxlamadıqları"
 
-    /** The section of the pages' own timing (`site_health`'s `perf`). */
+    /** The section of the pages' own timing: every page a tester opened. */
     const val PAGE_SPEED_TITLE = "Səhifə sürəti"
     const val PAGE_SPEED_NOTE =
         "Brauzerin özünün ölçdüyü vaxtlar, səhifə və ekran üzrə testerlərin medianı: ilk bayt, DOM hazır, yüklənmə, əsas " +
             "məzmunun görünməsi (LCP) və yüklənərkən sürüşmə (CLS; 0,10-dan aşağı sabit sayılır). Versiyalar petek compare ilə tutuşdurulur."
     val PAGE_SPEED_COLUMNS = listOf("Səhifə", "Tester", "İlk bayt", "DOM hazır", "Yüklənmə", "LCP", "CLS")
+
+    /** Under it, the changes of screen inside a single-page application. */
+    const val SCREENS_TITLE = "Ekran keçidləri (təxmini)"
+    const val SCREENS_NOTE =
+        "Sayt yeni səhifə yükləmədən ekranı özü dəyişəndə: ünvan dəyişəndən ekranın məzmunu dayanana qədər olan vaxt, " +
+            "keçidlər üzrə median. Bu təxminidir və yuxarıdakı yüklənmə vaxtları ilə tutuşdurulmur."
+    val SCREENS_COLUMNS = listOf("Ekran", "Tester", "Keçid", "Vaxt")
 
     /** The header link that downloads the report as a PDF. */
     const val PDF_DOWNLOAD = "PDF yüklə"

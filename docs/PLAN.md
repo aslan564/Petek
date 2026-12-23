@@ -512,7 +512,7 @@ Hazır sayılır: `plan` iki dəfə çağırılanda eyni 30 kimliyi verir; eyni 
 **Faza 2 — Tək agent (ən vacib faza)**
 
 - [x] Brauzer (`features/browser`: `PlaywrightBrowserSession`, `BrowserServerProcess`, `BrowserServerPool`): context yaratma, accessibility snapshot (nömrələnmiş elementlər), screenshot, `storage_state`
-- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `find_element(text)` (2026-12-15: uzun səhifədə siyahıya düşməyən elementi adı ilə tapır, səhifəni dəyişmir), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
+- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `find_element(text)` (2026-12-15: uzun səhifədə siyahıya düşməyən elementi adı ilə tapır, səhifəni dəyişmir), `read_page()` (2026-12-23: 4000 simvoldan uzun mətnin növbəti hissəsini göstərir, səhifəni dəyişmir), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
   `fill_form(fields, submit_ref)` (bir formanın 10-a qədər sahəsi bir AI cavabında, hər sahə ayrıca yoxlanır və sübutlanır)
 - [x] Qərar: sxemlə yoxlanan strukturlu JSON (`JsonDecisionProtocol`, ADR-0003; tool calling yox), sistem promptu (`PromptBuilder`: rol, məqsəd, qaydalar), token sayğacı (`MeteredLlmClient`)
 - [x] Döngə (`DefaultAgentLoop`): gör → qərar → et → qeyd; addım limiti; dövrə = eyni səhifədə eyni əməliyyat son 6 qərarda 3 dəfə (`RepeatedStateLoopDetector`), dayandır
@@ -1035,6 +1035,11 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
   artanda da pisləşmə sayılır. `PlaywrightBrowserSessionTest` (real Chromium), `BlindCheckRunFunctionsTest`,
   `RunComparerTest`, `BuildReportUseCaseTest`, `HtmlReportWriterTest`, `RestoringBrowserSessionTest`,
   `NotesSiteTestEndToEndTest` (real run hər ekran üçün yazır).
+  **Açılan hər səhifə (2026-12-23):** testerin hər addımda açdığı səhifə də ölçülür (`BrowserSession.takeOpenedPages`,
+  `page-watch.js`, `opened-pages.js`, `StepEvidence`), ünvanın sorğusu və id-ləri olmadan. Səhifə yüklənmədən dəyişən
+  ekranın vaxtı ayrıca `screen_ms` sütununa təxmini rəqəm kimi yazılır: hesabatda "Ekran keçidləri", `petek compare`-də
+  `screens`, pisləşmə sayılmır. Addımın nəticəsinə təsir etmir; hər əməliyyata lokal saytda 25 ms-ə yaxın vaxt əlavə edir. `OpenedPagesTest` (real Chromium),
+  `DefaultAgentLoopTest`, `BuildReportUseCaseTest`, `RunComparerTest`.
   **Vizual fərq (2026-10-01, ADR-0014):** `site_health`-in açıq istənən `look` yoxlaması hər səhifəni hər ekranda kodla
   çəkir: səhifə sakitləşir (yuxarı, şriftlər, şəkillər, şəbəkə), CSS miqyasında `look_max_height`-ə qədər (4000 px)
   bir neçə kadr və ikinci yüklənmə; kadrlar `VISUAL` artefaktları, oxunanlar `page_look` cədvəlindədir. Maskalar

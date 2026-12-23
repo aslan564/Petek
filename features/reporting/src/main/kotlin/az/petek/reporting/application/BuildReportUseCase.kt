@@ -52,6 +52,7 @@ import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportSummary
 import az.petek.reporting.domain.RollCall
 import az.petek.reporting.domain.RunNotFoundException
+import az.petek.reporting.domain.ScreenChangeRow
 import az.petek.reporting.domain.StabilityAnalyzer
 import az.petek.reporting.domain.StabilityRow
 import az.petek.reporting.domain.StepRow
@@ -81,6 +82,7 @@ class BuildReportUseCase(
         val assertions = query.assertions(runId)
         val artifactRecords = query.artifacts(runId)
         val usage = query.usage(runId)
+        val timings = query.pageTimings(runId)
         val names = agents.names(runId)
         // The roll call's own records are rows too: a tester × step it did not get to, a step nobody ran.
         val tableSteps = StepTable.rows(steps)
@@ -101,7 +103,8 @@ class BuildReportUseCase(
                     .filter { it.kind == StepKind.SYSTEM && it.action == COVERAGE_ACTION }
                     .flatMap { it.detail.orEmpty().lines() }
                     .filter { it.isNotBlank() },
-            pageSpeed = PageSpeedRow.of(query.pageTimings(runId)),
+            pageSpeed = PageSpeedRow.of(timings),
+            screenChanges = ScreenChangeRow.of(timings),
             rollCall = rollCall(run, steps, assertions, usage, names),
         )
     }

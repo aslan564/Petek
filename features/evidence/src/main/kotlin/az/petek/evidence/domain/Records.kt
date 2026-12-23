@@ -336,8 +336,8 @@ data class EventReceipt(
 
 /**
  * How fast one page became usable for one tester, as the browser itself timed it (Navigation Timing and paint entries,
- * read by code, never told by the AI; AGENTS.md rules 1 and 2): `site_health`'s `perf` check records one per page and
- * screen. Milliseconds from the start of the navigation; null where the browser did not report it (e.g. no largest
+ * read by code, never told by the AI; AGENTS.md rules 1 and 2). Every page a tester opens is recorded by itself, its
+ * [page] with ids generalised; `site_health`'s `perf` check records one per page and screen it was asked for. Milliseconds from the start of the navigation; null where the browser did not report it (e.g. no largest
  * contentful paint on an empty page). Releases are compared by them (the regression baseline, Faza 14).
  */
 data class PageTimingRecord(
@@ -345,7 +345,7 @@ data class PageTimingRecord(
     val stepId: StepId,
     val agentId: AgentId,
     val scenarioStep: String,
-    /** The page's path on the target, as the step asked for it (`/announcements`). */
+    /** The page's path on the target: as the step asked for it (`/announcements`), or `/tickets/{id}` for one opened on the way. */
     val page: String,
     /** `phone`, `tablet` or `desktop` when the step chose a screen; null: the session's own. */
     val device: String?,
@@ -358,6 +358,11 @@ data class PageTimingRecord(
     /** Cumulative layout shift: how much the page jumped while it loaded (unitless; under 0.1 is good). */
     val layoutShift: Double?,
     val recordedAt: Instant,
+    /**
+     * Set for a screen change inside a single-page application, where no document was loaded and every measure above is
+     * null: from the change of the address to the last change of the page's content before it went quiet. An estimate.
+     */
+    val screenMs: Long? = null,
 )
 
 /** A box on a page look, in CSS pixels of its captured image (`0,0` is the page's top-left corner). */

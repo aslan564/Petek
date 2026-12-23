@@ -233,7 +233,7 @@ internal object UsageTable : Table("usage") {
     }
 }
 
-/** One row per page a tester timed (`site_health`'s `perf`); added later, so older databases get it empty (`createMissing`). */
+/** One row per page a tester opened or timed (`site_health`'s `perf`); added later, so older databases get it empty (`createMissing`). */
 internal object PageTimingTable : Table("page_timing") {
     val seq = long("seq").autoIncrement()
     val runId = runIdColumn()
@@ -248,6 +248,9 @@ internal object PageTimingTable : Table("page_timing") {
     val largestPaintMs = long("largest_paint_ms").nullable()
     val layoutShift = double("layout_shift").nullable()
     val recordedAt = instant("recorded_at")
+
+    /** Only of a change of screen inside a single-page application; added after 0.8.0 (`createMissing`). */
+    val screenMs = long("screen_ms").nullable()
 
     override val primaryKey = PrimaryKey(seq)
 

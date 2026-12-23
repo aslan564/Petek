@@ -124,6 +124,18 @@ internal object CompareOutput {
                     )
                 }
             }
+            putJsonArray("screens") {
+                comparison.screens.forEach { screen ->
+                    add(
+                        buildJsonObject {
+                            put("page", screen.page)
+                            put("beforeMs", screen.beforeMs)
+                            put("afterMs", screen.afterMs)
+                            put("speed", screen.speed?.name)
+                        },
+                    )
+                }
+            }
             put("visualGate", comparison.visualGate.name.lowercase())
             putJsonArray("looks") {
                 comparison.looks.forEach { look ->
