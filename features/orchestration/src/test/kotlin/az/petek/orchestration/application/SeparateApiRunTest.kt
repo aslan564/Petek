@@ -16,16 +16,19 @@ import az.petek.agent.domain.ActionStatus
 import az.petek.browser.domain.NetworkObservation
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.Campaign
+import az.petek.campaign.domain.RequestPattern
 import az.petek.campaign.domain.StepAction
 import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
 import az.petek.evidence.domain.OtherOriginsDetail
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
+import az.petek.evidence.domain.Verdict
 import az.petek.orchestration.domain.RunOutcome
 import az.petek.orchestration.testing.RunnerFixture
 import az.petek.orchestration.testing.VirtualClock
 import az.petek.orchestration.testing.campaign
 import az.petek.orchestration.testing.employees
+import az.petek.orchestration.testing.managers
 import az.petek.orchestration.testing.step
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -110,6 +113,31 @@ class SeparateApiRunTest {
             f.runner().run(approving("$api/v1/tickets/7/approve"))
 
             f.breaches() shouldBe 0
+        }
+
+    /** Two managers race to approve on the API, which answers the first with 200 and the second with [second]. */
+    private suspend fun TestScope.raceVerdict(second: Int): Verdict {
+        val f = fixture()
+        val answers = ArrayDeque(listOf(200, second))
+        f.agents.script = { call, _ ->
+            f.browser.session(call.agentId.value).mutated("POST", "/v1/tickets/7/approve", answers.removeFirst(), api)
+            ActionOutcome(ActionStatus.SUCCEEDED, "ok")
+        }
+        val approve = AssertionSpec.OnlyOneSucceeds(RequestPattern("POST", ".*/approve"))
+        f.runner().run(
+            campaign(managers = 2, employees = 1, steps = listOf(step("race", managers(), parallel = true, assertions = listOf(approve))))
+                .withApi(),
+        )
+        return f.evidence.assertionList
+            .single()
+            .verdict
+    }
+
+    @Test
+    fun `a race on the API is decided by what the API answered`() =
+        runTest {
+            raceVerdict(second = 409) shouldBe Verdict.PASSED
+            raceVerdict(second = 200) shouldBe Verdict.FAILED
         }
 
     @Test
