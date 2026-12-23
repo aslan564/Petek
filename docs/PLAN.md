@@ -365,13 +365,15 @@ Selektor ya profil açarıdır (`login.email` → `target_profile.selectors`), y
 `{shared.company_code|company_id|invite_link|...}` (paylaşılmayıbsa gözlənilir), `{vars.<key>}`, `{campaign.company}`,
 kərpicdə `{args.<param>}`, xəta mesajlarında `{url}`. `{self.password}` yalnız `fill` dəyərində ola bilər — axınlar LLM-ə getmir, sübutda `***` görünür.
 `fail: {reason, message, error}` addımın xətasını adlandırır (`login_failed`, `registration_failed`, ...); `error`
-selektorunun mətni mesaja əlavə olunur.
+selektorunun mətni mesaja əlavə olunur. Həmin yerdə klikdən əvvəl olmayan mətn 2 saniyə dəyişmədən qalırsa, uğur
+əlaməti hələ yoxdursa və səhifə serverdən cavab gözləmirsə, gözləmə vaxtından əvvəl bitir (2026-12-23).
 
 Profilin digər açarları: `local_storage` (hər brauzer kontekstinə, səhifə skriptlərindən əvvəl, yalnız hədəf origin-ə
 yazılır, məs. `portal:domain_dialog_dismissed: "1"`), `dismiss` (hər addımdan əvvəl görünən overlay-lər bağlanır;
 selektor olduğu kimi işlənir, şablon ola bilməz),
 `api_prefix` (`{api}` → `/api/v1`, fayl yüklənəndə açılır; API öz hostundadırsa tam ünvan: `https://api.example.com/v1` —
-ora yalnız `http_status` gedir, host da sahibliyini sübut edir, 2026-09-30). `campaign.pacing: {start_stagger_ms, max_parallel_actors, action_gap_ms}`
+ora yalnız `http_status` gedir, host da sahibliyini sübut edir, 2026-09-30; səhifələrin ora göndərdikləri isə saytın
+özününkü kimi izlənir: `429`, `500`, yarış və rədd sayılır, 2026-12-23). `campaign.pacing: {start_stagger_ms, max_parallel_actors, action_gap_ms}`
 bir addımın aktorlarını agent id sırası ilə aralıqla və ən çox N paralel başladır (IP limitləri üçün); `action_gap_ms`
 (≤ 60 s) bir testerin sorğu göndərə bilən hərəkətlərini (açmaq, klik, Enter ilə yazmaq) bir-birindən bu qədər aralı
 saxlayır (istifadəçi başına limitlər üçün), `429` cavabından sonra tester 5 s gözləyir (təkrarlansa 2 qat, 60 s-ə qədər); `parallel: true`

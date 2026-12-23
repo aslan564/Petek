@@ -13,9 +13,11 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.AgentVariableKeys
 import az.petek.agent.domain.FailureReason
+import az.petek.agent.domain.SaidError
 import az.petek.agent.domain.SharedRunState
 import az.petek.agent.domain.UploadFiles
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.campaign.domain.Flow
 import az.petek.campaign.domain.FlowFailure
 import az.petek.campaign.domain.FlowFailureReason
@@ -118,7 +120,59 @@ internal class FlowRunner(
             steps: List<FlowStep>,
             calling: Set<String> = setOf(flowName),
         ) {
-            steps.forEach { step(it, calling) }
+            steps.forEachIndexed { index, step ->
+                SaidError.awaitedAfter(steps, index).forEach { standing[it] = shownError(it) }
+                step(step, calling)
+            }
+        }
+
+        /** What stood in each error's place before the click a wait follows, by `fail.error` (see [SaidError]). */
+        private val standing = mutableMapOf<String, String?>()
+
+        /**
+         * Unrecorded look at the error's place [selector]; null when it shows nothing or cannot be read now. A selector
+         * with a template is not looked at: rendering may wait for another tester's value.
+         */
+        private suspend fun shownError(selector: String): String? =
+            try {
+                if ('{' in selector) return null
+                val place = ref(selector)
+                if (trace.isVisible(place)) {
+                    runtime.session
+                        .readText(trace.selector(place))
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
+            } catch (e: BrowserContextLostException) {
+                throw e
+            } catch (_: BrowserActionException) {
+                null
+            }
+
+        /**
+         * Waits until [reached] for at most [timeout], or until the site has shown its error at [error] (see
+         * [SaidError]); whether it was reached.
+         */
+        private suspend fun reachedBeforeError(
+            error: String,
+            timeout: Duration,
+            reached: suspend () -> Boolean,
+        ): Boolean {
+            val said = SaidError(if (error in standing) standing[error] else shownError(error))
+            var elapsed = Duration.ZERO
+            return withTimeoutOrNull(timeout) {
+                while (!reached()) {
+                    if (said.settled(shownError(error), elapsed) && runtime.session.networkObservation().pendingCalls == 0) {
+                        return@withTimeoutOrNull reached()
+                    }
+                    delay(settings.pollInterval)
+                    // Only the pauses are counted, so a slow browser makes the wait for a settled error longer, never shorter.
+                    elapsed += settings.pollInterval
+                }
+                true
+            } ?: reached()
         }
 
         private suspend fun step(
@@ -241,8 +295,18 @@ internal class FlowRunner(
             val timeout = step.timeout ?: settings.uiTimeout
             val text = step.text?.let { templates.render(it) }
             val selectors = step.selectors.map { ref(it) }
+            val error = step.failure?.error
             val found =
                 when {
+                    error != null -> {
+                        val what = text?.let { "text ${quoted(it)}" } ?: selectors.joinToString(" | ") { trace.describe(it) }
+                        trace.probe("wait for $what", {
+                            reachedBeforeError(error, timeout) {
+                                if (text != null) runtime.session.isTextVisible(text) else selectors.any { trace.isVisible(it) }
+                            }
+                        }) { it }
+                    }
+
                     text != null -> {
                         trace.probe("wait for text ${quoted(text)}", { runtime.session.waitForText(text, timeout).found }) { it }
                     }
@@ -267,7 +331,9 @@ internal class FlowRunner(
             val pattern = Regex(step.regex)
             val reached =
                 trace.probe("expect url ${quoted(step.regex)}", {
-                    withTimeoutOrNull(timeout) { pollUntil { pattern.containsMatchIn(trace.currentUrl()) } } ?: false
+                    step.failure?.error?.let { error ->
+                        reachedBeforeError(error, timeout) { pattern.containsMatchIn(trace.currentUrl()) }
+                    } ?: withTimeoutOrNull(timeout) { pollUntil { pattern.containsMatchIn(trace.currentUrl()) } } ?: false
                 }) { it }
             if (!reached) {
                 fail(
@@ -528,6 +594,7 @@ internal class FlowRunner(
                     if (visit > journey.maxVisits) {
                         throw RunFailure(reasonOf(page.reason), "The site asked for ${page.label} $visit times (${trace.currentUrl()}).")
                     }
+                    page.stuck?.error?.let { standing[it] = shownError(it) }
                     steps(page.steps, calling)
                     val next = leave(page)
                     if (next == State.On(page)) page.stuck?.let { fail(it, journey.key, "still on ${page.label}") }
@@ -547,10 +614,25 @@ internal class FlowRunner(
                     { "wait for ${trace.describe(until)} or a page of ${journey.label}" },
                 ) { it != State.Unknown }
 
-            /** Waits until the page is [State.Done] or another known page than [page]; after the timeout, what is shown. */
+            /**
+             * Waits until the page is [State.Done] or another known page than [page]; after the timeout, or once the site has
+             * shown the page's `stuck` error, what is shown.
+             */
             private suspend fun leave(page: JourneyPage): State =
                 trace.probeDescribed(
-                    { withTimeoutOrNull(settings.transitionTimeout) { awaitRecognised(except = page) } ?: detect() },
+                    {
+                        val error = page.stuck?.error
+                        if (error == null) {
+                            withTimeoutOrNull(settings.transitionTimeout) { awaitRecognised(except = page) } ?: detect()
+                        } else {
+                            var state: State = State.Unknown
+                            reachedBeforeError(error, settings.transitionTimeout) {
+                                state = detect()
+                                state != State.Unknown && state != State.On(page)
+                            }
+                            state
+                        }
+                    },
                     { found -> leaving(page, found) },
                 ) { it != State.On(page) && it != State.Unknown }
 

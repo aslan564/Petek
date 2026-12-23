@@ -19,6 +19,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.TextWatch
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
@@ -74,6 +75,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.net.URI
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration
@@ -696,7 +698,11 @@ internal class StepExecutor(
             .filter { it.expectsRefusal && it.method.uppercase() in RequestPattern.MUTATING_METHODS }
             .mapNotNull { spec ->
                 try {
-                    ForbiddenRequest(spec.method.uppercase(), services.renderer.render(spec.path, encoded).substringBefore('?'))
+                    ForbiddenRequest(
+                        spec.method.uppercase(),
+                        services.renderer.render(spec.path, encoded).substringBefore('?'),
+                        run.campaign.settings.target,
+                    )
                 } catch (_: TemplateException) {
                     null
                 }
@@ -719,7 +725,7 @@ internal class StepExecutor(
         val accepted =
             try {
                 actor.session.mutations(since).firstOrNull { sent ->
-                    sent.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(sent.method, sent.path) }
+                    sent.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(sent) }
                 }
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
@@ -1446,17 +1452,28 @@ internal class StepExecutor(
         val outcome: ActionOutcome,
     )
 
-    /** A request a forbidden-action step expects the site to refuse: [method] and [path] (no query) as its assertion names them. */
+    /**
+     * A request a forbidden-action step expects the site to refuse: [method] and address (no query) as its assertion names
+     * them, a path on [target] or the full address of the site's API on its own host.
+     */
     private class ForbiddenRequest(
         val method: String,
-        val path: String,
+        address: String,
+        target: URI,
     ) {
-        fun matches(
-            sentMethod: String,
-            sentPath: String,
-        ): Boolean =
-            sentMethod.equals(method, ignoreCase = true) &&
-                TargetPath.canonical(sentPath).trimEnd('/') == TargetPath.canonical(path).trimEnd('/')
+        private val named = ORIGIN.find(address)?.value.orEmpty()
+        private val path = TargetPath.canonical(address.removePrefix(named)).trimEnd('/')
+
+        /** The API's origin; null on the target, as an observed request says it. */
+        private val origin = named.lowercase().takeUnless { it.isEmpty() || it == ORIGIN.find(target.toString())?.value?.lowercase() }
+
+        fun matches(sent: ObservedMutation): Boolean =
+            sent.method.equals(method, ignoreCase = true) && sent.origin == origin &&
+                TargetPath.canonical(sent.path).trimEnd('/') == path
+
+        private companion object {
+            val ORIGIN = Regex("^https?://[^/]+", RegexOption.IGNORE_CASE)
+        }
     }
 
     private class ActionRecord(

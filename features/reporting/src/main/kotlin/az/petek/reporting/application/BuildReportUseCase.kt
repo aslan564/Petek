@@ -26,6 +26,8 @@ import az.petek.evidence.domain.EvidenceQuery
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.NotReached
+import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
+import az.petek.evidence.domain.OtherOriginsDetail
 import az.petek.evidence.domain.ROLL_CALL_ACTION
 import az.petek.evidence.domain.ROSTER_ACTION
 import az.petek.evidence.domain.RosterDetail
@@ -138,6 +140,14 @@ class BuildReportUseCase(
                     },
             abortReason = harness.lastOrNull { it.action == ABORT_ACTION }?.let { AbortDetail.reason(it.detail) },
             overCapacity = harness.lastOrNull { it.action == CAPACITY_ACTION && CapacityDetail.isOver(it.detail) }?.detail,
+            otherOrigins =
+                harness
+                    .lastOrNull { it.action == OTHER_ORIGINS_ACTION }
+                    ?.let {
+                        OtherOriginsDetail.origins(
+                            it.detail,
+                        )
+                    }.orEmpty(),
             // Only a concluded run with its roster and a closed roll call says nobody is missing; absence proves nothing.
             recorded = run.result != RunResult.RUNNING && planned.isNotEmpty() && harness.any { it.action == ROLL_CALL_ACTION },
         )

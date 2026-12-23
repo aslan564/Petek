@@ -104,8 +104,9 @@ private val logger = KotlinLogging.logger {}
  *   `Authorization`, a CSRF header), so a site that signs its calls with a token answers the probe as it answers the page.
  * - JavaScript dialogs (`alert`, `confirm`, `prompt`, `beforeunload`) are accepted as they open and kept until
  *   [drainDialogs] reports them; see [PlaywrightHandles].
- * - Mutating requests the page sends to the target's origin (form posts, `fetch`, XHR) are recorded with their
- *   answer's status and the harness time the session saw it, for [mutations]; see [MutationRecorder].
+ * - Mutating requests the page sends to the target's origin, or to its declared API's ([SessionOptions.observedApi]),
+ *   (form posts, `fetch`, XHR) are recorded with their answer's status and the harness time the session saw it, for
+ *   [mutations]; see [MutationRecorder]. An answer the browser hid from the page counts too; see [HiddenAnswers].
  * - Password values never leave the adapter: snapshots show `******`, DOM and ARIA snapshots are redacted, and
  *   text typed with [fill] is masked in error messages. Text typed into a password field is remembered and masked
  *   in every later snapshot, [readText] and [currentUrl], even after the page reveals the field or echoes the value.
@@ -124,6 +125,8 @@ internal class PlaywrightBrowserSession private constructor(
     private val mutations: MutationRecorder,
     private val health: HealthRecorder,
     private val credentials: PageCredentials,
+    private val others: OtherOriginRecorder,
+    private val pending: PendingCalls,
     private val onClosed: (PlaywrightBrowserSession) -> Unit,
 ) : BrowserSession {
     private val closed = AtomicBoolean(false)
@@ -474,7 +477,7 @@ internal class PlaywrightBrowserSession private constructor(
         perform("observe network traffic") {
             // A round trip to the browser makes Playwright dispatch the traffic events it has already received.
             runCatching { page.title() }
-            traffic.observation()
+            traffic.observation().copy(otherOrigins = others.origins(), pendingCalls = pending.count)
         }
 
     override suspend fun drainDialogs(): List<DialogEvent> =
@@ -498,7 +501,7 @@ internal class PlaywrightBrowserSession private constructor(
         perform("read the page's health") {
             // As above: the round trip dispatches events already received, so they are recorded first.
             runCatching { page.title() }
-            health.since(since, slowAfter) { SecretRedactor.redactText(it, masked()) }
+            health.since(since, slowAfter, others.errorsSince(since)) { SecretRedactor.redactText(it, masked()) }
         }
 
     override suspend fun links(): List<String> =
@@ -1171,13 +1174,27 @@ internal class PlaywrightBrowserSession private constructor(
             val thread = ConfinedThread("browser-${options.label}")
             val traffic = RealtimeTrafficRecorder()
             val dialogs = DialogRecorder()
-            val mutations = MutationRecorder(options.baseUrl)
-            val health = HealthRecorder(options.baseUrl)
+            val site = SiteOrigins(options.baseUrl, options.observedApi)
+            val mutations = MutationRecorder(site)
+            val health = HealthRecorder(site)
+            val others = OtherOriginRecorder(site)
+            val pending = PendingCalls()
             val credentials = PageCredentials(options.baseUrl, options.apiOrigin)
             val handles =
                 try {
                     thread.runToCompletion {
-                        PlaywrightHandles.create(options, connector, traffic, dialogs, mutations, clock, health, credentials)
+                        PlaywrightHandles.create(
+                            options,
+                            connector,
+                            traffic,
+                            dialogs,
+                            mutations,
+                            clock,
+                            health,
+                            credentials,
+                            others,
+                            pending,
+                        )
                     }
                 } catch (e: BrowserActionException) {
                     thread.close()
@@ -1188,7 +1205,20 @@ internal class PlaywrightBrowserSession private constructor(
                     throw BrowserActionException("could not open browser session '${options.label}': $reason", e)
                 }
             val session =
-                PlaywrightBrowserSession(options, thread, clock, handles, traffic, dialogs, mutations, health, credentials, onClosed)
+                PlaywrightBrowserSession(
+                    options,
+                    thread,
+                    clock,
+                    handles,
+                    traffic,
+                    dialogs,
+                    mutations,
+                    health,
+                    credentials,
+                    others,
+                    pending,
+                    onClosed,
+                )
             try {
                 currentCoroutineContext().ensureActive()
             } catch (e: CancellationException) {

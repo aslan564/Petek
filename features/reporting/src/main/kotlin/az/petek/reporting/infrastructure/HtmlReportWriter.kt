@@ -178,6 +178,9 @@ class HtmlReportWriter : ReportWriter {
             coverage(model)
             model.rollCall.abortReason?.let { p("warn") { +"Run vaxtından əvvəl dayandı: $it" } }
             model.rollCall.overCapacity?.let { p("warn") { +ReportFormat.overCapacity(it) } }
+            model.rollCall.otherOrigins
+                .takeIf { it.isNotEmpty() }
+                ?.let { p("warn") { +ReportFormat.otherOrigins(it) } }
         }
     }
 

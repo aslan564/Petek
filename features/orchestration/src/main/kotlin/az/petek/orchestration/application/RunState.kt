@@ -31,6 +31,7 @@ import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -47,6 +48,9 @@ internal class RunState(
     bus: EventBus,
     val shared: SharedRunState,
 ) {
+    /** Origins besides the site's that the testers' pages called, over all waves, in the order they were read. */
+    val otherOrigins: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
+
     /** Where events are published and awaited; each wave gets its own, so live events stay within it (Faza 21). */
     @Volatile
     var bus: EventBus = bus

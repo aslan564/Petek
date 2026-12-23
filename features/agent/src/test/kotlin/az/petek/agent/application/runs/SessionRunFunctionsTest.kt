@@ -18,12 +18,15 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.AgentTestData.sel
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.ErrorElsewhere
+import az.petek.browser.domain.PageHealth
 import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.StepStatus
 import az.petek.mail.domain.MailPurpose
 import az.petek.mail.domain.MailboxException
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -317,5 +320,55 @@ class SessionRunFunctionsTest {
 
             outcome.status shouldBe ActionStatus.FAILED
             outcome.summary shouldContain "POST /login -> 503"
+        }
+
+    @Test
+    fun `a sign-in the site's declared API breaks on is no refusal, also when only the preflight was answered`() =
+        runTest {
+            refusedAccount()
+            fixture.browser.pageHealth = PageHealth(emptyList(), listOf("OPTIONS https://api.portal.test/login -> 500"), emptyList())
+
+            val outcome = fixture.run("login", mapOf("expect" to "refused"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.summary shouldContain "OPTIONS https://api.portal.test/login -> 500"
+        }
+
+    private val brokenElsewhere = listOf(ErrorElsewhere("POST", "https://api.portal.test/login", 500))
+
+    @Test
+    fun `an error of an address nobody declared as the API leaves the refusal undecided and names the address`() =
+        runTest {
+            refusedAccount()
+            fixture.browser.pageHealth = PageHealth(emptyList(), emptyList(), emptyList(), brokenElsewhere)
+
+            val outcome = fixture.run("login", mapOf("expect" to "refused"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.failureReason shouldBe FailureReason.MISSING_PREREQUISITE
+            outcome.summary shouldContain "https://api.portal.test"
+            outcome.summary shouldContain "api_prefix"
+        }
+
+    @Test
+    fun `an analytics service that fails does not touch a refusal the site itself answered`() =
+        runTest {
+            refusedAccount()
+            fixture.browser.pageHealth = PageHealth(emptyList(), emptyList(), emptyList(), brokenElsewhere)
+            fixture.browser.onAction = { action ->
+                if (action == "clickSelector ${sel("login.submit")}") fixture.browser.mutated("POST", "/login", 401)
+            }
+
+            fixture.run("login", mapOf("expect" to "refused")).status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a rejected login of the contract ends as soon as the page shows its error`() =
+        runTest {
+            refusedAccount()
+
+            fixture.run("login").failureReason shouldBe FailureReason.LOGIN_FAILED
+
+            currentTime shouldBeInRange 2_000L..5_000L
         }
 }

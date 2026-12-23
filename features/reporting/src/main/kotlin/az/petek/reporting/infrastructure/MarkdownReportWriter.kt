@@ -94,6 +94,9 @@ class MarkdownReportWriter : ReportWriter {
         )
         model.rollCall.abortReason?.let { paragraph("**Run vaxtından əvvəl dayandı:** ${md(it)}") }
         model.rollCall.overCapacity?.let { paragraph("**Diqqət:** ${md(ReportFormat.overCapacity(it))}") }
+        model.rollCall.otherOrigins
+            .takeIf { it.isNotEmpty() }
+            ?.let { paragraph("**Diqqət:** ${md(ReportFormat.otherOrigins(it))}") }
         // What the scenario left unchecked, in the summary itself (2026-09-30).
         if (model.coverage.isNotEmpty()) {
             paragraph("**${ReportFormat.COVERAGE_TITLE} (${model.coverage.size}):**")

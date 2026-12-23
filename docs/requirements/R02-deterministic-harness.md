@@ -26,7 +26,10 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
   before any runs, executed one by one, recorded as its own step with a screenshot, and stopped at the first failure
   or page change. It still counts as one decision of `max_steps_per_agent` (2026-12-07). `pause` only waits (a passed
   step, never a loop); `campaign.pacing.action_gap_ms` spaces a tester's requests and a `429` answer is waited out
-  (5 s doubling to 60 s) before the next decision, by the harness, not the model (2026-12-07).
+  (5 s doubling to 60 s) before the next decision, by the harness, not the model (2026-12-07), also when it comes from the
+  site's declared API on its own host or without CORS headers (2026-12-23).
+- **A site that has said no.** A flow's wait whose `fail.error` names the error's place ends once a new text has stood
+  there for 2 s, the success sign is still missing and the page awaits no answer (`SaidError`, 2026-12-23); in doubt it waits to its timeout.
 - **`run` vs `do`.** `RunFunction`s (`register_owner`, `seed_company`, `register_and_login`, …) execute the target's
   flows as data (`TargetProfile.flows`, `FlowRunner`) with no model involved (rule 6); `do` steps go through
   `AgentLoop` with a numbered page snapshot and a loop detector that keys each action by the page it was chosen on

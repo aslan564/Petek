@@ -14,10 +14,13 @@ package az.petek.browser.infrastructure
 import az.petek.browser.domain.SessionOptions
 import az.petek.core.security.ProductionHosts
 import az.petek.core.time.HarnessClock
+import az.petek.core.time.HarnessTimestamp
+import com.google.gson.JsonObject
 import com.microsoft.playwright.Browser
 import com.microsoft.playwright.BrowserContext
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.Playwright
+import com.microsoft.playwright.PlaywrightException
 import com.microsoft.playwright.Request
 import com.microsoft.playwright.Response
 import com.microsoft.playwright.Route
@@ -79,6 +82,8 @@ internal class PlaywrightHandles private constructor(
             clock: HarnessClock,
             health: HealthRecorder? = null,
             credentials: PageCredentials? = null,
+            others: OtherOriginRecorder? = null,
+            pending: PendingCalls? = null,
         ): PlaywrightHandles {
             val playwright = Playwright.create()
             try {
@@ -92,6 +97,17 @@ internal class PlaywrightHandles private constructor(
                 observeMutations(page, mutations, clock)
                 acceptDialogs(page, dialogs, clock)
                 if (health != null) observeHealth(page, health, clock)
+                if (others != null) observeOtherOrigins(page, others, clock)
+                if (pending != null) {
+                    page.onRequest(pending::sent)
+                    page.onRequestFinished(pending::ended)
+                    page.onRequestFailed(pending::ended)
+                }
+                observeHiddenAnswers(context, page, clock) { method, url, status, at ->
+                    mutations.responded(method, url, status, at)
+                    health?.answeredHidden(method, url, status, at)
+                    others?.answered(method, url, status, at)
+                }
                 if (credentials !=
                     null
                 ) {
@@ -202,6 +218,59 @@ internal class PlaywrightHandles private constructor(
                 health.finished(request.method(), request.url(), if (end >= 0) end.toLong() else -1, clock.now())
             }
         }
+
+        /** The page's own calls to origins that are not the site's; the handlers run on the session thread. */
+        private fun observeOtherOrigins(
+            page: Page,
+            others: OtherOriginRecorder,
+            clock: HarnessClock,
+        ) {
+            page.onRequest { request -> if (request.resourceType() in FETCH_TYPES) others.called(request.url()) }
+            page.onResponse { response ->
+                val request = response.request()
+                if (request.resourceType() in FETCH_TYPES) {
+                    others.answered(request.method(), request.url(), response.status(), clock.now())
+                }
+            }
+        }
+
+        /**
+         * Reads the browser's own network log for the answers it hid from the page (see [HiddenAnswers]). The log keeps no
+         * bodies here, so it costs no memory next to Playwright's own. A browser without it (not Chromium) only loses this.
+         */
+        private fun observeHiddenAnswers(
+            context: BrowserContext,
+            page: Page,
+            clock: HarnessClock,
+            found: (method: String, url: String, status: Int, at: HarnessTimestamp) -> Unit,
+        ) {
+            try {
+                val log = context.newCDPSession(page)
+                val answers = HiddenAnswers { method, url, status -> found(method, url, status, clock.now()) }
+                log.on("Network.requestWillBeSent") { event ->
+                    val request = event.getAsJsonObject("request")
+                    answers.sent(
+                        event.id(),
+                        request.get("method").asString,
+                        request.get("url").asString,
+                        event.get("type")?.asString,
+                    )
+                }
+                log.on("Network.responseReceivedExtraInfo") { event -> answers.answered(event.id(), event.get("statusCode").asInt) }
+                log.on("Network.loadingFailed") { event -> answers.failed(event.id(), byCors = event.has("corsErrorStatus")) }
+                log.on("Network.loadingFinished") { event -> answers.finished(event.id()) }
+                val noBodies =
+                    JsonObject().apply {
+                        addProperty("maxTotalBufferSize", 0)
+                        addProperty("maxResourceBufferSize", 0)
+                    }
+                log.send("Network.enable", noBodies)
+            } catch (e: PlaywrightException) {
+                logger.debug { "answers hidden from the page cannot be read: ${e.message}" }
+            }
+        }
+
+        private fun JsonObject.id(): String = get("requestId").asString
 
         /** Registered at page creation; Playwright invokes the handlers on the session thread as well. */
         private fun observeRealtimeTraffic(
