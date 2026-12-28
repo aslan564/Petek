@@ -185,6 +185,11 @@ internal object AssertionTable : Table("assertion") {
     val note = text("note").nullable()
     val artifactIds = artifactIds("artifact_ids")
 
+    // The check's `known_issue` note; all null in a check without one and in databases written before it.
+    val knownIssueId = text("known_issue_id").nullable()
+    val knownIssueReason = text("known_issue_reason").nullable()
+    val knownIssueUntil = text("known_issue_until").nullable()
+
     override val primaryKey = PrimaryKey(seq)
 
     init {

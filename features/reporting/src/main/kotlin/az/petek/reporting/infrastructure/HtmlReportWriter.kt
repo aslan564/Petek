@@ -90,6 +90,7 @@ class HtmlReportWriter : ReportWriter {
                         main {
                             summary(model)
                             findings(model)
+                            knownIssues(model)
                             steps(model)
                             dbChecks(model)
                             latency(model)
@@ -139,7 +140,7 @@ class HtmlReportWriter : ReportWriter {
                 }
                 li {
                     +"Nəticə: "
-                    pill(ReportFormat.runResult(run.result), runTone(model))
+                    pill(ReportFormat.runResult(model), runTone(model))
                 }
             }
         }
@@ -159,7 +160,8 @@ class HtmlReportWriter : ReportWriter {
                     null,
                     "keçdi / keçmədi / ötürüldü" +
                         (if (s.assertionsNotApplicable > 0) " · ${s.assertionsNotApplicable} N/A (oracle yoxdur)" else "") +
-                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else ""),
+                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else "") +
+                        (if (s.assertionsKnown > 0) " · ${s.assertionsKnown} ${ReportFormat.KNOWN}" else ""),
                 )
                 tile("Tapıntılar", model.findings.size.toString(), if (model.findings.isNotEmpty()) "bad" else "ok")
                 tile(
@@ -223,6 +225,18 @@ class HtmlReportWriter : ReportWriter {
             }
             if (call.idle.isNotEmpty()) {
                 p("muted") { +"Ssenarinin heç bir addım vermədiyi testerlər (${call.idle.size}): ${call.idle.joinToString(", ")}" }
+            }
+        }
+    }
+
+    /** The checks with a `known_issue` note: what the site still does, and which notes can go. */
+    private fun FlowContent.knownIssues(model: ReportModel) {
+        if (model.knownIssues.isEmpty()) return
+        section {
+            h2 { +"${ReportFormat.KNOWN_TITLE} (${model.knownIssues.size})" }
+            p { +ReportFormat.KNOWN_INTRO }
+            dataTable(ReportFormat.KNOWN_COLUMNS) {
+                ReportFormat.knownRows(model).forEach { row -> tr { row.forEach { td { +it } } } }
             }
         }
     }

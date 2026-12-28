@@ -123,6 +123,11 @@ petek run suite.yaml
   ago), written as `2026-12-15` and fixed for the whole run. They work in `do`, in `run` arguments and in checks. A
   flow gets them as an argument: `args: {from: "{date.plus_7}"}`, then `{args.from}` in the flow.
 - `{pass}` makes a text different in every pass and run, so an old one is not taken for the new one.
+- A defect of the site you already know about does not have to keep the run red. Write a note beside the one check that
+  fails: `known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}`. The run then
+  passes "with 1 known issue", while any other error of that step still fails it. When the site is fixed the report asks
+  you to remove the note; after `until` the check fails again. Keep a check without a note beside it that proves the page
+  opened. An action (`do`, `run`) cannot carry a note: only a check can.
 - `petek plan <file>` checks the file and shows who does what and the estimated AI cost, before anything runs. It also
   warns about an `upload` file that is not in `PETEK_UPLOADS_DIR`.
 

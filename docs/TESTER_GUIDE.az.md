@@ -143,6 +143,11 @@ sonrakıların hamısını sındırır.
   Əvəzinə `{date.today}`, `{date.plus_7}` (7 gün sonra), `{date.minus_3}` (3 gün əvvəl) yazın. Dəyəri run-ın başladığı
   günə görə hesablanır (`2026-12-15` formatında) və run boyu dəyişmir. Kərpicə arqumentlə verilir:
   `args: {from: "{date.plus_7}"}`, axında `{args.from}`.
+- Saytın artıq bildiyiniz xətası run-ı hər dəfə qırmızı etməsin deyə keçməyən yoxlamanın yanında qeyd yazın:
+  `known_issue: {id: "BUG-12", reason: "Ad yerinə nömrə çıxır", until: "2027-01-31"}`. Onda run «1 bilinən fərqlə» keçir,
+  həmin addımdakı istənilən başqa xəta isə yenə qırmızı edir. Sayt düzələndə hesabat qeydi silməyi xatırladır, `until`
+  günü keçəndə yoxlama yenidən qırmızı olur. Yanında səhifənin açıldığını göstərən qeydsiz bir yoxlama saxlayın. Qeyd
+  yalnız yoxlamaya yazılır, `do` və `run` işinə yox.
 - Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
 
 ## 7. Sürəti və fərqi də ölçün

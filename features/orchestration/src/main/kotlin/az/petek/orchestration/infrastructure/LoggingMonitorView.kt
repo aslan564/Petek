@@ -61,6 +61,7 @@ class LoggingMonitorView(
             "run ${summary.runId} finished: ${summary.outcome} (steps passed ${summary.stepsPassed}, " +
                 "failed ${summary.stepsFailed}; assertions failed ${summary.assertionsFailed}; " +
                 (if (summary.assertionsInconclusive > 0) "inconclusive ${summary.assertionsInconclusive}; " else "") +
+                (if (summary.knownIssues.isNotEmpty()) "known issues ${summary.knownIssues.size}; " else "") +
                 "failed agents ${summary.failedAgents}; ${summary.durationMs} ms; report ${summary.reportDirectory ?: "-"})"
         }
     }

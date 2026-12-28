@@ -36,6 +36,7 @@ internal object SensitiveEvidence {
             expected = SensitiveText.scrub(record.expected),
             observed = record.observed?.let(SensitiveText::scrub),
             note = record.note?.let(SensitiveText::scrub),
+            knownIssue = record.knownIssue?.let { it.copy(id = SensitiveText.scrub(it.id), reason = SensitiveText.scrub(it.reason)) },
         )
 
     fun finding(record: FindingRecord): FindingRecord =

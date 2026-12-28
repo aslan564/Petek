@@ -14,7 +14,9 @@ package az.petek.evidence.infrastructure
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.CorrelationId
 import az.petek.core.ids.StepId
+import az.petek.core.model.KnownIssue
 import az.petek.core.sqlite.SqliteDatabase
+import az.petek.evidence.domain.Verdict
 import az.petek.evidence.infrastructure.EvidenceFixtures.assertion
 import az.petek.evidence.infrastructure.EvidenceFixtures.run
 import az.petek.evidence.infrastructure.EvidenceFixtures.step
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Instant
+import java.time.LocalDate
 import kotlin.random.Random
 
 class EvidenceStorageFormatTest {
@@ -93,6 +96,17 @@ class EvidenceStorageFormatTest {
             store.artifacts(EvidenceFixtures.RUN) shouldContainExactly listOf(artifact)
             store.assertions(EvidenceFixtures.RUN) shouldContainExactly listOf(assertion)
             store.findings(EvidenceFixtures.RUN) shouldContainExactly listOf(finding)
+        }
+
+    @Test
+    fun `a check's known issue note is stored and read back`() =
+        withStore(dir) { store, _ ->
+            val issue = KnownIssue("BUG-12", "Ad yerinə nömrə çıxır", LocalDate.of(2027, 1, 31))
+            val noted = assertion("visible_text").copy(verdict = Verdict.KNOWN_ISSUE, knownIssue = issue)
+
+            store.assertion(noted)
+
+            store.assertions(EvidenceFixtures.RUN) shouldContainExactly listOf(noted)
         }
 
     @Test

@@ -78,6 +78,7 @@ internal object ComparisonText {
             StepChange.FIXED -> "düzəlib"
             StepChange.STILL_FAILING -> "hələ də sınıq"
             StepChange.FAILING -> "sınıq (əvvəlki run yoxlamamışdı)"
+            StepChange.KNOWN_ISSUE -> "bilinən fərq"
             StepChange.UNCHANGED -> "dəyişməyib"
             StepChange.NOT_COMPARABLE -> "müqayisə olunmur"
             StepChange.ADDED -> "yeni addım"
@@ -192,6 +193,7 @@ class ComparisonHtmlWriter : ComparisonWriter {
                 tile("Yeni sınan", comparison.newFailures.size, if (comparison.newFailures.isEmpty()) null else "bad")
                 tile("Düzələn", comparison.fixed.size, if (comparison.fixed.isEmpty()) null else "ok")
                 tile("Hələ də sınıq", comparison.steps.count { it.change == StepChange.STILL_FAILING }, null)
+                if (comparison.knownIssues.isNotEmpty()) tile(ReportFormat.KNOWN_TITLE, comparison.knownIssues.size, "muted")
                 val slower = comparison.slowerSteps.size + comparison.slowerDeliveries.size + comparison.worsePages.size
                 tile("Yavaşlayan", slower, if (slower == 0) null else "bad")
                 if (comparison.looks.isNotEmpty()) {
@@ -467,7 +469,7 @@ class ComparisonHtmlWriter : ComparisonWriter {
             StepChange.NEW_FAILURE, StepChange.STILL_FAILING, StepChange.FAILING -> "bad"
             StepChange.FIXED, StepChange.UNCHANGED -> "ok"
             StepChange.ADDED, StepChange.REMOVED -> "info"
-            StepChange.NOT_COMPARABLE -> "muted"
+            StepChange.NOT_COMPARABLE, StepChange.KNOWN_ISSUE -> "muted"
         }
 }
 

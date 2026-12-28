@@ -59,6 +59,7 @@ class JUnitReportWriter : ReportWriter {
             property("findings", model.findings.size.toString())
             // Checks whose evidence could not decide them (Faza 24.12): the run is not PASSED because of them.
             property("inconclusive", model.summary.assertionsInconclusive.toString())
+            property("known_issues", model.shownIssues.size.toString())
             val causes = causeTally(rows)
             property("site_failures", causes.site.toString())
             property("agent_failures", causes.agent.toString())

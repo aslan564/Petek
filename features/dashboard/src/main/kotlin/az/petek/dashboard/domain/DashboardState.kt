@@ -413,6 +413,7 @@ class DashboardState private constructor(
                         Verdict.FAILED -> tally.copy(assertionsFailed = tally.assertionsFailed + 1)
                         Verdict.SKIPPED, Verdict.NOT_APPLICABLE -> tally.copy(assertionsSkipped = tally.assertionsSkipped + 1)
                         Verdict.INCONCLUSIVE -> tally.copy(assertionsInconclusive = tally.assertionsInconclusive + 1)
+                        Verdict.KNOWN_ISSUE -> tally.copy(assertionsKnown = tally.assertionsKnown + 1)
                     },
             )
         val agentId = record.agentId
@@ -430,7 +431,7 @@ class DashboardState private constructor(
                 when (record.verdict) {
                     Verdict.PASSED -> TimelineStatus.OK
                     Verdict.FAILED -> TimelineStatus.FAIL
-                    Verdict.SKIPPED, Verdict.NOT_APPLICABLE, Verdict.INCONCLUSIVE -> TimelineStatus.INFO
+                    Verdict.SKIPPED, Verdict.NOT_APPLICABLE, Verdict.INCONCLUSIVE, Verdict.KNOWN_ISSUE -> TimelineStatus.INFO
                 },
             text = text,
             scenarioStep = record.scenarioStep,
@@ -539,6 +540,7 @@ class DashboardState private constructor(
             assertionsFailed = tally.assertionsFailed,
             assertionsSkipped = tally.assertionsSkipped,
             assertionsInconclusive = tally.assertionsInconclusive,
+            assertionsKnown = tally.assertionsKnown,
             events = tally.events,
             receiptsReceived = tally.receiptsReceived,
             receiptsMissing = tally.receiptsMissing,
@@ -632,6 +634,7 @@ class DashboardState private constructor(
         val assertionsFailed: Int = 0,
         val assertionsSkipped: Int = 0,
         val assertionsInconclusive: Int = 0,
+        val assertionsKnown: Int = 0,
         val events: Int = 0,
         val receiptsReceived: Int = 0,
         val receiptsMissing: Int = 0,

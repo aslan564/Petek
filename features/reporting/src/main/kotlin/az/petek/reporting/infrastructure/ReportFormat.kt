@@ -14,6 +14,7 @@ package az.petek.reporting.infrastructure
 import az.petek.evidence.domain.CapacityDetail
 import az.petek.evidence.domain.EvidenceTier
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.NotReached
 import az.petek.evidence.domain.RunResult
 import az.petek.evidence.domain.StepStatus
@@ -58,6 +59,46 @@ internal object ReportFormat {
 
     /** How the reports name checks whose evidence could not decide them (Faza 24.12). */
     const val INCONCLUSIVE = "sübutu yetərli olmayan"
+
+    /** How the reports name a difference the scenario's `known_issue` note covers. */
+    const val KNOWN = "bilinən fərq"
+    const val KNOWN_TITLE = "Bilinən fərqlər"
+    const val KNOWN_INTRO =
+        "Ssenarinin `known_issue` qeydi olan yoxlamalar. Qeyd qüvvədə olduqca belə yoxlama run-ı keçməmiş saymır; başqa xəta sayır."
+    val KNOWN_COLUMNS = listOf("Fərq", "Addım", "Yoxlama", "Vəziyyət", "Testerlər", "Gözlənilən → görünən", "Qeyd bu tarixədək")
+
+    /** Each known difference as a row of [KNOWN_COLUMNS]. */
+    fun knownRows(model: ReportModel): List<List<String>> =
+        model.knownIssues.map { state ->
+            val first = state.records.first()
+            listOf(
+                "${state.issue.id}: ${state.issue.reason}",
+                state.scenarioStep,
+                state.type,
+                knownOutcome(state.outcome),
+                state.records
+                    .mapNotNull { it.agentId }
+                    .distinct()
+                    .size
+                    .let { if (it == 0) NONE else "$it" },
+                "${first.expected} → ${first.observed ?: NONE}",
+                state.issue.until.toString(),
+            )
+        }
+
+    private fun knownOutcome(outcome: KnownIssueState.Outcome): String =
+        when (outcome) {
+            KnownIssueState.Outcome.SHOWS -> "hələ var"
+            KnownIssueState.Outcome.FIXED -> "düzəlib: ssenaridən qeydi silin"
+            KnownIssueState.Outcome.FAILED -> "keçmədi: qeydin vaxtı bitib və ya yoxlama sayta baxa bilməyib"
+        }
+
+    /** The run's result as the report heads it: `keçdi, 1 bilinən fərqlə`. */
+    fun runResult(model: ReportModel): String {
+        val known = model.shownIssues.size
+        val suffix = if (known > 0 && model.run.result == RunResult.PASSED) ", $known ${KNOWN}lə" else ""
+        return runResult(model.run.result) + suffix
+    }
 
     /** How the reports head what the run's scenario left unchecked (its `coverage:` lines, 2026-09-30). */
     const val COVERAGE_TITLE = "Bu ssenarinin yoxlamadıqları"

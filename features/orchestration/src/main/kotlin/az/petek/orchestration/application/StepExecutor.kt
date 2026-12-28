@@ -1122,8 +1122,7 @@ internal class StepExecutor(
             )
         return try {
             val records = services.verify.verifyActor(specs, input)
-            records.filter { it.verdict == Verdict.FAILED }.forEach { run.tally.assertionFailed(actor.agentId) }
-            repeat(records.count { it.verdict == Verdict.INCONCLUSIVE }) { run.tally.assertionInconclusive() }
+            run.tally.checked(records, actor.agentId)
             Verification(records, error = false)
         } catch (e: Exception) {
             rethrowIfCancelled(e)
@@ -1172,9 +1171,8 @@ internal class StepExecutor(
                 return true
             }
         val failures = records.count { it.verdict == Verdict.FAILED }
-        repeat(failures) { run.tally.assertionFailed(null) }
         val undecided = records.count { it.verdict == Verdict.INCONCLUSIVE }
-        repeat(undecided) { run.tally.assertionInconclusive() }
+        run.tally.checked(records, null)
         val failed = failures > 0
         evidence.step(
             run,

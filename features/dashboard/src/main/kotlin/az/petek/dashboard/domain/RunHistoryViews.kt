@@ -45,6 +45,8 @@ data class RunSummaryView(
     val scenarioId: String?,
     /** Checks whose evidence could not decide them (Faza 24.12). */
     val assertionsInconclusive: Int = 0,
+    /** Known differences (`known_issue` notes) the site still shows; they do not fail the run. */
+    val knownIssues: Int = 0,
     /** The site's release the run tested, as the owner named it; runs of a scenario are compared by it. */
     val release: String? = null,
 )
@@ -154,6 +156,8 @@ data class ComparisonView(
     val looksNotComparable: List<String> = emptyList(),
     /** `report` (a changed look is shown, not worse) or `fail` (it is worse). */
     val visualGate: String = "report",
+    /** Steps where the site differs only as a `known_issue` note says. */
+    val knownIssues: List<String> = emptyList(),
 )
 
 /** A run the backend accepted; it goes on in the background and shows up on the live board. */

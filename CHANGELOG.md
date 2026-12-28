@@ -36,6 +36,32 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **"The site broke instead of refusing" is the site's fault in the report.** `login` with `expect: refused` that met a
   server error failed with `login_failed`, which the report counted as the tester's own failure. It is now
   `unhealthy_page`, a defect of the site.
+- **A run can pass with known issues.** Only when the scenario says so (`known_issue`, below): a scenario without such a
+  note ends exactly as before.
+
+### New
+
+- **`known_issue`: a difference you already know about does not turn the run red.** Write it beside the one check that
+  fails:
+
+  ```yaml
+  assert:
+    - visible_text: {text: "Sales department"}
+      known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}
+  ```
+
+  While the note holds, that check failing is shown apart ("Bilinən fərqlər") and the run passes ("keçdi, 1 bilinən
+  fərqlə"). Everything else still fails the run: another check of the same step, the step's own action, a check that
+  could not look at the site. When the check passes again, the report asks for the note to be removed. After `until`,
+  which is mandatory, the check fails as any other. It works for every kind of check and for `db_checks`. A
+  `latency_max` after a known missing `visible_text` is skipped. `petek compare` has a new change `KNOWN_ISSUE`, which is
+  no regression; `petek --json run` has `knownIssues` and `fixedKnownIssues`, `junit.xml` a `known_issues` property. The
+  `assertion` table has three new columns `known_issue_id`, `known_issue_reason`, `known_issue_until`, and `verdict` a new
+  value `KNOWN_ISSUE`.
+
+### Fixed
+
+- The quick example in both READMEs wrote `visible_text` and `latency_max` in a form `petek plan` refuses.
 
 ## 0.8.0 (2026-12-22)
 

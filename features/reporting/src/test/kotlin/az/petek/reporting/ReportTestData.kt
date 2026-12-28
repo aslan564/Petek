@@ -19,6 +19,7 @@ import az.petek.core.ids.FindingId
 import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTag
 import az.petek.core.ids.StepId
+import az.petek.core.model.KnownIssue
 import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.EventReceipt
 import az.petek.evidence.domain.EventRecord
@@ -33,6 +34,7 @@ import az.petek.evidence.domain.StepStatus
 import az.petek.evidence.domain.UsageRecord
 import az.petek.evidence.domain.Verdict
 import java.time.Instant
+import java.time.LocalDate
 
 /** Compact builders for evidence records, so each test states only what it is about. */
 object ReportTestData {
@@ -74,6 +76,7 @@ object ReportTestData {
         note: String? = null,
         artifacts: List<String> = emptyList(),
         runId: RunId = RUN_ID,
+        knownIssue: KnownIssue? = null,
     ) = AssertionRecord(
         stepId = StepId(stepId),
         runId = runId,
@@ -87,7 +90,18 @@ object ReportTestData {
         latencyMs = null,
         note = note,
         artifactIds = artifacts.map(::ArtifactId),
+        knownIssue = knownIssue,
     )
+
+    /** A `known_issue` note and a check that carries it. */
+    val ISSUE = KnownIssue("BUG-12", "Ad yerinə nömrə çıxır", LocalDate.of(2027, 1, 31))
+
+    fun noted(
+        scenarioStep: String,
+        agent: String?,
+        verdict: Verdict,
+        runId: RunId = RUN_ID,
+    ) = assertion(scenarioStep, agent, EvidenceSource.RECEIVER, verdict, runId = runId, knownIssue = ISSUE)
 
     fun step(
         scenarioStep: String,

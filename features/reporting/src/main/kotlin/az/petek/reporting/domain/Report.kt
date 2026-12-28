@@ -16,6 +16,7 @@ import az.petek.core.ids.WorkspaceId
 import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.PageTimingRecord
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.StepRecord
@@ -215,6 +216,8 @@ data class ReportSummary(
     val assertionsNotApplicable: Int = 0,
     /** Checks whose evidence could not decide them (Faza 24.12): neither passed nor a defect of the site. */
     val assertionsInconclusive: Int = 0,
+    /** Checks that failed only on what their `known_issue` note says. */
+    val assertionsKnown: Int = 0,
 )
 
 /**
@@ -289,6 +292,12 @@ data class ReportModel(
     /** Every planned tester set against who acted and who did not get to which step, and why ([RollCall]). */
     val rollCall: RollCall = RollCall(),
 ) {
+    /** How the checks with a `known_issue` note ended. */
+    val knownIssues: List<KnownIssueState> = KnownIssueState.of(assertions)
+
+    /** The known differences the site still shows. */
+    val shownIssues: List<KnownIssueState> get() = knownIssues.filter { it.outcome == KnownIssueState.Outcome.SHOWS }
+
     /** The workspace the run belongs to (ADR-0011); `local` on the owner's machine. */
     val workspaceId: WorkspaceId get() = run.workspaceId
 }

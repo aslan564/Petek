@@ -52,6 +52,7 @@ import az.petek.dashboard.domain.TriageCategory
 import az.petek.dashboard.domain.TriageVerdictView
 import az.petek.dashboard.domain.TriageView
 import az.petek.evidence.domain.ArtifactRecord
+import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.ReleaseNames
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.RunResult
@@ -331,6 +332,7 @@ internal class PanelRunsAdapter(
             newFailures = comparison.newFailures.map { it.scenarioStep },
             fixed = comparison.fixed.map { it.scenarioStep },
             stillFailing = comparison.steps.filter { it.change == StepChange.STILL_FAILING }.map { it.scenarioStep },
+            knownIssues = comparison.knownIssues.map { it.scenarioStep },
             slower = SlowerLines.PANEL.of(comparison),
             notComparable = comparison.steps.filter { it.change == StepChange.NOT_COMPARABLE }.map { it.scenarioStep },
             // The page of this very pair: opening it never compares again, or with another baseline.
@@ -787,6 +789,7 @@ internal class PanelRunsAdapter(
             triaged = runId in triaged || container.triageResults.forRun(runId).any { it.verdict != null },
             scenarioId = executed(run, versions)?.id?.value,
             assertionsInconclusive = assertions.count { it.verdict == Verdict.INCONCLUSIVE },
+            knownIssues = KnownIssueState.of(assertions).count { it.outcome == KnownIssueState.Outcome.SHOWS },
             release = run.release,
         )
     }

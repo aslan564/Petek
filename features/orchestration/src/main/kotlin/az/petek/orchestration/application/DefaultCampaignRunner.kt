@@ -50,6 +50,7 @@ import az.petek.evidence.domain.COVERAGE_ACTION
 import az.petek.evidence.domain.CapacityDetail
 import az.petek.evidence.domain.DB_CHECK_ACTION
 import az.petek.evidence.domain.EvidenceRecorder
+import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.NOT_COVERED
 import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
 import az.petek.evidence.domain.OtherOriginsDetail
@@ -76,6 +77,7 @@ import az.petek.orchestration.domain.ActorResolver
 import az.petek.orchestration.domain.AgentState
 import az.petek.orchestration.domain.EventBus
 import az.petek.orchestration.domain.MonitorView
+import az.petek.orchestration.domain.NotedIssue
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
 import az.petek.orchestration.domain.RunSummary
@@ -920,9 +922,8 @@ class DefaultCampaignRunner(
                     continue
                 }
             val failed = records.count { it.verdict == Verdict.FAILED }
-            repeat(failed) { run.tally.assertionFailed(null) }
             val undecided = records.count { it.verdict == Verdict.INCONCLUSIVE }
-            repeat(undecided) { run.tally.assertionInconclusive() }
+            run.tally.checked(records, null)
             val status =
                 when {
                     failed > 0 -> StepStatus.FAILED
@@ -1017,10 +1018,20 @@ class DefaultCampaignRunner(
                 reportDirectory = report?.toString(),
                 durationMs = run.startedAt.elapsedUntil(endedAt).inWholeMilliseconds,
                 assertionsInconclusive = run.tally.assertionsInconclusive,
+                knownIssues =
+                    run.tally.knownIssues
+                        .filter { it.outcome == KnownIssueState.Outcome.SHOWS }
+                        .map(::noted),
+                fixedKnownIssues =
+                    run.tally.knownIssues
+                        .filter { it.outcome == KnownIssueState.Outcome.FIXED }
+                        .map(::noted),
             )
         board.finished(summary)
         return summary
     }
+
+    private fun noted(state: KnownIssueState) = NotedIssue(state.issue.id, state.scenarioStep)
 
     /**
      * Why the run stopped and which steps never began: per wave when the run has waves (`wave 4: read, approve`), since
