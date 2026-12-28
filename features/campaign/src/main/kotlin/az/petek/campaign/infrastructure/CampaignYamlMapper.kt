@@ -37,6 +37,7 @@ import az.petek.campaign.domain.Tenant
 import az.petek.campaign.domain.VisualProfile
 import az.petek.campaign.domain.WaitForSpec
 import az.petek.campaign.domain.expandApiPrefix
+import az.petek.core.model.KnownIssue
 import az.petek.core.model.Role
 import com.charleskorn.kaml.YamlList
 import com.charleskorn.kaml.YamlMap
@@ -44,6 +45,8 @@ import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
 import java.net.URI
 import java.net.URISyntaxException
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -99,7 +102,8 @@ internal class CampaignYamlMapper(
             return items.mapNotNull { item ->
                 val fields = reader.map(item.node, item.path, DB_CHECK_KEYS) ?: return@mapNotNull null
                 val name = fields.text("name", required = true)
-                val spec = db(fields, item.path)
+                val note = fields.valued(KNOWN_ISSUE)?.let { knownIssue(it, fields.pathOf(KNOWN_ISSUE)) }
+                val spec = db(fields, item.path)?.copy(knownIssue = note)
                 if (name != null && spec != null) DbCheck(name.trim(), spec, item.line) else null
             }
         }
@@ -563,16 +567,47 @@ internal class CampaignYamlMapper(
 
         private fun assertion(item: YamlItem): AssertionSpec? {
             val node = item.node
-            if (node !is YamlMap || node.entries.size != 1) {
+            val checks = (node as? YamlMap)?.entries?.filterKeys { it.content != KNOWN_ISSUE }
+            if (checks?.size != 1) {
                 return reader.problem(
                     item.path,
                     "'${item.path}' must be a single assertion such as '- visible_text: {text: ...}' " +
                         "(one of ${ASSERTION_TYPES.joinToString(", ")})",
                 )
             }
-            val (key, value) = node.entries.entries.single()
-            val type = key.content
-            val path = childPath(item.path, type)
+            val (key, value) = checks.entries.single()
+            val spec = check(key.content, value, item.path) ?: return null
+            val note =
+                node.entries.entries
+                    .firstOrNull { it.key.content == KNOWN_ISSUE }
+                    ?: return spec
+            return knownIssue(note.value.plain(), childPath(item.path, KNOWN_ISSUE))?.let(spec::withKnownIssue)
+        }
+
+        /** The note beside one check, `known_issue: {id, reason, until}`: every key is required ([KnownIssue]). */
+        private fun knownIssue(
+            node: YamlNode?,
+            path: String,
+        ): KnownIssue? {
+            val fields = body(node, path, KNOWN_ISSUE_KEYS) ?: return null
+            val id = fields.text("id", required = true)
+            val reason = fields.text("reason", required = true)
+            val until = fields.text("until", required = true) ?: return null
+            val day =
+                try {
+                    LocalDate.parse(until.trim())
+                } catch (_: DateTimeParseException) {
+                    return reader.problem(fields.pathOf("until"), "'$path.until' must be a day such as 2027-01-31, was '$until'")
+                }
+            return if (id != null && reason != null) KnownIssue(id.trim(), reason.trim(), day) else null
+        }
+
+        private fun check(
+            type: String,
+            value: YamlNode,
+            itemPath: String,
+        ): AssertionSpec? {
+            val path = childPath(itemPath, type)
             val body = value.plain()
             return when (type) {
                 "visible_text" -> visibleText(body, path)
@@ -770,7 +805,9 @@ internal class CampaignYamlMapper(
         val ONLY_ONE_SUCCEEDS_KEYS = linkedSetOf("request", "oracle")
         val SQL_KEYS = linkedSetOf("query", "equals")
         val DB_KEYS = linkedSetOf("source", "query", "params", "expect", "within_s")
-        val DB_CHECK_KEYS = linkedSetOf("name") + DB_KEYS
+        const val KNOWN_ISSUE = "known_issue"
+        val KNOWN_ISSUE_KEYS = linkedSetOf("id", "reason", "until")
+        val DB_CHECK_KEYS = linkedSetOf("name") + DB_KEYS + KNOWN_ISSUE
         val DB_EXPECT_KEYS = linkedSetOf("rows", "equals", "matches")
         val RACE_ORACLE_KEYS = linkedSetOf("path", "field", "equals")
         const val RACE_FORM = "request (\"<METHOD> <path regex>\") and/or oracle ({path, field, equals})"

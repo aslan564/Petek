@@ -324,8 +324,8 @@ steps:
     actor: "employee[*] | manager[*]"
     wait_for: announcement_created
     assert:
-      - {visible_text: "Pətək test", timeout_s: 30}
-      - {latency_max: 5000}
+      - visible_text: {text: "Pətək test", within_s: 30}
+      - latency_max: {ms: 5000}
 ```
 
 `target_profile` saytın özünü təsvir edir: yollar, selektorlar, qeydiyyat/login axınları, bağlanacaq overlay-lər, API
@@ -356,6 +356,15 @@ qaytarılır (yazan select-i PostgreSQL özü rədd edir), 5 s və 100 sətir li
 loopback və ya özəl baza hostuna. Hər yoxlama sübut kimi `NNNN-db.json` saxlayır (sorğu, dəyərləri, sətirlər — parol,
 token, secret və hash sütunları `***` — və fərqlər); hər `db_checks` öz sətri və JUnit test case-idir. Cavab verməyən
 baza yoxlamanı uğursuz yox, qeyri-müəyyən (inconclusive) edir.
+
+**Artıq bildiyiniz xəta.** Keçməyən yoxlamanın yanındakı qeyd dediyiniz günə qədər run-ı yaşıl saxlayır, başqa hər xəta
+isə yenə qırmızı edir:
+
+```yaml
+    assert:
+      - visible_text: {text: "Satış şöbəsi"}
+        known_issue: {id: "BUG-12", reason: "Ad yerinə nömrə çıxır", until: "2027-01-31"}
+```
 
 Testerlərin təkrarladığı adi işi (formanı aç, doldur, saxla) bir dəfə **kərpic** kimi yazmaq olar: `target_profile.flows`
 altında öz adınızla axın; addım onu AI-sız və arqumentlə işlədir:

@@ -53,7 +53,8 @@ internal object TimelineTexts {
         }
 
     fun assertion(record: AssertionRecord): String {
-        val observed = record.observed?.takeIf { record.verdict == Verdict.FAILED }?.let { " → $it" } ?: ""
+        val observed =
+            record.observed?.takeIf { record.verdict == Verdict.FAILED || record.verdict == Verdict.KNOWN_ISSUE }?.let { " → $it" } ?: ""
         val latency = record.latencyMs?.let { " · $it ms" } ?: ""
         val note = record.note?.takeIf { record.verdict != Verdict.PASSED && it.isNotBlank() }?.let { " · $it" } ?: ""
         return line("${record.type}: ${record.expected}$observed$latency$note")

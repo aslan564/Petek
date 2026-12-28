@@ -326,8 +326,8 @@ steps:
     actor: "employee[*] | manager[*]"
     wait_for: announcement_created
     assert:
-      - {visible_text: "Pətək test", timeout_s: 30}
-      - {latency_max: 5000}
+      - visible_text: {text: "Pətək test", within_s: 30}
+      - latency_max: {ms: 5000}
 ```
 
 `target_profile` describes the site itself: paths, selectors, sign-up/login flows, overlays to dismiss, the API
@@ -358,6 +358,15 @@ back (PostgreSQL itself refuses a select that would write), within 5 s and 100 r
 database host of a loopback or private target. Each check keeps `NNNN-db.json` as evidence (the query, its values, the
 rows with password, token, secret and hash columns as `***`, and what differed); each `db_checks` entry is its own row
 and JUnit test case. A database that does not answer makes the check inconclusive, not failed.
+
+**A defect you already know about.** A note beside the one check that fails keeps the run green until a day you name,
+while every other error still turns it red:
+
+```yaml
+    assert:
+      - visible_text: {text: "Sales department"}
+        known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}
+```
 
 Routine work the testers repeat (open a form, fill it, save) can be written once as a **brick**: a flow under
 `target_profile.flows` with a name of your own, which a step runs without the AI and with arguments:

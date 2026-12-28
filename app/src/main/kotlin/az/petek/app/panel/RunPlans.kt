@@ -85,6 +85,9 @@ internal object RunPlans {
 
     /** One line per assertion, e.g. `visible_text 'Yeni elan' within 10s`. */
     fun describe(assertion: AssertionSpec): String =
+        check(assertion) + (assertion.knownIssue?.let { " · bilinən fərq ${it.id}, ${it.until} tarixinədək" } ?: "")
+
+    private fun check(assertion: AssertionSpec): String =
         when (assertion) {
             is AssertionSpec.VisibleText -> "visible_text '${assertion.text}' within ${assertion.within}"
             is AssertionSpec.NotVisible -> "not_visible " + (assertion.text?.let { "'$it'" } ?: assertion.selector.orEmpty())

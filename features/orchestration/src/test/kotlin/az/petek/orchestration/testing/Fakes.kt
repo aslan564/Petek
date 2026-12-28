@@ -297,6 +297,7 @@ class FakeVerify(
         latencyMs = result.latency?.inWholeMilliseconds,
         note = result.note,
         artifactIds = emptyList(),
+        knownIssue = result.spec.knownIssue,
     )
 
     private fun record(
@@ -320,6 +321,7 @@ class FakeVerify(
         latencyMs = latencyMs,
         note = note,
         artifactIds = emptyList(),
+        knownIssue = spec.knownIssue,
     )
 }
 

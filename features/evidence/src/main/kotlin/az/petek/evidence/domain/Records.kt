@@ -20,6 +20,7 @@ import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTag
 import az.petek.core.ids.StepId
 import az.petek.core.ids.WorkspaceId
+import az.petek.core.model.KnownIssue
 import java.time.Instant
 
 /*
@@ -515,8 +516,11 @@ enum class EvidenceSource { SENDER, RECEIVER, ORACLE, HARNESS }
  * a single racer or with requests that could not be read, a text the receiver's page showed before the change was
  * written, a latency known only as a range around its limit. It says nothing against the site, so it is no site
  * finding (the "tool gap" shelf); nor does it prove anything, so a run with one is not PASSED.
+ *
+ * [KNOWN_ISSUE] is a check that failed on the difference its scenario's `known_issue` note names, while the note holds
+ * ([KnownIssue]): shown apart in the report, neither a failure of the run nor a proof that the site is right.
  */
-enum class Verdict { PASSED, FAILED, SKIPPED, NOT_APPLICABLE, INCONCLUSIVE }
+enum class Verdict { PASSED, FAILED, SKIPPED, NOT_APPLICABLE, INCONCLUSIVE, KNOWN_ISSUE }
 
 data class AssertionRecord(
     val stepId: StepId,
@@ -531,6 +535,8 @@ data class AssertionRecord(
     val latencyMs: Long?,
     val note: String?,
     val artifactIds: List<ArtifactId>,
+    /** The check's `known_issue` note, whatever the verdict: PASSED with one means the site was fixed. */
+    val knownIssue: KnownIssue? = null,
 )
 
 /**

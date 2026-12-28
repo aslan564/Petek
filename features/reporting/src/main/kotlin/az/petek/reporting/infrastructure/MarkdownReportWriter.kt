@@ -37,6 +37,7 @@ class MarkdownReportWriter : ReportWriter {
             header(model)
             summary(model)
             findings(model)
+            knownIssues(model)
             steps(model)
             dbChecks(model)
             latency(model)
@@ -58,7 +59,7 @@ class MarkdownReportWriter : ReportWriter {
                 listOf("Hədəf", md(run.target)),
                 listOf("Başladı", ReportFormat.instant(run.startedAt)),
                 listOf("Bitdi", ReportFormat.instant(run.endedAt)),
-                listOf("Nəticə", ReportFormat.runResult(run.result)),
+                listOf("Nəticə", ReportFormat.runResult(model)),
                 listOf("Seed", run.seed.toString()),
                 run.repeatGroup?.let { listOf("Təkrar qrupu", md(it) + (run.repeatIndex?.let { i -> " (#$i)" } ?: "")) },
             ),
@@ -78,7 +79,8 @@ class MarkdownReportWriter : ReportWriter {
                     "Assertlər",
                     "${s.assertionsPassed} keçdi · ${s.assertionsFailed} keçmədi · ${s.assertionsSkipped} ötürüldü" +
                         (if (s.assertionsNotApplicable > 0) " · ${s.assertionsNotApplicable} N/A (oracle yoxdur)" else "") +
-                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else ""),
+                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else "") +
+                        (if (s.assertionsKnown > 0) " · ${s.assertionsKnown} ${ReportFormat.KNOWN}" else ""),
                 ),
                 listOf("Tapıntılar", model.findings.size.toString()),
                 listOf("Testerlər", ReportFormat.rollCallLine(model)),
@@ -132,6 +134,13 @@ class MarkdownReportWriter : ReportWriter {
         paragraph("Qeyd: ${md(finding.note)}")
         val evidence = evidenceLinks(model, finding.artifactIds.map { it.value })
         paragraph("Sübut: ${evidence.ifEmpty { NONE }}")
+    }
+
+    private fun StringBuilder.knownIssues(model: ReportModel) {
+        if (model.knownIssues.isEmpty()) return
+        section("${ReportFormat.KNOWN_TITLE} (${model.knownIssues.size})")
+        paragraph(ReportFormat.KNOWN_INTRO)
+        table(ReportFormat.KNOWN_COLUMNS, ReportFormat.knownRows(model).map { row -> row.map(::md) })
     }
 
     private fun StringBuilder.steps(model: ReportModel) {

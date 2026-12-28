@@ -17,6 +17,7 @@ import az.petek.campaign.domain.IdSource
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.Tenant
+import az.petek.core.model.KnownIssue
 import kotlin.time.Duration
 
 /** YAML text of a campaign plus the line each step starts at (for validation messages). */
@@ -138,7 +139,10 @@ internal object CampaignYamlWriter {
             step.onFail?.let { out.add("    on_fail: ${it.name.lowercase()}") }
             if (step.assertions.isNotEmpty()) {
                 out.add("    assert:")
-                step.assertions.forEach { out.add("      - ${assertion(it)}") }
+                step.assertions.forEach { spec ->
+                    out.add("      - ${assertion(spec)}")
+                    spec.knownIssue?.let { out.add("        known_issue: ${knownIssue(it)}") }
+                }
             }
         }
     }
@@ -158,6 +162,9 @@ internal object CampaignYamlWriter {
             is IdSource.DomAttribute -> "{dom: {selector: ${quote(source.selector)}, attribute: ${quote(source.attribute)}}}"
             IdSource.AgentReport -> "{agent: true}"
         }
+
+    private fun knownIssue(issue: KnownIssue): String =
+        "{id: ${quote(issue.id)}, reason: ${quote(issue.reason)}, until: ${quote(issue.until.toString())}}"
 
     private fun assertion(spec: AssertionSpec): String =
         when (spec) {

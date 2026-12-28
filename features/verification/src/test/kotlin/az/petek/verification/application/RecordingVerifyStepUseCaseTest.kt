@@ -28,6 +28,7 @@ import az.petek.core.ids.AgentId
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.RunId
 import az.petek.core.ids.StepId
+import az.petek.core.model.KnownIssue
 import az.petek.core.testing.FakeHarnessClock
 import az.petek.core.testing.SequentialIdGenerator
 import az.petek.evidence.domain.ArtifactRecord
@@ -47,6 +48,7 @@ import az.petek.verification.domain.AssertionInput
 import az.petek.verification.domain.AssertionResult
 import az.petek.verification.domain.DefaultAssertionEvaluator
 import az.petek.verification.domain.RaceEvidence
+import az.petek.verification.testing.DEFAULT_TEMPLATES
 import az.petek.verification.testing.FakeTemplateRenderer
 import az.petek.verification.testing.ScriptedSession
 import az.petek.verification.testing.SimpleJsonFieldSelector
@@ -70,6 +72,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import java.io.IOException
+import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
@@ -604,4 +607,89 @@ class RecordingVerifyStepUseCaseTest {
             delegate.assertion(record)
         }
     }
+
+    // --- known issues ---------------------------------------------------------------------------------------------------
+
+    private val issue = KnownIssue("BUG-12", "Ad yerinə nömrə çıxır", LocalDate.of(2027, 1, 31))
+
+    private fun inputOn(
+        day: LocalDate,
+        actor: ScriptedSession? = session,
+    ) = assertionInput(actor, templates = DEFAULT_TEMPLATES.copy(today = day))
+
+    @Test
+    fun `a check that fails as its note says is a known issue with the same evidence as a failure`() =
+        runTest {
+            val record =
+                useCase()
+                    .verifyActor(listOf(VisibleText("Satış şöbəsi", 1.seconds, issue)), inputOn(issue.until))
+                    .single()
+
+            record.verdict shouldBe Verdict.KNOWN_ISSUE
+            record.knownIssue shouldBe issue
+            record.note.orEmpty() shouldContain "known issue BUG-12 until 2027-01-31: Ad yerinə nömrə çıxır"
+            artifact(record.artifactIds.single()).type shouldBe ArtifactType.SCREENSHOT
+        }
+
+    @Test
+    fun `another check of the same step still fails`() =
+        runTest {
+            val records =
+                useCase().verifyActor(
+                    listOf(VisibleText("Satış şöbəsi", 1.seconds, issue), VisibleText("Profil", 1.seconds)),
+                    inputOn(issue.until),
+                )
+
+            records.map { it.verdict } shouldContainExactly listOf(Verdict.KNOWN_ISSUE, Verdict.FAILED)
+        }
+
+    @Test
+    fun `after its last day the note hides nothing and says so`() =
+        runTest {
+            val record =
+                useCase()
+                    .verifyActor(listOf(VisibleText("Satış şöbəsi", 1.seconds, issue)), inputOn(issue.until.plusDays(1)))
+                    .single()
+
+            record.verdict shouldBe Verdict.FAILED
+            record.note.orEmpty() shouldContain "the known_issue note BUG-12 expired on 2027-01-31"
+        }
+
+    @Test
+    fun `a check that passes now asks for its note to be removed`() =
+        runTest {
+            session.fake.visibleTexts += "Satış şöbəsi"
+
+            val record =
+                useCase()
+                    .verifyActor(listOf(VisibleText("Satış şöbəsi", 1.seconds, issue)), inputOn(issue.until))
+                    .single()
+
+            record.verdict shouldBe Verdict.PASSED
+            record.note shouldBe "known issue BUG-12 no longer shows: remove its known_issue note"
+        }
+
+    @Test
+    fun `a check that could not look at the site is a failure, not the known issue`() =
+        runTest {
+            val record =
+                useCase()
+                    .verifyActor(listOf(VisibleText("Satış şöbəsi", 1.seconds, issue)), inputOn(issue.until, actor = null))
+                    .single()
+
+            record.verdict shouldBe Verdict.FAILED
+            record.note.orEmpty() shouldContain "the check could not look at the site"
+        }
+
+    @Test
+    fun `a latency limit after a known missing text is skipped, not a second failure`() =
+        runTest {
+            val specs = listOf(VisibleText("Satış şöbəsi", 1.seconds, issue), LatencyMax(1.seconds))
+
+            val held = useCase().verifyActor(specs, inputOn(issue.until))
+            val expired = useCase().verifyActor(specs, inputOn(issue.until.plusDays(1)))
+
+            held.map { it.verdict } shouldContainExactly listOf(Verdict.KNOWN_ISSUE, Verdict.SKIPPED)
+            expired.map { it.verdict } shouldContainExactly listOf(Verdict.FAILED, Verdict.FAILED)
+        }
 }

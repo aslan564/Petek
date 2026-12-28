@@ -109,6 +109,13 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   target's own data with no sender beside it (a `db_checks` entry, a check-only step) is a BACKEND finding whose note
   says the data is not what the check expected, not that it contradicts a sender (`ThreeSourceJudge.NOTE_TARGET_ONLY`).
 
+- A check that fails as its scenario's `known_issue` note says (`{id, reason, until}`, `KnownIssue`) is recorded
+  `KNOWN_ISSUE` with the same evidence as a failure and the note itself (`AssertionRecord.knownIssue`). It is no finding
+  and does not fail the run; the reports list every note in «Bilinən fərqlər» with what became of it
+  (`KnownIssueState`: still shows, fixed so the note can go, failed because the note expired or the check could not look).
+  In `petek compare` a step whose only difference is known is `KNOWN_ISSUE`, never a regression or a fix; when its note
+  expires it is `STILL_FAILING`, and any other failure of that step is `NEW_FAILURE`.
+
 ## Modules and key types
 
 `evidence`: `EvidenceRecorder`, `EvidenceQuery`, `RunRepository`, `ArtifactStore`, `FindingRecord`, `UsageRecord`.

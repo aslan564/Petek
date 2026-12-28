@@ -61,6 +61,9 @@ data class RunComparison(
     val screens: List<ScreenComparison> = emptyList(),
 ) {
     val newFailures: List<StepComparison> get() = steps.filter { it.change == StepChange.NEW_FAILURE }
+
+    /** Steps where the site differs only as a `known_issue` note says. */
+    val knownIssues: List<StepComparison> get() = steps.filter { it.change == StepChange.KNOWN_ISSUE }
     val fixed: List<StepComparison> get() = steps.filter { it.change == StepChange.FIXED }
     val slowerSteps: List<StepComparison> get() = steps.filter { it.speed == SpeedChange.SLOWER }
     val slowerDeliveries: List<DeliveryComparison> get() = deliveries.filter { it.speed == SpeedChange.SLOWER }
@@ -97,6 +100,9 @@ enum class StepChange {
 
     /** The site fails it now; the baseline did not decide it (skipped, not reached, or its tester got lost). */
     FAILING,
+
+    /** The site differs now only as the scenario's `known_issue` note says: neither a regression nor a fix. */
+    KNOWN_ISSUE,
 
     /** Passed in both runs. */
     UNCHANGED,
@@ -333,7 +339,7 @@ class RunComparer(
     private fun medianOf(values: List<Long>): Long? = values.takeIf { it.isNotEmpty() }?.let(::median)
 
     /** How a step stood in one run. */
-    private enum class State { PASSED, SITE_FAILED, UNDECIDED }
+    private enum class State { PASSED, KNOWN_ISSUE, NOTE_EXPIRED, SITE_FAILED, UNDECIDED }
 
     private fun state(
         step: String,
@@ -342,7 +348,9 @@ class RunComparer(
     ): State =
         when {
             step !in present -> State.UNDECIDED
+            step in outcome.known -> State.KNOWN_ISSUE
             step in outcome.passed -> State.PASSED
+            step in outcome.expired -> State.NOTE_EXPIRED
             outcome.failed[step] == FailureCause.SITE -> State.SITE_FAILED
             else -> State.UNDECIDED
         }
@@ -351,13 +359,35 @@ class RunComparer(
         before: State,
         after: State,
     ): StepChange =
-        when (before to after) {
-            State.PASSED to State.PASSED -> StepChange.UNCHANGED
-            State.PASSED to State.SITE_FAILED -> StepChange.NEW_FAILURE
-            State.SITE_FAILED to State.PASSED -> StepChange.FIXED
-            State.SITE_FAILED to State.SITE_FAILED -> StepChange.STILL_FAILING
-            State.UNDECIDED to State.SITE_FAILED -> StepChange.FAILING
-            else -> StepChange.NOT_COMPARABLE
+        when (after) {
+            State.KNOWN_ISSUE -> {
+                StepChange.KNOWN_ISSUE
+            }
+
+            State.PASSED -> {
+                when (before) {
+                    State.PASSED -> StepChange.UNCHANGED
+                    State.UNDECIDED -> StepChange.NOT_COMPARABLE
+                    State.KNOWN_ISSUE, State.NOTE_EXPIRED, State.SITE_FAILED -> StepChange.FIXED
+                }
+            }
+
+            State.SITE_FAILED, State.NOTE_EXPIRED -> {
+                when (before) {
+                    State.PASSED -> StepChange.NEW_FAILURE
+
+                    // The same known difference whose note ran out is no news; any other failure of that step is.
+                    State.KNOWN_ISSUE -> if (after == State.NOTE_EXPIRED) StepChange.STILL_FAILING else StepChange.NEW_FAILURE
+
+                    State.NOTE_EXPIRED, State.SITE_FAILED -> StepChange.STILL_FAILING
+
+                    State.UNDECIDED -> StepChange.FAILING
+                }
+            }
+
+            State.UNDECIDED -> {
+                StepChange.NOT_COMPARABLE
+            }
         }
 
     /** Every scenario step the run has any evidence of, in the order it first appears. */

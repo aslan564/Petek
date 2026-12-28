@@ -310,6 +310,31 @@ db_checks:
     expect: {equals: {n: 30}}
 ```
 
+**Bilinən fərq (`known_issue`).** Saytın sahibə məlum xətası run-ı hər dəfə qırmızı etməsin deyə qeyd həmin fərqi görən
+**bir yoxlamanın** yanında yazılır (istənilən növ yoxlama və `db_checks`):
+
+```yaml
+    assert:
+      - visible_text: {text: "Satış şöbəsi"}
+        known_issue: {id: "BUG-12", reason: "Ad yerinə nömrə çıxır", until: "2027-01-31"}
+```
+
+`id` (nömrə və ya link), `reason` və `until` (qeydin son günü, o gün daxil) məcburidir. Hökmü kod verir
+(`KnownIssueRule`), gün `{date.today}` ilə eynidir:
+
+| Vəziyyət | Hökm | Run |
+|---|---|---|
+| yoxlama keçmir, qeyd qüvvədədir | `KNOWN_ISSUE` | yaşıl: «keçdi, 1 bilinən fərqlə» |
+| həmin addımda başqa yoxlama da keçmir | o yoxlama `FAILED` | qırmızı |
+| addımın öz işi görülməyib | addım `FAILED` | qırmızı |
+| yoxlama sayta baxa bilməyib (sessiya yoxdur, şablon xətası) | `FAILED` | qırmızı |
+| fərq düzəlib | `PASSED` | yaşıl, «qeydi silin» |
+| `until` keçib | `FAILED` | qırmızı |
+
+Qeyd bütün addıma yazılmır: yazılsaydı, addımdakı yeni xəta da gizlənərdi. Bilinən `visible_text`-dən sonrakı
+`latency_max` ölçülmür (`SKIPPED`). Səhifə bütöv sınanda da qeydli yoxlama «bilinən» görünə bilər, ona görə yanında
+səhifənin açıldığını göstərən qeydsiz bir yoxlama saxlamaq yaxşıdır.
+
 `campaign.before_run` və `campaign.after_run` bu maşında proqram işlədir (arqument siyahısı, shell yoxdur; iş qovluğu
 ssenari faylının qovluğudur). Yalnız loopback və ya özəl hədəfdə. `before_run` sıfırdan fərqli çıxış kodu ilə run
 başlamaz (mühit). `after_run` sıfırdan fərqli çıxış kodu keçməyən yoxlamadır. Çıxış və kod sübuta yazılır.

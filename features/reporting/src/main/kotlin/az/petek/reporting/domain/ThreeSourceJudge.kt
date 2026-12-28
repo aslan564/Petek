@@ -352,8 +352,11 @@ class ThreeSourceJudge(
         const val NOTE_INCONCLUSIVE =
             "The check ran but its evidence could not decide it: a gap of the test or its scenario, not a defect of the site."
 
-        /** Verdicts that carry no evidence for the three sources: not run, not applicable, or not decidable. */
-        val NO_EVIDENCE = setOf(Verdict.SKIPPED, Verdict.NOT_APPLICABLE, Verdict.INCONCLUSIVE)
+        /**
+         * Verdicts the three sources are not compared on: not run, not applicable, not decidable, or a difference the
+         * owner already knows about, which the report lists on its own instead of as a finding.
+         */
+        val NO_EVIDENCE = setOf(Verdict.SKIPPED, Verdict.NOT_APPLICABLE, Verdict.INCONCLUSIVE, Verdict.KNOWN_ISSUE)
 
         const val NOTE_REQUEST_FAILED =
             "The target turned down the actor's own request (B shows it) although its agent reported success (request_failed)."

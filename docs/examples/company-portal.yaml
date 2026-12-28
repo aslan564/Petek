@@ -194,6 +194,12 @@ steps:
 coverage:
   - "Approving a leave request from the link in the manager's email is not tested here, only the page's own button."
 
+# A defect of the site you already know about: a note beside the one check that fails, until a day you name. Shown as a
+# comment because this example's site has none; see docs/PLAN.md ("known_issue").
+#     assert:
+#       - visible_text: {text: "Sales department"}
+#         known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}
+
 # Database checks need a loopback or private target and database (a local staging copy), so they are shown here as
 # comments. `source: leave` reads PETEK_SQL_URL_LEAVE from .env; see docs/PLAN.md ("db").
 #   - id: leave_stored                        # a step: what the form really wrote, for this tester only

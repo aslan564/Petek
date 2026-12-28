@@ -12,6 +12,7 @@
 package az.petek.explorer.application
 
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.campaign.infrastructure.YamlCampaignSource
 import az.petek.explorer.domain.EventHeader
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationId
@@ -31,7 +32,9 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.net.URI
+import java.nio.file.Files
 import java.nio.file.Path
 
 class CompareExplorationsUseCaseTest {
@@ -161,5 +164,46 @@ class CampaignYamlWriterTest {
     fun `quoting escapes backslashes, quotes and control characters`() {
         CampaignYamlWriter.quote("a\"b\\c\nd\te\u0001") shouldBe "\"a\\\"b\\\\c\\nd\\te\\u0001\""
         CampaignYamlWriter.quote("Pətək: [x] # y") shouldBe "\"Pətək: [x] # y\""
+    }
+
+    @Test
+    fun `a check's known issue note is written back as it was read`(
+        @TempDir dir: Path,
+    ) {
+        val file = dir.resolve("app.yaml")
+        Files.writeString(
+            file,
+            """
+            campaign:
+              target: http://127.0.0.1:8080
+              testers: 1
+              seed: 1
+              tenant: none
+              roles: {user: 1}
+              registration: {self: 1}
+              budget: {max_steps_per_agent: 5, max_minutes: 5}
+            steps:
+              - id: read
+                actor: user
+                assert:
+                  - visible_text: {text: "Satış \"şöbəsi\""}
+                    known_issue: {id: "https://tracker.test/12", reason: "Ad: nömrə çıxır", until: 2027-01-31}
+            """.trimIndent(),
+        )
+        val read = YamlCampaignSource().load(file)
+
+        Files.writeString(file, CampaignYamlWriter.write(read).yaml)
+
+        YamlCampaignSource()
+            .load(file)
+            .steps
+            .single()
+            .assertions shouldBe read.steps.single().assertions
+        read.steps
+            .single()
+            .assertions
+            .single()
+            .knownIssue
+            ?.id shouldBe "https://tracker.test/12"
     }
 }

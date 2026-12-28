@@ -32,6 +32,7 @@ import az.petek.core.error.PetekException
 import az.petek.evidence.domain.ReleaseNames
 import az.petek.identity.domain.Identity
 import az.petek.orchestration.domain.DefaultActorResolver
+import az.petek.orchestration.domain.NotedIssue
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
 import az.petek.orchestration.domain.RunSummary
@@ -453,9 +454,14 @@ class RunCommand : PetekSubcommand("run") {
         echo(
             "Run ${summary.runId}: ${summary.outcome} in ${seconds(summary.durationMs)} " +
                 "(steps passed ${summary.stepsPassed}, failed ${summary.stepsFailed}; assertions failed ${summary.assertionsFailed}" +
-                (if (summary.assertionsInconclusive > 0) ", inconclusive ${summary.assertionsInconclusive}" else "") + "; " +
+                (if (summary.assertionsInconclusive > 0) ", inconclusive ${summary.assertionsInconclusive}" else "") +
+                (if (summary.knownIssues.isNotEmpty()) ", known issues ${summary.knownIssues.size}" else "") + "; " +
                 "failed agents ${summary.failedAgents})",
         )
+        summary.knownIssues.forEach { echo("  Known issue ${it.id} still shows (step '${it.scenarioStep}').") }
+        summary.fixedKnownIssues.forEach {
+            echo("  Known issue ${it.id} no longer shows (step '${it.scenarioStep}'): remove its known_issue note from the scenario.")
+        }
         val report = summary.reportDirectory
         if (report == null) {
             echo("  No report was written; the reason is in $logFile.", err = true)
@@ -502,11 +508,27 @@ class RunCommand : PetekSubcommand("run") {
                     put("stepsFailed", summary.stepsFailed)
                     put("assertionsFailed", summary.assertionsFailed)
                     put("assertionsInconclusive", summary.assertionsInconclusive)
+                    putIssues("knownIssues", summary.knownIssues)
+                    putIssues("fixedKnownIssues", summary.fixedKnownIssues)
                     put("failedAgents", summary.failedAgents)
                     val directory = summary.reportDirectory?.let { Path.of(it).toAbsolutePath() }
                     put("report", directory?.resolve(HTML_REPORT)?.toString())
                     put("junit", directory?.resolve(JUNIT_REPORT)?.toString())
                     put("sarif", directory?.resolve(SARIF_REPORT)?.toString())
+                }
+            }
+        }
+    }
+
+    private fun JsonObjectBuilder.putIssues(
+        key: String,
+        issues: List<NotedIssue>,
+    ) {
+        putJsonArray(key) {
+            issues.forEach { issue ->
+                addJsonObject {
+                    put("id", issue.id)
+                    put("step", issue.scenarioStep)
                 }
             }
         }

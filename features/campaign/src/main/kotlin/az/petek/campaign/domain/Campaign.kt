@@ -11,6 +11,7 @@
 
 package az.petek.campaign.domain
 
+import az.petek.core.model.KnownIssue
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
 import java.net.URI
@@ -304,9 +305,27 @@ data class WaitForSpec(
 sealed interface AssertionSpec {
     val type: String
 
+    /** The difference of the site this check is known to fail on ([KnownIssue]); null for an ordinary check. */
+    val knownIssue: KnownIssue?
+
+    /** The same check with its `known_issue` note. */
+    fun withKnownIssue(issue: KnownIssue): AssertionSpec =
+        when (this) {
+            is VisibleText -> copy(knownIssue = issue)
+            is NotVisible -> copy(knownIssue = issue)
+            is Oracle -> copy(knownIssue = issue)
+            is HttpStatus -> copy(knownIssue = issue)
+            is Count -> copy(knownIssue = issue)
+            is LatencyMax -> copy(knownIssue = issue)
+            is OnlyOneSucceeds -> copy(knownIssue = issue)
+            is Sql -> copy(knownIssue = issue)
+            is Db -> copy(knownIssue = issue)
+        }
+
     data class VisibleText(
         val text: String,
         val within: Duration,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "visible_text"
     }
@@ -314,6 +333,7 @@ sealed interface AssertionSpec {
     data class NotVisible(
         val text: String?,
         val selector: String?,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "not_visible"
     }
@@ -323,6 +343,7 @@ sealed interface AssertionSpec {
         val field: String?,
         val equals: String?,
         val contains: String?,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "oracle"
     }
@@ -331,6 +352,7 @@ sealed interface AssertionSpec {
         val path: String,
         val method: String,
         val equals: Int,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "http_status"
     }
@@ -338,12 +360,14 @@ sealed interface AssertionSpec {
     data class Count(
         val selector: String,
         val equals: Int,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "count"
     }
 
     data class LatencyMax(
         val max: Duration,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "latency_max"
     }
@@ -360,6 +384,7 @@ sealed interface AssertionSpec {
     data class OnlyOneSucceeds(
         val request: RequestPattern? = null,
         val oracle: OracleCondition? = null,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "only_one_succeeds"
 
@@ -374,6 +399,7 @@ sealed interface AssertionSpec {
     data class Sql(
         val query: String,
         val equals: String,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "sql"
     }
@@ -398,6 +424,7 @@ sealed interface AssertionSpec {
         val equals: Map<String, String> = emptyMap(),
         val matches: Map<String, String> = emptyMap(),
         val within: Duration = Duration.ZERO,
+        override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "db"
 

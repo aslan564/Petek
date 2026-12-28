@@ -130,6 +130,7 @@ internal class HarnessEvidence(
                     latencyMs = null,
                     note = reason,
                     artifactIds = emptyList(),
+                    knownIssue = spec.knownIssue,
                 ),
             )
         }

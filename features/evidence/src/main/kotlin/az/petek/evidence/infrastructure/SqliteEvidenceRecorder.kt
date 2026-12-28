@@ -117,6 +117,9 @@ internal class SqliteEvidenceRecorder(
                 it[latencyMs] = record.latencyMs
                 it[note] = record.note
                 it[artifactIds] = record.artifactIds
+                it[knownIssueId] = record.knownIssue?.id
+                it[knownIssueReason] = record.knownIssue?.reason
+                it[knownIssueUntil] = record.knownIssue?.until?.toString()
             }
         }
     }

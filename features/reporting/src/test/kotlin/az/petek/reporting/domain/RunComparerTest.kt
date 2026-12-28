@@ -25,6 +25,7 @@ import az.petek.evidence.domain.Verdict
 import az.petek.reporting.ReportTestData.START
 import az.petek.reporting.ReportTestData.assertion
 import az.petek.reporting.ReportTestData.event
+import az.petek.reporting.ReportTestData.noted
 import az.petek.reporting.ReportTestData.receipt
 import az.petek.reporting.ReportTestData.run
 import az.petek.reporting.ReportTestData.step
@@ -85,6 +86,30 @@ class RunComparerTest {
             )
         comparison.newFailures.map { it.scenarioStep } shouldContainExactly listOf("read")
         comparison.regressed shouldBe true
+    }
+
+    @Test
+    fun `a known issue is neither a regression nor a fix until it changes`() {
+        fun change(
+            baseline: List<az.petek.evidence.domain.AssertionRecord>,
+            current: List<az.petek.evidence.domain.AssertionRecord>,
+        ) = RunComparer().compare(evidence(before, passed(before, "read"), baseline), evidence(after, passed(after, "read"), current))
+
+        val known = listOf(noted("read", "a01", Verdict.KNOWN_ISSUE, before))
+        val knownNow = listOf(noted("read", "a01", Verdict.KNOWN_ISSUE, after))
+        val expiredNow = listOf(noted("read", "a01", Verdict.FAILED, after))
+
+        val noteAdded = change(listOf(siteFailed(before, "read")), knownNow)
+        byStep(noteAdded) shouldBe mapOf("read" to StepChange.KNOWN_ISSUE)
+        noteAdded.fixed.shouldBeEmpty()
+        val still = change(known, knownNow)
+        byStep(still) shouldBe mapOf("read" to StepChange.KNOWN_ISSUE)
+        still.regressed shouldBe false
+        byStep(change(known, listOf(noted("read", "a01", Verdict.PASSED, after)))) shouldBe mapOf("read" to StepChange.FIXED)
+        byStep(change(known, expiredNow)) shouldBe mapOf("read" to StepChange.STILL_FAILING)
+        // Something else broke in the step of the known issue: that is news.
+        byStep(change(known, knownNow + siteFailed(after, "read"))) shouldBe mapOf("read" to StepChange.NEW_FAILURE)
+        byStep(change(emptyList(), expiredNow)) shouldBe mapOf("read" to StepChange.NEW_FAILURE)
     }
 
     @Test

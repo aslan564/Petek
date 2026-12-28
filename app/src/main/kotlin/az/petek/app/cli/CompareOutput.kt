@@ -42,6 +42,7 @@ internal object CompareOutput {
             line("New failures", comparison.steps.filter { it.change == StepChange.NEW_FAILURE }.map { it.scenarioStep })
             line("Fixed", comparison.fixed.map { it.scenarioStep })
             line("Still failing", comparison.steps.filter { it.change == StepChange.STILL_FAILING }.map { it.scenarioStep })
+            if (comparison.knownIssues.isNotEmpty()) line("Known issues", comparison.knownIssues.map { it.scenarioStep })
             line("Slower", SlowerLines.CLI.of(comparison))
             line("Not comparable", comparison.steps.filter { it.change == StepChange.NOT_COMPARABLE }.map { it.scenarioStep })
             if (comparison.looks.isNotEmpty()) {

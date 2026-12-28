@@ -246,6 +246,7 @@ class BuildReportUseCase(
             assertionsSkipped = assertions.count { it.verdict == Verdict.SKIPPED },
             assertionsNotApplicable = assertions.count { it.verdict == Verdict.NOT_APPLICABLE },
             assertionsInconclusive = assertions.count { it.verdict == Verdict.INCONCLUSIVE },
+            assertionsKnown = assertions.count { it.verdict == Verdict.KNOWN_ISSUE },
             agents = agents.size,
             durationMs = durationMs(run, steps),
             inputTokens = usage.sumOf { it.inputTokens },

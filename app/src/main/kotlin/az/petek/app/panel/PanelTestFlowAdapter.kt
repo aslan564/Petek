@@ -228,7 +228,8 @@ internal class PanelTestFlowAdapter(
         val (stage, said) =
             when (run?.result) {
                 RunResult.PASSED -> {
-                    TestStage.FINISHED to "Test bitdi: run keçdi (${run.stepsPassed} addım keçdi). Hesabat hazırdır."
+                    TestStage.FINISHED to "Test bitdi: run keçdi (${run.stepsPassed} addım keçdi" +
+                        (if (run.knownIssues > 0) ", ${run.knownIssues} bilinən fərqlə" else "") + "). Hesabat hazırdır."
                 }
 
                 RunResult.FAILED -> {
