@@ -85,12 +85,18 @@ internal class HealthRecorder(
         add(failures, Timed(at, "$request -> $status"))
     }
 
+    /**
+     * A request that ended without a whole answer. [answered] is the status that came before it broke off (the page went
+     * on without reading the body, or the connection was cut): an error status is recorded by [answered] already.
+     */
     fun failed(
         method: String,
         url: String,
         error: String?,
         at: HarnessTimestamp,
+        answered: Int? = null,
     ) {
+        if (answered != null && answered >= FIRST_ERROR) return
         val request = requestOnSite(method, url) ?: return
         if (error == HIDDEN_FAILURE && synchronized(lock) { hidden.remove(request) }) return
         add(failures, Timed(at, "$request -> ${error?.take(MAX_TEXT) ?: "no answer"}"))
