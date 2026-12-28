@@ -3,7 +3,10 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
-## Unreleased
+## 0.9.0 (2026-12-28)
+
+The answer to the testers' runs on 0.7.0 and 0.8.0: an API on its own host, sign-ins that end early, page times, long
+pages, known issues, exact texts and script-made rows.
 
 ### Changes you will notice
 
