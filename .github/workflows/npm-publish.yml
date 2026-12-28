@@ -8,7 +8,8 @@ run-name: Publish npm launcher ${{ inputs.version }}
 # (AGENTS.md). Nothing is published unless the GitHub Release of that version has its SHA256SUMS (the launcher
 # downloads and checks the bundle from there), the launcher's tests pass and npm does not have that version yet.
 #
-# Sign-in to npm is trusted publishing (OIDC), with no secret: on npmjs.com the package's Settings → Trusted Publisher
+# Sign-in to npm is trusted publishing (OIDC), with no secret; until it has worked once, the NPM_TOKEN secret is the way
+# back (npm refused the first try, 0.9.0; the token expires on 2027-01-11). On npmjs.com the package's Settings → Trusted Publisher
 # names GitHub Actions, aslan564 / Petek and this workflow file (npm-publish.yml), with npm publish allowed. GitHub
 # hands this run a short-lived identity token (`id-token: write`) and npm 11.5.1 or later trades it for the publish.
 # npm checks the name of the workflow that started the run, so the publish must stay in this file and run as its own
@@ -75,6 +76,18 @@ jobs:
         working-directory: launcher
         run: npm test
 
-      - name: Publish
+      # The verbose log is the only place where npm says why it refused the identity token (`verbose oidc`).
+      - name: Publish with trusted publishing
+        id: trusted
+        continue-on-error: true
         working-directory: launcher
-        run: npm publish --access public
+        run: npm publish --access public --loglevel verbose
+
+      - name: Publish with NPM_TOKEN when trusted publishing was refused
+        if: steps.trusted.outcome == 'failure'
+        working-directory: launcher
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          echo "::warning::npm refused trusted publishing; NPM_TOKEN is used. Check Trusted Publisher on npmjs.com."
+          npm publish --provenance --access public
