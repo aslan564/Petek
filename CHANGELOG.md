@@ -36,6 +36,14 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **"The site broke instead of refusing" is the site's fault in the report.** `login` with `expect: refused` that met a
   server error failed with `login_failed`, which the report counted as the tester's own failure. It is now
   `unhealthy_page`, a defect of the site.
+- **Rows and cards that only a script makes clickable are on the list.** A table row whose click is handled by the
+  page's script was invisible to the AI, so it could not open the row. The outermost element with a hand cursor
+  (`cursor: pointer`) is now listed as `[7] clickable "Leyla Əliyeva Sales"`. On a page with more elements than fit, such
+  rows never push the page's own buttons, links and fields off the list. A site that shows no hand cursor over its rows
+  still hides them from the list.
+- **`wait_text` says when it found only a part of a longer word.** "Ad boş ola bilməz" was "visible" on a page that said
+  "Soyad boş ola bilməz", so a wrong message passed for the right one. The AI's answer now adds that the text stands only
+  inside longer words and names `exact`, below.
 - **A run can pass with known issues.** Only when the scenario says so (`known_issue`, below): a scenario without such a
   note ends exactly as before.
 
@@ -59,8 +67,16 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   `assertion` table has three new columns `known_issue_id`, `known_issue_reason`, `known_issue_until`, and `verdict` a new
   value `KNOWN_ISSUE`.
 
+- **`exact: true`: whole words only.** `visible_text` and `not_visible` in a scenario, and the AI's `wait_text`, accept
+  it: `visible_text: {text: "Ad boş ola bilməz", exact: true}` is not satisfied by "Soyad boş ola bilməz". Upper and
+  lower case stay alike. Without it a part of a word is enough, as before.
+
 ### Fixed
 
+- The log no longer repeats `snapshot mismatch … reaction=log-and-continue` after every action. It was no fault: the
+  page simply changed. The line is on the `DEBUG` level now, and a step's last line counts the changes.
+- The explorer no longer proposes actions for script-made clickable elements without an id: it addressed them by a
+  selector (`role=clickable`) that can never match.
 - The quick example in both READMEs wrote `visible_text` and `latency_max` in a form `petek plan` refuses.
 
 ## 0.8.0 (2026-12-22)

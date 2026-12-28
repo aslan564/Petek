@@ -186,7 +186,7 @@ class CampaignYamlWriterTest {
               - id: read
                 actor: user
                 assert:
-                  - visible_text: {text: "Satış \"şöbəsi\""}
+                  - visible_text: {text: "Satış \"şöbəsi\"", exact: true}
                     known_issue: {id: "https://tracker.test/12", reason: "Ad: nömrə çıxır", until: 2027-01-31}
             """.trimIndent(),
         )

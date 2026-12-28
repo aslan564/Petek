@@ -386,6 +386,56 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `an exact text is not found inside a longer word`() =
+        withSession { session ->
+            session.navigate("/rows")
+
+            // The testers' P13: "Ad boş ola bilməz" was "seen" in the message about another field.
+            session.isTextVisible("ad boş ola bilməz") shouldBe true
+            session.isTextVisible("ad boş ola bilməz", exact = true) shouldBe false
+            session.waitForText("Ad boş ola bilməz", 200.milliseconds, exact = true).found shouldBe false
+            session.isTextVisible("boş ola bilmə", exact = true) shouldBe false
+            session.watchText("exact", "Ad boş", exact = true) shouldBe TextWatch.NotYet
+            session.watchText("part", "Ad boş") shouldBe TextWatch.WasThere
+
+            session.waitForText("SOYAD boş ola bilməz", 1.seconds, exact = true).found shouldBe true
+            session.isTextVisible("Profil", exact = true) shouldBe true
+            session.isTextVisible("(Profil)", exact = true) shouldBe false
+        }
+
+    @Test
+    fun `a row that only the page's script makes clickable is listed and can be clicked`() =
+        withSession { session ->
+            session.navigate("/rows")
+
+            val snapshot = session.snapshot()
+
+            snapshot.elements.map { it.role to it.name } shouldContainExactly
+                listOf(
+                    "clickable" to "Leyla Əliyeva Satış Sil",
+                    "button" to "Sil",
+                    "clickable" to "Rəşad Quliyev Maliyyə",
+                    "link" to "Profil",
+                    "button" to "Yeni işçi",
+                    "checkbox" to "Yalnız aktivlər",
+                )
+            session.click(3)
+            session.waitForText("Açıldı: Rəşad Quliyev", 2.seconds).found shouldBe true
+        }
+
+    @Test
+    fun `clickable rows leave room for the page's own controls`() =
+        withSession { session ->
+            session.navigate("/many-rows")
+
+            val snapshot = session.snapshot()
+
+            snapshot.elements.size shouldBe 1000
+            snapshot.elements.last().name shouldBe "Növbəti səhifə"
+            snapshot.render() shouldContain "[1000] button \"Növbəti səhifə\""
+        }
+
+    @Test
     fun `a part of a label that fits more than one option is not guessed`() =
         withSession { session ->
             session.navigate("/names")

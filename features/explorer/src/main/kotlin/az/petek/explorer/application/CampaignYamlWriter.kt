@@ -166,14 +166,17 @@ internal object CampaignYamlWriter {
     private fun knownIssue(issue: KnownIssue): String =
         "{id: ${quote(issue.id)}, reason: ${quote(issue.reason)}, until: ${quote(issue.until.toString())}}"
 
+    private fun exact(exact: Boolean): String = if (exact) ", exact: true" else ""
+
     private fun assertion(spec: AssertionSpec): String =
         when (spec) {
             is AssertionSpec.VisibleText -> {
-                "visible_text: {text: ${quote(spec.text)}, within_s: ${seconds(spec.within)}}"
+                "visible_text: {text: ${quote(spec.text)}, within_s: ${seconds(spec.within)}${exact(spec.exact)}}"
             }
 
             is AssertionSpec.NotVisible -> {
-                "not_visible: " + (spec.selector?.let { "{selector: ${quote(it)}}" } ?: "{text: ${quote(spec.text.orEmpty())}}")
+                "not_visible: " +
+                    (spec.selector?.let { "{selector: ${quote(it)}}" } ?: "{text: ${quote(spec.text.orEmpty())}${exact(spec.exact)}}")
             }
 
             is AssertionSpec.Oracle -> {

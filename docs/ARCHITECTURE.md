@@ -211,7 +211,9 @@ views may ignore them; the methods have no-op defaults):
 ## What a tester sees of a page
 
 `page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
-those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
+those in a dialog and those in the browser window. Interactive is what the page marks as such (links, buttons, fields, ARIA
+roles, `onclick`) and, as `clickable`, the outermost element with a hand cursor: a row or card whose click only a script
+handles. Those come after real controls whenever not everything fits. `PageSnapshot.render` lists at most 150 of them: the open dialog
 first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
 page and its start, with every gap counted and named by the headings it is under (`… 9 elements omitted here (under
 "Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text longer than
@@ -228,7 +230,7 @@ are written only when the step fails, so a failure can be read without running t
 The prompt's text is for the model and for a person reading a failure, not for other programs: it may change in any
 release. Every user turn names its version (`Page format: 4`, `PageSnapshot.FORMAT`), raised whenever the page text
 changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6; 3 brought accname names, descriptions
-and named gaps; 4 the true length of a cut text and `read_page`), and CHANGELOG.md says what changed.
+and named gaps; 4 the true length of a cut text, `read_page` and script-made clickable rows), and CHANGELOG.md says what changed.
 A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
 
 ## How fast the pages a tester opens are

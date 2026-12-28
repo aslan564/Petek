@@ -31,7 +31,7 @@ internal object AssertionText {
 
     fun describe(spec: AssertionSpec): String =
         when (spec) {
-            is AssertionSpec.VisibleText -> "${quote(spec.text)} visible within ${ms(spec.within)}"
+            is AssertionSpec.VisibleText -> "${quote(spec.text)}${words(spec.exact)} visible within ${ms(spec.within)}"
             is AssertionSpec.NotVisible -> describeNotVisible(spec)
             is AssertionSpec.Oracle -> describeOracle(spec)
             is AssertionSpec.HttpStatus -> "${spec.method} ${spec.path} -> ${spec.equals}"
@@ -80,10 +80,12 @@ internal object AssertionText {
         return if (message.isNullOrBlank()) name else "$name: $message"
     }
 
+    private fun words(exact: Boolean): String = if (exact) " (whole words)" else ""
+
     private fun describeNotVisible(spec: AssertionSpec.NotVisible): String {
         val parts =
             listOfNotNull(
-                spec.text?.let { "text ${quote(it)}" },
+                spec.text?.let { "text ${quote(it)}${words(spec.exact)}" },
                 spec.selector?.let { "selector `$it`" },
             )
         return if (parts.isEmpty()) "nothing not visible (no text or selector given)" else parts.joinToString(" and ") + " not visible"

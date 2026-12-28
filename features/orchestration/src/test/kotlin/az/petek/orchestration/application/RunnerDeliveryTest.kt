@@ -96,6 +96,21 @@ class RunnerDeliveryTest {
     private fun RunnerFixture.checks(type: String) = evidence.assertionList.filter { it.type == type && it.scenarioStep.startsWith("read") }
 
     @Test
+    fun `an exact check is not misled by the text inside a longer word that was there before`() =
+        runTest {
+            suspend fun verdicts(exact: Boolean): Set<Verdict> {
+                val f = fixture()
+                f.browser.configure = { if (it.label in readers) it.insideWords += text }
+                f.announce(deliveredAfter = 1.seconds, answersAfter = 1.seconds)
+                f.runner().run(announcing(readCheck = listOf(AssertionSpec.VisibleText(text, 10.seconds, exact = exact))))
+                return f.checks("visible_text").map { it.verdict }.toSet()
+            }
+
+            verdicts(exact = false) shouldBe setOf(Verdict.INCONCLUSIVE)
+            verdicts(exact = true) shouldBe setOf(Verdict.PASSED)
+        }
+
+    @Test
     fun `a delivery slower than the limit fails although the emitter's agent answers even later`() =
         runTest {
             val f = fixture()

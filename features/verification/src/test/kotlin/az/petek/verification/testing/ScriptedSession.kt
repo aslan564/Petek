@@ -42,10 +42,11 @@ class ScriptedSession(
     override suspend fun waitForText(
         text: String,
         timeout: Duration,
+        exact: Boolean,
     ): WaitOutcome {
         failure?.let { throw it }
         waits += text to timeout
-        val delay = appearsAfter[text] ?: if (text in fake.visibleTexts) Duration.ZERO else null
+        val delay = appearsAfter[text] ?: if (fake.isTextVisible(text, exact)) Duration.ZERO else null
         return if (delay != null && delay <= timeout) {
             clock.advance(delay)
             WaitOutcome(true, clock.now())
@@ -55,10 +56,13 @@ class ScriptedSession(
         }
     }
 
-    override suspend fun isTextVisible(text: String): Boolean {
+    override suspend fun isTextVisible(
+        text: String,
+        exact: Boolean,
+    ): Boolean {
         failure?.let { throw it }
         immediateChecks += text
-        return fake.isTextVisible(text)
+        return fake.isTextVisible(text, exact)
     }
 
     override suspend fun isSelectorVisible(selector: String): Boolean {

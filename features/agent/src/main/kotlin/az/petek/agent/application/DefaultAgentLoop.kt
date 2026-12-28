@@ -150,7 +150,8 @@ class DefaultAgentLoop(
         val outcome = withTimeoutOrNull(step.timeout) { execution.run() } ?: execution.interrupted()
         logger.info {
             "${runtime.identity.agentId}/${step.scenarioStep}: do finished ${outcome.status}" +
-                (outcome.failureReason?.let { " (${it.key})" } ?: "") + " after ${outcome.stepsTaken} decisions"
+                (outcome.failureReason?.let { " (${it.key})" } ?: "") + " after ${outcome.stepsTaken} decisions" +
+                (execution.pageChanges.takeIf { it > 0 }?.let { ", the page changed after $it of its actions" } ?: "")
         }
         return outcome
     }
@@ -186,6 +187,10 @@ class DefaultAgentLoop(
         /** The page fingerprint written in the same step row as the status. A later mismatch is logged and the step continues. */
         private var announcedHash: String? = null
         private var announcedVersion: Int? = null
+
+        /** After how many actions the page was no longer the one the decision was made on: the normal course of a step. */
+        var pageChanges = 0
+            private set
         private var snapshotSeq = 0
 
         private fun announce(snapshot: PageSnapshot) {
@@ -282,7 +287,8 @@ class DefaultAgentLoop(
             val live = after.fingerprint()
             val announced = before.fingerprint()
             if (live != announced) {
-                logger.info { "snapshot mismatch announced=$announced live=$live reaction=log-and-continue" }
+                pageChanges++
+                logger.debug { "snapshot mismatch announced=$announced live=$live reaction=log-and-continue" }
             }
             val sentence = ObservationDiff.sentence(before, after) ?: return observation
             return "$observation $sentence"
@@ -804,8 +810,8 @@ class DefaultAgentLoop(
                 }
 
                 is AgentAction.WaitText -> {
-                    if (session.waitForText(action.text, action.timeout).found) {
-                        StepStatus.PASSED to "OK: ${quote(action.text)} is visible."
+                    if (session.waitForText(action.text, action.timeout, action.exact).found) {
+                        StepStatus.PASSED to "OK: ${quote(action.text)} is visible.${insideLongerWords(action)}"
                     } else {
                         StepStatus.FAILED to "${quote(action.text)} did not appear within ${action.timeout.inWholeSeconds}s."
                     }
@@ -817,6 +823,17 @@ class DefaultAgentLoop(
                     error("${action.toolName} is not a single browser action")
                 }
             }
+        }
+
+        /**
+         * What to add when the text is on the page only as a part of longer words: `Ad boş` seen in `Soyad boş` is
+         * another message. The third look tells a text that has gone meanwhile from one that is a part of a word.
+         */
+        private suspend fun insideLongerWords(action: AgentAction.WaitText): String {
+            val session = runtime.session
+            if (action.exact || session.isTextVisible(action.text, exact = true) || !session.isTextVisible(action.text)) return ""
+            return " But it stands only inside longer words, which may be another text; to look for the words themselves, " +
+                "use wait_text with exact=true."
         }
 
         private suspend fun fetchEmailCode(

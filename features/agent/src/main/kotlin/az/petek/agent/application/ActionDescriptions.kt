@@ -33,7 +33,7 @@ internal fun AgentAction.describe(snapshot: PageSnapshot?): String =
         is AgentAction.FindElement -> "find_element ${quote(text)}"
         AgentAction.ReadPage -> "read_page"
         is AgentAction.ReadText -> "read_text $selector"
-        is AgentAction.WaitText -> "wait_text ${quote(text)} ${timeout.inWholeSeconds}s"
+        is AgentAction.WaitText -> "wait_text ${quote(text)}${if (exact) " exact" else ""} ${timeout.inWholeSeconds}s"
         is AgentAction.Pause -> "pause ${duration.inWholeSeconds} s"
         AgentAction.GetEmailCode -> "get_email_code"
         AgentAction.GetPhoneCode -> "get_phone_code"

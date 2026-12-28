@@ -141,14 +141,21 @@ class FakeBrowserSession(
     override suspend fun waitForText(
         text: String,
         timeout: Duration,
-    ): WaitOutcome = WaitOutcome(text in visibleTexts, if (text in visibleTexts) clock?.now() else null)
+        exact: Boolean,
+    ): WaitOutcome = isTextVisible(text, exact).let { WaitOutcome(it, if (it) clock?.now() else null) }
 
     override suspend fun waitForSelector(
         selector: String,
         timeout: Duration,
     ): WaitOutcome = WaitOutcome(selector in visibleSelectors, if (selector in visibleSelectors) clock?.now() else null)
 
-    override suspend fun isTextVisible(text: String): Boolean = text in visibleTexts
+    /** Texts the page shows only as a part of longer words (`Ad` in `Soyad`): found, but not as whole words. */
+    val insideWords: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    override suspend fun isTextVisible(
+        text: String,
+        exact: Boolean,
+    ): Boolean = text in visibleTexts || (!exact && text in insideWords)
 
     /** When each text became visible through [showText]. */
     val shownAt = ConcurrentHashMap<String, HarnessTimestamp>()
@@ -180,10 +187,11 @@ class FakeBrowserSession(
     override suspend fun watchText(
         key: String,
         text: String,
+        exact: Boolean,
     ): TextWatch {
         if (!canWatch) return TextWatch.Lost
         watched += key to text
-        val before = text in visibleTexts
+        val before = isTextVisible(text, exact)
         watches[key] = Watch(text, now(), before)
         return if (before) TextWatch.WasThere else TextWatch.NotYet
     }

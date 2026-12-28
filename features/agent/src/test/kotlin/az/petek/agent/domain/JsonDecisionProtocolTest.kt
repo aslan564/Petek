@@ -184,6 +184,7 @@ class JsonDecisionProtocolTest {
                 "option",
                 "file",
                 "submit",
+                "exact",
                 "timeout_s",
                 "seconds",
                 "summary",
@@ -283,6 +284,10 @@ class JsonDecisionProtocolTest {
                 Arguments.of(
                     """{"reason": "because", "tool": "wait_text", "text": "Sabah 10:00", "timeout_s": 20}""",
                     AgentAction.WaitText("Sabah 10:00", 20.seconds),
+                ),
+                Arguments.of(
+                    """{"reason": "because", "tool": "wait_text", "text": "Ad", "exact": true}""",
+                    AgentAction.WaitText("Ad", 10.seconds, exact = true),
                 ),
                 Arguments.of("""{"reason": "because", "tool": "pause", "seconds": 20}""", AgentAction.Pause(20.seconds)),
                 Arguments.of(

@@ -77,6 +77,8 @@ data class EventTime(
 data class WatchedText(
     val text: String,
     val reading: TextWatch,
+    /** Whether whole words were watched for ([AssertionSpec.VisibleText.exact]). */
+    val exact: Boolean = false,
 )
 
 /** Result of one typed check. Evaluated by code only (AGENTS.md rule 2). */

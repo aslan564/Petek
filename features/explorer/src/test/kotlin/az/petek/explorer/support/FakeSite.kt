@@ -258,6 +258,7 @@ class FakeSite(
         override suspend fun waitForText(
             text: String,
             timeout: Duration,
+            exact: Boolean,
         ): WaitOutcome {
             val shown = snapshot().visibleText.contains(text, ignoreCase = true)
             return WaitOutcome(shown, if (shown) clock.now() else null)
@@ -265,7 +266,10 @@ class FakeSite(
 
         override suspend fun isSelectorVisible(selector: String): Boolean = true
 
-        override suspend fun isTextVisible(text: String): Boolean = snapshot().visibleText.contains(text, ignoreCase = true)
+        override suspend fun isTextVisible(
+            text: String,
+            exact: Boolean,
+        ): Boolean = snapshot().visibleText.contains(text, ignoreCase = true)
 
         override suspend fun screenshot(): ByteArray = "png:$view:$current".toByteArray()
     }

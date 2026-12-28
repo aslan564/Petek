@@ -478,6 +478,24 @@ class YamlCampaignSourceTest {
     @Nested
     inner class Errors {
         @Test
+        fun `a screen check can ask for whole words`() {
+            fun assertions(check: String) =
+                load(withSteps("steps:\n  - actor: admin\n    assert:\n      - $check"))
+                    .steps
+                    .single()
+                    .assertions
+                    .single()
+
+            assertions("visible_text: {text: Ad, within_s: 1, exact: true}") shouldBe
+                AssertionSpec.VisibleText("Ad", 1.seconds, exact = true)
+            assertions("not_visible: {text: Ad, exact: true}") shouldBe AssertionSpec.NotVisible("Ad", null, exact = true)
+            issue(
+                withSteps("steps:\n  - actor: admin\n    assert:\n      - not_visible: {selector: li, exact: true}"),
+                "is for a text, not for a selector",
+            ).line shouldBe 11
+        }
+
+        @Test
         fun `an unknown key is an error on its line`() {
             val issue = issue(withSteps("steps:\n  - actor: admin\n    do: x\n    wait_fr: created"), "unknown key")
             issue.line shouldBe 11

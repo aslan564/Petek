@@ -137,6 +137,8 @@ petek run suite.yaml
   to time named pages on every screen size, and with `checks: look` to record how they look.
 - Name the release (`petek run <file> --release v1.4.2`), then `petek compare <run|latest>` says what broke, what was
   fixed and what got slower. It exits with 1 when something got worse.
+- `visible_text` and `not_visible` also find a part of a longer word ("Ad" in "Soyad"). Add `exact: true` when only the
+  words themselves count, e.g. for the error message of one field.
 - Live delivery is `wait_for` + `visible_text` + `latency_max`. Stability is `petek run <file> --repeat 3`.
 
 ## 8. Before and after a run

@@ -326,6 +326,8 @@ sealed interface AssertionSpec {
         val text: String,
         val within: Duration,
         override val knownIssue: KnownIssue? = null,
+        /** Whole words only: the text must not be a part of a longer word. */
+        val exact: Boolean = false,
     ) : AssertionSpec {
         override val type = "visible_text"
     }
@@ -334,6 +336,8 @@ sealed interface AssertionSpec {
         val text: String?,
         val selector: String?,
         override val knownIssue: KnownIssue? = null,
+        /** Whole words only, for [text]: seeing it inside a longer word does not count as seeing it. */
+        val exact: Boolean = false,
     ) : AssertionSpec {
         override val type = "not_visible"
     }

@@ -957,6 +957,26 @@ class DefaultAgentLoopTest {
         }
 
     @Test
+    fun `wait_text says when the text stands only inside longer words, and exact asks for the words themselves`() =
+        runTest {
+            browser.insideWords += "Ad boş ola bilməz"
+            val llm =
+                scripted(
+                    decision("wait_text", """"text": "Ad boş ola bilməz""""),
+                    decision("wait_text", """"text": "Ad boş ola bilməz", "exact": true, "timeout_s": 3"""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            val lastTurn = llm.userTurn(2)
+            lastTurn shouldContain "\"Ad boş ola bilməz\" is visible. But it stands only inside longer words"
+            lastTurn shouldContain "use wait_text with exact=true"
+            lastTurn shouldContain "wait_text \"Ad boş ola bilməz\" exact 3s"
+            lastTurn shouldContain "\"Ad boş ola bilməz\" did not appear within 3s."
+        }
+
+    @Test
     fun `get_email_code stores the code and the model types it through a placeholder`() =
         runTest {
             verification.sendCode(identity.email, "654321")

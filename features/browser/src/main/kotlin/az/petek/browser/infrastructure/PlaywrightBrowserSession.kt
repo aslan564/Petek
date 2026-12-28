@@ -92,7 +92,7 @@ private val logger = KotlinLogging.logger {}
  *   visible (rule 1). The check is polled *inside* the page every [PROBE_POLLING_INTERVAL_MS] ms rather than with
  *   `getByText(...).waitFor()`, whose retries back off to 500 ms and would blur a real-time latency (t1 − t0).
  *   Text matching follows `getByText`: case-insensitive, whitespace-normalized substring of the rendered text,
- *   open shadow roots included.
+ *   open shadow roots included; `exact` leaves out a text that is only a part of a longer word.
  *   Selectors that are plain CSS are probed the same way; Playwright-only syntax (`text=…`) uses a locator wait.
  * - [watchText] leaves a watch in the page (`text-watch.js`): the same text match, run on every DOM change (at most every
  *   [WATCH_GAP_MS] ms) and every [PROBE_POLLING_INTERVAL_MS] ms, timed with the page's monotonic clock. [stopTextWatch]
@@ -313,7 +313,8 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun waitForText(
         text: String,
         timeout: Duration,
-    ): WaitOutcome = perform("wait for text \"$text\"") { awaitProbe(mapOf("text" to text), timeout) }
+        exact: Boolean,
+    ): WaitOutcome = perform("wait for text \"$text\"") { awaitProbe(textProbe(text, exact), timeout) }
 
     override suspend fun waitForSelector(
         selector: String,
@@ -327,17 +328,22 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
-    override suspend fun isTextVisible(text: String): Boolean = perform("check text \"$text\"") { probe(mapOf("text" to text)) }
+    override suspend fun isTextVisible(
+        text: String,
+        exact: Boolean,
+    ): Boolean = perform("check text \"$text\"") { probe(textProbe(text, exact)) }
 
     override suspend fun watchText(
         key: String,
         text: String,
+        exact: Boolean,
     ): TextWatch =
         perform("watch for text \"$text\"") {
             val arguments =
                 mapOf(
                     "key" to key,
                     "text" to text,
+                    "exact" to exact,
                     "gapMs" to WATCH_GAP_MS,
                     "pollMs" to PROBE_POLLING_INTERVAL_MS,
                     "maxMs" to WATCH_MAX_MS,
@@ -985,7 +991,12 @@ internal class PlaywrightBrowserSession private constructor(
         element.selectOption(SelectOption().setIndex(index))
     }
 
-    private fun probe(target: Map<String, String>): Boolean =
+    private fun textProbe(
+        text: String,
+        exact: Boolean,
+    ): Map<String, Any> = mapOf("text" to text, "exact" to exact)
+
+    private fun probe(target: Map<String, Any>): Boolean =
         surviveNavigation { page.evaluate(BundledScripts.visibilityProbe, target) == true }
 
     /**
@@ -1013,7 +1024,7 @@ internal class PlaywrightBrowserSession private constructor(
      * Playwright re-runs the probe in the new document when the page navigates meanwhile.
      */
     private fun awaitProbe(
-        target: Map<String, String>,
+        target: Map<String, Any>,
         timeout: Duration,
     ): WaitOutcome {
         if (!timeout.isPositive()) return if (probe(target)) WaitOutcome(true, clock.now()) else WaitOutcome(false, null)
