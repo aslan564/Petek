@@ -60,7 +60,7 @@ time (open the form, fill it, save) is a brick: a flow of your own under `target
 - To test that the site turns somebody away (a suspended company, a blocked account), use
   `run: {function: login, args: {expect: refused, message: "suspended"}}`. Code decides: it passes only on the site's own
   error holding `message`; always write it, for a mistyped password is refused as well. A time-out or a server error is
-  not a refusal. Do not count a failed `login` as success in a script. Your own `login` flow must name that error: `fail: {reason: login_failed, error: <selector>}`.
+  not a refusal; a server error is reported as the site's defect. Do not count a failed `login` as success in a script. Your own `login` flow must name that error: `fail: {reason: login_failed, error: <selector>}`.
 - Keep `do` for work whose path is not known beforehand, free exploration, and reading what a text means.
 
 ## 3. Take the result from Pətək's exit code
@@ -128,7 +128,8 @@ petek run suite.yaml
 
 ## 7. Measure speed and change too
 
-- A `site_health` step with `checks: perf` records how fast pages load, and with `checks: look` how they look.
+- Every page a step opens is timed; the report's "Səhifə sürəti" lists them. Add a `site_health` step with `checks: perf`
+  to time named pages on every screen size, and with `checks: look` to record how they look.
 - Name the release (`petek run <file> --release v1.4.2`), then `petek compare <run|latest>` says what broke, what was
   fixed and what got slower. It exits with 1 when something got worse.
 - Live delivery is `wait_for` + `visible_text` + `latency_max`. Stability is `petek run <file> --repeat 3`.

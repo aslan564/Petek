@@ -69,6 +69,7 @@ class JsonDecisionProtocolTest {
                 "fill_form",
                 "upload_file",
                 "find_element",
+                "read_page",
                 "read_text",
                 "wait_text",
                 "pause",
@@ -273,6 +274,7 @@ class JsonDecisionProtocolTest {
                         """ {"ref": 4, "text": "IT"}], "submit_ref": 3}""",
                     AgentAction.FillForm(listOf(FormField(1, "{self.email}"), FormField(4, "IT")), submitRef = 3),
                 ),
+                Arguments.of("""{"reason": "because", "tool": "read_page"}""", AgentAction.ReadPage),
                 Arguments.of("""{"reason": "because", "tool": "find_element", "text": "Confirm"}""", AgentAction.FindElement("Confirm")),
                 Arguments.of(
                     """{"reason": "because", "tool": "read_text", "selector": "[data-testid=\"ticket-status\"]"}""",

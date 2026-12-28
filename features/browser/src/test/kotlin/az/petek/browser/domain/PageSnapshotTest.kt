@@ -122,7 +122,32 @@ class PageSnapshotTest {
         val long = PageSnapshot("https://staging.portal.test/roles", "Roles", emptyList(), "x".repeat(5000))
 
         long.render(maxTextChars = 4000) shouldContain
-            "\n… (text cut: 4000 of 5000 characters shown; wait_text looks at the whole page)"
+            "\n… (text cut: 4000 of 5000 characters shown; read_page shows the next part, wait_text looks at the whole page)"
         page(emptyList()).render() shouldNotContain "text cut"
+    }
+
+    @Test
+    fun `the next parts of a long text follow each other without losing a word at the seam`() {
+        val words = (1..3000).joinToString(" ") { "word$it" }
+        val long = PageSnapshot("https://staging.portal.test/roles", "Roles", emptyList(), words)
+        val parts = (1..long.textParts()).map { long.render(textPart = it).substringAfter("Visible text").substringAfter(":\n") }
+
+        parts.first().substringBefore("\n… (text cut").length shouldBe 4000
+        (1..3000).all { n -> parts.any { Regex("\\bword$n\\b").containsMatchIn(it) } } shouldBe true
+        parts[1] shouldContain "read_page shows the next part"
+        parts.last() shouldContain "read_page shows the first part again"
+        long.render(textPart = 2) shouldContain
+            "Visible text (part 2 of ${long.textParts()}, characters 3901 to 7900 of ${words.length}):"
+        // A page that got shorter meanwhile shows its last part.
+        long.render(textPart = 99) shouldBe long.render(textPart = long.textParts())
+    }
+
+    @Test
+    fun `a short page reads as before, whatever part is asked for`() {
+        val short = PageSnapshot("https://staging.portal.test/roles", "Roles", emptyList(), "All roles")
+
+        short.textParts() shouldBe 1
+        short.render() shouldBe "URL: https://staging.portal.test/roles\nTitle: Roles\nElements:\nVisible text:\nAll roles"
+        short.render(textPart = 2) shouldBe short.render()
     }
 }

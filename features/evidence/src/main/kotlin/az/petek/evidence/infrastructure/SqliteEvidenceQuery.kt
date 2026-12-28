@@ -121,6 +121,7 @@ internal class SqliteEvidenceQuery(
                         largestPaintMs = it[PageTimingTable.largestPaintMs],
                         layoutShift = it[PageTimingTable.layoutShift],
                         recordedAt = it[PageTimingTable.recordedAt],
+                        screenMs = it[PageTimingTable.screenMs],
                     )
                 }
         }

@@ -27,9 +27,11 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
+import az.petek.browser.domain.PageTiming
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.error.PetekException
 import az.petek.core.testing.FakeHarnessClock
@@ -1349,6 +1351,78 @@ class DefaultAgentLoopTest {
             llm.userTurn(1) shouldContain "[250] button \"Row 250\""
             llm.userTurn(1) shouldContain "OK: 1 matching, shown in the Elements list now."
             browser.actions shouldContainExactly listOf("click 250")
+        }
+
+    /** A page whose text needs five parts, with the error at its very end. */
+    private fun longText() {
+        browser.snapshotProvider = {
+            PageSnapshot(
+                url = "https://staging.portal.test/audit",
+                title = "Audit",
+                elements = listOf(PageElement(1, "button", "Refresh", "button", null, null, true)),
+                visibleText = "x".repeat(18_900) + "\nError: payroll was not saved",
+            )
+        }
+    }
+
+    @Test
+    fun `read_page shows a long page part by part, down to an error at its very end`() =
+        runTest {
+            longText()
+            val read = decision("read_page")
+            val llm = scripted(read, read, read, read, DONE_ANSWER)
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            llm.userTurn(0) shouldContain "4000 of 18929 characters shown"
+            (0..3).forEach { llm.userTurn(it) shouldNotContain "payroll was not saved" }
+            llm.userTurn(4) shouldContain "Error: payroll was not saved"
+            llm.userTurn(4) shouldContain "OK: part 5 of 5 of the page's text is shown now."
+            browser.actions.shouldBeEmpty()
+        }
+
+    @Test
+    fun `an action on the page goes back to the first part, and reading round and round is a loop`() =
+        runTest {
+            longText()
+            val llm = scripted(decision("read_page"), decision("click", "\"ref\": 1"), DONE_ANSWER)
+            execute(llm)
+
+            llm.userTurn(1) shouldContain "Visible text (part 2 of 5"
+            llm.userTurn(2) shouldContain "Visible text:\n"
+
+            val shortPage = scripted(decision("read_page"), decision("read_page"), decision("read_page"))
+            browser.snapshotProvider = { PageSnapshot("https://staging.portal.test/a", "A", emptyList(), "short") }
+            execute(shortPage).failureReason shouldBe FailureReason.LOOP_DETECTED
+            shortPage.userTurn(1) shouldContain "OK: the whole text of the page is shown already."
+        }
+
+    @Test
+    fun `every page a decision opened is timed with that decision, ids generalised and other sites left out`() =
+        runTest {
+            val timing = PageTiming(100, 300, 900, 700, 0.01)
+            browser.openedPages +=
+                listOf(
+                    OpenedPage.Loaded("https://staging.portal.test/tickets/17?token=abc", timing),
+                    OpenedPage.ScreenChanged("https://staging.portal.test/app#/orders/5", 640),
+                    OpenedPage.Loaded("https://pay.other.test/checkout", timing),
+                )
+
+            execute(scripted(decision("click", "\"ref\": 3"), DONE_ANSWER)).status shouldBe ActionStatus.SUCCEEDED
+
+            evidence.pageTimingList.map { listOf(it.page, it.device, it.loadMs, it.screenMs) } shouldContainExactly
+                listOf(listOf("/tickets/{id}", null, 900L, null), listOf("/app/#/orders/{id}", null, null, 640L))
+            evidence.pageTimingList.map { it.stepId }.toSet() shouldBe setOf(evidence.stepList.first().stepId)
+        }
+
+    @Test
+    fun `pages that cannot be timed never fail the step`() =
+        runTest {
+            browser.openedPagesFailure = BrowserActionException("the page is gone")
+
+            execute(scripted(decision("click", "\"ref\": 3"), DONE_ANSWER)).status shouldBe ActionStatus.SUCCEEDED
+
+            evidence.pageTimingList.shouldBeEmpty()
         }
 
     @Test

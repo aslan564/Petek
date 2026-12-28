@@ -191,6 +191,7 @@ internal class SqliteEvidenceRecorder(
                 it[largestPaintMs] = record.largestPaintMs
                 it[layoutShift] = record.layoutShift
                 it[recordedAt] = record.recordedAt
+                it[screenMs] = record.screenMs
             }
         }
     }

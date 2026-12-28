@@ -18,6 +18,7 @@ import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -220,6 +221,9 @@ internal class RestoringBrowserSession(
     override suspend fun pageFacts(): PageFacts? = guarded { it.pageFacts() }
 
     override suspend fun pageTiming(): PageTiming? = guarded { it.pageTiming() }
+
+    // A page of a lost context is gone with it: nothing to open again for.
+    override suspend fun takeOpenedPages(): List<OpenedPage> = current.takeOpenedPages()
 
     override suspend fun look(request: LookRequest): PageLook? = guarded { it.look(request) }
 

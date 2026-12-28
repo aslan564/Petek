@@ -414,7 +414,7 @@ a report opened from the disk has it once `petek report <run|latest> --pdf` prin
 name the site's release when a run starts (`petek run --release v1.4.2`, or the panel's "Saytın versiyası"), then
 `petek compare <run|latest>` (or **Müqayisə** on the Reports screen) sets the run against the previous run of its
 scenario, a named run or a release (`--baseline`) and writes `compare-<baseline run>.html` and `.md`: what the site broke, fixed
-and still fails, and what it made slower (real-time delivery and the deterministic `run` steps; an AI step's time is
+and still fails, and what it made slower (real-time delivery, the pages the testers opened and the deterministic `run` steps; an AI step's time is
 mostly the AI's). Where the scenario took page looks (`site_health` with `checks: look`; drafts take them of the
 visitor's pages on every screen), its **Görünüş** section shows which pages look different on which screen, with
 before, now and difference pictures; dates, times, the run's own texts and what moves by itself are not compared, and

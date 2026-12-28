@@ -92,6 +92,7 @@ internal class PlaywrightHandles private constructor(
                 context.setDefaultTimeout(options.defaultTimeout.toPlaywrightTimeout())
                 if (options.blockedHosts.isNotEmpty()) blockHosts(context, options.blockedHosts)
                 LocalStorageSeed.script(options)?.let(context::addInitScript)
+                context.addInitScript(BundledScripts.pageWatch)
                 val page = context.newPage()
                 observeRealtimeTraffic(page, traffic, clock)
                 observeMutations(page, mutations, clock)
@@ -102,6 +103,7 @@ internal class PlaywrightHandles private constructor(
                     page.onRequest(pending::sent)
                     page.onRequestFinished(pending::ended)
                     page.onRequestFailed(pending::ended)
+                    page.onFrameNavigated { frame -> if (frame.parentFrame() == null) pending.addressChanged() }
                 }
                 observeHiddenAnswers(context, page, clock) { method, url, status, at ->
                     mutations.responded(method, url, status, at)

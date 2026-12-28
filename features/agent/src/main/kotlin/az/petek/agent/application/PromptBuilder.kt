@@ -54,6 +54,8 @@ class PromptBuilder(
         val placeholders: List<String>,
         /** What the agent last looked for with `find_element` on this page: a long page lists those elements. */
         val sought: String? = null,
+        /** The part of a long page's text `read_page` came to. */
+        val textPart: Int = 1,
     )
 
     fun system(runtime: AgentRuntime): String =
@@ -85,7 +87,7 @@ class PromptBuilder(
                 appendLine()
                 appendLine("Page format: ${PageSnapshot.FORMAT}")
                 appendLine("Current page:")
-                append(turn.snapshot.render(sought = turn.sought))
+                append(turn.snapshot.render(sought = turn.sought, textPart = turn.textPart))
             },
         )
 

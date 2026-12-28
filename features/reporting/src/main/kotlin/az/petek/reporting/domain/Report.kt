@@ -144,7 +144,7 @@ data class PageSpeedRow(
     companion object {
         /** Rows in the order the pages were first timed, each screen of a page together. */
         fun of(records: List<PageTimingRecord>): List<PageSpeedRow> =
-            records.groupBy { it.page to it.device }.map { (key, own) ->
+            records.filter { it.screenMs == null }.groupBy { it.page to it.device }.map { (key, own) ->
                 fun median(values: List<Long>) = LatencyStatistics.nearestRank(values, MEDIAN)
                 PageSpeedRow(
                     page = key.first,
@@ -155,6 +155,32 @@ data class PageSpeedRow(
                     loadMs = median(own.mapNotNull { it.loadMs }),
                     largestPaintMs = median(own.mapNotNull { it.largestPaintMs }),
                     layoutShift = own.mapNotNull { it.layoutShift }.sorted().let { shifts -> shifts.getOrNull((shifts.size - 1) / 2) },
+                )
+            }
+
+        private const val MEDIAN = 50
+    }
+}
+
+/**
+ * One screen of a single-page application as the run's testers changed to it: how many did, how often, and the median
+ * time until it went quiet. An estimate kept apart from [PageSpeedRow], since no document was loaded.
+ */
+data class ScreenChangeRow(
+    val page: String,
+    val testers: Int,
+    val changes: Int,
+    val settledMs: Long?,
+) {
+    companion object {
+        /** Rows in the order the screens were first seen. */
+        fun of(records: List<PageTimingRecord>): List<ScreenChangeRow> =
+            records.filter { it.screenMs != null }.groupBy { it.page }.map { (page, own) ->
+                ScreenChangeRow(
+                    page = page,
+                    testers = own.map { it.agentId }.toSet().size,
+                    changes = own.size,
+                    settledMs = LatencyStatistics.nearestRank(own.mapNotNull { it.screenMs }, MEDIAN),
                 )
             }
 
@@ -259,6 +285,7 @@ data class ReportModel(
     val coverage: List<String> = emptyList(),
     /** How fast each page became usable, per screen, as the testers' browsers timed it (`site_health`'s `perf`). */
     val pageSpeed: List<PageSpeedRow> = emptyList(),
+    val screenChanges: List<ScreenChangeRow> = emptyList(),
     /** Every planned tester set against who acted and who did not get to which step, and why ([RollCall]). */
     val rollCall: RollCall = RollCall(),
 ) {

@@ -61,6 +61,7 @@ import az.petek.reporting.ReportTestData.usage
 import az.petek.reporting.domain.AgentDirectory
 import az.petek.reporting.domain.FailedAgentRow
 import az.petek.reporting.domain.RunNotFoundException
+import az.petek.reporting.domain.ScreenChangeRow
 import az.petek.reporting.domain.StabilityRow
 import az.petek.reporting.domain.StepRow
 import io.kotest.assertions.throwables.shouldThrow
@@ -567,6 +568,39 @@ class BuildReportUseCaseTest {
                 listOf(listOf("/", "phone", 3, 1_100L), listOf("/", "desktop", 1, 700L))
             rows.first().largestPaintMs shouldBe 1_000
             rows.first().layoutShift shouldBe 0.02
+        }
+
+    @Test
+    fun `screen changes of a single-page application stand apart from the loaded pages`() =
+        runTest {
+            evidence.create(run())
+
+            fun changed(
+                agent: String,
+                page: String,
+                ms: Long,
+            ) = PageTimingRecord(
+                RUN_ID,
+                StepId("stp_$agent"),
+                AgentId(agent),
+                "orders",
+                page,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                START,
+                screenMs = ms,
+            )
+            listOf(changed("a01", "/orders", 400), changed("a02", "/orders", 900), changed("a02", "/orders", 600))
+                .forEach { evidence.pageTiming(it) }
+
+            val report = useCase.build(RUN_ID)
+
+            report.pageSpeed.shouldBeEmpty()
+            report.screenChanges shouldBe listOf(ScreenChangeRow("/orders", testers = 2, changes = 3, settledMs = 600))
         }
 
     @Test

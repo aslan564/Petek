@@ -19,6 +19,7 @@ import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -329,6 +330,15 @@ class FakeBrowserSession(
     var timing: PageTiming? = null
 
     override suspend fun pageTiming(): PageTiming? = pageTimingByUrl[url] ?: timing
+
+    /** What the next [takeOpenedPages] gives, once; [openedPagesFailure] plays a session that cannot read them. */
+    val openedPages = CopyOnWriteArrayList<OpenedPage>()
+    var openedPagesFailure: Exception? = null
+
+    override suspend fun takeOpenedPages(): List<OpenedPage> {
+        openedPagesFailure?.let { throw it }
+        return openedPages.toList().also { openedPages.clear() }
+    }
 
     /** What [look] gives for the current page, by URL, else [look]; null plays a session that cannot take looks. */
     val lookByUrl = ConcurrentHashMap<String, PageLook>()

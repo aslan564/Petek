@@ -67,7 +67,7 @@ kimi hər dəfə eyni olan iş kərpic olmalıdır: `target_profile.flows` altı
 - Saytın kimisə içəri buraxmadığını yoxlamaq üçün (dayandırılmış şirkət, bloklanmış hesab):
   `run: {function: login, args: {expect: refused, message: "dayandırılıb"}}`. Qərarı kod verir: yalnız sayt öz xətasını
   göstərəndə keçir. `message` mütləq yazılsın: səhv parolu da sayt rədd edir. Vaxtın bitməsi və server
-  xətası rədd sayılmır. Düşən `login`-i skriptdə uğur kimi saymayın. Öz `login` axınınız həmin xətanı göstərməlidir: `fail: {reason: login_failed, error: <selektor>}`.
+  xətası rədd sayılmır; server xətası hesabatda saytın qüsuru kimi yazılır. Düşən `login`-i skriptdə uğur kimi saymayın. Öz `login` axınınız həmin xətanı göstərməlidir: `fail: {reason: login_failed, error: <selektor>}`.
 - Yalnız bu hallar `do` qalır: yolu əvvəlcədən bilinməyən iş, sərbəst axtarış, mətnin mənasına baxmaq.
 
 ## 3. Nəticəni Pətəkin çıxış kodundan oxuyun
@@ -147,7 +147,8 @@ sonrakıların hamısını sındırır.
 
 ## 7. Sürəti və fərqi də ölçün
 
-- `site_health` addımı `checks: perf` ilə səhifələrin sürətini, `checks: look` ilə görünüşünü yazır.
+- Addımların açdığı hər səhifənin sürəti özü ölçülür və hesabatın "Səhifə sürəti" bölməsində görünür. Seçdiyiniz
+  səhifələri hər ekran ölçüsündə ölçmək üçün `site_health` addımına `checks: perf`, görünüşü üçün `checks: look` yazın.
 - Run-a saytın versiyasını verin (`petek run --release v1.4.2`), sonra `petek compare <run|latest>` əvvəlki run ilə
   tutuşdurur: nə sınıb, nə düzəlib, nə yavaşlayıb. Nəsə pisləşibsə çıxış kodu 1-dir.
 - Canlı çatdırılma (bildiriş, elan) `wait_for` + `visible_text` + `latency_max` ilə ölçülür.

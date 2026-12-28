@@ -23,6 +23,19 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   from a server. Point `error` at a place that shows errors only: a note such as "signed in, one moment" that stays there
   for 2 s ends the wait as well. The same holds for the contract's
   sign-in and for the explorer in the panel, which now also repeats the site's words.
+- **Every page a tester opens is timed.** Until now only `site_health` with `checks: perf` timed pages. The report's
+  "Səhifə sürəti" now lists each page of the site a step loaded, and `petek compare` sets them against the earlier run: a
+  page that got more than 25% and at least 300 ms slower counts as worse, so `compare` can exit with 1 where it said
+  nothing before. An address is named without its query and ids (`/orders/{id}`); a page answered with an error is not
+  timed. When a site changes its screen without loading a page, the time until the screen's content settles is shown
+  apart ("Ekran keçidləri"); it is an estimate and never makes a comparison worse. Timing never fails a
+  step; it costs a few round trips to the browser, about 25 ms per action on a local site. The `page_timing` table has a new column `screen_ms`, and `petek --json compare` a new list `screens`.
+- **The AI can read a long page to its end.** It saw the first 4000 characters of a page's text and had no way to the
+  rest. Text cut short now says its real length and names the new tool `read_page`, which shows the next part in the next
+  turn (a short page's text is unchanged). The page text the AI reads is `Page format: 4`.
+- **"The site broke instead of refusing" is the site's fault in the report.** `login` with `expect: refused` that met a
+  server error failed with `login_failed`, which the report counted as the tester's own failure. It is now
+  `unhealthy_page`, a defect of the site.
 
 ## 0.8.0 (2026-12-22)
 

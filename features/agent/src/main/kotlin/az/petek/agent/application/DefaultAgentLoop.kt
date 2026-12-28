@@ -197,6 +197,11 @@ class DefaultAgentLoop(
         /** The last `find_element` text and the address it was asked on; another page forgets it. */
         private var sought: Pair<String, String>? = null
 
+        /** The part of a long page's text `read_page` came to and the address it was asked on; an action on the page forgets it. */
+        private var reading: Pair<Int, String>? = null
+
+        private fun textPart(snapshot: PageSnapshot): Int = reading?.takeIf { it.second == snapshot.address }?.first ?: 1
+
         /** The last page of the site under test the agent was on: where a page that left the site is brought back to. */
         private var lastOnSite: String? = null
         private var returns = 0
@@ -322,6 +327,7 @@ class DefaultAgentLoop(
                     maxDecisions = step.maxSteps,
                     placeholders = resolver.available(runtime),
                     sought = sought?.takeIf { it.second == snapshot.address }?.first,
+                    textPart = textPart(snapshot),
                 )
             val user = prompts.user(runtime, turn)
             pendingPrompt = "# System\n\n$system\n\n# User (decision ${decisions + 1})\n\n$user"
@@ -421,6 +427,15 @@ class DefaultAgentLoop(
                     }
                 }
 
+                AgentAction.ReadPage -> {
+                    // Another part is progress; the same part asked for again and again is a loop.
+                    if (detector.register(action, "${snapshot.fingerprint()}|${textPart(snapshot)}")) {
+                        loopDetected(described, reason)
+                    } else {
+                        readPage(snapshot, described, reason)
+                    }
+                }
+
                 else -> {
                     when (val preparation = prepare(action, snapshot)) {
                         is Preparation.Rejected -> {
@@ -457,6 +472,25 @@ class DefaultAgentLoop(
                     StepStatus.PASSED to found(found.size, snapshot.listed(action.text))
                 }
             return Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
+        }
+
+        /** The next turn shows the next part of the page's text, after the last part the first one again. */
+        private fun readPage(
+            snapshot: PageSnapshot,
+            described: String,
+            reason: String,
+        ): Turn {
+            announce(snapshot)
+            val parts = snapshot.textParts()
+            val next = textPart(snapshot).coerceAtMost(parts) % parts + 1
+            reading = next to snapshot.address
+            val observation =
+                if (parts == 1) {
+                    "OK: the whole text of the page is shown already."
+                } else {
+                    "OK: part $next of $parts of the page's text is shown now."
+                }
+            return Turn(described, StepStatus.PASSED, observation, reason, validDecision = true, actionFailed = false)
         }
 
         private fun found(
@@ -674,6 +708,7 @@ class DefaultAgentLoop(
                 action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Press ||
                     action is AgentAction.Type || action is AgentAction.Select || action is AgentAction.UploadFile
             val waited = if (browser) waitOutRateLimit() else null
+            if (browser) reading = null
             val sends = sendsRequest(action)
             if (sends) keepActionGap()
             val result = browserAction(action, typedText)
@@ -777,7 +812,7 @@ class DefaultAgentLoop(
                 }
 
                 AgentAction.GetEmailCode, AgentAction.GetPhoneCode, is AgentAction.Done, is AgentAction.ReportProblem,
-                is AgentAction.FillForm, is AgentAction.Pause, is AgentAction.FindElement,
+                is AgentAction.FillForm, is AgentAction.Pause, is AgentAction.FindElement, AgentAction.ReadPage,
                 -> {
                     error("${action.toolName} is not a single browser action")
                 }

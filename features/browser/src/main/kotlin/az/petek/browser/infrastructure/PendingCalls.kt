@@ -24,6 +24,16 @@ internal class PendingCalls {
 
     val count: Int get() = open.size
 
+    /** The calls that were already open when the page last went to another address: what it waits for is not the new screen. */
+    private var older: Set<Request> = emptySet()
+
+    /** How many were sent since the page last went to another address ([addressChanged]). */
+    val ofThisScreen: Int get() = open.count { it !in older }
+
+    fun addressChanged() {
+        older = Collections.newSetFromMap<Request>(IdentityHashMap()).apply { addAll(open) }
+    }
+
     fun sent(request: Request) {
         if (request.resourceType() in AWAITED_TYPES) open += request
     }

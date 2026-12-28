@@ -20,6 +20,7 @@ import az.petek.browser.domain.LookShot
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -139,6 +140,9 @@ internal class PlaywrightBrowserSession private constructor(
     @Volatile
     private var downloadNote: String? = null
 
+    /** The pages that opened and can be timed, until [takeOpenedPages] gives them. */
+    private val opened = OpenedPages({ arguments -> page.evaluate(BundledScripts.openedPages, arguments) }, breathe = page::waitForTimeout)
+
     /** What is masked in everything read back: typed secrets and the page's own credentials. Session thread only. */
     private fun masked(): Set<String> = typedSecrets + credentials.secrets()
 
@@ -158,7 +162,7 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun navigate(pathOrUrl: String) {
         requireWebAddress(pathOrUrl)
         val bound = TargetPaths.bind(options.baseUrl, pathOrUrl)
-        perform("navigate to $bound") {
+        performAction("navigate to $bound") {
             restoreSessionStorage(bound)
             page.navigate(bound)
         }
@@ -211,7 +215,7 @@ internal class PlaywrightBrowserSession private constructor(
         }
 
     override suspend fun click(ref: Int) {
-        perform("click [$ref]") { clickElement(elementByRef(ref)) }
+        performAction("click [$ref]") { clickElement(elementByRef(ref)) }
     }
 
     override suspend fun fill(
@@ -219,7 +223,7 @@ internal class PlaywrightBrowserSession private constructor(
         text: String,
         submit: Boolean,
     ) {
-        perform("fill [$ref]", typedText = text) {
+        performAction("fill [$ref]", typedText = text) {
             val element = elementByRef(ref)
             fillInto(element, text)
             if (submit) element.press("Enter")
@@ -230,25 +234,25 @@ internal class PlaywrightBrowserSession private constructor(
         ref: Int,
         option: String,
     ) {
-        perform("select \"$option\" in [$ref]") { selectOption(elementByRef(ref), option) }
+        performAction("select \"$option\" in [$ref]") { selectOption(elementByRef(ref), option) }
     }
 
     override suspend fun clickSelector(selector: String) {
-        perform("click $selector") { clickElement(firstVisible(selector)) }
+        performAction("click $selector") { clickElement(firstVisible(selector)) }
     }
 
     override suspend fun press(
         ref: Int,
         key: String,
     ) {
-        perform("press $key [$ref]") { elementByRef(ref).press(key) }
+        performAction("press $key [$ref]") { elementByRef(ref).press(key) }
     }
 
     override suspend fun pressSelector(
         selector: String,
         key: String,
     ) {
-        perform("press $key $selector") { firstVisible(selector).press(key) }
+        performAction("press $key $selector") { firstVisible(selector).press(key) }
     }
 
     override suspend fun fillSelector(
@@ -262,7 +266,7 @@ internal class PlaywrightBrowserSession private constructor(
         selector: String,
         option: String,
     ) {
-        perform("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
+        performAction("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
     }
 
     override suspend fun upload(
@@ -518,7 +522,7 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
-    override suspend fun goBack(): Boolean = perform("go back") { page.goBack() != null }
+    override suspend fun goBack(): Boolean = performAction("go back") { page.goBack() != null }
 
     override suspend fun pageFacts(): PageFacts? =
         perform("read the page's facts") {
@@ -543,6 +547,26 @@ internal class PlaywrightBrowserSession private constructor(
                     )
                 }
             }
+        }
+
+    override suspend fun takeOpenedPages(): List<OpenedPage> =
+        perform("read the opened pages") {
+            opened.collect(acting = false, awaited = pending::ofThisScreen)
+            opened.take()
+        }
+
+    /**
+     * An action of the tester on the page: the page it acts on is timed first, since the action may leave it. Costs one
+     * round trip to the page.
+     */
+    private suspend fun <T> performAction(
+        action: String,
+        typedText: String? = null,
+        block: () -> T,
+    ): T =
+        perform(action, typedText) {
+            opened.collect(acting = true, awaited = pending::ofThisScreen)
+            block()
         }
 
     /**

@@ -15,6 +15,7 @@ import az.petek.reporting.domain.FailedAgentRow
 import az.petek.reporting.domain.NotReachedRow
 import az.petek.reporting.domain.PageSpeedRow
 import az.petek.reporting.domain.RollCall
+import az.petek.reporting.domain.ScreenChangeRow
 import az.petek.reporting.domain.StepRow
 import az.petek.reporting.domain.UncoveredRow
 import io.kotest.matchers.paths.shouldExist
@@ -88,6 +89,18 @@ class HtmlReportWriterTest {
             it shouldContain "1400 ms"
         }
         writer.render(SampleReport.model()) shouldNotContain "Səhifə sürəti"
+    }
+
+    @Test
+    fun `screen changes are shown under the page speed, named as an estimate`() {
+        val changed = SampleReport.model().copy(screenChanges = listOf(ScreenChangeRow("/orders", 2, 3, 600)))
+
+        listOf(writer.render(changed), MarkdownReportWriter().render(changed)).forEach {
+            it shouldContain "Səhifə sürəti"
+            it shouldContain "Ekran keçidləri"
+            it shouldContain "/orders"
+            it shouldContain "600 ms"
+        }
     }
 
     @Test

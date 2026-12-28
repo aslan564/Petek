@@ -320,6 +320,8 @@ class SessionRunFunctionsTest {
 
             outcome.status shouldBe ActionStatus.FAILED
             outcome.summary shouldContain "POST /login -> 503"
+            // The site broke, not the tester: the report counts it as the site's defect.
+            outcome.failureReason shouldBe FailureReason.UNHEALTHY_PAGE
         }
 
     @Test
@@ -332,6 +334,7 @@ class SessionRunFunctionsTest {
 
             outcome.status shouldBe ActionStatus.FAILED
             outcome.summary shouldContain "OPTIONS https://api.portal.test/login -> 500"
+            outcome.failureReason shouldBe FailureReason.UNHEALTHY_PAGE
         }
 
     private val brokenElsewhere = listOf(ErrorElsewhere("POST", "https://api.portal.test/login", 500))
