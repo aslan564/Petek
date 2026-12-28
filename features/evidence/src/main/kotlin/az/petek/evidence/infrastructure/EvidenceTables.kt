@@ -185,6 +185,11 @@ internal object AssertionTable : Table("assertion") {
     val note = text("note").nullable()
     val artifactIds = artifactIds("artifact_ids")
 
+    // The check's `known_issue` note; all null in a check without one and in databases written before it.
+    val knownIssueId = text("known_issue_id").nullable()
+    val knownIssueReason = text("known_issue_reason").nullable()
+    val knownIssueUntil = text("known_issue_until").nullable()
+
     override val primaryKey = PrimaryKey(seq)
 
     init {
@@ -233,7 +238,7 @@ internal object UsageTable : Table("usage") {
     }
 }
 
-/** One row per page a tester timed (`site_health`'s `perf`); added later, so older databases get it empty (`createMissing`). */
+/** One row per page a tester opened or timed (`site_health`'s `perf`); added later, so older databases get it empty (`createMissing`). */
 internal object PageTimingTable : Table("page_timing") {
     val seq = long("seq").autoIncrement()
     val runId = runIdColumn()
@@ -248,6 +253,9 @@ internal object PageTimingTable : Table("page_timing") {
     val largestPaintMs = long("largest_paint_ms").nullable()
     val layoutShift = double("layout_shift").nullable()
     val recordedAt = instant("recorded_at")
+
+    /** Only of a change of screen inside a single-page application; added after 0.8.0 (`createMissing`). */
+    val screenMs = long("screen_ms").nullable()
 
     override val primaryKey = PrimaryKey(seq)
 

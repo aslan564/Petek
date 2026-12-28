@@ -94,14 +94,18 @@ internal class ProgressReportingSession(
     override suspend fun waitForText(
         text: String,
         timeout: Duration,
-    ): WaitOutcome = tracked { delegate.waitForText(text, timeout) }
+        exact: Boolean,
+    ): WaitOutcome = tracked { delegate.waitForText(text, timeout, exact) }
 
     override suspend fun waitForSelector(
         selector: String,
         timeout: Duration,
     ): WaitOutcome = tracked { delegate.waitForSelector(selector, timeout) }
 
-    override suspend fun isTextVisible(text: String): Boolean = tracked { delegate.isTextVisible(text) }
+    override suspend fun isTextVisible(
+        text: String,
+        exact: Boolean,
+    ): Boolean = tracked { delegate.isTextVisible(text, exact) }
 
     override suspend fun isSelectorVisible(selector: String): Boolean = tracked { delegate.isSelectorVisible(selector) }
 

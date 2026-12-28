@@ -11,16 +11,19 @@
 
 package az.petek.app.panel.explorer
 
+import az.petek.agent.domain.SaidError
 import az.petek.app.config.ResolvedAccount
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
+import az.petek.campaign.domain.FlowFailure
 import az.petek.campaign.domain.FlowNames
 import az.petek.campaign.domain.FlowStep
 import az.petek.campaign.domain.TargetProfile
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -83,7 +86,8 @@ internal class ExplorerLoginFlow(
         values: Values,
         stack: Set<String>,
     ) {
-        for (step in steps) {
+        steps.forEachIndexed { index, step ->
+            SaidError.awaitedAfter(steps, index).forEach { values.standing[it] = shownError(session, it, values) }
             dismiss(session)
             when (step) {
                 is FlowStep.Goto -> {
@@ -127,7 +131,7 @@ internal class ExplorerLoginFlow(
                 }
 
                 is FlowStep.ExpectUrl -> {
-                    expectUrl(session, step)
+                    expectUrl(session, step, values)
                 }
 
                 is FlowStep.IfVisible -> {
@@ -137,7 +141,7 @@ internal class ExplorerLoginFlow(
                 }
 
                 is FlowStep.AssertIdentity -> {
-                    waitForAny(session, listOf(selector(step.selector, values)), null, stepTimeout, "the signed-in user is not shown")
+                    waitForAny(session, listOf(selector(step.selector, values)), null, stepTimeout, "the signed-in user is not shown", null)
                 }
 
                 FlowStep.SaveSession -> {
@@ -188,7 +192,16 @@ internal class ExplorerLoginFlow(
     ) {
         val failure = step.failure?.message?.let { values.render(it.replace("{url}", session.currentUrl())) }
         val selectors = step.selectors.map { selector(it, values) }
-        waitForAny(session, selectors, step.text?.let { values.render(it) }, step.timeout ?: stepTimeout, failure)
+        waitForAny(
+            session,
+            selectors,
+            step.text?.let {
+                values.render(it)
+            },
+            step.timeout ?: stepTimeout,
+            failure,
+            errorWatch(session, step.failure, values),
+        )
     }
 
     private suspend fun waitForAny(
@@ -197,12 +210,16 @@ internal class ExplorerLoginFlow(
         text: String?,
         timeout: Duration,
         failure: String?,
+        errors: ErrorWatch?,
     ) {
         val deadline = System.nanoTime() + timeout.inWholeNanoseconds
         while (true) {
+            val said = errors?.said()
             if (selectors.any { session.isSelectorVisible(it) } || (text != null && session.isTextVisible(text))) return
-            if (System.nanoTime() >= deadline) {
-                throw StepFailed(failure ?: "waited $timeout for ${(selectors + listOfNotNull(text)).joinToString(" or ")}")
+            if (said != null || System.nanoTime() >= deadline) {
+                val awaited = (selectors + listOfNotNull(text)).joinToString(" or ")
+                val what = failure ?: if (said == null) "waited $timeout for $awaited" else "waited for $awaited"
+                throw StepFailed(withError(what, said ?: errors?.shown()))
             }
             delay(POLL)
         }
@@ -211,14 +228,67 @@ internal class ExplorerLoginFlow(
     private suspend fun expectUrl(
         session: BrowserSession,
         step: FlowStep.ExpectUrl,
+        values: Values,
     ) {
         val regex = Regex(step.regex)
+        val errors = errorWatch(session, step.failure, values)
         val deadline = System.nanoTime() + (step.timeout ?: stepTimeout).inWholeNanoseconds
         while (!regex.containsMatchIn(session.currentUrl())) {
-            if (System.nanoTime() >= deadline) throw StepFailed(step.failure?.message ?: "the page did not reach ${step.regex}")
+            val said = errors?.said()
+            if (said != null || System.nanoTime() >= deadline) {
+                if (regex.containsMatchIn(session.currentUrl())) return
+                throw StepFailed(withError(step.failure?.message ?: "the page did not reach ${step.regex}", said ?: errors?.shown()))
+            }
             delay(POLL)
         }
     }
+
+    private fun withError(
+        failure: String,
+        shown: String?,
+    ): String = if (shown == null) failure else "$failure: $shown"
+
+    /** Follows the place [failure] says the site shows its error in, for one wait; null when it names none. */
+    private suspend fun errorWatch(
+        session: BrowserSession,
+        failure: FlowFailure?,
+        values: Values,
+    ): ErrorWatch? {
+        val error = failure?.error ?: return null
+        val before = if (error in values.standing) values.standing[error] else shownError(session, error, values)
+        return ErrorWatch(session, SaidError(before)) { shownError(session, error, values) }
+    }
+
+    private class ErrorWatch(
+        private val session: BrowserSession,
+        private val rule: SaidError,
+        private val look: suspend () -> String?,
+    ) {
+        private val started = System.nanoTime()
+
+        suspend fun shown(): String? = look()
+
+        /** The site's error once it stands and the page awaits no answer (see [SaidError]); null while the wait goes on. */
+        suspend fun said(): String? =
+            look().takeIf {
+                rule.settled(it, (System.nanoTime() - started).nanoseconds) && session.networkObservation().pendingCalls == 0
+            }
+    }
+
+    /** The text in the error's place [reference]; null when it shows nothing or cannot be read now. */
+    private suspend fun shownError(
+        session: BrowserSession,
+        reference: String,
+        values: Values,
+    ): String? =
+        try {
+            val place = selector(reference, values)
+            if (session.isSelectorVisible(place)) session.readText(place)?.trim()?.takeIf { it.isNotEmpty() } else null
+        } catch (e: BrowserContextLostException) {
+            throw e
+        } catch (_: BrowserActionException) {
+            null
+        }
 
     private suspend fun visibleWithin(
         session: BrowserSession,
@@ -311,6 +381,9 @@ internal class ExplorerLoginFlow(
     private class Values(
         private val account: ResolvedAccount,
     ) {
+        /** What stood in each error's place before the click a wait follows, by `fail.error` (see [SaidError]). */
+        val standing = mutableMapOf<String, String?>()
+
         fun render(
             template: String,
             secretAllowed: Boolean = false,

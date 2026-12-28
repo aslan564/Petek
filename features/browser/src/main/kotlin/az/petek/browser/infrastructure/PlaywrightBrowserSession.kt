@@ -20,6 +20,7 @@ import az.petek.browser.domain.LookShot
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -91,7 +92,7 @@ private val logger = KotlinLogging.logger {}
  *   visible (rule 1). The check is polled *inside* the page every [PROBE_POLLING_INTERVAL_MS] ms rather than with
  *   `getByText(...).waitFor()`, whose retries back off to 500 ms and would blur a real-time latency (t1 − t0).
  *   Text matching follows `getByText`: case-insensitive, whitespace-normalized substring of the rendered text,
- *   open shadow roots included.
+ *   open shadow roots included; `exact` leaves out a text that is only a part of a longer word.
  *   Selectors that are plain CSS are probed the same way; Playwright-only syntax (`text=…`) uses a locator wait.
  * - [watchText] leaves a watch in the page (`text-watch.js`): the same text match, run on every DOM change (at most every
  *   [WATCH_GAP_MS] ms) and every [PROBE_POLLING_INTERVAL_MS] ms, timed with the page's monotonic clock. [stopTextWatch]
@@ -104,8 +105,9 @@ private val logger = KotlinLogging.logger {}
  *   `Authorization`, a CSRF header), so a site that signs its calls with a token answers the probe as it answers the page.
  * - JavaScript dialogs (`alert`, `confirm`, `prompt`, `beforeunload`) are accepted as they open and kept until
  *   [drainDialogs] reports them; see [PlaywrightHandles].
- * - Mutating requests the page sends to the target's origin (form posts, `fetch`, XHR) are recorded with their
- *   answer's status and the harness time the session saw it, for [mutations]; see [MutationRecorder].
+ * - Mutating requests the page sends to the target's origin, or to its declared API's ([SessionOptions.observedApi]),
+ *   (form posts, `fetch`, XHR) are recorded with their answer's status and the harness time the session saw it, for
+ *   [mutations]; see [MutationRecorder]. An answer the browser hid from the page counts too; see [HiddenAnswers].
  * - Password values never leave the adapter: snapshots show `******`, DOM and ARIA snapshots are redacted, and
  *   text typed with [fill] is masked in error messages. Text typed into a password field is remembered and masked
  *   in every later snapshot, [readText] and [currentUrl], even after the page reveals the field or echoes the value.
@@ -124,6 +126,8 @@ internal class PlaywrightBrowserSession private constructor(
     private val mutations: MutationRecorder,
     private val health: HealthRecorder,
     private val credentials: PageCredentials,
+    private val others: OtherOriginRecorder,
+    private val pending: PendingCalls,
     private val onClosed: (PlaywrightBrowserSession) -> Unit,
 ) : BrowserSession {
     private val closed = AtomicBoolean(false)
@@ -135,6 +139,9 @@ internal class PlaywrightBrowserSession private constructor(
     /** The last file a click saved, cleared when [takeDownloadNote] reads it. Written on the session thread. */
     @Volatile
     private var downloadNote: String? = null
+
+    /** The pages that opened and can be timed, until [takeOpenedPages] gives them. */
+    private val opened = OpenedPages({ arguments -> page.evaluate(BundledScripts.openedPages, arguments) }, breathe = page::waitForTimeout)
 
     /** What is masked in everything read back: typed secrets and the page's own credentials. Session thread only. */
     private fun masked(): Set<String> = typedSecrets + credentials.secrets()
@@ -155,7 +162,7 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun navigate(pathOrUrl: String) {
         requireWebAddress(pathOrUrl)
         val bound = TargetPaths.bind(options.baseUrl, pathOrUrl)
-        perform("navigate to $bound") {
+        performAction("navigate to $bound") {
             restoreSessionStorage(bound)
             page.navigate(bound)
         }
@@ -208,7 +215,7 @@ internal class PlaywrightBrowserSession private constructor(
         }
 
     override suspend fun click(ref: Int) {
-        perform("click [$ref]") { clickElement(elementByRef(ref)) }
+        performAction("click [$ref]") { clickElement(elementByRef(ref)) }
     }
 
     override suspend fun fill(
@@ -216,7 +223,7 @@ internal class PlaywrightBrowserSession private constructor(
         text: String,
         submit: Boolean,
     ) {
-        perform("fill [$ref]", typedText = text) {
+        performAction("fill [$ref]", typedText = text) {
             val element = elementByRef(ref)
             fillInto(element, text)
             if (submit) element.press("Enter")
@@ -227,25 +234,25 @@ internal class PlaywrightBrowserSession private constructor(
         ref: Int,
         option: String,
     ) {
-        perform("select \"$option\" in [$ref]") { selectOption(elementByRef(ref), option) }
+        performAction("select \"$option\" in [$ref]") { selectOption(elementByRef(ref), option) }
     }
 
     override suspend fun clickSelector(selector: String) {
-        perform("click $selector") { clickElement(firstVisible(selector)) }
+        performAction("click $selector") { clickElement(firstVisible(selector)) }
     }
 
     override suspend fun press(
         ref: Int,
         key: String,
     ) {
-        perform("press $key [$ref]") { elementByRef(ref).press(key) }
+        performAction("press $key [$ref]") { elementByRef(ref).press(key) }
     }
 
     override suspend fun pressSelector(
         selector: String,
         key: String,
     ) {
-        perform("press $key $selector") { firstVisible(selector).press(key) }
+        performAction("press $key $selector") { firstVisible(selector).press(key) }
     }
 
     override suspend fun fillSelector(
@@ -259,7 +266,7 @@ internal class PlaywrightBrowserSession private constructor(
         selector: String,
         option: String,
     ) {
-        perform("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
+        performAction("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
     }
 
     override suspend fun upload(
@@ -306,7 +313,8 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun waitForText(
         text: String,
         timeout: Duration,
-    ): WaitOutcome = perform("wait for text \"$text\"") { awaitProbe(mapOf("text" to text), timeout) }
+        exact: Boolean,
+    ): WaitOutcome = perform("wait for text \"$text\"") { awaitProbe(textProbe(text, exact), timeout) }
 
     override suspend fun waitForSelector(
         selector: String,
@@ -320,17 +328,22 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
-    override suspend fun isTextVisible(text: String): Boolean = perform("check text \"$text\"") { probe(mapOf("text" to text)) }
+    override suspend fun isTextVisible(
+        text: String,
+        exact: Boolean,
+    ): Boolean = perform("check text \"$text\"") { probe(textProbe(text, exact)) }
 
     override suspend fun watchText(
         key: String,
         text: String,
+        exact: Boolean,
     ): TextWatch =
         perform("watch for text \"$text\"") {
             val arguments =
                 mapOf(
                     "key" to key,
                     "text" to text,
+                    "exact" to exact,
                     "gapMs" to WATCH_GAP_MS,
                     "pollMs" to PROBE_POLLING_INTERVAL_MS,
                     "maxMs" to WATCH_MAX_MS,
@@ -474,7 +487,7 @@ internal class PlaywrightBrowserSession private constructor(
         perform("observe network traffic") {
             // A round trip to the browser makes Playwright dispatch the traffic events it has already received.
             runCatching { page.title() }
-            traffic.observation()
+            traffic.observation().copy(otherOrigins = others.origins(), pendingCalls = pending.count)
         }
 
     override suspend fun drainDialogs(): List<DialogEvent> =
@@ -498,7 +511,7 @@ internal class PlaywrightBrowserSession private constructor(
         perform("read the page's health") {
             // As above: the round trip dispatches events already received, so they are recorded first.
             runCatching { page.title() }
-            health.since(since, slowAfter) { SecretRedactor.redactText(it, masked()) }
+            health.since(since, slowAfter, others.errorsSince(since)) { SecretRedactor.redactText(it, masked()) }
         }
 
     override suspend fun links(): List<String> =
@@ -515,7 +528,7 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
-    override suspend fun goBack(): Boolean = perform("go back") { page.goBack() != null }
+    override suspend fun goBack(): Boolean = performAction("go back") { page.goBack() != null }
 
     override suspend fun pageFacts(): PageFacts? =
         perform("read the page's facts") {
@@ -540,6 +553,26 @@ internal class PlaywrightBrowserSession private constructor(
                     )
                 }
             }
+        }
+
+    override suspend fun takeOpenedPages(): List<OpenedPage> =
+        perform("read the opened pages") {
+            opened.collect(acting = false, awaited = pending::ofThisScreen)
+            opened.take()
+        }
+
+    /**
+     * An action of the tester on the page: the page it acts on is timed first, since the action may leave it. Costs one
+     * round trip to the page.
+     */
+    private suspend fun <T> performAction(
+        action: String,
+        typedText: String? = null,
+        block: () -> T,
+    ): T =
+        perform(action, typedText) {
+            opened.collect(acting = true, awaited = pending::ofThisScreen)
+            block()
         }
 
     /**
@@ -958,7 +991,12 @@ internal class PlaywrightBrowserSession private constructor(
         element.selectOption(SelectOption().setIndex(index))
     }
 
-    private fun probe(target: Map<String, String>): Boolean =
+    private fun textProbe(
+        text: String,
+        exact: Boolean,
+    ): Map<String, Any> = mapOf("text" to text, "exact" to exact)
+
+    private fun probe(target: Map<String, Any>): Boolean =
         surviveNavigation { page.evaluate(BundledScripts.visibilityProbe, target) == true }
 
     /**
@@ -986,7 +1024,7 @@ internal class PlaywrightBrowserSession private constructor(
      * Playwright re-runs the probe in the new document when the page navigates meanwhile.
      */
     private fun awaitProbe(
-        target: Map<String, String>,
+        target: Map<String, Any>,
         timeout: Duration,
     ): WaitOutcome {
         if (!timeout.isPositive()) return if (probe(target)) WaitOutcome(true, clock.now()) else WaitOutcome(false, null)
@@ -1171,13 +1209,27 @@ internal class PlaywrightBrowserSession private constructor(
             val thread = ConfinedThread("browser-${options.label}")
             val traffic = RealtimeTrafficRecorder()
             val dialogs = DialogRecorder()
-            val mutations = MutationRecorder(options.baseUrl)
-            val health = HealthRecorder(options.baseUrl)
+            val site = SiteOrigins(options.baseUrl, options.observedApi)
+            val mutations = MutationRecorder(site)
+            val health = HealthRecorder(site)
+            val others = OtherOriginRecorder(site)
+            val pending = PendingCalls()
             val credentials = PageCredentials(options.baseUrl, options.apiOrigin)
             val handles =
                 try {
                     thread.runToCompletion {
-                        PlaywrightHandles.create(options, connector, traffic, dialogs, mutations, clock, health, credentials)
+                        PlaywrightHandles.create(
+                            options,
+                            connector,
+                            traffic,
+                            dialogs,
+                            mutations,
+                            clock,
+                            health,
+                            credentials,
+                            others,
+                            pending,
+                        )
                     }
                 } catch (e: BrowserActionException) {
                     thread.close()
@@ -1188,7 +1240,20 @@ internal class PlaywrightBrowserSession private constructor(
                     throw BrowserActionException("could not open browser session '${options.label}': $reason", e)
                 }
             val session =
-                PlaywrightBrowserSession(options, thread, clock, handles, traffic, dialogs, mutations, health, credentials, onClosed)
+                PlaywrightBrowserSession(
+                    options,
+                    thread,
+                    clock,
+                    handles,
+                    traffic,
+                    dialogs,
+                    mutations,
+                    health,
+                    credentials,
+                    others,
+                    pending,
+                    onClosed,
+                )
             try {
                 currentCoroutineContext().ensureActive()
             } catch (e: CancellationException) {

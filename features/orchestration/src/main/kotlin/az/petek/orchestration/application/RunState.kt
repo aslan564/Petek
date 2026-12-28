@@ -23,6 +23,9 @@ import az.petek.core.ids.AgentId
 import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTags
 import az.petek.core.time.HarnessTimestamp
+import az.petek.evidence.domain.AssertionRecord
+import az.petek.evidence.domain.KnownIssueState
+import az.petek.evidence.domain.Verdict
 import az.petek.identity.domain.Identity
 import az.petek.identity.domain.IdentityStatus
 import az.petek.orchestration.domain.EventBus
@@ -31,7 +34,9 @@ import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -47,6 +52,9 @@ internal class RunState(
     bus: EventBus,
     val shared: SharedRunState,
 ) {
+    /** Origins besides the site's that the testers' pages called, over all waves, in the order they were read. */
+    val otherOrigins: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
+
     /** Where events are published and awaited; each wave gets its own, so live events stay within it (Faza 21). */
     @Volatile
     var bus: EventBus = bus
@@ -130,6 +138,7 @@ internal class RunState(
         val key: String,
         val text: String,
         val reading: TextWatch,
+        val exact: Boolean = false,
     )
 
     /** Watches not read yet, by the executed step id of the receiving step (`read`, `read@swap`) and the receiver. */
@@ -339,6 +348,7 @@ internal class StepTally {
     private val failed = AtomicInteger()
     private val assertionFailures = AtomicInteger()
     private val undecided = AtomicInteger()
+    private val notedChecks = ConcurrentLinkedQueue<AssertionRecord>()
     private val agentsWithFailures: MutableSet<AgentId> = ConcurrentHashMap.newKeySet()
 
     val stepsPassed: Int get() = passed.get()
@@ -348,6 +358,9 @@ internal class StepTally {
     /** Checks whose evidence could not decide them (Faza 24.12): no failure of the agent, but no proof either. */
     val assertionsInconclusive: Int get() = undecided.get()
     val failedAgents: Int get() = agentsWithFailures.size
+
+    /** How the checks with a `known_issue` note ended so far. */
+    val knownIssues: List<KnownIssueState> get() = KnownIssueState.of(notedChecks.toList())
 
     /** Whether [agentId] failed a step or one of its assertions so far. */
     fun hasFailures(agentId: AgentId): Boolean = agentId in agentsWithFailures
@@ -370,7 +383,18 @@ internal class StepTally {
         agentId?.let(agentsWithFailures::add)
     }
 
-    fun assertionInconclusive() {
-        undecided.incrementAndGet()
+    /**
+     * Counts what a step's checks said about [agentId] (null for a check of the whole run or group): failed ones, those
+     * the evidence could not decide and those with a `known_issue` note, which fail nothing while the note holds.
+     */
+    fun checked(
+        records: List<AssertionRecord>,
+        agentId: AgentId?,
+    ) {
+        records.forEach { record ->
+            if (record.verdict == Verdict.FAILED) assertionFailed(agentId)
+            if (record.verdict == Verdict.INCONCLUSIVE) undecided.incrementAndGet()
+            if (record.knownIssue != null) notedChecks.add(record)
+        }
     }
 }

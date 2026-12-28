@@ -17,6 +17,7 @@ import az.petek.campaign.domain.IdSource
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.Tenant
+import az.petek.core.model.KnownIssue
 import kotlin.time.Duration
 
 /** YAML text of a campaign plus the line each step starts at (for validation messages). */
@@ -138,7 +139,10 @@ internal object CampaignYamlWriter {
             step.onFail?.let { out.add("    on_fail: ${it.name.lowercase()}") }
             if (step.assertions.isNotEmpty()) {
                 out.add("    assert:")
-                step.assertions.forEach { out.add("      - ${assertion(it)}") }
+                step.assertions.forEach { spec ->
+                    out.add("      - ${assertion(spec)}")
+                    spec.knownIssue?.let { out.add("        known_issue: ${knownIssue(it)}") }
+                }
             }
         }
     }
@@ -159,14 +163,20 @@ internal object CampaignYamlWriter {
             IdSource.AgentReport -> "{agent: true}"
         }
 
+    private fun knownIssue(issue: KnownIssue): String =
+        "{id: ${quote(issue.id)}, reason: ${quote(issue.reason)}, until: ${quote(issue.until.toString())}}"
+
+    private fun exact(exact: Boolean): String = if (exact) ", exact: true" else ""
+
     private fun assertion(spec: AssertionSpec): String =
         when (spec) {
             is AssertionSpec.VisibleText -> {
-                "visible_text: {text: ${quote(spec.text)}, within_s: ${seconds(spec.within)}}"
+                "visible_text: {text: ${quote(spec.text)}, within_s: ${seconds(spec.within)}${exact(spec.exact)}}"
             }
 
             is AssertionSpec.NotVisible -> {
-                "not_visible: " + (spec.selector?.let { "{selector: ${quote(it)}}" } ?: "{text: ${quote(spec.text.orEmpty())}}")
+                "not_visible: " +
+                    (spec.selector?.let { "{selector: ${quote(it)}}" } ?: "{text: ${quote(spec.text.orEmpty())}${exact(spec.exact)}}")
             }
 
             is AssertionSpec.Oracle -> {

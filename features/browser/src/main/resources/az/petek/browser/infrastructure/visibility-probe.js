@@ -16,7 +16,10 @@
 // Text: case-insensitive, whitespace-normalized substring of the rendered text (`innerText` skips `display:none`
 // and `visibility:hidden` content), open shadow roots included like `getByText` does. Selector: any match in the
 // document or in open shadow roots with a non-empty box and visible CSS visibility.
-({ text, selector }) => {
+//
+// `exact` asks for whole words: no letter, digit, mark or "_" may touch the text where it begins or ends with one, so
+// "Ad boş" is not seen in "Soyad boş" (the testers' P13).
+({ text, selector, exact }) => {
   // "İ" lowercases to "i" plus a combining dot; dropping the dot lets "icazə" match "İcazə" (the testers' P10).
   const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307/g, 'i');
 
@@ -64,7 +67,15 @@
   if (text !== null && text !== undefined) {
     const wanted = collapse(text);
     if (!document.body) return false;
-    return collapse(document.body.innerText).includes(wanted) || collapse(shadowText()).includes(wanted);
+    const holds = (value) => {
+      if (!exact) return value.includes(wanted);
+      const literal = wanted.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+      const word = '[\\p{L}\\p{N}\\p{M}_]';
+      const before = new RegExp(`^${word}`, 'u').test(wanted) ? `(?<!${word})` : '';
+      const after = new RegExp(`${word}$`, 'u').test(wanted) ? `(?!${word})` : '';
+      return new RegExp(before + literal + after, 'u').test(value);
+    };
+    return holds(collapse(document.body.innerText)) || holds(collapse(shadowText()));
   }
 
   const isVisible = (el) => {

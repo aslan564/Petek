@@ -18,6 +18,7 @@ import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -151,20 +152,25 @@ internal class RestoringBrowserSession(
     override suspend fun waitForText(
         text: String,
         timeout: Duration,
-    ): WaitOutcome = guarded { it.waitForText(text, timeout) }
+        exact: Boolean,
+    ): WaitOutcome = guarded { it.waitForText(text, timeout, exact) }
 
     override suspend fun waitForSelector(
         selector: String,
         timeout: Duration,
     ): WaitOutcome = guarded { it.waitForSelector(selector, timeout) }
 
-    override suspend fun isTextVisible(text: String): Boolean = guarded { it.isTextVisible(text) }
+    override suspend fun isTextVisible(
+        text: String,
+        exact: Boolean,
+    ): Boolean = guarded { it.isTextVisible(text, exact) }
 
     // A watch lives in the page: after a restore the new context has none, and stopTextWatch says it is lost.
     override suspend fun watchText(
         key: String,
         text: String,
-    ): TextWatch = guarded { it.watchText(key, text) }
+        exact: Boolean,
+    ): TextWatch = guarded { it.watchText(key, text, exact) }
 
     override suspend fun stopTextWatch(key: String): TextWatch = guarded { it.stopTextWatch(key) }
 
@@ -220,6 +226,9 @@ internal class RestoringBrowserSession(
     override suspend fun pageFacts(): PageFacts? = guarded { it.pageFacts() }
 
     override suspend fun pageTiming(): PageTiming? = guarded { it.pageTiming() }
+
+    // A page of a lost context is gone with it: nothing to open again for.
+    override suspend fun takeOpenedPages(): List<OpenedPage> = current.takeOpenedPages()
 
     override suspend fun look(request: LookRequest): PageLook? = guarded { it.look(request) }
 

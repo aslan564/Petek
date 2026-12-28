@@ -75,6 +75,16 @@ class CustomerSummaryWriter(
                 ).append("\">")
             append(esc(t.verdict(problems, s.stepsPassed, s.stepsPassed + s.stepsFailed))).append("</p>")
             passed(model, t)?.let { append("<p class=\"passed\">").append(esc(it)).append("</p>") }
+            val known = model.shownIssues.map { it.issue }.distinct()
+            if (known.isNotEmpty()) {
+                append("<section><h2>")
+                    .append(esc(t.known))
+                    .append(" (")
+                    .append(known.size)
+                    .append(")</h2><ul>")
+                known.forEach { append("<li>").append(esc("${it.id}: ${it.reason}")).append("</li>") }
+                append("</ul></section>")
+            }
             Shelf.entries.forEach { shelf ->
                 val findings = lines[shelf].orEmpty()
                 if (findings.isEmpty() && shelf !in cut) return@forEach
@@ -184,6 +194,9 @@ class CustomerSummaryWriter(
         fun notChecked(count: Int): String
 
         val details: String
+
+        /** Heads the differences the scenario's `known_issue` notes cover, which are not counted as problems. */
+        val known: String
     }
 
     private object AZ : Texts {
@@ -205,6 +218,8 @@ class CustomerSummaryWriter(
             delivered: Int,
             slowestMs: Long?,
         ) = "Real-time: $events hadisədən $delivered-i bütün alıcılarına çatdı" + (slowestMs?.let { " (ən gec $it ms)." } ?: ".")
+
+        override val known = "Əvvəlcədən bilinən fərqlər, problem sayılmır"
 
         override val listCut = "Siyahı tam olmaya bilər: bəzi yoxlamaların mətni qısaldılıb; hamısı ətraflı hesabatdadır."
 
@@ -287,6 +302,8 @@ class CustomerSummaryWriter(
             delivered: Int,
             slowestMs: Long?,
         ) = "Real-time: $delivered of $events events reached all their receivers" + (slowestMs?.let { " (slowest $it ms)." } ?: ".")
+
+        override val known = "Already known differences, not counted as problems"
 
         override val listCut = "The list may be incomplete: some checks' text was cut; all of it is in the detailed report."
 

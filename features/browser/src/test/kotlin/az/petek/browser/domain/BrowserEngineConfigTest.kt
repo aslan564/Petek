@@ -88,14 +88,18 @@ class BrowserEngineConfigTest {
         override suspend fun waitForText(
             text: String,
             timeout: Duration,
-        ): WaitOutcome = delegate.waitForText(text, timeout)
+            exact: Boolean,
+        ): WaitOutcome = delegate.waitForText(text, timeout, exact)
 
         override suspend fun waitForSelector(
             selector: String,
             timeout: Duration,
         ): WaitOutcome = delegate.waitForSelector(selector, timeout)
 
-        override suspend fun isTextVisible(text: String): Boolean = delegate.isTextVisible(text)
+        override suspend fun isTextVisible(
+            text: String,
+            exact: Boolean,
+        ): Boolean = delegate.isTextVisible(text, exact)
 
         override suspend fun isSelectorVisible(selector: String): Boolean = delegate.isSelectorVisible(selector)
 

@@ -74,6 +74,20 @@ class ScreenAssertionsTest {
         }
 
     @Test
+    fun `an exact text inside a longer word is not seen by either screen check`() =
+        runTest {
+            session.fake.insideWords += "Ad boş"
+
+            evaluateOne(NotVisible("Ad boş", null)).verdict shouldBe Verdict.FAILED
+            evaluateOne(NotVisible("Ad boş", null, exact = true)).verdict shouldBe Verdict.PASSED
+            evaluateOne(AssertionSpec.VisibleText("Ad boş", 1.seconds)).verdict shouldBe Verdict.PASSED
+
+            val exact = evaluateOne(AssertionSpec.VisibleText("Ad boş", 1.seconds, exact = true))
+            exact.verdict shouldBe Verdict.FAILED
+            exact.expected shouldBe "\"Ad boş\" (whole words) visible within 1000 ms"
+        }
+
+    @Test
     fun `not_visible renders the selector and fails when that element is visible`() =
         runTest {
             session.fake.visibleSelectors += "[data-testid=\"ticket-approve\"][data-id=\"42\"]"

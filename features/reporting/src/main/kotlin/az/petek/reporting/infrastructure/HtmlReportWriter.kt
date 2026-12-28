@@ -90,6 +90,7 @@ class HtmlReportWriter : ReportWriter {
                         main {
                             summary(model)
                             findings(model)
+                            knownIssues(model)
                             steps(model)
                             dbChecks(model)
                             latency(model)
@@ -139,7 +140,7 @@ class HtmlReportWriter : ReportWriter {
                 }
                 li {
                     +"Nəticə: "
-                    pill(ReportFormat.runResult(run.result), runTone(model))
+                    pill(ReportFormat.runResult(model), runTone(model))
                 }
             }
         }
@@ -159,7 +160,8 @@ class HtmlReportWriter : ReportWriter {
                     null,
                     "keçdi / keçmədi / ötürüldü" +
                         (if (s.assertionsNotApplicable > 0) " · ${s.assertionsNotApplicable} N/A (oracle yoxdur)" else "") +
-                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else ""),
+                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else "") +
+                        (if (s.assertionsKnown > 0) " · ${s.assertionsKnown} ${ReportFormat.KNOWN}" else ""),
                 )
                 tile("Tapıntılar", model.findings.size.toString(), if (model.findings.isNotEmpty()) "bad" else "ok")
                 tile(
@@ -178,6 +180,9 @@ class HtmlReportWriter : ReportWriter {
             coverage(model)
             model.rollCall.abortReason?.let { p("warn") { +"Run vaxtından əvvəl dayandı: $it" } }
             model.rollCall.overCapacity?.let { p("warn") { +ReportFormat.overCapacity(it) } }
+            model.rollCall.otherOrigins
+                .takeIf { it.isNotEmpty() }
+                ?.let { p("warn") { +ReportFormat.otherOrigins(it) } }
         }
     }
 
@@ -220,6 +225,18 @@ class HtmlReportWriter : ReportWriter {
             }
             if (call.idle.isNotEmpty()) {
                 p("muted") { +"Ssenarinin heç bir addım vermədiyi testerlər (${call.idle.size}): ${call.idle.joinToString(", ")}" }
+            }
+        }
+    }
+
+    /** The checks with a `known_issue` note: what the site still does, and which notes can go. */
+    private fun FlowContent.knownIssues(model: ReportModel) {
+        if (model.knownIssues.isEmpty()) return
+        section {
+            h2 { +"${ReportFormat.KNOWN_TITLE} (${model.knownIssues.size})" }
+            p { +ReportFormat.KNOWN_INTRO }
+            dataTable(ReportFormat.KNOWN_COLUMNS) {
+                ReportFormat.knownRows(model).forEach { row -> tr { row.forEach { td { +it } } } }
             }
         }
     }
@@ -359,23 +376,43 @@ class HtmlReportWriter : ReportWriter {
         }
     }
 
-    /** How fast each page became usable per screen (`site_health`'s `perf`); shown only when the run timed pages. */
+    /** How fast each page the testers opened became usable; shown only when the run timed pages. */
     private fun FlowContent.pageSpeed(model: ReportModel) {
-        if (model.pageSpeed.isEmpty()) return
+        if (model.pageSpeed.isEmpty() && model.screenChanges.isEmpty()) return
         section {
             h2 { +ReportFormat.PAGE_SPEED_TITLE }
-            p("muted") { +ReportFormat.PAGE_SPEED_NOTE }
-            dataTable(ReportFormat.PAGE_SPEED_COLUMNS, numeric = setOf(1, 2, 3, 4, 5, 6)) {
-                model.pageSpeed.forEach { row ->
-                    tr {
-                        td { +(row.page + (row.device?.let { " ($it)" } ?: "")) }
-                        td("num") { +row.testers.toString() }
-                        td("num") { +ReportFormat.latency(row.ttfbMs) }
-                        td("num") { +ReportFormat.latency(row.domContentLoadedMs) }
-                        td("num") { +ReportFormat.latency(row.loadMs) }
-                        td("num") { +ReportFormat.latency(row.largestPaintMs) }
-                        td("num") { +ReportFormat.shift(row.layoutShift) }
-                    }
+            if (model.pageSpeed.isNotEmpty()) loadedPages(model)
+            if (model.screenChanges.isNotEmpty()) screenChanges(model)
+        }
+    }
+
+    private fun FlowContent.loadedPages(model: ReportModel) {
+        p("muted") { +ReportFormat.PAGE_SPEED_NOTE }
+        dataTable(ReportFormat.PAGE_SPEED_COLUMNS, numeric = setOf(1, 2, 3, 4, 5, 6)) {
+            model.pageSpeed.forEach { row ->
+                tr {
+                    td { +(row.page + (row.device?.let { " ($it)" } ?: "")) }
+                    td("num") { +row.testers.toString() }
+                    td("num") { +ReportFormat.latency(row.ttfbMs) }
+                    td("num") { +ReportFormat.latency(row.domContentLoadedMs) }
+                    td("num") { +ReportFormat.latency(row.loadMs) }
+                    td("num") { +ReportFormat.latency(row.largestPaintMs) }
+                    td("num") { +ReportFormat.shift(row.layoutShift) }
+                }
+            }
+        }
+    }
+
+    private fun FlowContent.screenChanges(model: ReportModel) {
+        h3 { +ReportFormat.SCREENS_TITLE }
+        p("muted") { +ReportFormat.SCREENS_NOTE }
+        dataTable(ReportFormat.SCREENS_COLUMNS, numeric = setOf(1, 2, 3)) {
+            model.screenChanges.forEach { row ->
+                tr {
+                    td { +row.page }
+                    td("num") { +row.testers.toString() }
+                    td("num") { +row.changes.toString() }
+                    td("num") { +ReportFormat.latency(row.settledMs) }
                 }
             }
         }

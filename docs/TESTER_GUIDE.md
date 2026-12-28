@@ -50,13 +50,17 @@ time (open the form, fill it, save) is a brick: a flow of your own under `target
 `run: {function: <name>, args: {...}}`.
 
 - Name selectors under `target_profile.selectors` and use the names in flows. When a form changes, one line changes.
-- Give `wait_for` and `expect_url` a `fail: {reason, message}`, so a missing field fails with a clear reason.
+- Give `wait_for` and `expect_url` a `fail: {reason, message}`, so a missing field fails with a clear reason. Add
+  `error: <selector>` where the site shows its error: the wait then ends about 2 s after a new error appears instead of
+  running out. That place must show errors only: a "signed in, one moment" that stays there for 2 s ends the wait too.
+- If the site's API is on another address (`https://api.example.com`), write it in full in `target_profile.api_prefix`.
+  Otherwise its `429` and `500` answers are not counted; the report warns you and names the addresses.
 - Never pass a failed `run` step to an AI to finish. Either the site changed or it is broken, and you want to know
   which. Fix the flow itself.
 - To test that the site turns somebody away (a suspended company, a blocked account), use
   `run: {function: login, args: {expect: refused, message: "suspended"}}`. Code decides: it passes only on the site's own
   error holding `message`; always write it, for a mistyped password is refused as well. A time-out or a server error is
-  not a refusal. Do not count a failed `login` as success in a script. Your own `login` flow must name that error: `fail: {reason: login_failed, error: <selector>}`.
+  not a refusal; a server error is reported as the site's defect. Do not count a failed `login` as success in a script. Your own `login` flow must name that error: `fail: {reason: login_failed, error: <selector>}`.
 - Keep `do` for work whose path is not known beforehand, free exploration, and reading what a text means.
 
 ## 3. Take the result from Pətək's exit code
@@ -119,14 +123,22 @@ petek run suite.yaml
   ago), written as `2026-12-15` and fixed for the whole run. They work in `do`, in `run` arguments and in checks. A
   flow gets them as an argument: `args: {from: "{date.plus_7}"}`, then `{args.from}` in the flow.
 - `{pass}` makes a text different in every pass and run, so an old one is not taken for the new one.
+- A defect of the site you already know about does not have to keep the run red. Write a note beside the one check that
+  fails: `known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}`. The run then
+  passes "with 1 known issue", while any other error of that step still fails it. When the site is fixed the report asks
+  you to remove the note; after `until` the check fails again. Keep a check without a note beside it that proves the page
+  opened. An action (`do`, `run`) cannot carry a note: only a check can.
 - `petek plan <file>` checks the file and shows who does what and the estimated AI cost, before anything runs. It also
   warns about an `upload` file that is not in `PETEK_UPLOADS_DIR`.
 
 ## 7. Measure speed and change too
 
-- A `site_health` step with `checks: perf` records how fast pages load, and with `checks: look` how they look.
+- Every page a step opens is timed; the report's "Səhifə sürəti" lists them. Add a `site_health` step with `checks: perf`
+  to time named pages on every screen size, and with `checks: look` to record how they look.
 - Name the release (`petek run <file> --release v1.4.2`), then `petek compare <run|latest>` says what broke, what was
   fixed and what got slower. It exits with 1 when something got worse.
+- `visible_text` and `not_visible` also find a part of a longer word ("Ad" in "Soyad"). Add `exact: true` when only the
+  words themselves count, e.g. for the error message of one field.
 - Live delivery is `wait_for` + `visible_text` + `latency_max`. Stability is `petek run <file> --repeat 3`.
 
 ## 8. Before and after a run

@@ -13,6 +13,7 @@ package az.petek.evidence.infrastructure
 
 import az.petek.core.ids.RunId
 import az.petek.core.ids.WorkspaceId
+import az.petek.core.model.KnownIssue
 import az.petek.core.sqlite.SqliteDatabase
 import az.petek.evidence.domain.ArtifactRecord
 import az.petek.evidence.domain.AssertionRecord
@@ -29,6 +30,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import java.time.LocalDate
 
 /**
  * Read side of the SQLite evidence store. Every list is ordered by the record's own time and then by insertion
@@ -121,6 +123,7 @@ internal class SqliteEvidenceQuery(
                         largestPaintMs = it[PageTimingTable.largestPaintMs],
                         layoutShift = it[PageTimingTable.layoutShift],
                         recordedAt = it[PageTimingTable.recordedAt],
+                        screenMs = it[PageTimingTable.screenMs],
                     )
                 }
         }
@@ -224,7 +227,14 @@ private fun ResultRow.toAssertionRecord() =
         latencyMs = this[AssertionTable.latencyMs],
         note = this[AssertionTable.note],
         artifactIds = this[AssertionTable.artifactIds],
+        knownIssue = knownIssue(),
     )
+
+private fun ResultRow.knownIssue(): KnownIssue? {
+    val id = this[AssertionTable.knownIssueId] ?: return null
+    val until = this[AssertionTable.knownIssueUntil] ?: return null
+    return KnownIssue(id, this[AssertionTable.knownIssueReason].orEmpty(), LocalDate.parse(until))
+}
 
 private fun ResultRow.toFindingRecord() =
     FindingRecord(

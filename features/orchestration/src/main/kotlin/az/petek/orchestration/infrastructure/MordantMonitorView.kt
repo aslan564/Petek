@@ -295,6 +295,7 @@ class MordantMonitorView(
         "Run ${summary.runId}: ${summary.outcome} · steps passed ${summary.stepsPassed}, failed ${summary.stepsFailed}" +
             " · assertions failed ${summary.assertionsFailed}" +
             (if (summary.assertionsInconclusive > 0) " · inconclusive ${summary.assertionsInconclusive}" else "") +
+            (if (summary.knownIssues.isNotEmpty()) " · known issues ${summary.knownIssues.size}" else "") +
             " · failed agents ${summary.failedAgents}" +
             " · ${summary.durationMs / MILLIS_PER_SECOND} s"
 

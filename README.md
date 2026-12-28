@@ -124,8 +124,8 @@ it. The AI is whatever your project already uses (`PETEK_LLM_PROVIDER=auto`).
 
 **npm.** The package is `@aslanovaslan/petek` (npm refused the bare name `petek` as too close to another package):
 `npx @aslanovaslan/petek <command>`, or `npm install -g @aslanovaslan/petek` once and then `petek <command>`. A release
-publishes it (the release workflow, when `NPM_TOKEN` is set). Until a version is on npm, use a release bundle, or from a
-checkout of this repository: `cd launcher && npm install -g .`.
+publishes it (the release workflow starts the npm publish workflow, which signs in with trusted publishing). Until a
+version is on npm, use a release bundle, or from a checkout of this repository: `cd launcher && npm install -g .`.
 
 **From a release (no build, no JDK).** Download the bundle for your machine from the
 [releases page](https://github.com/aslan564/Petek/releases): `petek-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`,
@@ -135,11 +135,11 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.8.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.8.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.8.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
-../petek-0.8.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.8.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.9.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.9.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.9.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
+../petek-0.9.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.9.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
@@ -160,9 +160,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.8.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.9.0 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -326,8 +326,8 @@ steps:
     actor: "employee[*] | manager[*]"
     wait_for: announcement_created
     assert:
-      - {visible_text: "Pətək test", timeout_s: 30}
-      - {latency_max: 5000}
+      - visible_text: {text: "Pətək test", within_s: 30}
+      - latency_max: {ms: 5000}
 ```
 
 `target_profile` describes the site itself: paths, selectors, sign-up/login flows, overlays to dismiss, the API
@@ -358,6 +358,15 @@ back (PostgreSQL itself refuses a select that would write), within 5 s and 100 r
 database host of a loopback or private target. Each check keeps `NNNN-db.json` as evidence (the query, its values, the
 rows with password, token, secret and hash columns as `***`, and what differed); each `db_checks` entry is its own row
 and JUnit test case. A database that does not answer makes the check inconclusive, not failed.
+
+**A defect you already know about.** A note beside the one check that fails keeps the run green until a day you name,
+while every other error still turns it red:
+
+```yaml
+    assert:
+      - visible_text: {text: "Sales department"}
+        known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}
+```
 
 Routine work the testers repeat (open a form, fill it, save) can be written once as a **brick**: a flow under
 `target_profile.flows` with a name of your own, which a step runs without the AI and with arguments:
@@ -414,7 +423,7 @@ a report opened from the disk has it once `petek report <run|latest> --pdf` prin
 name the site's release when a run starts (`petek run --release v1.4.2`, or the panel's "Saytın versiyası"), then
 `petek compare <run|latest>` (or **Müqayisə** on the Reports screen) sets the run against the previous run of its
 scenario, a named run or a release (`--baseline`) and writes `compare-<baseline run>.html` and `.md`: what the site broke, fixed
-and still fails, and what it made slower (real-time delivery and the deterministic `run` steps; an AI step's time is
+and still fails, and what it made slower (real-time delivery, the pages the testers opened and the deterministic `run` steps; an AI step's time is
 mostly the AI's). Where the scenario took page looks (`site_health` with `checks: look`; drafts take them of the
 visitor's pages on every screen), its **Görünüş** section shows which pages look different on which screen, with
 before, now and difference pictures; dates, times, the run's own texts and what moves by itself are not compared, and

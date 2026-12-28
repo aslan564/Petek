@@ -20,7 +20,7 @@ internal data class SnapshotLimits(
     val maxElements: Int = 1000,
     val maxNameChars: Int = 80,
     val maxValueChars: Int = 200,
-    val maxTextChars: Int = 6000,
+    val maxTextChars: Int = 200_000,
     val maxDialogChars: Int = 1500,
 ) {
     /** The argument object handed to [BundledScripts.pageIndexer]. */

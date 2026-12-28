@@ -31,6 +31,7 @@ import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
 import az.petek.campaign.domain.TemplateContext
 import az.petek.campaign.domain.TemplateRenderer
+import az.petek.campaign.domain.apiOrigin
 import az.petek.campaign.domain.apiOriginInUse
 import az.petek.campaign.domain.expectsRefusedLogin
 import az.petek.core.ids.AgentId
@@ -49,7 +50,10 @@ import az.petek.evidence.domain.COVERAGE_ACTION
 import az.petek.evidence.domain.CapacityDetail
 import az.petek.evidence.domain.DB_CHECK_ACTION
 import az.petek.evidence.domain.EvidenceRecorder
+import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.NOT_COVERED
+import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
+import az.petek.evidence.domain.OtherOriginsDetail
 import az.petek.evidence.domain.ROLL_CALL_ACTION
 import az.petek.evidence.domain.ROSTER_ACTION
 import az.petek.evidence.domain.RosterDetail
@@ -73,6 +77,7 @@ import az.petek.orchestration.domain.ActorResolver
 import az.petek.orchestration.domain.AgentState
 import az.petek.orchestration.domain.EventBus
 import az.petek.orchestration.domain.MonitorView
+import az.petek.orchestration.domain.NotedIssue
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
 import az.petek.orchestration.domain.RunSummary
@@ -644,6 +649,8 @@ class DefaultCampaignRunner(
                         ProductionHosts(settings.productionHosts(target)).names -
                             setOfNotNull(targetHost, api?.host).map(ProductionHosts::normalize).toSet(),
                     apiOrigin = api,
+                    // Watched whether or not a check calls it; watching allows nothing.
+                    observedApi = run.campaign.target.apiOrigin,
                 )
             val stored = storageStatePath(run.runId, agentId)
 
@@ -915,9 +922,8 @@ class DefaultCampaignRunner(
                     continue
                 }
             val failed = records.count { it.verdict == Verdict.FAILED }
-            repeat(failed) { run.tally.assertionFailed(null) }
             val undecided = records.count { it.verdict == Verdict.INCONCLUSIVE }
-            repeat(undecided) { run.tally.assertionInconclusive() }
+            run.tally.checked(records, null)
             val status =
                 when {
                     failed > 0 -> StepStatus.FAILED
@@ -971,7 +977,10 @@ class DefaultCampaignRunner(
             if (called) evidence.system(run, null, ROLL_CALL_ACTION, StepStatus.PASSED, "done")
         }
         tasks.closeOpen(run.abortedBecause?.let { "run aborted: $it" } ?: "not run")
-        safely(run, "network observation") { recordNetworkObservations(run) }
+        safely(run, "network observation") {
+            recordNetworkObservations(run)
+            recordOtherOrigins(run, board)
+        }
         safely(run, "company registration") {
             registerCompany(run)
             discoverCompany(run)
@@ -1009,10 +1018,20 @@ class DefaultCampaignRunner(
                 reportDirectory = report?.toString(),
                 durationMs = run.startedAt.elapsedUntil(endedAt).inWholeMilliseconds,
                 assertionsInconclusive = run.tally.assertionsInconclusive,
+                knownIssues =
+                    run.tally.knownIssues
+                        .filter { it.outcome == KnownIssueState.Outcome.SHOWS }
+                        .map(::noted),
+                fixedKnownIssues =
+                    run.tally.knownIssues
+                        .filter { it.outcome == KnownIssueState.Outcome.FIXED }
+                        .map(::noted),
             )
         board.finished(summary)
         return summary
     }
+
+    private fun noted(state: KnownIssueState) = NotedIssue(state.issue.id, state.scenarioStep)
 
     /**
      * Why the run stopped and which steps never began: per wave when the run has waves (`wave 4: read, approve`), since
@@ -1108,8 +1127,20 @@ class DefaultCampaignRunner(
                         .sorted()
                         .joinToString(",")
                 evidence.system(run, agentId, NETWORK_OBSERVATION, StepStatus.PASSED, transports)
+                run.otherOrigins += observation.otherOrigins
             }
         }
+    }
+
+    /** Names the other origins the pages called when no API is declared: its errors would go unseen (2026-12-23). */
+    private suspend fun recordOtherOrigins(
+        run: RunState,
+        board: AgentBoard,
+    ) {
+        if (run.otherOrigins.isEmpty() || run.campaign.target.apiOrigin != null) return
+        val detail = OtherOriginsDetail.of(run.otherOrigins.take(MAX_OTHER_ORIGINS))
+        evidence.system(run, null, OTHER_ORIGINS_ACTION, StepStatus.SKIPPED, detail)
+        board.message(detail)
     }
 
     private suspend fun tearDown(
@@ -1159,6 +1190,9 @@ class DefaultCampaignRunner(
         private const val BEFORE_RUN = "before_run"
         private const val AFTER_RUN = "after_run"
         private const val MAX_COMMAND_OUTPUT = 4000
+
+        /** How many other origins the note about them names, the first tester's most called ones first. */
+        private const val MAX_OTHER_ORIGINS = 5
 
         /** `action` of the SYSTEM step that carries a session's detected real-time transports. */
         const val NETWORK_OBSERVATION = "network_observation"

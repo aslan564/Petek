@@ -40,8 +40,25 @@
   const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
   const textOf = (el) => collapse(el.innerText !== undefined ? el.innerText : el.textContent);
 
+  // Sites also make a row or a card clickable from their script, which leaves no mark in the page but the hand cursor
+  // they give it (the testers' P14). The outermost element with that cursor is listed, unless it only wraps, or stands
+  // in, an element listed already. The cursor passes through shadow roots and slots, so the parent is looked up there.
+  const parentOf = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host || null;
+  const NOT_BY_CURSOR = new Set(['HTML', 'BODY', 'LABEL', 'OPTION']);
+  const hasHand = (el) => getComputedStyle(el).cursor === 'pointer';
+  const clickableByCursor = (el) => {
+    if (NOT_BY_CURSOR.has(el.tagName) || !hasHand(el)) return false;
+    const parent = parentOf(el);
+    if (parent && !NOT_BY_CURSOR.has(parent.tagName) && hasHand(parent)) return false;
+    for (let node = el; node; node = parentOf(node)) if (node.matches(INTERACTIVE) || node.tagName === 'LABEL') return false;
+    const inside = Array.from(el.querySelectorAll(INTERACTIVE));
+    if (inside.length === 0) return true;
+    return collapse(inside.reduce((rest, it) => (textOf(it) ? rest.replace(textOf(it), ' ') : rest), textOf(el))) !== '';
+  };
+
   const HEADING = 'h1,h2,h3,h4,h5,h6,legend,[role~="heading" i]';
   const candidates = [];
+  const byCursor = new Set();
   const sections = new Map();
   let section = null;
   const dialogs = [];
@@ -55,8 +72,10 @@
       if (node.matches(HEADING) && (typeof node.checkVisibility !== 'function' || node.checkVisibility())) {
         section = collapse(textOf(node)) || section;
       }
-      if (node.matches(INTERACTIVE)) {
+      const native = node.matches(INTERACTIVE);
+      if (native || clickableByCursor(node)) {
         candidates.push(node);
+        if (!native) byCursor.add(node);
         if (section) sections.set(node, section);
       }
       if (node.matches(DIALOG)) dialogs.push(node);
@@ -196,10 +215,12 @@
     return rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
   };
 
-  // A page with more elements than fit keeps its dialogs' ones, wherever in the page they stand.
+  // A page with more elements than fit keeps its dialogs' ones, wherever in the page they stand, then the ones the page
+  // itself marks as controls, then the ones only their cursor gives away.
   const visible = candidates.filter(isVisible).map((el) => ({ el, dialog: inDialog(el) }));
-  let room = maxElements - Math.min(maxElements, visible.filter((it) => it.dialog).length);
-  const kept = visible.length <= maxElements ? visible : visible.filter((it) => it.dialog || room-- > 0).slice(0, maxElements);
+  const ranks = [(it) => it.dialog, (it) => !it.dialog && !byCursor.has(it.el), (it) => !it.dialog && byCursor.has(it.el)];
+  const chosen = new Set(ranks.flatMap((rank) => visible.filter(rank)).slice(0, maxElements));
+  const kept = visible.filter((it) => chosen.has(it));
 
   const elements = [];
   for (const { el, dialog } of kept) {

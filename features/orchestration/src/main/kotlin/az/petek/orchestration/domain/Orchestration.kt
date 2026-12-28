@@ -265,6 +265,12 @@ data class RunOptions(
 
 enum class RunOutcome { PASSED, FAILED, ABORTED }
 
+/** A `known_issue` note ([id]) and the step whose check carries it. */
+data class NotedIssue(
+    val id: String,
+    val scenarioStep: String,
+)
+
 data class RunSummary(
     val runId: RunId,
     val outcome: RunOutcome,
@@ -276,6 +282,10 @@ data class RunSummary(
     val durationMs: Long,
     /** Checks whose evidence could not decide them (Faza 24.12); a run with any is not PASSED. */
     val assertionsInconclusive: Int = 0,
+    /** Checks that failed only on what their `known_issue` note says; they do not fail the run. */
+    val knownIssues: List<NotedIssue> = emptyList(),
+    /** Checks with a `known_issue` note that pass now: the note should leave the scenario. */
+    val fixedKnownIssues: List<NotedIssue> = emptyList(),
 ) {
     /** Not PASSED only because checks could not be decided: no step and no check failed ([assertionsInconclusive] > 0). */
     val undecidedOnly: Boolean

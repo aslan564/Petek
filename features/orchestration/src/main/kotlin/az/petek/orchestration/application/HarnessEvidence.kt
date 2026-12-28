@@ -130,6 +130,7 @@ internal class HarnessEvidence(
                     latencyMs = null,
                     note = reason,
                     artifactIds = emptyList(),
+                    knownIssue = spec.knownIssue,
                 ),
             )
         }
@@ -175,10 +176,12 @@ internal class HarnessEvidence(
         /** Scenario-step name used for harness records that belong to no campaign step. */
         const val HARNESS_STEP = "harness"
 
+        private fun words(exact: Boolean): String = if (exact) " (whole words)" else ""
+
         fun describe(spec: AssertionSpec): String =
             when (spec) {
-                is AssertionSpec.VisibleText -> "visible_text '${spec.text}' within ${spec.within}"
-                is AssertionSpec.NotVisible -> "not_visible ${spec.text?.let { "'$it'" } ?: spec.selector}"
+                is AssertionSpec.VisibleText -> "visible_text '${spec.text}'${words(spec.exact)} within ${spec.within}"
+                is AssertionSpec.NotVisible -> "not_visible ${spec.text?.let { "'$it'${words(spec.exact)}" } ?: spec.selector}"
                 is AssertionSpec.Oracle -> "oracle ${spec.path} ${spec.field.orEmpty()}".trim()
                 is AssertionSpec.HttpStatus -> "http_status ${spec.method} ${spec.path} == ${spec.equals}"
                 is AssertionSpec.Count -> "count ${spec.selector} == ${spec.equals}"

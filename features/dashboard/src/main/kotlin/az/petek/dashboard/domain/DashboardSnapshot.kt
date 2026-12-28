@@ -87,6 +87,8 @@ data class DashboardCounters(
     val findings: Int,
     /** Checks whose evidence could not decide them (Faza 24.12). */
     val assertionsInconclusive: Int = 0,
+    /** Checks that failed only on what their `known_issue` note says; not failures. */
+    val assertionsKnown: Int = 0,
 ) {
     val agents: Int get() = agentsByState.values.sum()
 }

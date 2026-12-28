@@ -26,7 +26,10 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
   before any runs, executed one by one, recorded as its own step with a screenshot, and stopped at the first failure
   or page change. It still counts as one decision of `max_steps_per_agent` (2026-12-07). `pause` only waits (a passed
   step, never a loop); `campaign.pacing.action_gap_ms` spaces a tester's requests and a `429` answer is waited out
-  (5 s doubling to 60 s) before the next decision, by the harness, not the model (2026-12-07).
+  (5 s doubling to 60 s) before the next decision, by the harness, not the model (2026-12-07), also when it comes from the
+  site's declared API on its own host or without CORS headers (2026-12-23).
+- **A site that has said no.** A flow's wait whose `fail.error` names the error's place ends once a new text has stood
+  there for 2 s, the success sign is still missing and the page awaits no answer (`SaidError`, 2026-12-23); in doubt it waits to its timeout.
 - **`run` vs `do`.** `RunFunction`s (`register_owner`, `seed_company`, `register_and_login`, …) execute the target's
   flows as data (`TargetProfile.flows`, `FlowRunner`) with no model involved (rule 6); `do` steps go through
   `AgentLoop` with a numbered page snapshot and a loop detector that keys each action by the page it was chosen on
@@ -46,11 +49,12 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
 
 - `agent`: `JsonDecisionProtocolTest`, `DefaultAgentLoopTest` (rejected actions, loop detection, whitelist,
   `fill_form`: all-or-nothing checks, stop on failure or page change, one decision, evidence per field; `pause`, the
-  action gap and the 429 wait in virtual time; `upload_file` only from the test files folder; `find_element` on a long page;
+  action gap and the 429 wait in virtual time; `upload_file` only from the test files folder; `find_element` and `read_page` on a long page; `wait_text` inside longer words and `exact`;
   which turns leave a screenshot),
-  `PageSnapshotTest` (an open dialog first, what a long page keeps and counts as left out),
+  `PageSnapshotTest` (an open dialog first, what a long page keeps and counts as left out, the parts of a long text),
   `UploadFolderTest` (no path of the machine, no `..`, no link out of the folder, no hidden file),
   `FlowRunnerTest` and run-function tests with `FakeBrowserSession` and `ScriptedLlmClient`.
+- `browser`: `PlaywrightBrowserSessionTest` (`exact` texts, rows only a script makes clickable).
 - `verification`: `DefaultAssertionEvaluatorTest`, `RaceVerdictTest`.
 - `core/domain`: clock tests with `FakeHarnessClock`.
 

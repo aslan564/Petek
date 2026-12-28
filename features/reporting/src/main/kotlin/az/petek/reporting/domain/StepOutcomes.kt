@@ -25,6 +25,8 @@ import az.petek.evidence.domain.Verdict
  * PASSED step record or assertion). SKIPPED and INCONCLUSIVE evidence is neutral, as in the judge: a step that was only
  * skipped, or never reached, is in neither [Outcome.passed] nor [Outcome.failed].
  *
+ * A step whose only failing checks are known issues ([Verdict.KNOWN_ISSUE]) passed, and is in [Outcome.known] too.
+ *
  * A failed step is put on whom it failed on (Faza 24.13), per actor, then for the step as a whole the gravest: the site
  * (a failed check, a defect code saw, [FailureCause.SITE]) before the surroundings ([FailureCause.ENVIRONMENT]) before
  * the tester's agent ([FailureCause.AGENT]). An actor whose own action broke for its agent or the surroundings leaves
@@ -34,10 +36,16 @@ import az.petek.evidence.domain.Verdict
  * carry the verdict; it is left out, or a race the site let two racers win would read as a lost agent.
  */
 object StepOutcomes {
-    /** The steps a run passed and, for the ones it failed, whom the failure is on. */
+    /**
+     * The steps a run passed and, for the ones it failed, whom the failure is on. [known]: the passed steps where the
+     * site still differs as a `known_issue` note says; [expired]: the failed steps where nothing but checks with such a
+     * note failed.
+     */
     class Outcome(
         val passed: Set<String>,
         val failed: Map<String, FailureCause>,
+        val known: Set<String> = emptySet(),
+        val expired: Set<String> = emptySet(),
     )
 
     fun of(
@@ -50,14 +58,16 @@ object StepOutcomes {
         val failedChecks = assertions.filter { it.verdict == Verdict.FAILED }
         val passed =
             steps.filter { it.status == StepStatus.PASSED || expected.isExpected(it) }.map { it.scenarioStep } +
-                assertions.filter { it.verdict == Verdict.PASSED }.map { it.scenarioStep }
+                assertions.filter { it.verdict == Verdict.PASSED || it.verdict == Verdict.KNOWN_ISSUE }.map { it.scenarioStep }
         val failed =
             (failingSteps.map { it.scenarioStep } + failedChecks.map { it.scenarioStep })
                 .distinct()
                 .associateWith { step ->
                     cause(failingSteps.filter { it.scenarioStep == step }, failedChecks.filter { it.scenarioStep == step })
                 }
-        return Outcome(passed.toSet() - failed.keys, failed)
+        val known = assertions.filter { it.verdict == Verdict.KNOWN_ISSUE }.map { it.scenarioStep }
+        val unnoted = failingSteps.map { it.scenarioStep } + failedChecks.filter { it.knownIssue == null }.map { it.scenarioStep }
+        return Outcome(passed.toSet() - failed.keys, failed, known.toSet() - failed.keys, failed.keys - unnoted.toSet())
     }
 
     /** Whom a step's failure in one run is on: the gravest cause among its actors (and its group checks). */

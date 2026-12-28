@@ -64,9 +64,12 @@ internal object ComparisonText {
     const val SCENARIO_CHANGED =
         "İki run fərqli ssenari faylından gəlib (heş fərqlidir): addımlar id-ləri ilə tutuşdurulur, yalnız birində olan " +
             "addım \"yeni addım\" və ya \"çıxarılıb\" sayılır."
+    const val SCREENS_NOTE =
+        "Sayt yeni səhifə yükləmədən ekranı özü dəyişəndə keçən vaxt, median. Təxminidir, ona görə müqayisəni pisləşmiş saymır."
+
     const val NOT_TIMED =
         "Sürət yalnız saytın özünün təyin etdiyi yerdə tutuşdurulur: canlı çatdırılma (t1 − t0), deterministik `run` " +
-            "addımları və brauzerin ölçdüyü səhifə vaxtları (yüklənmə, LCP, CLS; `site_health`-in `perf`-i). AI addımının " +
+            "addımları və brauzerin ölçdüyü səhifə vaxtları (yüklənmə, LCP, CLS). AI addımının " +
             "müddəti əsasən AI-ın düşünmə vaxtıdır, ona görə tutuşdurulmur."
 
     fun change(value: StepChange): String =
@@ -75,6 +78,7 @@ internal object ComparisonText {
             StepChange.FIXED -> "düzəlib"
             StepChange.STILL_FAILING -> "hələ də sınıq"
             StepChange.FAILING -> "sınıq (əvvəlki run yoxlamamışdı)"
+            StepChange.KNOWN_ISSUE -> "bilinən fərq"
             StepChange.UNCHANGED -> "dəyişməyib"
             StepChange.NOT_COMPARABLE -> "müqayisə olunmur"
             StepChange.ADDED -> "yeni addım"
@@ -165,6 +169,7 @@ class ComparisonHtmlWriter : ComparisonWriter {
                             steps(comparison)
                             deliveries(comparison)
                             pages(comparison)
+                            screens(comparison)
                             looks(comparison)
                         }
                         footer {
@@ -188,6 +193,7 @@ class ComparisonHtmlWriter : ComparisonWriter {
                 tile("Yeni sınan", comparison.newFailures.size, if (comparison.newFailures.isEmpty()) null else "bad")
                 tile("Düzələn", comparison.fixed.size, if (comparison.fixed.isEmpty()) null else "ok")
                 tile("Hələ də sınıq", comparison.steps.count { it.change == StepChange.STILL_FAILING }, null)
+                if (comparison.knownIssues.isNotEmpty()) tile(ReportFormat.KNOWN_TITLE, comparison.knownIssues.size, "muted")
                 val slower = comparison.slowerSteps.size + comparison.slowerDeliveries.size + comparison.worsePages.size
                 tile("Yavaşlayan", slower, if (slower == 0) null else "bad")
                 if (comparison.looks.isNotEmpty()) {
@@ -300,6 +306,34 @@ class ComparisonHtmlWriter : ComparisonWriter {
                                 td("num") { +ComparisonText.times(page.beforePaintMs, page.afterPaintMs) }
                                 td("num") { +ComparisonText.shift(page.beforeShift, page.afterShift) }
                                 td { +ComparisonText.pageVerdict(page) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun FlowContent.screens(comparison: RunComparison) {
+        if (comparison.screens.isEmpty()) return
+        section {
+            h2 { +"${ReportFormat.SCREENS_TITLE} (${comparison.screens.size})" }
+            p("muted") { +ComparisonText.SCREENS_NOTE }
+            div("scroll") {
+                table {
+                    thead {
+                        tr {
+                            th { +"Ekran" }
+                            th(classes = "num") { +"Vaxt əvvəl → indi" }
+                            th { +"Dəyişiklik" }
+                        }
+                    }
+                    tbody {
+                        comparison.screens.forEach { screen ->
+                            tr {
+                                td { +screen.page }
+                                td("num") { +ComparisonText.times(screen.beforeMs, screen.afterMs) }
+                                td { +ComparisonText.speed(screen.speed) }
                             }
                         }
                     }
@@ -435,7 +469,7 @@ class ComparisonHtmlWriter : ComparisonWriter {
             StepChange.NEW_FAILURE, StepChange.STILL_FAILING, StepChange.FAILING -> "bad"
             StepChange.FIXED, StepChange.UNCHANGED -> "ok"
             StepChange.ADDED, StepChange.REMOVED -> "info"
-            StepChange.NOT_COMPARABLE -> "muted"
+            StepChange.NOT_COMPARABLE, StepChange.KNOWN_ISSUE -> "muted"
         }
 }
 
@@ -497,6 +531,21 @@ class ComparisonMarkdownWriter : ComparisonWriter {
                         "| ${cell(ComparisonText.page(page))} | ${ComparisonText.times(page.beforeLoadMs, page.afterLoadMs)} | " +
                             "${ComparisonText.times(page.beforePaintMs, page.afterPaintMs)} | " +
                             "${ComparisonText.shift(page.beforeShift, page.afterShift)} | ${ComparisonText.pageVerdict(page)} |",
+                    )
+                }
+            }
+            if (comparison.screens.isNotEmpty()) {
+                appendLine()
+                appendLine("## ${ReportFormat.SCREENS_TITLE}")
+                appendLine()
+                appendLine(ComparisonText.SCREENS_NOTE)
+                appendLine()
+                appendLine("| Ekran | Vaxt əvvəl → indi | Dəyişiklik |")
+                appendLine("|---|---:|---|")
+                comparison.screens.forEach { screen ->
+                    appendLine(
+                        "| ${cell(screen.page)} | ${ComparisonText.times(screen.beforeMs, screen.afterMs)} | " +
+                            "${ComparisonText.speed(screen.speed)} |",
                     )
                 }
             }

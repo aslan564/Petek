@@ -40,7 +40,7 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   `id_unavailable`) is no evidence for A, B or C; a step whose
   only non-passing checks are such gets one `INCONCLUSIVE` finding on the "tool gap" shelf, never one about the site,
   and the run is not PASSED (the summaries count them as "inconclusive", JUnit as a property, SARIF as a note). A step that failed with a key becomes a
-  finding of its own: a site defect a deterministic check saw (`unhealthy_page` from `site_health`,
+  finding of its own: a site defect a deterministic check saw (`unhealthy_page` from `site_health`, or from a `login` with `expect: refused` that met a server error,
   `access_not_refused` from `direct_url`, `forbidden_accepted` when the site accepted the request a forbidden-action
   step's `http_status` expects it to refuse, sent by the tester's own page during the action) is `SITE_CHECK` with
   UI/network evidence, a finding about the site told in the check's own words, never a tool gap; so is a race several
@@ -53,7 +53,8 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   its scenario (`petek compare`, the panel's Müqayisə, MCP `compare_runs`; `compare-<baseline run>.html` and `.md`, one pair per file): only what the
   site did is a change, a step a lost tester left undecided is not comparable, and speed is compared only where the
   site sets it (`RunComparer`, 2026-10-01): real-time delivery, the deterministic `run` steps and the pages' own timing
-  (`site_health`'s `perf`, which the report's "Səhifə sürəti" shows per page and screen); how the pages look is
+  (every page a tester opened and `site_health`'s `perf`, which the report's "Səhifə sürəti" shows per page and screen; a
+  change of screen without a load is an estimate, shown apart as "Ekran keçidləri" and never counted as worse); how the pages look is
   compared too (ADR-0014, 2026-10-01): a look's frames are evidence (`VISUAL` artifacts and a `page_look` row,
   taken by code), the overlay and crops under `report/visual/<baseline>/` are derived from them, `visual.json` names
   every input by artifact id and verified sha256, and a changed look counts as worse only with the owner's
@@ -107,6 +108,13 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   reports list these rows again in their own section, «Baza yoxlamaları», after the step table. A failed check of the
   target's own data with no sender beside it (a `db_checks` entry, a check-only step) is a BACKEND finding whose note
   says the data is not what the check expected, not that it contradicts a sender (`ThreeSourceJudge.NOTE_TARGET_ONLY`).
+
+- A check that fails as its scenario's `known_issue` note says (`{id, reason, until}`, `KnownIssue`) is recorded
+  `KNOWN_ISSUE` with the same evidence as a failure and the note itself (`AssertionRecord.knownIssue`). It is no finding
+  and does not fail the run; the reports list every note in «Bilinən fərqlər» with what became of it
+  (`KnownIssueState`: still shows, fixed so the note can go, failed because the note expired or the check could not look).
+  In `petek compare` a step whose only difference is known is `KNOWN_ISSUE`, never a regression or a fix; when its note
+  expires it is `STILL_FAILING`, and any other failure of that step is `NEW_FAILURE`.
 
 ## Modules and key types
 

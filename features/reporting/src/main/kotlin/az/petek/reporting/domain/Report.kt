@@ -16,6 +16,7 @@ import az.petek.core.ids.WorkspaceId
 import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.PageTimingRecord
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.StepRecord
@@ -144,7 +145,7 @@ data class PageSpeedRow(
     companion object {
         /** Rows in the order the pages were first timed, each screen of a page together. */
         fun of(records: List<PageTimingRecord>): List<PageSpeedRow> =
-            records.groupBy { it.page to it.device }.map { (key, own) ->
+            records.filter { it.screenMs == null }.groupBy { it.page to it.device }.map { (key, own) ->
                 fun median(values: List<Long>) = LatencyStatistics.nearestRank(values, MEDIAN)
                 PageSpeedRow(
                     page = key.first,
@@ -155,6 +156,32 @@ data class PageSpeedRow(
                     loadMs = median(own.mapNotNull { it.loadMs }),
                     largestPaintMs = median(own.mapNotNull { it.largestPaintMs }),
                     layoutShift = own.mapNotNull { it.layoutShift }.sorted().let { shifts -> shifts.getOrNull((shifts.size - 1) / 2) },
+                )
+            }
+
+        private const val MEDIAN = 50
+    }
+}
+
+/**
+ * One screen of a single-page application as the run's testers changed to it: how many did, how often, and the median
+ * time until it went quiet. An estimate kept apart from [PageSpeedRow], since no document was loaded.
+ */
+data class ScreenChangeRow(
+    val page: String,
+    val testers: Int,
+    val changes: Int,
+    val settledMs: Long?,
+) {
+    companion object {
+        /** Rows in the order the screens were first seen. */
+        fun of(records: List<PageTimingRecord>): List<ScreenChangeRow> =
+            records.filter { it.screenMs != null }.groupBy { it.page }.map { (page, own) ->
+                ScreenChangeRow(
+                    page = page,
+                    testers = own.map { it.agentId }.toSet().size,
+                    changes = own.size,
+                    settledMs = LatencyStatistics.nearestRank(own.mapNotNull { it.screenMs }, MEDIAN),
                 )
             }
 
@@ -189,12 +216,15 @@ data class ReportSummary(
     val assertionsNotApplicable: Int = 0,
     /** Checks whose evidence could not decide them (Faza 24.12): neither passed nor a defect of the site. */
     val assertionsInconclusive: Int = 0,
+    /** Checks that failed only on what their `known_issue` note says. */
+    val assertionsKnown: Int = 0,
 )
 
 /**
  * The run's roll call: who the run planned (its `roster` record), who acted, and every planned tester × step that has
  * no result of its own and why (the runner's `not_reached` records), every step nobody ran (`uncovered`), why the run
- * stopped early (`abort`) and whether it ran more testers at once than this machine is advised for (`capacity`). The
+ * stopped early (`abort`) whether it ran more testers at once than this machine is advised for (`capacity`) and which other addresses its
+ * pages called while the campaign names no API of its own (`other_origins`). The
  * report says "every tester finished its steps" only when [complete]: nobody is left out silently, whatever N is. A run
  * whose roll call was never closed (killed before its end, still going, or recorded before roll calls) is never
  * [complete]: its report says the roll call is missing instead ([recorded]).
@@ -210,6 +240,8 @@ data class RollCall(
     val abortReason: String? = null,
     /** The machine's capacity record when the run was over it (`over_capacity: ...`); null otherwise. */
     val overCapacity: String? = null,
+    /** Other origins the site's pages called while no API was declared (`other_origins`); empty when there is no doubt. */
+    val otherOrigins: List<String> = emptyList(),
     /** The run concluded with its roster and a closed roll call (`roll_call`), so what is missing is known. */
     val recorded: Boolean = false,
 ) {
@@ -256,9 +288,16 @@ data class ReportModel(
     val coverage: List<String> = emptyList(),
     /** How fast each page became usable, per screen, as the testers' browsers timed it (`site_health`'s `perf`). */
     val pageSpeed: List<PageSpeedRow> = emptyList(),
+    val screenChanges: List<ScreenChangeRow> = emptyList(),
     /** Every planned tester set against who acted and who did not get to which step, and why ([RollCall]). */
     val rollCall: RollCall = RollCall(),
 ) {
+    /** How the checks with a `known_issue` note ended. */
+    val knownIssues: List<KnownIssueState> = KnownIssueState.of(assertions)
+
+    /** The known differences the site still shows. */
+    val shownIssues: List<KnownIssueState> get() = knownIssues.filter { it.outcome == KnownIssueState.Outcome.SHOWS }
+
     /** The workspace the run belongs to (ADR-0011); `local` on the owner's machine. */
     val workspaceId: WorkspaceId get() = run.workspaceId
 }

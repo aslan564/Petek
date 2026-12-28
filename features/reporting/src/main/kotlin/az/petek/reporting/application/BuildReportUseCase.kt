@@ -26,6 +26,8 @@ import az.petek.evidence.domain.EvidenceQuery
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.NotReached
+import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
+import az.petek.evidence.domain.OtherOriginsDetail
 import az.petek.evidence.domain.ROLL_CALL_ACTION
 import az.petek.evidence.domain.ROSTER_ACTION
 import az.petek.evidence.domain.RosterDetail
@@ -50,6 +52,7 @@ import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportSummary
 import az.petek.reporting.domain.RollCall
 import az.petek.reporting.domain.RunNotFoundException
+import az.petek.reporting.domain.ScreenChangeRow
 import az.petek.reporting.domain.StabilityAnalyzer
 import az.petek.reporting.domain.StabilityRow
 import az.petek.reporting.domain.StepRow
@@ -79,6 +82,7 @@ class BuildReportUseCase(
         val assertions = query.assertions(runId)
         val artifactRecords = query.artifacts(runId)
         val usage = query.usage(runId)
+        val timings = query.pageTimings(runId)
         val names = agents.names(runId)
         // The roll call's own records are rows too: a tester × step it did not get to, a step nobody ran.
         val tableSteps = StepTable.rows(steps)
@@ -99,7 +103,8 @@ class BuildReportUseCase(
                     .filter { it.kind == StepKind.SYSTEM && it.action == COVERAGE_ACTION }
                     .flatMap { it.detail.orEmpty().lines() }
                     .filter { it.isNotBlank() },
-            pageSpeed = PageSpeedRow.of(query.pageTimings(runId)),
+            pageSpeed = PageSpeedRow.of(timings),
+            screenChanges = ScreenChangeRow.of(timings),
             rollCall = rollCall(run, steps, assertions, usage, names),
         )
     }
@@ -138,6 +143,14 @@ class BuildReportUseCase(
                     },
             abortReason = harness.lastOrNull { it.action == ABORT_ACTION }?.let { AbortDetail.reason(it.detail) },
             overCapacity = harness.lastOrNull { it.action == CAPACITY_ACTION && CapacityDetail.isOver(it.detail) }?.detail,
+            otherOrigins =
+                harness
+                    .lastOrNull { it.action == OTHER_ORIGINS_ACTION }
+                    ?.let {
+                        OtherOriginsDetail.origins(
+                            it.detail,
+                        )
+                    }.orEmpty(),
             // Only a concluded run with its roster and a closed roll call says nobody is missing; absence proves nothing.
             recorded = run.result != RunResult.RUNNING && planned.isNotEmpty() && harness.any { it.action == ROLL_CALL_ACTION },
         )
@@ -233,6 +246,7 @@ class BuildReportUseCase(
             assertionsSkipped = assertions.count { it.verdict == Verdict.SKIPPED },
             assertionsNotApplicable = assertions.count { it.verdict == Verdict.NOT_APPLICABLE },
             assertionsInconclusive = assertions.count { it.verdict == Verdict.INCONCLUSIVE },
+            assertionsKnown = assertions.count { it.verdict == Verdict.KNOWN_ISSUE },
             agents = agents.size,
             durationMs = durationMs(run, steps),
             inputTokens = usage.sumOf { it.inputTokens },

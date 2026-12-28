@@ -11,28 +11,30 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.ErrorElsewhere
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.SlowResponse
 import az.petek.core.time.HarnessTimestamp
-import java.net.URI
-import java.net.URISyntaxException
 import kotlin.time.Duration
 
 /**
  * What one session's page reported that a user would call broken, for [PlaywrightBrowserSession.health]: console
- * errors and uncaught exceptions, requests to [target]'s origin that failed (status 400 or more, or no answer) and
- * how long each of them took. Other origins (analytics, CDNs) never count. Paths keep no query string (it may carry
- * tokens). Only the latest [capacity] entries of each kind are kept. Thread-safe.
+ * errors and uncaught exceptions, requests to the [site] (the target's origin and its declared API's) that failed
+ * (status 400 or more, or no answer) and how long each of them took. Other origins (analytics, CDNs) never count.
+ * Paths keep no query string (it may carry tokens). Only the latest [capacity] entries of each kind are kept.
+ * Thread-safe.
  */
 internal class HealthRecorder(
-    target: URI,
+    private val site: SiteOrigins,
     private val capacity: Int = DEFAULT_CAPACITY,
 ) {
-    private val origin: String? = originOf(target)
     private val lock = Any()
     private val console = ArrayDeque<Timed<String>>()
     private val failures = ArrayDeque<Timed<String>>()
     private val timings = ArrayDeque<Timed<SlowResponse>>()
+
+    /** Requests whose hidden status was read before Playwright reported them as failed. */
+    private val hidden = ArrayDeque<String>()
 
     private data class Timed<T>(
         val at: HarnessTimestamp,
@@ -48,28 +50,9 @@ internal class HealthRecorder(
         at: HarnessTimestamp,
         source: String? = null,
     ) {
-        val address = source?.takeIf { message.startsWith(FAILED_RESOURCE) }?.let(::withoutQuery)
+        val address = source?.takeIf { message.startsWith(FAILED_RESOURCE) }?.let(SiteOrigins::addressOf)
         add(console, Timed(at, (message + address?.let { " ($it)" }.orEmpty()).take(MAX_TEXT)))
     }
-
-    private fun withoutQuery(url: String): String? =
-        try {
-            val address = URI(url)
-            val scheme = address.scheme?.lowercase()
-            val host = address.host
-            if (scheme == null || host == null) {
-                null
-            } else {
-                val port =
-                    address.port
-                        .takeUnless { it == -1 || it == DEFAULT_PORTS[scheme] }
-                        ?.let { ":$it" }
-                        .orEmpty()
-                "$scheme://$host$port${address.rawPath.orEmpty()}"
-            }
-        } catch (_: URISyntaxException) {
-            null
-        }
 
     fun answered(
         method: String,
@@ -77,8 +60,29 @@ internal class HealthRecorder(
         status: Int,
         at: HarnessTimestamp,
     ) {
-        val path = pathOnTarget(url) ?: return
-        if (status >= FIRST_ERROR) add(failures, Timed(at, "${method.uppercase()} $path -> $status"))
+        val request = requestOnSite(method, url) ?: return
+        if (status >= FIRST_ERROR) add(failures, Timed(at, "$request -> $status"))
+    }
+
+    /**
+     * The status of an answer the browser hid from the page (see [HiddenAnswers]). The same request is also reported as
+     * [failed], without a status, before or after this; an error status takes that entry's place, so it counts once. A
+     * hidden good answer stays a failure: the page could not use it.
+     */
+    fun answeredHidden(
+        method: String,
+        url: String,
+        status: Int,
+        at: HarnessTimestamp,
+    ) {
+        val request = requestOnSite(method, url) ?: return
+        if (status < FIRST_ERROR) return
+        synchronized(lock) {
+            val unnamed = failures.indexOfLast { it.value == "$request -> $HIDDEN_FAILURE" }
+            if (unnamed >= 0) failures.removeAt(unnamed) else hidden.addLast(request)
+            while (hidden.size > capacity) hidden.removeFirst()
+        }
+        add(failures, Timed(at, "$request -> $status"))
     }
 
     fun failed(
@@ -87,8 +91,9 @@ internal class HealthRecorder(
         error: String?,
         at: HarnessTimestamp,
     ) {
-        val path = pathOnTarget(url) ?: return
-        add(failures, Timed(at, "${method.uppercase()} $path -> ${error?.take(MAX_TEXT) ?: "no answer"}"))
+        val request = requestOnSite(method, url) ?: return
+        if (error == HIDDEN_FAILURE && synchronized(lock) { hidden.remove(request) }) return
+        add(failures, Timed(at, "$request -> ${error?.take(MAX_TEXT) ?: "no answer"}"))
     }
 
     fun finished(
@@ -97,13 +102,14 @@ internal class HealthRecorder(
         millis: Long,
         at: HarnessTimestamp,
     ) {
-        val path = pathOnTarget(url) ?: return
-        if (millis >= 0) add(timings, Timed(at, SlowResponse(method.uppercase(), path, millis)))
+        val place = site.place(url) ?: return
+        if (millis >= 0) add(timings, Timed(at, SlowResponse(method.uppercase(), place.address, millis)))
     }
 
     fun since(
         since: HarnessTimestamp,
         slowAfter: Duration,
+        errorsElsewhere: List<ErrorElsewhere> = emptyList(),
         redact: (String) -> String,
     ): PageHealth =
         synchronized(lock) {
@@ -112,6 +118,7 @@ internal class HealthRecorder(
                 consoleErrors = console.after().map(redact),
                 failedRequests = failures.after().map(redact),
                 slowResponses = timings.after().filter { it.millis >= slowAfter.inWholeMilliseconds },
+                errorsElsewhere = errorsElsewhere.map { it.copy(address = redact(it.address)) },
             )
         }
 
@@ -123,16 +130,11 @@ internal class HealthRecorder(
         while (queue.size > capacity) queue.removeFirst()
     }
 
-    private fun pathOnTarget(url: String): String? {
-        val address =
-            try {
-                URI(url)
-            } catch (_: URISyntaxException) {
-                return null
-            }
-        if (origin == null || originOf(address) != origin) return null
-        return address.rawPath.orEmpty().ifEmpty { "/" }
-    }
+    /** `POST /login`, or `POST https://api.example.com/login` on the API; null for a request that left the site. */
+    private fun requestOnSite(
+        method: String,
+        url: String,
+    ): String? = site.place(url)?.let { "${method.uppercase()} ${it.address}" }
 
     private companion object {
         const val DEFAULT_CAPACITY = 500
@@ -141,13 +143,8 @@ internal class HealthRecorder(
 
         /** How Chromium starts the console error of a resource that did not load. */
         const val FAILED_RESOURCE = "Failed to load resource"
-        private val DEFAULT_PORTS = mapOf("http" to 80, "https" to 443)
 
-        fun originOf(address: URI): String? {
-            val scheme = address.scheme?.lowercase() ?: return null
-            val host = address.host?.lowercase() ?: return null
-            val port = if (address.port >= 0) address.port else DEFAULT_PORTS[scheme] ?: return null
-            return "$scheme://$host:$port"
-        }
+        /** What Playwright calls a request whose answer the browser did not show to the page. */
+        const val HIDDEN_FAILURE = "net::ERR_FAILED"
     }
 }

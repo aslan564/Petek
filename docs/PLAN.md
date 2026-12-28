@@ -260,8 +260,8 @@ steps:
 
 | Assert | Parametrlər | Necə yoxlanır |
 |---|---|---|
-| `visible_text` | `text`, `within_s` | receiver-in səhifəsi mətni yazıdan əvvəl izləyir (və ya hadisədən sonra gözləyir); gecikmə = t1 − t0; yazıdan əvvəl görünən mətn `stale_text` |
-| `not_visible` | `text` və ya `selector` | element DOM-da yoxdur və ya gizlidir |
+| `visible_text` | `text`, `within_s`, `exact` (default `false`; `true`: yalnız bütöv sözlər, "Ad boş" "Soyad boş" içində tapılmır, 2026-12-28) | receiver-in səhifəsi mətni yazıdan əvvəl izləyir (və ya hadisədən sonra gözləyir); gecikmə = t1 − t0; yazıdan əvvəl görünən mətn `stale_text` |
+| `not_visible` | `text` (`exact` ilə də) və ya `selector` | element DOM-da yoxdur və ya gizlidir |
 | `oracle` | `path`, `field`, `equals` / `contains` | oracle API cavabı ilə müqayisə |
 | `http_status` | `path`, `method` (default `GET`), `equals` | agentin sessiyası ilə birbaşa HTTP çağırışı; gövdəsiz `POST`/`PUT`/`PATCH` boş forma kimi gedir. İcazə yoxlamasında (`equals` 401/403) sayt başqa səbəblə rədd edəndə (400, 404, 415, 422…) hökm `INCONCLUSIVE`-dir (`refused_otherwise`): icazənin qorunduğu nə sübut, nə inkar olunub |
 | `count` | `selector`, `equals` | elementlərin sayı |
@@ -309,6 +309,31 @@ db_checks:
     query: "select count(*) as n from users where status = 'ACTIVE' and email like '%@petek.test'"
     expect: {equals: {n: 30}}
 ```
+
+**Bilinən fərq (`known_issue`).** Saytın sahibə məlum xətası run-ı hər dəfə qırmızı etməsin deyə qeyd həmin fərqi görən
+**bir yoxlamanın** yanında yazılır (istənilən növ yoxlama və `db_checks`):
+
+```yaml
+    assert:
+      - visible_text: {text: "Satış şöbəsi"}
+        known_issue: {id: "BUG-12", reason: "Ad yerinə nömrə çıxır", until: "2027-01-31"}
+```
+
+`id` (nömrə və ya link), `reason` və `until` (qeydin son günü, o gün daxil) məcburidir. Hökmü kod verir
+(`KnownIssueRule`), gün `{date.today}` ilə eynidir:
+
+| Vəziyyət | Hökm | Run |
+|---|---|---|
+| yoxlama keçmir, qeyd qüvvədədir | `KNOWN_ISSUE` | yaşıl: «keçdi, 1 bilinən fərqlə» |
+| həmin addımda başqa yoxlama da keçmir | o yoxlama `FAILED` | qırmızı |
+| addımın öz işi görülməyib | addım `FAILED` | qırmızı |
+| yoxlama sayta baxa bilməyib (sessiya yoxdur, şablon xətası) | `FAILED` | qırmızı |
+| fərq düzəlib | `PASSED` | yaşıl, «qeydi silin» |
+| `until` keçib | `FAILED` | qırmızı |
+
+Qeyd bütün addıma yazılmır: yazılsaydı, addımdakı yeni xəta da gizlənərdi. Bilinən `visible_text`-dən sonrakı
+`latency_max` ölçülmür (`SKIPPED`). Səhifə bütöv sınanda da qeydli yoxlama «bilinən» görünə bilər, ona görə yanında
+səhifənin açıldığını göstərən qeydsiz bir yoxlama saxlamaq yaxşıdır.
 
 `campaign.before_run` və `campaign.after_run` bu maşında proqram işlədir (arqument siyahısı, shell yoxdur; iş qovluğu
 ssenari faylının qovluğudur). Yalnız loopback və ya özəl hədəfdə. `before_run` sıfırdan fərqli çıxış kodu ilə run
@@ -365,13 +390,15 @@ Selektor ya profil açarıdır (`login.email` → `target_profile.selectors`), y
 `{shared.company_code|company_id|invite_link|...}` (paylaşılmayıbsa gözlənilir), `{vars.<key>}`, `{campaign.company}`,
 kərpicdə `{args.<param>}`, xəta mesajlarında `{url}`. `{self.password}` yalnız `fill` dəyərində ola bilər — axınlar LLM-ə getmir, sübutda `***` görünür.
 `fail: {reason, message, error}` addımın xətasını adlandırır (`login_failed`, `registration_failed`, ...); `error`
-selektorunun mətni mesaja əlavə olunur.
+selektorunun mətni mesaja əlavə olunur. Həmin yerdə klikdən əvvəl olmayan mətn 2 saniyə dəyişmədən qalırsa, uğur
+əlaməti hələ yoxdursa və səhifə serverdən cavab gözləmirsə, gözləmə vaxtından əvvəl bitir (2026-12-23).
 
 Profilin digər açarları: `local_storage` (hər brauzer kontekstinə, səhifə skriptlərindən əvvəl, yalnız hədəf origin-ə
 yazılır, məs. `portal:domain_dialog_dismissed: "1"`), `dismiss` (hər addımdan əvvəl görünən overlay-lər bağlanır;
 selektor olduğu kimi işlənir, şablon ola bilməz),
 `api_prefix` (`{api}` → `/api/v1`, fayl yüklənəndə açılır; API öz hostundadırsa tam ünvan: `https://api.example.com/v1` —
-ora yalnız `http_status` gedir, host da sahibliyini sübut edir, 2026-09-30). `campaign.pacing: {start_stagger_ms, max_parallel_actors, action_gap_ms}`
+ora yalnız `http_status` gedir, host da sahibliyini sübut edir, 2026-09-30; səhifələrin ora göndərdikləri isə saytın
+özününkü kimi izlənir: `429`, `500`, yarış və rədd sayılır, 2026-12-23). `campaign.pacing: {start_stagger_ms, max_parallel_actors, action_gap_ms}`
 bir addımın aktorlarını agent id sırası ilə aralıqla və ən çox N paralel başladır (IP limitləri üçün); `action_gap_ms`
 (≤ 60 s) bir testerin sorğu göndərə bilən hərəkətlərini (açmaq, klik, Enter ilə yazmaq) bir-birindən bu qədər aralı
 saxlayır (istifadəçi başına limitlər üçün), `429` cavabından sonra tester 5 s gözləyir (təkrarlansa 2 qat, 60 s-ə qədər); `parallel: true`
@@ -510,7 +537,7 @@ Hazır sayılır: `plan` iki dəfə çağırılanda eyni 30 kimliyi verir; eyni 
 **Faza 2 — Tək agent (ən vacib faza)**
 
 - [x] Brauzer (`features/browser`: `PlaywrightBrowserSession`, `BrowserServerProcess`, `BrowserServerPool`): context yaratma, accessibility snapshot (nömrələnmiş elementlər), screenshot, `storage_state`
-- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `find_element(text)` (2026-12-15: uzun səhifədə siyahıya düşməyən elementi adı ilə tapır, səhifəni dəyişmir), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
+- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `find_element(text)` (2026-12-15: uzun səhifədə siyahıya düşməyən elementi adı ilə tapır, səhifəni dəyişmir), `read_page()` (2026-12-23: 4000 simvoldan uzun mətnin növbəti hissəsini göstərir, səhifəni dəyişmir), `read_text(selector)`, `wait_text(text, exact, timeout)` (2026-12-28: `exact` yalnız bütöv sözləri axtarır; mətn yalnız uzun sözün içindədirsə, cavab bunu deyir), `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
   `fill_form(fields, submit_ref)` (bir formanın 10-a qədər sahəsi bir AI cavabında, hər sahə ayrıca yoxlanır və sübutlanır)
 - [x] Qərar: sxemlə yoxlanan strukturlu JSON (`JsonDecisionProtocol`, ADR-0003; tool calling yox), sistem promptu (`PromptBuilder`: rol, məqsəd, qaydalar), token sayğacı (`MeteredLlmClient`)
 - [x] Döngə (`DefaultAgentLoop`): gör → qərar → et → qeyd; addım limiti; dövrə = eyni səhifədə eyni əməliyyat son 6 qərarda 3 dəfə (`RepeatedStateLoopDetector`), dayandır
@@ -920,9 +947,9 @@ Məqsəd: BMAD kimi bir əmrlə hər layihəyə qoşulsun; layihə qalxanda Pət
   `-Dpetek.home` verir, `petek init` MCP qeydini onunla yazır — `McpLaunch`, 2026-09-29); ~~`npx petek` başladıcı~~ hazırdır (`launcher/`: asılılıqsız Node skripti, GitHub Release-dən
   öz versiyasının bundle-ını `~/.petek/versions/<v>`-yə bir dəfə endirir, `SHA256SUMS` ilə yoxlayır, `tar` ilə açır,
   `bin/petek`-i eyni arqumentlərlə işə salır; `PETEK_VERSION`, `PETEK_DOWNLOAD_BASE`, `PETEK_HOME`; `node --test`
-  ilə lokal stand-in release üzərində 3 test, `build.yml`-də işləyir; `release.yml` `NPM_TOKEN` secret-i olanda
-  `npm publish` edir, versiya `gradle.properties` ilə eyni olmalıdır — **sahib: npm-də `petek` adını tutub
-  `NPM_TOKEN` secret-ini əlavə etsin**); ~~Docker image~~ hazırdır (Faza 12c: `docker/Dockerfile` — Playwright-ın
+  ilə lokal stand-in release üzərində 3 test, `build.yml`-də işləyir; `release.yml` buraxılışdan sonra
+  `npm-publish.yml`-i işə salıb nəticəsini gözləyir, o da `@aslanovaslan/petek`-i trusted publishing ilə, tokensiz
+  dərc edir; versiya `gradle.properties` ilə eyni olmalıdır); ~~Docker image~~ hazırdır (Faza 12c: `docker/Dockerfile` — Playwright-ın
   rəsmi `mcr.microsoft.com/playwright:v<playwright>-noble` image-i üstündə Linux bundle-ı, Chromium daxildə,
   `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, `/work` mount, `ENTRYPOINT petek`; `docker/prepare-context.sh` bundle-ı
   `docker/context/<arch>/`-ə açır, buildx `TARGETARCH` ilə bir build-də linux/amd64 + linux/arm64; `release.yml`
@@ -1033,6 +1060,11 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
   artanda da pisləşmə sayılır. `PlaywrightBrowserSessionTest` (real Chromium), `BlindCheckRunFunctionsTest`,
   `RunComparerTest`, `BuildReportUseCaseTest`, `HtmlReportWriterTest`, `RestoringBrowserSessionTest`,
   `NotesSiteTestEndToEndTest` (real run hər ekran üçün yazır).
+  **Açılan hər səhifə (2026-12-23):** testerin hər addımda açdığı səhifə də ölçülür (`BrowserSession.takeOpenedPages`,
+  `page-watch.js`, `opened-pages.js`, `StepEvidence`), ünvanın sorğusu və id-ləri olmadan. Səhifə yüklənmədən dəyişən
+  ekranın vaxtı ayrıca `screen_ms` sütununa təxmini rəqəm kimi yazılır: hesabatda "Ekran keçidləri", `petek compare`-də
+  `screens`, pisləşmə sayılmır. Addımın nəticəsinə təsir etmir; hər əməliyyata lokal saytda 25 ms-ə yaxın vaxt əlavə edir. `OpenedPagesTest` (real Chromium),
+  `DefaultAgentLoopTest`, `BuildReportUseCaseTest`, `RunComparerTest`.
   **Vizual fərq (2026-10-01, ADR-0014):** `site_health`-in açıq istənən `look` yoxlaması hər səhifəni hər ekranda kodla
   çəkir: səhifə sakitləşir (yuxarı, şriftlər, şəkillər, şəbəkə), CSS miqyasında `look_max_height`-ə qədər (4000 px)
   bir neçə kadr və ikinci yüklənmə; kadrlar `VISUAL` artefaktları, oxunanlar `page_look` cədvəlindədir. Maskalar
@@ -1355,7 +1387,7 @@ layihənin `.env`-i, `--env-file` və CI-ın mühit dəyişənləri əvvəlki ki
   düşür. Panelin öz saytı, tanınan sayt və ya ad, istehsal hostu rədd olunur; profil və ya konfiqurasiya yüklənmirsə
   hər iki fayl geri qaytarılır. Yol üstündə tapıldı və düzəldi: token yazmayan başqa saytın profili panelin öz
   `PETEK_TEST_TOKEN`-ini miras alırdı (o saytın test API-sinə gedirdi); indi yalnız öz saytın profili alır.
-- [ ] Quraşdırma kanalları: `brew` (macOS), `scoop` (Windows); npm paketinin dərci (`NPM_TOKEN`).
+- [ ] Quraşdırma kanalları: `brew` (macOS), `scoop` (Windows). (npm paketi dərc olunur: `@aslanovaslan/petek`.)
 
 ### Faza 24 — Orkestratorun kompozisiya auditi (2026-09-28)
 

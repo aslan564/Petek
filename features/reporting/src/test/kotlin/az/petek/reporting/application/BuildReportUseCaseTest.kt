@@ -32,6 +32,8 @@ import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.NOT_COVERED
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.NotReached
+import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
+import az.petek.evidence.domain.OtherOriginsDetail
 import az.petek.evidence.domain.PageTimingRecord
 import az.petek.evidence.domain.ROLL_CALL_ACTION
 import az.petek.evidence.domain.ROSTER_ACTION
@@ -59,6 +61,7 @@ import az.petek.reporting.ReportTestData.usage
 import az.petek.reporting.domain.AgentDirectory
 import az.petek.reporting.domain.FailedAgentRow
 import az.petek.reporting.domain.RunNotFoundException
+import az.petek.reporting.domain.ScreenChangeRow
 import az.petek.reporting.domain.StabilityRow
 import az.petek.reporting.domain.StepRow
 import io.kotest.assertions.throwables.shouldThrow
@@ -207,6 +210,15 @@ class BuildReportUseCaseTest {
                     action = CAPACITY_ACTION,
                     stepId = "stp_capacity",
                 ),
+                step(
+                    "harness",
+                    null,
+                    StepStatus.SKIPPED,
+                    StepKind.SYSTEM,
+                    detail = OtherOriginsDetail.of(listOf("https://api.example.test", "https://stats.example")),
+                    action = OTHER_ORIGINS_ACTION,
+                    stepId = "stp_other_origins",
+                ),
                 step("join", "a01", StepStatus.PASSED, StepKind.RUN, stepId = "join_a01"),
                 step("join", "a02", StepStatus.PASSED, StepKind.RUN, stepId = "join_a02"),
                 step("read", "a01", StepStatus.PASSED, StepKind.DO, stepId = "read_a01"),
@@ -262,6 +274,7 @@ class BuildReportUseCaseTest {
                 .scenarioStep shouldBe "second_manager"
             model.rollCall.abortReason shouldBe "time budget of 2m used up"
             model.rollCall.overCapacity.shouldNotBeNull()
+            model.rollCall.otherOrigins shouldBe listOf("https://api.example.test", "https://stats.example")
             model.rollCall.idle shouldContainExactly listOf("a04")
             model.rollCall.finished shouldBe 1
             model.rollCall.complete shouldBe false
@@ -555,6 +568,39 @@ class BuildReportUseCaseTest {
                 listOf(listOf("/", "phone", 3, 1_100L), listOf("/", "desktop", 1, 700L))
             rows.first().largestPaintMs shouldBe 1_000
             rows.first().layoutShift shouldBe 0.02
+        }
+
+    @Test
+    fun `screen changes of a single-page application stand apart from the loaded pages`() =
+        runTest {
+            evidence.create(run())
+
+            fun changed(
+                agent: String,
+                page: String,
+                ms: Long,
+            ) = PageTimingRecord(
+                RUN_ID,
+                StepId("stp_$agent"),
+                AgentId(agent),
+                "orders",
+                page,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                START,
+                screenMs = ms,
+            )
+            listOf(changed("a01", "/orders", 400), changed("a02", "/orders", 900), changed("a02", "/orders", 600))
+                .forEach { evidence.pageTiming(it) }
+
+            val report = useCase.build(RUN_ID)
+
+            report.pageSpeed.shouldBeEmpty()
+            report.screenChanges shouldBe listOf(ScreenChangeRow("/orders", testers = 2, changes = 3, settledMs = 600))
         }
 
     @Test

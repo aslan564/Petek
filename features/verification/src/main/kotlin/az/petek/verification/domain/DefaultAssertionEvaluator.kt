@@ -216,11 +216,11 @@ class DefaultAssertionEvaluator(
                     return@guarded shown.copy(note = listOfNotNull(shown.note, reason).joinToString("; "))
                 }
                 val time = input.eventTime ?: return@guarded untimed(spec, rendered, session)
-                val reading = input.watch?.takeIf { it.text == rendered.text }?.reading
+                val reading = input.watch?.takeIf { it.text == rendered.text && it.exact == rendered.exact }?.reading
                 if (reading == TextWatch.WasThere) return@guarded seenBeforeTheWrite(spec, rendered, time)
                 val remaining = (spec.within - time.t0.elapsedUntil(clock.now())).coerceAtMost(spec.within)
                 val sighting =
-                    sight(session, rendered.text, remaining, reading)
+                    sight(session, rendered, remaining, reading)
                         ?: return@guarded notSeen(spec, rendered, noWaitNote(false, remaining, spec.within, measuredFromT0 = true))
                 val measured = latencyRange(time, sighting).also { range = it }
                 val late = measured.low > spec.within
@@ -245,20 +245,20 @@ class DefaultAssertionEvaluator(
      */
     private suspend fun sight(
         session: BrowserSession,
-        text: String,
+        wanted: AssertionSpec.VisibleText,
         remaining: Duration,
         reading: TextWatch?,
     ): Sighting? {
         when (reading) {
             is TextWatch.Seen -> return Sighting(reading.at, appeared = true)
             TextWatch.NotYet -> Unit
-            else -> if (session.isTextVisible(text)) return Sighting(clock.now(), appeared = false)
+            else -> if (session.isTextVisible(wanted.text, wanted.exact)) return Sighting(clock.now(), appeared = false)
         }
         if (remaining < MIN_WAIT) {
             // The watch saw nothing a moment ago: a text there now appeared since. Without a watch it was checked above.
-            return if (reading == TextWatch.NotYet) checkNow(session, text).observedAt?.let { Sighting(it, appeared = true) } else null
+            return if (reading == TextWatch.NotYet) checkNow(session, wanted).observedAt?.let { Sighting(it, appeared = true) } else null
         }
-        val outcome = session.waitForText(text, remaining)
+        val outcome = session.waitForText(wanted.text, remaining, wanted.exact)
         return if (outcome.found) Sighting(outcome.observedAt ?: clock.now(), appeared = true) else null
     }
 
@@ -285,7 +285,7 @@ class DefaultAssertionEvaluator(
         session: BrowserSession,
     ): AssertionResult {
         val waited = spec.within >= MIN_WAIT
-        val outcome = if (waited) session.waitForText(rendered.text, spec.within) else checkNow(session, rendered.text)
+        val outcome = if (waited) session.waitForText(rendered.text, spec.within, rendered.exact) else checkNow(session, rendered)
         return AssertionResult(
             spec = spec,
             verdict = if (outcome.found) Verdict.PASSED else Verdict.FAILED,
@@ -337,8 +337,8 @@ class DefaultAssertionEvaluator(
     /** Zero-wait check: some browser APIs treat a zero timeout as "wait forever", so it is never passed down. */
     private suspend fun checkNow(
         session: BrowserSession,
-        text: String,
-    ): WaitOutcome = if (session.isTextVisible(text)) WaitOutcome(true, clock.now()) else WaitOutcome(false, null)
+        wanted: AssertionSpec.VisibleText,
+    ): WaitOutcome = if (session.isTextVisible(wanted.text, wanted.exact)) WaitOutcome(true, clock.now()) else WaitOutcome(false, null)
 
     private fun visibleTextObserved(
         found: Boolean,
@@ -455,7 +455,7 @@ class DefaultAssertionEvaluator(
         val session = input.session ?: return noSession(spec, rendered)
         val visible =
             listOfNotNull(
-                rendered.text?.takeIf { session.isTextVisible(it) }?.let { "text ${AssertionText.quote(it)}" },
+                rendered.text?.takeIf { session.isTextVisible(it, rendered.exact) }?.let { "text ${AssertionText.quote(it)}" },
                 rendered.selector?.takeIf { session.isSelectorVisible(it) }?.let { "selector `$it`" },
             )
         return result(

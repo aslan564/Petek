@@ -11,6 +11,7 @@
 
 package az.petek.campaign.domain
 
+import az.petek.core.model.KnownIssue
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
 import az.petek.core.security.LocalHosts
@@ -113,7 +114,11 @@ class DefaultCampaignValidator(
                     report("$path.name", "$path: name must be 1 to ${DbCheck.MAX_NAME_CHARS} characters on one line", check.line)
                 }
                 if (!seen.add(check.name)) report("$path.name", "$context: another db check has the same name", check.line)
-                DbQuery.problems(check.spec).forEach { report(path, "$context: $it", check.line) }
+                (
+                    DbQuery.problems(
+                        check.spec,
+                    ) + knownIssueProblems(check.spec.knownIssue)
+                ).forEach { report(path, "$context: $it", check.line) }
                 DbQuery.templates(check.spec).flatMap { templates.placeholders(it) }.distinct().forEach { name ->
                     when (Placeholder.parse(name)) {
                         is Placeholder.Pass, is Placeholder.Date, is Placeholder.Tester -> {}
@@ -130,6 +135,12 @@ class DefaultCampaignValidator(
                 }
             }
         }
+
+        /** A `known_issue` note says which defect it is and what the site does, each on one short line. */
+        private fun knownIssueProblems(issue: KnownIssue?): List<String> =
+            listOfNotNull(issue?.let { "id" to it.id }, issue?.let { "reason" to it.reason })
+                .filter { (_, text) -> text.isBlank() || text.length > KnownIssue.MAX_CHARS || '\n' in text }
+                .map { (key, _) -> "known_issue.$key must be 1 to ${KnownIssue.MAX_CHARS} characters on one line" }
 
         /** Every step with its YAML path (`setup[0]`, `steps[3]`), in the order the run performs them. */
         private val located: List<Pair<String, ScenarioStep>> =
@@ -746,7 +757,7 @@ class DefaultCampaignValidator(
             ) {
                 val sub = "assert[$index]"
                 val context = "$name, ${assertion.type}"
-                val problems = assertionProblems(index, assertion)
+                val problems = assertionProblems(index, assertion) + knownIssueProblems(assertion.knownIssue)
                 problems.forEach { report(sub, "$context: $it") }
                 assertionTemplates(assertion).forEach { checkTemplate(it, "$path.$sub", context, throughScope, step.line) }
             }

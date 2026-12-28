@@ -25,7 +25,7 @@ ordered by number everywhere.
 | `features/browser` | Isolated browser sessions, snapshots for the LLM, real-time transport detection, accepted-and-recorded JavaScript dialogs, localStorage seeded before page scripts, the mutating requests each page sends to the target (race evidence), the credential headers the page itself sends the target (`PageCredentials`: its token for `http_status` probes, masked everywhere), a click the server answers with a file (a `download` link or any attachment) saved and told to the agent as `downloaded <name> (<size>, <type>)` | `BrowserEngine`, `BrowserSessionFactory`, `BrowserSession` | Playwright (browser servers sharded by load, thread-confined sessions) |
 | `features/llm` | Structured-output LLM calls, retries, concurrency limit, usage metering; open provider keys (`LlmProviderKey`) | `LlmClient` | Command-line AI agents through one `CliAgentLlmClient` with a profile each (any tool the owner describes in `.env`, `codex exec`, `gemini -p`, `opencode run`), the Anthropic Java SDK, and one Ktor `OpenAiCompatibleLlmClient` (OpenAI, Ollama, Groq, Mistral, OpenRouter, LM Studio; strict `json_schema` → `json_object` → schema in the prompt) |
 | `features/agent` | Tool whitelist, decision protocol, agent loop, deterministic `run` functions that execute the target's flows | `DecisionProtocol`, `LoopDetector`, `AgentLoop`, `RunFunction`, `TesterAgent` | — |
-| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds, sql, db), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe`, `DbProbe` (`JdbcDatabases`: `PETEK_SQL_URL[_<NAME>]`) | JDBC for `sql` and `db` (SQLite, PostgreSQL) |
+| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, latency_max, only_one_succeeds, sql, db), `known_issue` notes (`KnownIssueRule`), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe`, `DbProbe` (`JdbcDatabases`: `PETEK_SQL_URL[_<NAME>]`) | JDBC for `sql` and `db` (SQLite, PostgreSQL) |
 | `features/orchestration` | Run lifecycle, actor resolution, event bus, scheduler with pacing, watchdog, teardown, repeat, live board, the orchestrator's task plan for live views | `EventBus`, `ActorResolver`, `MonitorView`, `CampaignRunner`, `RunFinalizer` | in-process bus, Mordant board |
 | `features/reporting` | Three-source judge, stability analysis, Markdown + HTML report | `Judge`, `ReportWriter` | kotlinx.html |
 | `features/capacity` | Recommends (never enforces) the maximum number of testers for this machine | `HostResourceProbe`, `SessionCostProbe`, `CapacityAdvisor` | `/proc` + cgroup v2 memory, measured browser sessions |
@@ -105,8 +105,8 @@ sequenceDiagram
      additionally starts them at the same instant (a barrier), which race tests need. Otherwise `campaign.pacing`
      starts their actions `start_stagger_ms` apart in agent id order (measured from the step's start, so waiting for an
      event is not paced) and at most `max_parallel_actors` at once, against the per-IP limits of a real site; within a
-     `do`, `action_gap_ms` keeps one tester's requests apart (per-user limits) and a `429` is waited out (5 s doubling
-     to 60 s) before the next decision. A step
+     `do`, `action_gap_ms` keeps one tester's requests apart (per-user limits) and a `429` of the site or its declared
+     API is waited out (5 s doubling to 60 s) before the next decision. A step
      that only asserts (no `do` or `run`) sends nothing to the site and is not paced. A `parallel` step ignores the
      limit, so `petek plan`, `petek run` and the panel warn (never block) when one can start more actors than
      `max_parallel_actors` (`CampaignValidator.warnings`, Faza 24.15).
@@ -161,9 +161,12 @@ A race step (`parallel: true`) asks that exactly one actor wins, e.g. two manage
 is decided by code from each actor's own requests (AGENTS.md rule 2), never by what its agent says:
 
 1. **Browser.** Every session records the mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) its page sends to the
-   target's origin, form posts and `fetch`/XHR alike, with the URL path (no query), the answer's status and the
-   harness time it saw the answer (`BrowserSession.mutations(since)`). Requests made by `BrowserSession.request`
-   (assertion probes) and requests to other origins are not included.
+   target's origin, or to its API's when `api_prefix` is a full address (`SessionOptions.observedApi`), form posts and
+   `fetch`/XHR alike, with the URL path (no query), the answer's status and the harness time it saw the answer
+   (`BrowserSession.mutations(since)`). An answer the browser hid from the page for its missing CORS headers is read from
+   the browser's own network log (`HiddenAnswers`). Requests made by `BrowserSession.request` (assertion probes) and
+   requests to other origins are not included; the run only names those origins when no API is declared
+   (`other_origins`).
 2. **Orchestration.** Right before the action the runner reads the actor's requests once (so answers to earlier
    requests are timestamped first) and takes the start time; after the action it reads the requests since then.
    `only_one_succeeds: {request: "<METHOD> <path regex>"}` names the request that decides; it is required, since with
@@ -208,11 +211,14 @@ views may ignore them; the methods have no-op defaults):
 ## What a tester sees of a page
 
 `page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
-those in a dialog and those in the browser window. `PageSnapshot.render` lists at most 150 of them: the open dialog
+those in a dialog and those in the browser window. Interactive is what the page marks as such (links, buttons, fields, ARIA
+roles, `onclick`) and, as `clickable`, the outermost element with a hand cursor: a row or card whose click only a script
+handles. Those come after real controls whenever not everything fits. `PageSnapshot.render` lists at most 150 of them: the open dialog
 first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
 page and its start, with every gap counted and named by the headings it is under (`… 9 elements omitted here (under
-"Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text cut short says how much is
-shown. An element's name follows W3C accname as Chromium computes it (`aria-labelledby`, `aria-label`, its label, its
+"Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text longer than
+4000 characters is shown in parts that overlap by 100, says how much is shown and names `read_page`, which moves the next
+turn to the next part (after the last, the first; any action on the page starts at the first part again). An element's name follows W3C accname as Chromium computes it (`aria-labelledby`, `aria-label`, its label, its
 own text, then `title` and `placeholder`); a `title` or `aria-describedby` that is not the name is shown as
 `(description: "…")` and found by `find_element`. The loop detector compares the whole page, so a change the list leaves out
 is progress too. `PETEK_EVIDENCE` (`EvidenceLevel`: `minimal`, `failures` default, `standard`, `full`) decides what a
@@ -222,10 +228,22 @@ those that did not pass always leave a screenshot. Below `full` the prompts of t
 are written only when the step fails, so a failure can be read without running the test again (the testers' P7).
 
 The prompt's text is for the model and for a person reading a failure, not for other programs: it may change in any
-release. Every user turn names its version (`Page format: 3`, `PageSnapshot.FORMAT`), raised whenever the page text
+release. Every user turn names its version (`Page format: 4`, `PageSnapshot.FORMAT`), raised whenever the page text
 changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6; 3 brought accname names, descriptions
-and named gaps), and CHANGELOG.md says what changed.
+and named gaps; 4 the true length of a cut text, `read_page` and script-made clickable rows), and CHANGELOG.md says what changed.
 A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
+
+## How fast the pages a tester opens are
+
+`page-watch.js` runs in every page before its own scripts and only listens: to paints and layout shifts, and, through the
+Navigation API, to a change of the page's path that loads nothing. `BrowserSession.takeOpenedPages()` hands over what
+opened since it was last asked (`opened-pages.js`): `OpenedPage.Loaded` with the browser's own numbers, or
+`OpenedPage.ScreenChanged` with the time until the screen's last change that no pause of 500 ms separates from the change
+of path (waiting for a server is no pause), an estimate by nature. The session reads the page once more just before an
+action leaves it, so a page is not lost to the next one, and gives an answer that is still ending 100 ms; pages answered with 400 or more are dropped. `StepEvidence` asks after each step's
+record is written, for at most 2 s, so the step's result never depends on it, and stores the pages of the
+site under test in `page_timing` by path (`/orders/{id}`, no query; `screen_ms` only for a change of screen).
+`site_health` discards what its checks opened (a reload, other screens, no cookies) and times pages itself (`perf`).
 
 ## Target flows
 
@@ -237,7 +255,7 @@ by name; the `run` functions execute them through the agent's `FlowRunner`:
 |---|---|
 | `register_owner` | `register_owner`, then (test API) the company id and code published for everyone; `login` when the page shows nobody signed in; `verify_identity` unless a flow asserted the identity; the storage state saved unless a flow saved it |
 | `register_and_login` | `join_by_invite` or `join_by_code` by the identity's registration mode, then as above; up to 3 attempts, and once the flow passed `account_created` a retry signs in with `login` instead of registering again. On a site without companies the tester's gate decides: `self` follows `sign_up` (name, e-mail, password), `login` signs in with the owner's account it was given, `guest` only opens the home page |
-| `login` / `verify_identity` | `login` / `verify_identity`. `login` with `expect: refused` (and an optional `message`) passes only when the page shows its sign-in error (the flow's `fail.error`) and no request of it was answered with a 5xx; a sign-in that goes through is `access_not_refused`, and either way the tester is not marked active |
+| `login` / `verify_identity` | `login` / `verify_identity`. `login` with `expect: refused` (and an optional `message`) passes only when the page shows its sign-in error (the flow's `fail.error`) and no request of it was answered with a 5xx (a 5xx of an address the profile does not name as the API leaves it undecided: `missing_prerequisite`); a sign-in that goes through is `access_not_refused`, a 5xx is `unhealthy_page` (the site's defect, not the tester's), and either way the tester is not marked active |
 | `site_health` | no flow: blind checks decided by code from what the browser saw (links, console/network errors, slow requests, back button, phone width, session expiry, then `login` again) over `pages`, and `perf`, which never fails a step: each page's own timing as the browser measured it (first byte, DOM ready, load, largest contentful paint, layout shift) is recorded per page and screen (`page_timing` table) for the report's "Səhifə sürəti" and `petek compare`; `look`, only when named and never failing a step either, takes each page's look on its screen by code (settled, at the top, CSS scale down to `look_max_height`, a second load; masks measured, never painted: `target_profile.visual.mask`, `look_mask`, `data-petek-mask`, embeds, date/time texts, the run's own texts) as `VISUAL` frames and a `page_look` row (`BrowserSession.look`, `look-settle.js`, `look-read.js`) for `petek compare`'s "Görünüş" (`CompareLooks`: the `RasterCodec` port, `ImageIoRasterCodec` in reporting infrastructure, pictures and `visual.json` under `report/visual/<baseline>/`; ADR-0014); `share: pages` deals the pages out among the step's testers, `share: links` has each tester check every page but ask about only its share of the links |
 | `page_checks` | no flow: what a visitor sees on each page, checked by code (in-page anchors, broken images, alt texts, title, one `h1`, description and language, duplicate titles, links to other sites asked once, language versions: each `hreflang` version answers, says its language and names the page back, lists: a list the explorer saw the visitor shown still shows an object, on the desktop) over `pages`; `share` as for `site_health` |
 | `direct_url` | no flow: opens someone else's object by its `path`; passes when the site refuses (401/403/404, another page, or the object's `text` not shown). Drafts write it only for objects the visitor never saw, or for a draft (`Drafts`, Faza 19) |
@@ -255,6 +273,9 @@ brick names (a misspelt built-in flow such as `logn` is an error, a built-in run
 args, and warns about a brick no step runs. Each step is
 one RUN step in the evidence; overlays listed under `dismiss` are clicked away before every step; a failing flow keeps a
 screenshot of that moment and reports the step's own `fail: {reason, message, error}` or names the flow and the step.
+A `wait_for`, an `expect_url` or a journey page whose failure names an `error` element ends early once that element
+shows a text that was not there before the click and has stood unchanged for 2 s, unless the page still awaits an answer
+(`SaidError`, `NetworkObservation.pendingCalls`).
 Selectors are profile keys or literal CSS/Playwright selectors. Values are templates rendered by the harness:
 `{self.*}` (with `first_name`/`last_name` split from the display name), `{shared.*}` (awaited until another tester
 publishes it), `{vars.*}`, `{campaign.company}`, a brick's `{args.*}`; `{self.password}` only in `fill` values, never shown (`***`), never in

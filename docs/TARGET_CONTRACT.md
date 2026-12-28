@@ -97,7 +97,8 @@ ticket returns `409`. Only one of two concurrent approvals may succeed. The pref
 A site whose API lives on its own host gives the full address instead (`https://api.example.com/v1`, 2026-09-30): only
 `http_status` checks go there, never the test API; before a run that calls it, that host passes the production-host
 policy and proves its own ownership like the target (`petek verify --url https://api.example.com`), and the token the
-agent's page sent that host goes back to it alone.
+agent's page sent that host goes back to it alone. What the pages themselves send there is watched as the site's own (its
+`429`, `500`, races and refusals count), whether or not a check calls it.
 
 ## 6. A site that differs from the contract
 

@@ -15,6 +15,7 @@ import az.petek.reporting.domain.FailedAgentRow
 import az.petek.reporting.domain.NotReachedRow
 import az.petek.reporting.domain.PageSpeedRow
 import az.petek.reporting.domain.RollCall
+import az.petek.reporting.domain.ScreenChangeRow
 import az.petek.reporting.domain.StepRow
 import az.petek.reporting.domain.UncoveredRow
 import io.kotest.matchers.paths.shouldExist
@@ -88,6 +89,18 @@ class HtmlReportWriterTest {
             it shouldContain "1400 ms"
         }
         writer.render(SampleReport.model()) shouldNotContain "Səhifə sürəti"
+    }
+
+    @Test
+    fun `screen changes are shown under the page speed, named as an estimate`() {
+        val changed = SampleReport.model().copy(screenChanges = listOf(ScreenChangeRow("/orders", 2, 3, 600)))
+
+        listOf(writer.render(changed), MarkdownReportWriter().render(changed)).forEach {
+            it shouldContain "Səhifə sürəti"
+            it shouldContain "Ekran keçidləri"
+            it shouldContain "/orders"
+            it shouldContain "600 ms"
+        }
     }
 
     @Test
@@ -289,6 +302,7 @@ class HtmlReportWriterTest {
                         uncovered = listOf(UncoveredRow("second_manager", "no tester matched 'manager[n=2]' in the run")),
                         abortReason = "time budget of 2m used up",
                         overCapacity = "over_capacity: 4 testers at once (4 in the run); this machine is advised for up to 2 at once",
+                        otherOrigins = listOf("https://api.example.test"),
                         recorded = true,
                     ),
             )
@@ -303,6 +317,7 @@ class HtmlReportWriterTest {
         text shouldContain "Run vaxtından əvvəl dayandı: time budget of 2m used up"
         text shouldContain "Eyni anda 4 tester işlədi (run-da 4), bu maşın isə ən çox 2 üçün tövsiyə olunur"
         text shouldContain "a04"
+        text shouldContain "başqa ünvanlara da sorğu göndərir: https://api.example.test."
         text shouldNotContain "Bütün agentlər addımlarını tamamladı."
         text shouldContain "Uğursuz agent yoxdur."
     }

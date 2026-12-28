@@ -109,12 +109,17 @@ class JsonDecisionProtocol : DecisionProtocol {
                 AgentAction.FindElement(required(tool, fields, ARG_TEXT, "a word of the element's name"))
             }
 
+            READ_PAGE -> {
+                AgentAction.ReadPage
+            }
+
             READ_TEXT -> {
                 AgentAction.ReadText(required(tool, fields, ARG_SELECTOR, "a CSS selector such as [data-testid=\"ticket-status\"]"))
             }
 
             WAIT_TEXT -> {
-                AgentAction.WaitText(required(tool, fields, ARG_TEXT, "the text to wait for"), waitTimeout(fields))
+                val text = required(tool, fields, ARG_TEXT, "the text to wait for")
+                AgentAction.WaitText(text, waitTimeout(fields), fields.boolean(ARG_EXACT) ?: false)
             }
 
             PAUSE -> {
@@ -276,6 +281,7 @@ class JsonDecisionProtocol : DecisionProtocol {
         const val FILL_FORM = "fill_form"
         const val UPLOAD_FILE = "upload_file"
         const val FIND_ELEMENT = "find_element"
+        const val READ_PAGE = "read_page"
         const val READ_TEXT = "read_text"
         const val WAIT_TEXT = "wait_text"
         const val PAUSE = "pause"
@@ -295,6 +301,7 @@ class JsonDecisionProtocol : DecisionProtocol {
                 FILL_FORM,
                 UPLOAD_FILE,
                 FIND_ELEMENT,
+                READ_PAGE,
                 READ_TEXT,
                 WAIT_TEXT,
                 PAUSE,
@@ -319,6 +326,7 @@ class JsonDecisionProtocol : DecisionProtocol {
         private const val ARG_OPTION = "option"
         private const val ARG_FILE = "file"
         private const val ARG_SUBMIT = "submit"
+        private const val ARG_EXACT = "exact"
         private const val ARG_TIMEOUT_S = "timeout_s"
         private const val ARG_SECONDS = "seconds"
         private const val ARG_SUMMARY = "summary"
@@ -357,6 +365,11 @@ class JsonDecisionProtocol : DecisionProtocol {
                     property(ARG_OPTION, "string", "select: label or value of the option to choose.")
                     property(ARG_FILE, "string", "upload_file: name of one of the test files.")
                     property(ARG_SUBMIT, "boolean", "type: press Enter after typing (default false).")
+                    property(
+                        ARG_EXACT,
+                        "boolean",
+                        "wait_text: whole words only, so \"Ad\" is not found in \"Soyad\" (default false).",
+                    )
                     property(ARG_TIMEOUT_S, "integer", "wait_text: seconds to wait, 1-60 (default 10).")
                     property(ARG_SECONDS, "integer", "pause: seconds to wait, 1-60 (default 5).")
                     property(ARG_SUMMARY, "string", "done: short factual summary of the result.")
@@ -420,8 +433,9 @@ class JsonDecisionProtocol : DecisionProtocol {
             - $FILL_FORM(fields, submit_ref?): fill a whole form in one answer: fields is a list of {"ref", "text"} (at most ${AgentAction.FillForm.MAX_FIELDS}), typed in order, or chosen when the element is a select; submit_ref is clicked last. Prefer it to several type/select answers whenever a page has more than one field to fill.
             - $UPLOAD_FILE(ref, file): attach the test file with this name (not a path) to the file field or upload button [ref].
             - $FIND_ELEMENT(text): when the Elements list says elements were omitted, list the ones whose name contains text; the page itself is not changed.
+            - $READ_PAGE(): when the page's visible text is cut, show its next part (after the last part, the first again); the page itself is not changed.
             - $READ_TEXT(selector): read the text of the first element matching a CSS selector.
-            - $WAIT_TEXT(text, timeout_s?): wait until text is visible on the page ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_WAIT_SECONDS).
+            - $WAIT_TEXT(text, exact?, timeout_s?): wait until text is visible on the page, upper or lower case alike; it is also found inside longer words ("Ad" in "Soyad") unless exact=true ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_WAIT_SECONDS).
             - $PAUSE(seconds?): wait and do nothing else, when the site needs time ($MIN_WAIT_SECONDS-$MAX_WAIT_SECONDS s, default $DEFAULT_PAUSE_SECONDS); never wait_text for a text that will not come.
             - $GET_EMAIL_CODE(): fetch the newest verification code e-mailed to you; afterwards type {vars.email_code}.
             - $GET_PHONE_CODE(): fetch the newest verification code sent to your phone; afterwards type {vars.phone_code}.

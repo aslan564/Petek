@@ -69,6 +69,7 @@ class JsonDecisionProtocolTest {
                 "fill_form",
                 "upload_file",
                 "find_element",
+                "read_page",
                 "read_text",
                 "wait_text",
                 "pause",
@@ -183,6 +184,7 @@ class JsonDecisionProtocolTest {
                 "option",
                 "file",
                 "submit",
+                "exact",
                 "timeout_s",
                 "seconds",
                 "summary",
@@ -273,6 +275,7 @@ class JsonDecisionProtocolTest {
                         """ {"ref": 4, "text": "IT"}], "submit_ref": 3}""",
                     AgentAction.FillForm(listOf(FormField(1, "{self.email}"), FormField(4, "IT")), submitRef = 3),
                 ),
+                Arguments.of("""{"reason": "because", "tool": "read_page"}""", AgentAction.ReadPage),
                 Arguments.of("""{"reason": "because", "tool": "find_element", "text": "Confirm"}""", AgentAction.FindElement("Confirm")),
                 Arguments.of(
                     """{"reason": "because", "tool": "read_text", "selector": "[data-testid=\"ticket-status\"]"}""",
@@ -281,6 +284,10 @@ class JsonDecisionProtocolTest {
                 Arguments.of(
                     """{"reason": "because", "tool": "wait_text", "text": "Sabah 10:00", "timeout_s": 20}""",
                     AgentAction.WaitText("Sabah 10:00", 20.seconds),
+                ),
+                Arguments.of(
+                    """{"reason": "because", "tool": "wait_text", "text": "Ad", "exact": true}""",
+                    AgentAction.WaitText("Ad", 10.seconds, exact = true),
                 ),
                 Arguments.of("""{"reason": "because", "tool": "pause", "seconds": 20}""", AgentAction.Pause(20.seconds)),
                 Arguments.of(

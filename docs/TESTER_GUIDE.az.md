@@ -57,12 +57,17 @@ kimi hər dəfə eyni olan iş kərpic olmalıdır: `target_profile.flows` altı
 - Selektorları `target_profile.selectors` altında adlandırın və axında adla işlədin. Forma dəyişəndə bir sətir
   dəyişir, bütün ssenarilər yox.
 - `wait_for` və `expect_url` addımlarına `fail: {reason, message}` yazın. Sahə tapılmayanda addım aydın səbəblə düşür.
+  Saytın xətanı göstərdiyi yeri də yazın: `error: <selektor>`. Onda yeni xəta görünəndən təxminən 2 saniyə sonra
+  gözləmə bitir, vaxtın axırına qədər getmir. Həmin yerdə yalnız xəta görünməlidir: orada 2 saniyə qalan
+  "daxil oldunuz, bir an" yazısı da gözləməni bitirir.
+- Saytın API-si başqa ünvandadırsa (`https://api.example.com`), onu `target_profile.api_prefix`-də tam yazın. Yoxsa onun
+  `429` və `500` cavabları nəzərə alınmır; hesabat xəbərdarlıq edir və ünvanları göstərir.
 - Düşən `run` addımını AI-yə ötürməyin. Sahə tapılmırsa bu, ya saytın dəyişməsi, ya saytın xətasıdır. Hər ikisini
   bilmək lazımdır. Düzəliş axının özündə edilir.
 - Saytın kimisə içəri buraxmadığını yoxlamaq üçün (dayandırılmış şirkət, bloklanmış hesab):
   `run: {function: login, args: {expect: refused, message: "dayandırılıb"}}`. Qərarı kod verir: yalnız sayt öz xətasını
   göstərəndə keçir. `message` mütləq yazılsın: səhv parolu da sayt rədd edir. Vaxtın bitməsi və server
-  xətası rədd sayılmır. Düşən `login`-i skriptdə uğur kimi saymayın. Öz `login` axınınız həmin xətanı göstərməlidir: `fail: {reason: login_failed, error: <selektor>}`.
+  xətası rədd sayılmır; server xətası hesabatda saytın qüsuru kimi yazılır. Düşən `login`-i skriptdə uğur kimi saymayın. Öz `login` axınınız həmin xətanı göstərməlidir: `fail: {reason: login_failed, error: <selektor>}`.
 - Yalnız bu hallar `do` qalır: yolu əvvəlcədən bilinməyən iş, sərbəst axtarış, mətnin mənasına baxmaq.
 
 ## 3. Nəticəni Pətəkin çıxış kodundan oxuyun
@@ -138,13 +143,21 @@ sonrakıların hamısını sındırır.
   Əvəzinə `{date.today}`, `{date.plus_7}` (7 gün sonra), `{date.minus_3}` (3 gün əvvəl) yazın. Dəyəri run-ın başladığı
   günə görə hesablanır (`2026-12-15` formatında) və run boyu dəyişmir. Kərpicə arqumentlə verilir:
   `args: {from: "{date.plus_7}"}`, axında `{args.from}`.
+- Saytın artıq bildiyiniz xətası run-ı hər dəfə qırmızı etməsin deyə keçməyən yoxlamanın yanında qeyd yazın:
+  `known_issue: {id: "BUG-12", reason: "Ad yerinə nömrə çıxır", until: "2027-01-31"}`. Onda run «1 bilinən fərqlə» keçir,
+  həmin addımdakı istənilən başqa xəta isə yenə qırmızı edir. Sayt düzələndə hesabat qeydi silməyi xatırladır, `until`
+  günü keçəndə yoxlama yenidən qırmızı olur. Yanında səhifənin açıldığını göstərən qeydsiz bir yoxlama saxlayın. Qeyd
+  yalnız yoxlamaya yazılır, `do` və `run` işinə yox.
 - Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
 
 ## 7. Sürəti və fərqi də ölçün
 
-- `site_health` addımı `checks: perf` ilə səhifələrin sürətini, `checks: look` ilə görünüşünü yazır.
+- Addımların açdığı hər səhifənin sürəti özü ölçülür və hesabatın "Səhifə sürəti" bölməsində görünür. Seçdiyiniz
+  səhifələri hər ekran ölçüsündə ölçmək üçün `site_health` addımına `checks: perf`, görünüşü üçün `checks: look` yazın.
 - Run-a saytın versiyasını verin (`petek run --release v1.4.2`), sonra `petek compare <run|latest>` əvvəlki run ilə
   tutuşdurur: nə sınıb, nə düzəlib, nə yavaşlayıb. Nəsə pisləşibsə çıxış kodu 1-dir.
+- `visible_text` və `not_visible` mətni uzun sözün içində də tapır ("Soyad" içində "Ad"). Yalnız sözün özü lazımdırsa,
+  məsələn, bir sahənin xəta mətni üçün, `exact: true` yazın.
 - Canlı çatdırılma (bildiriş, elan) `wait_for` + `visible_text` + `latency_max` ilə ölçülür.
 - Dayanıqlığı yoxlamaq üçün `petek run <fayl> --repeat 3`.
 

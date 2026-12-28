@@ -19,6 +19,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.TextWatch
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
@@ -74,6 +75,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.net.URI
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration
@@ -419,7 +421,7 @@ internal class StepExecutor(
     ): Verification {
         val specs = receptionSpecs(actor.step)
         val time = eventTime(waited.event)
-        val watch = run.takeWatch(actor.step.id, actor.agentId)?.let { WatchedText(it.text, read(actor, it)) }
+        val watch = run.takeWatch(actor.step.id, actor.agentId)?.let { WatchedText(it.text, read(actor, it), it.exact) }
         val templates = templateContext(actor.identity, waited.event.objectId, passOf(actor.step, waited.event))
         // An event of an earlier pass (a setup event carried into a later wave, or read in the swap) was delivered then:
         // its text is checked as shown, never timed from a write long past.
@@ -696,7 +698,11 @@ internal class StepExecutor(
             .filter { it.expectsRefusal && it.method.uppercase() in RequestPattern.MUTATING_METHODS }
             .mapNotNull { spec ->
                 try {
-                    ForbiddenRequest(spec.method.uppercase(), services.renderer.render(spec.path, encoded).substringBefore('?'))
+                    ForbiddenRequest(
+                        spec.method.uppercase(),
+                        services.renderer.render(spec.path, encoded).substringBefore('?'),
+                        run.campaign.settings.target,
+                    )
                 } catch (_: TemplateException) {
                     null
                 }
@@ -719,7 +725,7 @@ internal class StepExecutor(
         val accepted =
             try {
                 actor.session.mutations(since).firstOrNull { sent ->
-                    sent.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(sent.method, sent.path) }
+                    sent.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(sent) }
                 }
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
@@ -1002,18 +1008,18 @@ internal class StepExecutor(
                 .drop(1)
                 .filter { it.waitFor?.event == event }
                 .flatMap { receiver ->
-                    val text = receptionSpecs(receiver).firstNotNullOfOrNull { it as? AssertionSpec.VisibleText }?.text
-                    if (text == null) return@flatMap emptyList()
+                    val check = receptionSpecs(receiver).firstNotNullOfOrNull { it as? AssertionSpec.VisibleText }
+                    if (check == null) return@flatMap emptyList()
                     resolver
                         .resolve(receiver.actors, run.activeIdentities())
                         .filter { it.agentId !in emitting }
-                        .map { Triple(receiver.id + pass, it, text) }
+                        .map { Triple(receiver.id + pass, it, check) }
                 }
         if (arms.isEmpty()) return
         coroutineScope {
             arms
-                .map { (stepId, identity, text) ->
-                    async(services.diagnostics.of(run.runId, identity.agentId)) { arm(stepId, identity, text) }
+                .map { (stepId, identity, check) ->
+                    async(services.diagnostics.of(run.runId, identity.agentId)) { arm(stepId, identity, check) }
                 }.awaitAll()
         }
     }
@@ -1021,12 +1027,12 @@ internal class StepExecutor(
     private suspend fun arm(
         stepId: String,
         identity: Identity,
-        template: String,
+        check: AssertionSpec.VisibleText,
     ) {
         val text =
             try {
                 // The receivers read what the emitter writes now, in the pass now running.
-                services.renderer.render(template, templateContext(identity, lastId = null, pass = run.pass))
+                services.renderer.render(check.text, templateContext(identity, lastId = null, pass = run.pass))
             } catch (_: TemplateException) {
                 // It names the event's own object, which does not exist yet.
                 return
@@ -1034,7 +1040,7 @@ internal class StepExecutor(
         val session = run.sessions[identity.agentId] ?: return
         val reading =
             try {
-                session.watchText(stepId, text)
+                session.watchText(stepId, text, check.exact)
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${identity.agentId}: could not start watching for \"$text\" (${e.message})" }
@@ -1043,7 +1049,7 @@ internal class StepExecutor(
         if (reading == TextWatch.NotYet ||
             reading == TextWatch.WasThere
         ) {
-            run.armed(stepId, identity.agentId, RunState.ArmedWatch(stepId, text, reading))
+            run.armed(stepId, identity.agentId, RunState.ArmedWatch(stepId, text, reading, check.exact))
         }
     }
 
@@ -1116,8 +1122,7 @@ internal class StepExecutor(
             )
         return try {
             val records = services.verify.verifyActor(specs, input)
-            records.filter { it.verdict == Verdict.FAILED }.forEach { run.tally.assertionFailed(actor.agentId) }
-            repeat(records.count { it.verdict == Verdict.INCONCLUSIVE }) { run.tally.assertionInconclusive() }
+            run.tally.checked(records, actor.agentId)
             Verification(records, error = false)
         } catch (e: Exception) {
             rethrowIfCancelled(e)
@@ -1166,9 +1171,8 @@ internal class StepExecutor(
                 return true
             }
         val failures = records.count { it.verdict == Verdict.FAILED }
-        repeat(failures) { run.tally.assertionFailed(null) }
         val undecided = records.count { it.verdict == Verdict.INCONCLUSIVE }
-        repeat(undecided) { run.tally.assertionInconclusive() }
+        run.tally.checked(records, null)
         val failed = failures > 0
         evidence.step(
             run,
@@ -1446,17 +1450,28 @@ internal class StepExecutor(
         val outcome: ActionOutcome,
     )
 
-    /** A request a forbidden-action step expects the site to refuse: [method] and [path] (no query) as its assertion names them. */
+    /**
+     * A request a forbidden-action step expects the site to refuse: [method] and address (no query) as its assertion names
+     * them, a path on [target] or the full address of the site's API on its own host.
+     */
     private class ForbiddenRequest(
         val method: String,
-        val path: String,
+        address: String,
+        target: URI,
     ) {
-        fun matches(
-            sentMethod: String,
-            sentPath: String,
-        ): Boolean =
-            sentMethod.equals(method, ignoreCase = true) &&
-                TargetPath.canonical(sentPath).trimEnd('/') == TargetPath.canonical(path).trimEnd('/')
+        private val named = ORIGIN.find(address)?.value.orEmpty()
+        private val path = TargetPath.canonical(address.removePrefix(named)).trimEnd('/')
+
+        /** The API's origin; null on the target, as an observed request says it. */
+        private val origin = named.lowercase().takeUnless { it.isEmpty() || it == ORIGIN.find(target.toString())?.value?.lowercase() }
+
+        fun matches(sent: ObservedMutation): Boolean =
+            sent.method.equals(method, ignoreCase = true) && sent.origin == origin &&
+                TargetPath.canonical(sent.path).trimEnd('/') == path
+
+        private companion object {
+            val ORIGIN = Regex("^https?://[^/]+", RegexOption.IGNORE_CASE)
+        }
     }
 
     private class ActionRecord(

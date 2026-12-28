@@ -109,13 +109,14 @@ class NotesSiteTestEndToEndTest {
                     assertions.filter { it.verdict == Verdict.FAILED }.size shouldBe 0
                     assertions.filter { it.scenarioStep == "note-submit-happy" && it.verdict == Verdict.PASSED }.shouldNotBeEmpty()
                 }
-                // The drafted page checks timed every public page on each screen with the browser's own clock.
+                // The drafted page checks timed every public page on each screen with the browser's own clock. The rows
+                // without a screen are the pages the testers opened in their own steps.
                 store
                     .pageTimings(runId)
                     .filter { it.page == "/" && it.loadMs != null }
                     .map { it.device }
                     .toSet() shouldBe
-                    setOf("phone", "tablet", "desktop")
+                    setOf("phone", "tablet", "desktop", null)
             }
             // The testers wrote their notes on the site, each with the draft's own marker.
             site.allNotes.filter { "Pətək yoxlaması" in it.title }.shouldNotBeEmpty()

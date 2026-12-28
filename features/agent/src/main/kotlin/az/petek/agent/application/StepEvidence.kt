@@ -16,11 +16,13 @@ import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.LookArea
 import az.petek.browser.domain.LookAreaReason
 import az.petek.browser.domain.LookShotKind
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageAnchor
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
+import az.petek.core.model.PathSegments
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.ArtifactStore
@@ -40,6 +42,7 @@ import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 
 private val logger = KotlinLogging.logger {}
@@ -47,7 +50,9 @@ private val logger = KotlinLogging.logger {}
 /**
  * Writes the evidence of agent actions (AGENTS.md rules 1, 4, 5): one [StepRecord] per action with harness
  * timings, then the page artifacts linked to it. The step is recorded before its artifacts so every artifact
- * points at an existing step. A failing screenshot never fails the action it documents; it is logged instead.
+ * points at an existing step. A failing screenshot never fails the action it documents; it is logged instead. The
+ * pages that opened by then are timed with the step ([PageTimingRecord]), and that never fails it either: its
+ * record is written before they are read.
  */
 internal class StepEvidence(
     private val recorder: EvidenceRecorder,
@@ -68,6 +73,7 @@ internal class StepEvidence(
         detail: String?,
         snapshotHash: String? = null,
         snapshotVersion: Int? = null,
+        timePages: Boolean = true,
     ): StepId {
         val endedAt = clock.now()
         val stepId = ids.stepId()
@@ -90,12 +96,43 @@ internal class StepEvidence(
                 snapshotVersion = snapshotVersion,
             ),
         )
+        val opened = openedPages(runtime)
+        if (timePages) opened.forEach { keep(runtime, step, stepId, it) }
         return stepId
+    }
+
+    private suspend fun openedPages(runtime: AgentRuntime): List<OpenedPage> =
+        try {
+            withTimeoutOrNull(TIMING_TIMEOUT) { runtime.session.takeOpenedPages() }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.debug { "${runtime.identity.agentId}: the opened pages were not timed: ${runtime.redact(e.message.orEmpty())}" }
+            emptyList()
+        }
+
+    /** A page of the site under test by its path, ids generalised (`/tickets/{id}`): a query or another site is no page of it. */
+    private suspend fun keep(
+        runtime: AgentRuntime,
+        step: StepContext,
+        stepId: StepId,
+        opened: OpenedPage,
+    ) {
+        val address = runCatching { URI(opened.url) }.getOrNull() ?: return
+        val host = address.host?.lowercase()
+        if (runtime.siteHosts.isNotEmpty() && host !in runtime.siteHosts) return
+        val route = address.rawFragment?.takeIf { it.startsWith("/") || it.startsWith("!/") }?.substringBefore('?')
+        val path = address.rawPath.orEmpty() + route?.let { "/#$it" }.orEmpty()
+        val page = runtime.redact(PathSegments.generalize(path, "{id}"))
+        when (opened) {
+            is OpenedPage.Loaded -> pageTiming(runtime, step, stepId, page, null, opened.timing)
+            is OpenedPage.ScreenChanged -> pageTiming(runtime, step, stepId, page, null, NO_LOAD, opened.settledMs)
+        }
     }
 
     /**
      * Records how fast [page] became usable for [runtime]'s tester on [device], as the browser timed it ([timing]), with
-     * the sub-action [stepId] that read it.
+     * the sub-action [stepId] that read it; [screenMs] for a change of screen, where nothing was loaded.
      */
     suspend fun pageTiming(
         runtime: AgentRuntime,
@@ -104,6 +141,7 @@ internal class StepEvidence(
         page: String,
         device: String?,
         timing: PageTiming,
+        screenMs: Long? = null,
     ) {
         recorder.pageTiming(
             PageTimingRecord(
@@ -119,6 +157,7 @@ internal class StepEvidence(
                 largestPaintMs = timing.largestPaintMs,
                 layoutShift = timing.layoutShift,
                 recordedAt = clock.now().wall,
+                screenMs = screenMs,
             ),
         )
     }
@@ -249,6 +288,10 @@ internal class StepEvidence(
 
     companion object {
         val CAPTURE_TIMEOUT = 10.seconds
+
+        /** A page too busy to answer in this time is not timed. */
+        private val TIMING_TIMEOUT = 2.seconds
+        private val NO_LOAD = PageTiming(null, null, null, null, null)
         private const val MAX_ACTION_CHARS = 300
         private const val MAX_DETAIL_CHARS = 2000
     }

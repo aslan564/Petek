@@ -53,6 +53,9 @@ internal class RunTrace(
     private val function: String,
 ) {
     private val startedAt = evidence.now()
+
+    /** `site_health` opens pages for its checks (other screens, a reload, no cookies) and times them itself (`perf`). */
+    private val timePages = function != RunFunctions.SITE_HEALTH
     private val session get() = runtime.session
     private val target get() = runtime.target
 
@@ -281,7 +284,7 @@ internal class RunTrace(
                 ActionStatus.ERROR -> StepStatus.ERROR
             }
         val detail = withNote((result.failureReason?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
-        val stepId = evidence.record(runtime, step, StepKind.RUN, "run $function", null, startedAt, status, detail)
+        val stepId = evidence.record(runtime, step, StepKind.RUN, "run $function", null, startedAt, status, detail, timePages = timePages)
         evidence.capture(runtime, stepId, screenshot = true, accessibility = !result.succeeded)
         return result
     }
@@ -292,7 +295,18 @@ internal class RunTrace(
         status: StepStatus,
         detail: String?,
     ): StepId {
-        val stepId = evidence.record(runtime, step, StepKind.RUN, "$function: $description", null, started, status, detail)
+        val stepId =
+            evidence.record(
+                runtime,
+                step,
+                StepKind.RUN,
+                "$function: $description",
+                null,
+                started,
+                status,
+                detail,
+                timePages = timePages,
+            )
         lastStepId = stepId
         return stepId
     }

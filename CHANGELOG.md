@@ -3,6 +3,85 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.9.0 (2026-12-28)
+
+The answer to the testers' runs on 0.7.0 and 0.8.0: an API on its own host, sign-ins that end early, page times, long
+pages, known issues, exact texts and script-made rows.
+
+### Changes you will notice
+
+- **Some green checks turn red: errors of an API on its own host now count.** When `target_profile.api_prefix` is a full
+  address (`https://api.example.com/v1`), what the pages send there is watched like the site itself. A `429` from it is
+  waited out and reported as `rate_limited`, a `500` during `login` with `expect: refused` is a broken site and no longer
+  a pass, a race and a forbidden action are decided by what the API answered, and `site_health` reports its failed and
+  slow requests. Answers the browser hides from the page because they carry no CORS headers, refused preflights
+  included, are read too. Watching allows nothing: the production-host guard and the ownership proof are as they were.
+- **An API you did not declare is named.** When the pages call other addresses and `api_prefix` is no full address, the
+  report says which, and asks you to declare the one that is your API. `login` with `expect: refused` fails with
+  `missing_prerequisite` and names the address when that address answered with a server error and the site itself
+  answered nothing: Pətək cannot tell a refusal from a breakdown there. Errors of analytics services change nothing else.
+- **A refused sign-in ends about 2 seconds after the site says why.** A `wait_for` or `expect_url` whose `fail` names an
+  `error` element used to wait out its whole `timeout_s`. It now ends once that element shows a text that was not there
+  before the click and has stood unchanged for 2 s, if the success sign is still missing and the page awaits no answer
+  from a server. Point `error` at a place that shows errors only: a note such as "signed in, one moment" that stays there
+  for 2 s ends the wait as well. The same holds for the contract's
+  sign-in and for the explorer in the panel, which now also repeats the site's words.
+- **Every page a tester opens is timed.** Until now only `site_health` with `checks: perf` timed pages. The report's
+  "Səhifə sürəti" now lists each page of the site a step loaded, and `petek compare` sets them against the earlier run: a
+  page that got more than 25% and at least 300 ms slower counts as worse, so `compare` can exit with 1 where it said
+  nothing before. An address is named without its query and ids (`/orders/{id}`); a page answered with an error is not
+  timed. When a site changes its screen without loading a page, the time until the screen's content settles is shown
+  apart ("Ekran keçidləri"); it is an estimate and never makes a comparison worse. Timing never fails a
+  step; it costs a few round trips to the browser, about 25 ms per action on a local site. The `page_timing` table has a new column `screen_ms`, and `petek --json compare` a new list `screens`.
+- **The AI can read a long page to its end.** It saw the first 4000 characters of a page's text and had no way to the
+  rest. Text cut short now says its real length and names the new tool `read_page`, which shows the next part in the next
+  turn (a short page's text is unchanged). The page text the AI reads is `Page format: 4`.
+- **"The site broke instead of refusing" is the site's fault in the report.** `login` with `expect: refused` that met a
+  server error failed with `login_failed`, which the report counted as the tester's own failure. It is now
+  `unhealthy_page`, a defect of the site.
+- **Rows and cards that only a script makes clickable are on the list.** A table row whose click is handled by the
+  page's script was invisible to the AI, so it could not open the row. The outermost element with a hand cursor
+  (`cursor: pointer`) is now listed as `[7] clickable "Leyla Əliyeva Sales"`. On a page with more elements than fit, such
+  rows never push the page's own buttons, links and fields off the list. A site that shows no hand cursor over its rows
+  still hides them from the list.
+- **`wait_text` says when it found only a part of a longer word.** "Ad boş ola bilməz" was "visible" on a page that said
+  "Soyad boş ola bilməz", so a wrong message passed for the right one. The AI's answer now adds that the text stands only
+  inside longer words and names `exact`, below.
+- **A run can pass with known issues.** Only when the scenario says so (`known_issue`, below): a scenario without such a
+  note ends exactly as before.
+
+### New
+
+- **`known_issue`: a difference you already know about does not turn the run red.** Write it beside the one check that
+  fails:
+
+  ```yaml
+  assert:
+    - visible_text: {text: "Sales department"}
+      known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}
+  ```
+
+  While the note holds, that check failing is shown apart ("Bilinən fərqlər") and the run passes ("keçdi, 1 bilinən
+  fərqlə"). Everything else still fails the run: another check of the same step, the step's own action, a check that
+  could not look at the site. When the check passes again, the report asks for the note to be removed. After `until`,
+  which is mandatory, the check fails as any other. It works for every kind of check and for `db_checks`. A
+  `latency_max` after a known missing `visible_text` is skipped. `petek compare` has a new change `KNOWN_ISSUE`, which is
+  no regression; `petek --json run` has `knownIssues` and `fixedKnownIssues`, `junit.xml` a `known_issues` property. The
+  `assertion` table has three new columns `known_issue_id`, `known_issue_reason`, `known_issue_until`, and `verdict` a new
+  value `KNOWN_ISSUE`.
+
+- **`exact: true`: whole words only.** `visible_text` and `not_visible` in a scenario, and the AI's `wait_text`, accept
+  it: `visible_text: {text: "Ad boş ola bilməz", exact: true}` is not satisfied by "Soyad boş ola bilməz". Upper and
+  lower case stay alike. Without it a part of a word is enough, as before.
+
+### Fixed
+
+- The log no longer repeats `snapshot mismatch … reaction=log-and-continue` after every action. It was no fault: the
+  page simply changed. The line is on the `DEBUG` level now, and a step's last line counts the changes.
+- The explorer no longer proposes actions for script-made clickable elements without an id: it addressed them by a
+  selector (`role=clickable`) that can never match.
+- The quick example in both READMEs wrote `visible_text` and `latency_max` in a form `petek plan` refuses.
+
 ## 0.8.0 (2026-12-22)
 
 The answer to the testers' report on 0.7.0 (P9–P11), and database checks.

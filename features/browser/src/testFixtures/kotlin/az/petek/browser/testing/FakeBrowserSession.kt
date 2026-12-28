@@ -19,6 +19,7 @@ import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -140,14 +141,21 @@ class FakeBrowserSession(
     override suspend fun waitForText(
         text: String,
         timeout: Duration,
-    ): WaitOutcome = WaitOutcome(text in visibleTexts, if (text in visibleTexts) clock?.now() else null)
+        exact: Boolean,
+    ): WaitOutcome = isTextVisible(text, exact).let { WaitOutcome(it, if (it) clock?.now() else null) }
 
     override suspend fun waitForSelector(
         selector: String,
         timeout: Duration,
     ): WaitOutcome = WaitOutcome(selector in visibleSelectors, if (selector in visibleSelectors) clock?.now() else null)
 
-    override suspend fun isTextVisible(text: String): Boolean = text in visibleTexts
+    /** Texts the page shows only as a part of longer words (`Ad` in `Soyad`): found, but not as whole words. */
+    val insideWords: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    override suspend fun isTextVisible(
+        text: String,
+        exact: Boolean,
+    ): Boolean = text in visibleTexts || (!exact && text in insideWords)
 
     /** When each text became visible through [showText]. */
     val shownAt = ConcurrentHashMap<String, HarnessTimestamp>()
@@ -179,10 +187,11 @@ class FakeBrowserSession(
     override suspend fun watchText(
         key: String,
         text: String,
+        exact: Boolean,
     ): TextWatch {
         if (!canWatch) return TextWatch.Lost
         watched += key to text
-        val before = text in visibleTexts
+        val before = isTextVisible(text, exact)
         watches[key] = Watch(text, now(), before)
         return if (before) TextWatch.WasThere else TextWatch.NotYet
     }
@@ -254,9 +263,10 @@ class FakeBrowserSession(
         method: String,
         path: String,
         status: Int,
+        origin: String? = null,
     ): ObservedMutation {
         val at = clock?.now() ?: HarnessTimestamp(Instant.EPOCH, 0)
-        return ObservedMutation(method.uppercase(), path, status, at).also { observedMutations += it }
+        return ObservedMutation(method.uppercase(), path, status, at, origin).also { observedMutations += it }
     }
 
     /** When set, [mutations] throws it, as a broken session would. */
@@ -328,6 +338,15 @@ class FakeBrowserSession(
     var timing: PageTiming? = null
 
     override suspend fun pageTiming(): PageTiming? = pageTimingByUrl[url] ?: timing
+
+    /** What the next [takeOpenedPages] gives, once; [openedPagesFailure] plays a session that cannot read them. */
+    val openedPages = CopyOnWriteArrayList<OpenedPage>()
+    var openedPagesFailure: Exception? = null
+
+    override suspend fun takeOpenedPages(): List<OpenedPage> {
+        openedPagesFailure?.let { throw it }
+        return openedPages.toList().also { openedPages.clear() }
+    }
 
     /** What [look] gives for the current page, by URL, else [look]; null plays a session that cannot take looks. */
     val lookByUrl = ConcurrentHashMap<String, PageLook>()

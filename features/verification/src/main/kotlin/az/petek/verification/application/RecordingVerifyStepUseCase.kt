@@ -26,6 +26,7 @@ import az.petek.verification.domain.AssertionEvaluator
 import az.petek.verification.domain.AssertionInput
 import az.petek.verification.domain.AssertionResult
 import az.petek.verification.domain.AssertionText
+import az.petek.verification.domain.KnownIssueRule
 import az.petek.verification.domain.isGroupLevel
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.currentCoroutineContext
@@ -44,6 +45,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * - Results still without evidence (no session, screenshot failed, empty answer, skipped check) link to one LOG
  *   artifact per call in which the harness states what was expected, what was observed and why nothing else exists.
  *   So every recorded assertion, whatever its verdict, has at least one artifact.
+ *
+ * A check with a `known_issue` note ([KnownIssueRule]) that fails as the note says is recorded KNOWN_ISSUE, with the
+ * same evidence as a failure.
  *
  * Each artifact is recorded through [recorder] before the assertion that references it. [verifyActor] ignores
  * group-level assertions ([isGroupLevel]); [verifyGroup] evaluates only those, so a step's assertion list can be
@@ -86,16 +90,17 @@ class RecordingVerifyStepUseCase(
         }
 
     private suspend fun record(
-        results: List<AssertionResult>,
+        evaluated: List<AssertionResult>,
         input: AssertionInput,
         actors: List<ActorResult> = emptyList(),
     ): List<AssertionRecord> {
-        if (results.isEmpty()) return emptyList()
+        if (evaluated.isEmpty()) return emptyList()
+        val results = KnownIssueRule.apply(evaluated, input.templates.today)
         val verificationId = ids.correlationId()
         val owner = input.agentId?.value ?: HARNESS_OWNER
         logger.debug { "verification $verificationId: ${results.size} result(s) for $owner at ${input.scenarioStep}" }
 
-        val failed = results.any { it.verdict == Verdict.FAILED }
+        val failed = results.any { it.differs }
         val screenshot = if (results.any { it.wantsScreenshot } || failed) captureScreenshot(input, owner) else Screenshot.NOT_TAKEN
         // A failed group check (a race) is on no single page: every actor's screen as the step left it.
         val actorScreens =
@@ -130,6 +135,7 @@ class RecordingVerifyStepUseCase(
                     latencyMs = result.latency?.inWholeMilliseconds,
                     note = noteFor(result, screenshot),
                     artifactIds = direct[i].ifEmpty { listOfNotNull(harnessLog) } + context(result, screenshot, actorScreens),
+                    knownIssue = result.spec.knownIssue,
                 )
             recorder.assertion(record)
             record
@@ -153,7 +159,7 @@ class RecordingVerifyStepUseCase(
         }
 
     /**
-     * The pages shown next to a FAILED result's own evidence: the actor's screen for a check of another source (the
+     * The pages shown next to a failed (or known failing) result's own evidence: the actor's screen for a check of another source (the
      * target's answer, a request), every actor's for a group check. Context, never the evidence the result stands on.
      */
     private fun context(
@@ -161,12 +167,10 @@ class RecordingVerifyStepUseCase(
         screenshot: Screenshot,
         actorScreens: List<ArtifactId>,
     ): List<ArtifactId> =
-        if (result.verdict !=
-            Verdict.FAILED
-        ) {
-            emptyList()
-        } else {
+        if (result.differs) {
             listOfNotNull(screenshot.artifactId.takeUnless { result.wantsScreenshot }) + actorScreens
+        } else {
+            emptyList()
         }
 
     /** Result of trying to capture the actor's screen once for this call. */
@@ -247,6 +251,10 @@ class RecordingVerifyStepUseCase(
                 noteFor(result, screenshot)?.let { appendLine("    note: $it") }
             }
         }.toByteArray()
+
+    /** The site is not as the check expects, whether or not its scenario knows about it. */
+    private val AssertionResult.differs: Boolean
+        get() = verdict == Verdict.FAILED || verdict == Verdict.KNOWN_ISSUE
 
     private val AssertionResult.wantsScreenshot: Boolean
         get() = source == EvidenceSource.RECEIVER || source == EvidenceSource.HARNESS

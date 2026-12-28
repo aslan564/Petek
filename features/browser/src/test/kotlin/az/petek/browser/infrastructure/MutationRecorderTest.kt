@@ -29,7 +29,7 @@ class MutationRecorderTest {
     private fun recorder(
         target: String = "https://staging.portal.test",
         capacity: Int = 500,
-    ) = MutationRecorder(URI(target), capacity)
+    ) = MutationRecorder(SiteOrigins(URI(target)), capacity)
 
     @Test
     fun `mutating requests to the target keep method path status and time`() {

@@ -37,6 +37,7 @@ class MarkdownReportWriter : ReportWriter {
             header(model)
             summary(model)
             findings(model)
+            knownIssues(model)
             steps(model)
             dbChecks(model)
             latency(model)
@@ -58,7 +59,7 @@ class MarkdownReportWriter : ReportWriter {
                 listOf("Hədəf", md(run.target)),
                 listOf("Başladı", ReportFormat.instant(run.startedAt)),
                 listOf("Bitdi", ReportFormat.instant(run.endedAt)),
-                listOf("Nəticə", ReportFormat.runResult(run.result)),
+                listOf("Nəticə", ReportFormat.runResult(model)),
                 listOf("Seed", run.seed.toString()),
                 run.repeatGroup?.let { listOf("Təkrar qrupu", md(it) + (run.repeatIndex?.let { i -> " (#$i)" } ?: "")) },
             ),
@@ -78,7 +79,8 @@ class MarkdownReportWriter : ReportWriter {
                     "Assertlər",
                     "${s.assertionsPassed} keçdi · ${s.assertionsFailed} keçmədi · ${s.assertionsSkipped} ötürüldü" +
                         (if (s.assertionsNotApplicable > 0) " · ${s.assertionsNotApplicable} N/A (oracle yoxdur)" else "") +
-                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else ""),
+                        (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else "") +
+                        (if (s.assertionsKnown > 0) " · ${s.assertionsKnown} ${ReportFormat.KNOWN}" else ""),
                 ),
                 listOf("Tapıntılar", model.findings.size.toString()),
                 listOf("Testerlər", ReportFormat.rollCallLine(model)),
@@ -94,6 +96,9 @@ class MarkdownReportWriter : ReportWriter {
         )
         model.rollCall.abortReason?.let { paragraph("**Run vaxtından əvvəl dayandı:** ${md(it)}") }
         model.rollCall.overCapacity?.let { paragraph("**Diqqət:** ${md(ReportFormat.overCapacity(it))}") }
+        model.rollCall.otherOrigins
+            .takeIf { it.isNotEmpty() }
+            ?.let { paragraph("**Diqqət:** ${md(ReportFormat.otherOrigins(it))}") }
         // What the scenario left unchecked, in the summary itself (2026-09-30).
         if (model.coverage.isNotEmpty()) {
             paragraph("**${ReportFormat.COVERAGE_TITLE} (${model.coverage.size}):**")
@@ -129,6 +134,13 @@ class MarkdownReportWriter : ReportWriter {
         paragraph("Qeyd: ${md(finding.note)}")
         val evidence = evidenceLinks(model, finding.artifactIds.map { it.value })
         paragraph("Sübut: ${evidence.ifEmpty { NONE }}")
+    }
+
+    private fun StringBuilder.knownIssues(model: ReportModel) {
+        if (model.knownIssues.isEmpty()) return
+        section("${ReportFormat.KNOWN_TITLE} (${model.knownIssues.size})")
+        paragraph(ReportFormat.KNOWN_INTRO)
+        table(ReportFormat.KNOWN_COLUMNS, ReportFormat.knownRows(model).map { row -> row.map(::md) })
     }
 
     private fun StringBuilder.steps(model: ReportModel) {
@@ -193,8 +205,24 @@ class MarkdownReportWriter : ReportWriter {
     }
 
     private fun StringBuilder.pageSpeed(model: ReportModel) {
-        if (model.pageSpeed.isEmpty()) return
+        if (model.pageSpeed.isEmpty() && model.screenChanges.isEmpty()) return
         section(ReportFormat.PAGE_SPEED_TITLE)
+        if (model.pageSpeed.isNotEmpty()) loadedPages(model)
+        if (model.screenChanges.isNotEmpty()) {
+            line("### ${ReportFormat.SCREENS_TITLE}")
+            line()
+            paragraph(ReportFormat.SCREENS_NOTE)
+            table(
+                ReportFormat.SCREENS_COLUMNS,
+                model.screenChanges.map {
+                    listOf(md(it.page), it.testers.toString(), it.changes.toString(), ReportFormat.latency(it.settledMs))
+                },
+            )
+            line()
+        }
+    }
+
+    private fun StringBuilder.loadedPages(model: ReportModel) {
         paragraph(ReportFormat.PAGE_SPEED_NOTE)
         table(
             ReportFormat.PAGE_SPEED_COLUMNS,

@@ -55,13 +55,17 @@ data class PageSnapshot(
      *
      * An open dialog always comes first, under its own heading. A page with more than [maxElements] elements shows the
      * ones a tester needs most: the dialog's, those matching [sought] (`find_element`), those in the browser window, the
-     * last of the page (where long forms keep their buttons) and then the first. Every gap says how many it leaves out
-     * and under which headings, so nothing is hidden without a word; text cut short says so too.
+     * last of the page (where long forms keep their buttons) and then the first; in each of these, elements that are only
+     * clickable by script (role `clickable`, such as a table row) come after real controls. Every gap says how many it leaves out
+     * and under which headings, so nothing is hidden without a word; text cut short says so too. [textPart] shows a
+     * later part of a long text (`read_page`), each beginning with the last [SEAM_CHARS] characters of the one before, so
+     * no word is lost where they meet; a part beyond the end shows the last one.
      */
     fun render(
         maxElements: Int = DEFAULT_MAX_ELEMENTS,
-        maxTextChars: Int = 4000,
+        maxTextChars: Int = DEFAULT_MAX_TEXT_CHARS,
         sought: String? = null,
+        textPart: Int = 1,
     ): String =
         buildString {
             val shown = shown(maxElements, sought)
@@ -78,12 +82,28 @@ data class PageSnapshot(
             if (elements.size > shown.size) {
                 appendLine("(${elements.size - shown.size} of ${elements.size} elements omitted; find_element shows the ones you name)")
             }
-            appendLine("Visible text:")
-            append(visibleText.take(maxTextChars))
-            if (visibleText.length > maxTextChars) {
-                append("\n… (text cut: $maxTextChars of ${visibleText.length} characters shown; wait_text looks at the whole page)")
+            val parts = textParts(maxTextChars)
+            val part = textPart.coerceIn(1, parts)
+            val from = (part - 1) * (maxTextChars - SEAM_CHARS)
+            val text = visibleText.drop(from).take(maxTextChars)
+            if (part == 1) {
+                appendLine("Visible text:")
+            } else {
+                appendLine("Visible text (part $part of $parts, characters ${from + 1} to ${from + text.length} of ${visibleText.length}):")
+            }
+            append(text)
+            if (parts > 1) {
+                val next = if (part < parts) "read_page shows the next part" else "read_page shows the first part again"
+                append("\n… (text cut: ${text.length} of ${visibleText.length} characters shown; $next, wait_text looks at the whole page)")
             }
         }
+
+    /** How many parts of [maxTextChars] the page's text is read in. */
+    fun textParts(maxTextChars: Int = DEFAULT_MAX_TEXT_CHARS): Int {
+        if (visibleText.length <= maxTextChars) return 1
+        val step = maxTextChars - SEAM_CHARS
+        return 1 + (visibleText.length - maxTextChars + step - 1) / step
+    }
 
     /** The elements whose name, description, test id or value contains [text], ignoring case. */
     fun matching(text: String): List<PageElement> {
@@ -117,9 +137,13 @@ data class PageSnapshot(
         val end = max / END_SHARE
         add(elements.filter { it.inDialog })
         sought?.let { add(matching(it)) }
-        add(elements.filter { it.inView }, upTo = max - end)
-        add(elements.takeLast(end))
-        add(elements)
+        // A long table of clickable rows must not push the page's own buttons and fields off the list.
+        val (rows, controls) = elements.partition { it.role == CLICKABLE }
+        add(controls.filter { it.inView }, upTo = max - end)
+        add(rows.filter { it.inView }, upTo = max - end)
+        add(controls.takeLast(end))
+        add(controls)
+        add(rows)
         return chosen
     }
 
@@ -164,17 +188,27 @@ data class PageSnapshot(
 
     companion object {
         /**
-         * The version of the [render] text, named in every prompt (`Page format: 3`). It goes up whenever the text
+         * The version of the [render] text, named in every prompt (`Page format: 4`). It goes up whenever the text
          * changes in a way a reader of saved prompts would notice: 2 is 0.6.0's, which put an open dialog first under
          * its own heading; 3 (after 0.7.1) takes names in accname order (a button's own text before its `title`),
          * shows a `title` that is not the name as `(description: "…")`, names the headings of left-out elements and says
-         * when the text is cut. The prompt is not an interface for other programs (the MCP tools are); this number only
-         * tells a reader that it changed.
+         * when the text is cut; 4 (after 0.8.0) says the true length of a cut text and names `read_page`, and lists
+         * elements only their hand cursor shows to be clickable (`[7] clickable "…"`). The prompt is not an interface for
+         * other programs (the MCP tools are); this number only tells a reader that it changed.
          */
-        const val FORMAT = 3
+        const val FORMAT = 4
+
+        /** The role of an element without one of its own that reacts to a click: a table row, a card. */
+        const val CLICKABLE = "clickable"
 
         /** How many elements a prompt lists at most. */
         const val DEFAULT_MAX_ELEMENTS = 150
+
+        /** How much of the page's text a prompt shows at once. */
+        const val DEFAULT_MAX_TEXT_CHARS = 4000
+
+        /** How much of a part of the text the next part repeats. */
+        private const val SEAM_CHARS = 100
 
         /** How many headings a gap of left-out elements names. */
         private const val MAX_GAP_HEADINGS = 3
@@ -235,6 +269,12 @@ data class SessionOptions(
      * kept for the session's own probes to it ([BrowserSession.request]), as those it sends [baseUrl]. Null: none.
      */
     val apiOrigin: URI? = null,
+    /**
+     * The origin of the site's API on its own host, as the target profile declares it (a full `api_prefix`): what the
+     * page sends there counts as sent to the site ([BrowserSession.mutations], [BrowserSession.health]). It only looks:
+     * it allows nothing, so [blockedHosts] and [apiOrigin] are not affected. Null: only [baseUrl]'s origin is the site.
+     */
+    val observedApi: URI? = null,
 )
 
 /** Result of waiting for something to appear. [observedAt] is the harness time it was seen (t1). */
@@ -280,6 +320,16 @@ enum class RealtimeTransport { WEBSOCKET, SSE, POLLING }
 data class NetworkObservation(
     val transports: Set<RealtimeTransport>,
     val details: List<String>,
+    /**
+     * The origins (`https://api.example.com`) the page's own calls (`fetch`, XHR) went to besides the site's, the most
+     * called first: an analytics service, or an API nobody declared ([SessionOptions.observedApi]).
+     */
+    val otherOrigins: List<String> = emptyList(),
+    /**
+     * How many of the page's own calls (`fetch`, XHR) and page loads are still without a complete answer now, whatever
+     * their address: while there are any, the page may not have said its last word.
+     */
+    val pendingCalls: Int = 0,
 )
 
 /** The kinds of JavaScript dialog a page can open (`window.alert`, `confirm`, `prompt`, and the leave-page prompt). */
@@ -307,7 +357,8 @@ data class DialogEvent(
 
 /**
  * A mutating request (`POST`, `PUT`, `PATCH`, `DELETE`) the session's page sent to the target's origin and the answer it
- * got: a form post as well as a `fetch`/XHR call. It is what a race verdict rests on (`only_one_succeeds`): code reads
+ * got: a form post as well as a `fetch`/XHR call. The site's API on its own host counts as the target when it is declared
+ * ([SessionOptions.observedApi]); an answer the browser hid from the page (no CORS headers) counts as well. It is what a race verdict rests on (`only_one_succeeds`): code reads
  * which request the target accepted or refused instead of trusting the agent's summary (AGENTS.md rule 2).
  *
  * [path] is the URL path without query string or fragment (those may carry tokens), [status] the HTTP status of the
@@ -319,9 +370,11 @@ data class ObservedMutation(
     val path: String,
     val status: Int,
     val at: HarnessTimestamp,
+    /** The API's origin (`https://api.example.com`) for a request that went there; null for the target's own origin. */
+    val origin: String? = null,
 ) {
-    /** `POST /tickets/t2/approve -> 303`, the form used in verdicts and reports. */
-    fun describe(): String = "$method $path -> $status"
+    /** `POST /tickets/t2/approve -> 303`, the form used in verdicts and reports; the API's address is written in full. */
+    fun describe(): String = "$method ${origin.orEmpty()}$path -> $status"
 
     companion object {
         /** The methods that change something on the target; only these are recorded. */
@@ -331,7 +384,7 @@ data class ObservedMutation(
 
 /**
  * What went wrong on the pages a session loaded, as the browser itself saw it (Faza 13 blind patterns: console and
- * network errors, slow endpoints). Only the target's origin counts for requests; texts are redacted like the rest of
+ * network errors, slow endpoints). Only the target's origin, and its declared API's, count for requests; texts are redacted like the rest of
  * the session's output.
  */
 data class PageHealth(
@@ -341,12 +394,31 @@ data class PageHealth(
     val failedRequests: List<String>,
     /** Requests to the target that took at least the asked threshold. */
     val slowResponses: List<SlowResponse>,
+    /**
+     * The errors (status 400 or more) other origins answered the page's own calls with, oldest first. They never make a
+     * page unhealthy: an analytics service may fail all day. They are kept for the one question they matter to, whether
+     * a site whose API was not declared refused somebody or broke.
+     */
+    val errorsElsewhere: List<ErrorElsewhere> = emptyList(),
 ) {
     val isHealthy: Boolean get() = consoleErrors.isEmpty() && failedRequests.isEmpty() && slowResponses.isEmpty()
 
     companion object {
         val NONE: PageHealth = PageHealth(emptyList(), emptyList(), emptyList())
     }
+}
+
+/** An error another origin than the site's answered a page's own call with; [address] has no query string. */
+data class ErrorElsewhere(
+    val method: String,
+    /** Scheme, host, port and path: `https://api.example.com/login`. */
+    val address: String,
+    val status: Int,
+) {
+    val origin: String get() = URI(address).let { "${it.scheme}://${it.rawAuthority}" }
+
+    /** `POST https://api.example.com/login -> 500`. */
+    fun describe(): String = "$method $address -> $status"
 }
 
 /**
@@ -361,6 +433,29 @@ data class PageTiming(
     val largestPaintMs: Long?,
     val layoutShift: Double?,
 )
+
+/**
+ * A page that opened in the session, however it was opened (an address, a link, a form, the site's own script), with
+ * the time the browser measured ([BrowserSession.takeOpenedPages]). [url] is its full address: a reader keeps the path only.
+ */
+sealed interface OpenedPage {
+    val url: String
+
+    /** A document the browser loaded; [timing] as [BrowserSession.pageTiming] reads it. */
+    data class Loaded(
+        override val url: String,
+        val timing: PageTiming,
+    ) : OpenedPage
+
+    /**
+     * Another screen of a single-page application: the address changed and no document was loaded. [settledMs] runs from
+     * the change of the address to the last change of the page's content before it went quiet. An estimate, not a load time.
+     */
+    data class ScreenChanged(
+        override val url: String,
+        val settledMs: Long,
+    ) : OpenedPage
+}
 
 /**
  * The current page as a visitor sees it, for checks that only read (Faza 19, the showcase cards): its title, main
@@ -490,9 +585,14 @@ interface BrowserSession {
         attribute: String,
     ): String?
 
+    /**
+     * Waits until [text] is on the page: any part of the visible text, ignoring case. [exact] asks for whole words:
+     * the text must not be a part of a longer word (`Ad boş` is not found in `Soyad boş`).
+     */
     suspend fun waitForText(
         text: String,
         timeout: Duration,
+        exact: Boolean = false,
     ): WaitOutcome
 
     suspend fun waitForSelector(
@@ -500,7 +600,11 @@ interface BrowserSession {
         timeout: Duration,
     ): WaitOutcome
 
-    suspend fun isTextVisible(text: String): Boolean
+    /** Whether [text] is visible now, matched like [waitForText]. */
+    suspend fun isTextVisible(
+        text: String,
+        exact: Boolean = false,
+    ): Boolean
 
     /**
      * Starts watching the current page for [text] (matched like [waitForText]) under [key], replacing an earlier watch
@@ -512,6 +616,7 @@ interface BrowserSession {
     suspend fun watchText(
         key: String,
         text: String,
+        exact: Boolean = false,
     ): TextWatch = TextWatch.Lost
 
     /**
@@ -619,6 +724,13 @@ interface BrowserSession {
 
     /** How fast the current page became usable, as the browser timed it ([PageTiming]); null when the session cannot read it. */
     suspend fun pageTiming(): PageTiming? = null
+
+    /**
+     * The pages that opened since the last call and can be timed by now, in order; each is given once. Never throws for
+     * a page it cannot read and never waits for one: a page still loading comes with a later call, and one that was left
+     * before it loaded, or that answered with an error status, never comes. Empty when the session cannot tell.
+     */
+    suspend fun takeOpenedPages(): List<OpenedPage> = emptyList()
 
     /**
      * A look of the current page for comparing releases ([LookRequest], `site_health`'s `look`); null when this session

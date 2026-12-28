@@ -14,6 +14,7 @@ package az.petek.reporting.infrastructure
 import az.petek.evidence.domain.CapacityDetail
 import az.petek.evidence.domain.EvidenceTier
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.NotReached
 import az.petek.evidence.domain.RunResult
 import az.petek.evidence.domain.StepStatus
@@ -59,15 +60,62 @@ internal object ReportFormat {
     /** How the reports name checks whose evidence could not decide them (Faza 24.12). */
     const val INCONCLUSIVE = "sübutu yetərli olmayan"
 
+    /** How the reports name a difference the scenario's `known_issue` note covers. */
+    const val KNOWN = "bilinən fərq"
+    const val KNOWN_TITLE = "Bilinən fərqlər"
+    const val KNOWN_INTRO =
+        "Ssenarinin `known_issue` qeydi olan yoxlamalar. Qeyd qüvvədə olduqca belə yoxlama run-ı keçməmiş saymır; başqa xəta sayır."
+    val KNOWN_COLUMNS = listOf("Fərq", "Addım", "Yoxlama", "Vəziyyət", "Testerlər", "Gözlənilən → görünən", "Qeyd bu tarixədək")
+
+    /** Each known difference as a row of [KNOWN_COLUMNS]. */
+    fun knownRows(model: ReportModel): List<List<String>> =
+        model.knownIssues.map { state ->
+            val first = state.records.first()
+            listOf(
+                "${state.issue.id}: ${state.issue.reason}",
+                state.scenarioStep,
+                state.type,
+                knownOutcome(state.outcome),
+                state.records
+                    .mapNotNull { it.agentId }
+                    .distinct()
+                    .size
+                    .let { if (it == 0) NONE else "$it" },
+                "${first.expected} → ${first.observed ?: NONE}",
+                state.issue.until.toString(),
+            )
+        }
+
+    private fun knownOutcome(outcome: KnownIssueState.Outcome): String =
+        when (outcome) {
+            KnownIssueState.Outcome.SHOWS -> "hələ var"
+            KnownIssueState.Outcome.FIXED -> "düzəlib: ssenaridən qeydi silin"
+            KnownIssueState.Outcome.FAILED -> "keçmədi: qeydin vaxtı bitib və ya yoxlama sayta baxa bilməyib"
+        }
+
+    /** The run's result as the report heads it: `keçdi, 1 bilinən fərqlə`. */
+    fun runResult(model: ReportModel): String {
+        val known = model.shownIssues.size
+        val suffix = if (known > 0 && model.run.result == RunResult.PASSED) ", $known ${KNOWN}lə" else ""
+        return runResult(model.run.result) + suffix
+    }
+
     /** How the reports head what the run's scenario left unchecked (its `coverage:` lines, 2026-09-30). */
     const val COVERAGE_TITLE = "Bu ssenarinin yoxlamadıqları"
 
-    /** The section of the pages' own timing (`site_health`'s `perf`). */
+    /** The section of the pages' own timing: every page a tester opened. */
     const val PAGE_SPEED_TITLE = "Səhifə sürəti"
     const val PAGE_SPEED_NOTE =
         "Brauzerin özünün ölçdüyü vaxtlar, səhifə və ekran üzrə testerlərin medianı: ilk bayt, DOM hazır, yüklənmə, əsas " +
             "məzmunun görünməsi (LCP) və yüklənərkən sürüşmə (CLS; 0,10-dan aşağı sabit sayılır). Versiyalar petek compare ilə tutuşdurulur."
     val PAGE_SPEED_COLUMNS = listOf("Səhifə", "Tester", "İlk bayt", "DOM hazır", "Yüklənmə", "LCP", "CLS")
+
+    /** Under it, the changes of screen inside a single-page application. */
+    const val SCREENS_TITLE = "Ekran keçidləri (təxmini)"
+    const val SCREENS_NOTE =
+        "Sayt yeni səhifə yükləmədən ekranı özü dəyişəndə: ünvan dəyişəndən ekranın məzmunu dayanana qədər olan vaxt, " +
+            "keçidlər üzrə median. Bu təxminidir və yuxarıdakı yüklənmə vaxtları ilə tutuşdurulmur."
+    val SCREENS_COLUMNS = listOf("Ekran", "Tester", "Keçid", "Vaxt")
 
     /** The header link that downloads the report as a PDF. */
     const val PDF_DOWNLOAD = "PDF yüklə"
@@ -281,4 +329,9 @@ internal object ReportFormat {
             }
         return "$head: gec görünən ekranlar və yavaş səhifələr saytdan yox, maşından ola bilər."
     }
+
+    /** Which other addresses the pages called, and what the owner should do when one of them is the site's API. */
+    fun otherOrigins(origins: List<String>): String =
+        "Saytın səhifələri başqa ünvanlara da sorğu göndərir: ${origins.joinToString(", ")}. Onlardan biri saytın öz API-sidirsə, " +
+            "ünvanını target_profile.api_prefix-də yazın: yazılmayana qədər onun xətaları (429, 500) nəzərə alınmır."
 }

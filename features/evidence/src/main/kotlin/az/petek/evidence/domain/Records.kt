@@ -20,6 +20,7 @@ import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTag
 import az.petek.core.ids.StepId
 import az.petek.core.ids.WorkspaceId
+import az.petek.core.model.KnownIssue
 import java.time.Instant
 
 /*
@@ -172,6 +173,30 @@ object CapacityDetail {
 }
 
 /**
+ * The action of the harness step (agent id null, SKIPPED: a note, never a verdict) of a run whose pages called other
+ * origins than the site's while the campaign declares no API on its own host. One of them may be the site's API, whose
+ * errors Pətək then cannot count. Detail ([OtherOriginsDetail]).
+ */
+const val OTHER_ORIGINS_ACTION = "other_origins"
+
+/** The detail of an [OTHER_ORIGINS_ACTION] record, written by the runner and read by the reports. */
+object OtherOriginsDetail {
+    private const val LEAD = "the site's pages also call "
+    private const val ADVICE = "; if one of them is the site's API, name it in target_profile.api_prefix"
+
+    fun of(origins: List<String>): String = LEAD + origins.joinToString(", ") + ADVICE
+
+    /** The origins of an [of] detail. */
+    fun origins(detail: String?): List<String> =
+        detail
+            .orEmpty()
+            .substringAfter(LEAD, "")
+            .substringBefore(ADVICE)
+            .split(", ")
+            .filter { it.isNotEmpty() }
+}
+
+/**
  * The action of the harness step (agent id null, SKIPPED) of a run that stopped early. Detail ([AbortDetail]):
  * `run aborted: <reason>; steps not run: <steps>`, where `<steps>` lists the steps that never began, per wave when the
  * run had waves (`wave 4: read, approve; wave 5: join, read, approve`), `-` when every step began. The reason may itself
@@ -312,8 +337,8 @@ data class EventReceipt(
 
 /**
  * How fast one page became usable for one tester, as the browser itself timed it (Navigation Timing and paint entries,
- * read by code, never told by the AI; AGENTS.md rules 1 and 2): `site_health`'s `perf` check records one per page and
- * screen. Milliseconds from the start of the navigation; null where the browser did not report it (e.g. no largest
+ * read by code, never told by the AI; AGENTS.md rules 1 and 2). Every page a tester opens is recorded by itself, its
+ * [page] with ids generalised; `site_health`'s `perf` check records one per page and screen it was asked for. Milliseconds from the start of the navigation; null where the browser did not report it (e.g. no largest
  * contentful paint on an empty page). Releases are compared by them (the regression baseline, Faza 14).
  */
 data class PageTimingRecord(
@@ -321,7 +346,7 @@ data class PageTimingRecord(
     val stepId: StepId,
     val agentId: AgentId,
     val scenarioStep: String,
-    /** The page's path on the target, as the step asked for it (`/announcements`). */
+    /** The page's path on the target: as the step asked for it (`/announcements`), or `/tickets/{id}` for one opened on the way. */
     val page: String,
     /** `phone`, `tablet` or `desktop` when the step chose a screen; null: the session's own. */
     val device: String?,
@@ -334,6 +359,11 @@ data class PageTimingRecord(
     /** Cumulative layout shift: how much the page jumped while it loaded (unitless; under 0.1 is good). */
     val layoutShift: Double?,
     val recordedAt: Instant,
+    /**
+     * Set for a screen change inside a single-page application, where no document was loaded and every measure above is
+     * null: from the change of the address to the last change of the page's content before it went quiet. An estimate.
+     */
+    val screenMs: Long? = null,
 )
 
 /** A box on a page look, in CSS pixels of its captured image (`0,0` is the page's top-left corner). */
@@ -486,8 +516,11 @@ enum class EvidenceSource { SENDER, RECEIVER, ORACLE, HARNESS }
  * a single racer or with requests that could not be read, a text the receiver's page showed before the change was
  * written, a latency known only as a range around its limit. It says nothing against the site, so it is no site
  * finding (the "tool gap" shelf); nor does it prove anything, so a run with one is not PASSED.
+ *
+ * [KNOWN_ISSUE] is a check that failed on the difference its scenario's `known_issue` note names, while the note holds
+ * ([KnownIssue]): shown apart in the report, neither a failure of the run nor a proof that the site is right.
  */
-enum class Verdict { PASSED, FAILED, SKIPPED, NOT_APPLICABLE, INCONCLUSIVE }
+enum class Verdict { PASSED, FAILED, SKIPPED, NOT_APPLICABLE, INCONCLUSIVE, KNOWN_ISSUE }
 
 data class AssertionRecord(
     val stepId: StepId,
@@ -502,6 +535,8 @@ data class AssertionRecord(
     val latencyMs: Long?,
     val note: String?,
     val artifactIds: List<ArtifactId>,
+    /** The check's `known_issue` note, whatever the verdict: PASSED with one means the site was fixed. */
+    val knownIssue: KnownIssue? = null,
 )
 
 /**

@@ -25,6 +25,11 @@ production data (rule 8). The owner also wants to test real sites that are produ
     limit. It is no evidence for A, B or C and no finding about the site: its finding goes to the "tool gap" shelf
     with what the check lacked. Nor does it prove anything, so a run with one is not PASSED. Before, such checks were
     FAILED (and blamed on the site whenever the oracle passed) or, for a lone racer, would have passed.
+  - A check may carry a `known_issue` note (amended 2026-12-28): the owner names a defect of the site already known, with
+    a mandatory last day. While the note holds, the check failing on what it saw is `KNOWN_ISSUE`: shown apart, no
+    finding, and the run may pass. The note belongs to one check, not to a step, so a new error of the same step, a step
+    that was not carried out and an expired note still fail the run. The testers had asked for a note on the whole
+    step; that would hide new errors.
   - Which step is a permission test is decided by code too: a main step whose assertions check the refusal itself
     (`not_visible` of the control, `http_status` 401/403). In such a step an agent that reported a problem or gave up
     (`report_problem` of any kind, `done` with success=false) is recorded as the `permission_denied` refusal, its own

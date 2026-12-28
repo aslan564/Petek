@@ -123,8 +123,8 @@ layihənizin artıq istifadə etdiyidir (`PETEK_LLM_PROVIDER=auto`).
 
 **npm.** Paketin adı `@aslanovaslan/petek`-dir (npm sadə `petek` adını başqa paketə çox oxşar sayıb rədd etdi):
 `npx @aslanovaslan/petek <əmr>`, ya da bir dəfə `npm install -g @aslanovaslan/petek`, sonra `petek <əmr>`. Paketi
-buraxılış dərc edir (Release workflow, `NPM_TOKEN` olanda). Versiya npm-də olmayana qədər buraxılış paketini işlədin, ya
-da bu repozitoriyanın nüsxəsindən: `cd launcher && npm install -g .`.
+buraxılış dərc edir (Release workflow npm dərc workflow-unu işə salır, o da trusted publishing ilə daxil olur). Versiya npm-də
+olmayana qədər buraxılış paketini işlədin, ya da bu repozitoriyanın nüsxəsindən: `cd launcher && npm install -g .`.
 
 **Buraxılışdan (build də, JDK də lazım deyil).** [Releases](https://github.com/aslan564/Petek/releases) səhifəsindən
 maşınınıza uyğun bundle-ı endirin: `petek-<versiya>-linux-x64.tar.gz`, `-linux-arm64.tar.gz`, `-mac-arm64.tar.gz` və ya
@@ -134,11 +134,11 @@ olsun: login olduğunuz AI CLI və ya OpenAI-uyğun bir xidmətin API açarı (b
 istifadədə özü yükləyir.
 
 ```bash
-tar xzf petek-0.8.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
-cp ../petek-0.8.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
-../petek-0.8.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
-../petek-0.8.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
-../petek-0.8.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.9.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
+cp ../petek-0.9.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
+../petek-0.9.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
+../petek-0.9.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
+../petek-0.9.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
 Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır.
@@ -159,9 +159,9 @@ image-i üstündə qurulmuş halıdır: Chromium və kitabxanaları içindədir;
 CI əmrlərdən və `--json`-dan istifadə edir. Test olunan layihə üçün hazır workflow: `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.8.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.8.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.9.0 panel --no-open
 ```
 
 **Mənbədən.** Tələblər: Gradle-ı işlətmək üçün JDK 21+ (build öz JDK 25 toolchain-ini yükləyir) və eyni AI; Docker
@@ -324,8 +324,8 @@ steps:
     actor: "employee[*] | manager[*]"
     wait_for: announcement_created
     assert:
-      - {visible_text: "Pətək test", timeout_s: 30}
-      - {latency_max: 5000}
+      - visible_text: {text: "Pətək test", within_s: 30}
+      - latency_max: {ms: 5000}
 ```
 
 `target_profile` saytın özünü təsvir edir: yollar, selektorlar, qeydiyyat/login axınları, bağlanacaq overlay-lər, API
@@ -356,6 +356,15 @@ qaytarılır (yazan select-i PostgreSQL özü rədd edir), 5 s və 100 sətir li
 loopback və ya özəl baza hostuna. Hər yoxlama sübut kimi `NNNN-db.json` saxlayır (sorğu, dəyərləri, sətirlər — parol,
 token, secret və hash sütunları `***` — və fərqlər); hər `db_checks` öz sətri və JUnit test case-idir. Cavab verməyən
 baza yoxlamanı uğursuz yox, qeyri-müəyyən (inconclusive) edir.
+
+**Artıq bildiyiniz xəta.** Keçməyən yoxlamanın yanındakı qeyd dediyiniz günə qədər run-ı yaşıl saxlayır, başqa hər xəta
+isə yenə qırmızı edir:
+
+```yaml
+    assert:
+      - visible_text: {text: "Satış şöbəsi"}
+        known_issue: {id: "BUG-12", reason: "Ad yerinə nömrə çıxır", until: "2027-01-31"}
+```
 
 Testerlərin təkrarladığı adi işi (formanı aç, doldur, saxla) bir dəfə **kərpic** kimi yazmaq olar: `target_profile.flows`
 altında öz adınızla axın; addım onu AI-sız və arqumentlə işlədir:
@@ -412,7 +421,7 @@ hesabatda isə `petek report <run|latest> --pdf` çap etdikdən sonra açılır)
 başlayanda saytın versiyasını adlandırın (`petek run --release v1.4.2` və ya paneldə "Saytın versiyası"), sonra
 `petek compare <run|latest>` (və ya Hesabatlar ekranında **Müqayisə**) run-ı ssenarinin əvvəlki run-ı, adlı run və ya
 versiya (`--baseline`) ilə tutuşdurur və `compare-<baseline run>.html`, `.md` yazır: sayt nəyi sındırıb, nəyi düzəldib, nə hələ də
-sınıqdır və nəyi yavaşladıb (canlı çatdırılma və deterministik `run` addımları; AI addımının vaxtı əsasən AI-ın özünündür).
+sınıqdır və nəyi yavaşladıb (canlı çatdırılma, testerlərin açdığı səhifələr və deterministik `run` addımları; AI addımının vaxtı əsasən AI-ın özünündür).
 Ssenari səhifələrin görünüşünü çəkibsə (`site_health`, `checks: look`; draftlar ziyarətçi səhifələrini hər ekranda
 çəkir), **Görünüş** bölməsi hansı səhifənin hansı ekranda fərqli göründüyünü əvvəl, indi və fərq şəkilləri ilə
 göstərir; tarix, saat, run-ın öz mətnləri və öz-özünə dəyişən hissələr tutuşdurulmur, `target_profile.visual.mask`

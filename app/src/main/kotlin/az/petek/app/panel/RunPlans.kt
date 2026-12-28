@@ -85,16 +85,48 @@ internal object RunPlans {
 
     /** One line per assertion, e.g. `visible_text 'Yeni elan' within 10s`. */
     fun describe(assertion: AssertionSpec): String =
+        check(assertion) + (assertion.knownIssue?.let { " · bilinən fərq ${it.id}, ${it.until} tarixinədək" } ?: "")
+
+    private fun words(exact: Boolean): String = if (exact) " (whole words)" else ""
+
+    private fun check(assertion: AssertionSpec): String =
         when (assertion) {
-            is AssertionSpec.VisibleText -> "visible_text '${assertion.text}' within ${assertion.within}"
-            is AssertionSpec.NotVisible -> "not_visible " + (assertion.text?.let { "'$it'" } ?: assertion.selector.orEmpty())
-            is AssertionSpec.Oracle -> oracle(assertion)
-            is AssertionSpec.HttpStatus -> "http_status ${assertion.method} ${assertion.path} = ${assertion.equals}"
-            is AssertionSpec.Count -> "count ${assertion.selector} = ${assertion.equals}"
-            is AssertionSpec.LatencyMax -> "latency_max ${assertion.max}"
-            is AssertionSpec.Sql -> "sql ${assertion.query} = ${assertion.equals}"
-            is AssertionSpec.Db -> DbQuery.describe(assertion)
-            is AssertionSpec.OnlyOneSucceeds -> "only_one_succeeds" + (assertion.request?.let { " ${it.describe()}" } ?: "")
+            is AssertionSpec.VisibleText -> {
+                "visible_text '${assertion.text}'${words(assertion.exact)} within ${assertion.within}"
+            }
+
+            is AssertionSpec.NotVisible -> {
+                "not_visible " +
+                    (assertion.text?.let { "'$it'${words(assertion.exact)}" } ?: assertion.selector.orEmpty())
+            }
+
+            is AssertionSpec.Oracle -> {
+                oracle(assertion)
+            }
+
+            is AssertionSpec.HttpStatus -> {
+                "http_status ${assertion.method} ${assertion.path} = ${assertion.equals}"
+            }
+
+            is AssertionSpec.Count -> {
+                "count ${assertion.selector} = ${assertion.equals}"
+            }
+
+            is AssertionSpec.LatencyMax -> {
+                "latency_max ${assertion.max}"
+            }
+
+            is AssertionSpec.Sql -> {
+                "sql ${assertion.query} = ${assertion.equals}"
+            }
+
+            is AssertionSpec.Db -> {
+                DbQuery.describe(assertion)
+            }
+
+            is AssertionSpec.OnlyOneSucceeds -> {
+                "only_one_succeeds" + (assertion.request?.let { " ${it.describe()}" } ?: "")
+            }
         }
 
     private fun oracle(assertion: AssertionSpec.Oracle): String =

@@ -107,6 +107,14 @@
     "runId": "string",
     "scenario": "string",
     "scenarioChanged": "boolean",
+    "screens": [
+        {
+            "afterMs": "number",
+            "beforeMs": "number",
+            "page": "string",
+            "speed": "string"
+        }
+    ],
     "steps": [
         {
             "afterMs": "number?",

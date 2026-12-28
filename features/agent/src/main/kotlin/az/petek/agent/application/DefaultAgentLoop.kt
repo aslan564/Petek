@@ -150,7 +150,8 @@ class DefaultAgentLoop(
         val outcome = withTimeoutOrNull(step.timeout) { execution.run() } ?: execution.interrupted()
         logger.info {
             "${runtime.identity.agentId}/${step.scenarioStep}: do finished ${outcome.status}" +
-                (outcome.failureReason?.let { " (${it.key})" } ?: "") + " after ${outcome.stepsTaken} decisions"
+                (outcome.failureReason?.let { " (${it.key})" } ?: "") + " after ${outcome.stepsTaken} decisions" +
+                (execution.pageChanges.takeIf { it > 0 }?.let { ", the page changed after $it of its actions" } ?: "")
         }
         return outcome
     }
@@ -186,6 +187,10 @@ class DefaultAgentLoop(
         /** The page fingerprint written in the same step row as the status. A later mismatch is logged and the step continues. */
         private var announcedHash: String? = null
         private var announcedVersion: Int? = null
+
+        /** After how many actions the page was no longer the one the decision was made on: the normal course of a step. */
+        var pageChanges = 0
+            private set
         private var snapshotSeq = 0
 
         private fun announce(snapshot: PageSnapshot) {
@@ -196,6 +201,11 @@ class DefaultAgentLoop(
 
         /** The last `find_element` text and the address it was asked on; another page forgets it. */
         private var sought: Pair<String, String>? = null
+
+        /** The part of a long page's text `read_page` came to and the address it was asked on; an action on the page forgets it. */
+        private var reading: Pair<Int, String>? = null
+
+        private fun textPart(snapshot: PageSnapshot): Int = reading?.takeIf { it.second == snapshot.address }?.first ?: 1
 
         /** The last page of the site under test the agent was on: where a page that left the site is brought back to. */
         private var lastOnSite: String? = null
@@ -277,7 +287,8 @@ class DefaultAgentLoop(
             val live = after.fingerprint()
             val announced = before.fingerprint()
             if (live != announced) {
-                logger.info { "snapshot mismatch announced=$announced live=$live reaction=log-and-continue" }
+                pageChanges++
+                logger.debug { "snapshot mismatch announced=$announced live=$live reaction=log-and-continue" }
             }
             val sentence = ObservationDiff.sentence(before, after) ?: return observation
             return "$observation $sentence"
@@ -322,6 +333,7 @@ class DefaultAgentLoop(
                     maxDecisions = step.maxSteps,
                     placeholders = resolver.available(runtime),
                     sought = sought?.takeIf { it.second == snapshot.address }?.first,
+                    textPart = textPart(snapshot),
                 )
             val user = prompts.user(runtime, turn)
             pendingPrompt = "# System\n\n$system\n\n# User (decision ${decisions + 1})\n\n$user"
@@ -421,6 +433,15 @@ class DefaultAgentLoop(
                     }
                 }
 
+                AgentAction.ReadPage -> {
+                    // Another part is progress; the same part asked for again and again is a loop.
+                    if (detector.register(action, "${snapshot.fingerprint()}|${textPart(snapshot)}")) {
+                        loopDetected(described, reason)
+                    } else {
+                        readPage(snapshot, described, reason)
+                    }
+                }
+
                 else -> {
                     when (val preparation = prepare(action, snapshot)) {
                         is Preparation.Rejected -> {
@@ -457,6 +478,25 @@ class DefaultAgentLoop(
                     StepStatus.PASSED to found(found.size, snapshot.listed(action.text))
                 }
             return Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
+        }
+
+        /** The next turn shows the next part of the page's text, after the last part the first one again. */
+        private fun readPage(
+            snapshot: PageSnapshot,
+            described: String,
+            reason: String,
+        ): Turn {
+            announce(snapshot)
+            val parts = snapshot.textParts()
+            val next = textPart(snapshot).coerceAtMost(parts) % parts + 1
+            reading = next to snapshot.address
+            val observation =
+                if (parts == 1) {
+                    "OK: the whole text of the page is shown already."
+                } else {
+                    "OK: part $next of $parts of the page's text is shown now."
+                }
+            return Turn(described, StepStatus.PASSED, observation, reason, validDecision = true, actionFailed = false)
         }
 
         private fun found(
@@ -674,6 +714,7 @@ class DefaultAgentLoop(
                 action is AgentAction.Navigate || action is AgentAction.Click || action is AgentAction.Press ||
                     action is AgentAction.Type || action is AgentAction.Select || action is AgentAction.UploadFile
             val waited = if (browser) waitOutRateLimit() else null
+            if (browser) reading = null
             val sends = sendsRequest(action)
             if (sends) keepActionGap()
             val result = browserAction(action, typedText)
@@ -769,19 +810,30 @@ class DefaultAgentLoop(
                 }
 
                 is AgentAction.WaitText -> {
-                    if (session.waitForText(action.text, action.timeout).found) {
-                        StepStatus.PASSED to "OK: ${quote(action.text)} is visible."
+                    if (session.waitForText(action.text, action.timeout, action.exact).found) {
+                        StepStatus.PASSED to "OK: ${quote(action.text)} is visible.${insideLongerWords(action)}"
                     } else {
                         StepStatus.FAILED to "${quote(action.text)} did not appear within ${action.timeout.inWholeSeconds}s."
                     }
                 }
 
                 AgentAction.GetEmailCode, AgentAction.GetPhoneCode, is AgentAction.Done, is AgentAction.ReportProblem,
-                is AgentAction.FillForm, is AgentAction.Pause, is AgentAction.FindElement,
+                is AgentAction.FillForm, is AgentAction.Pause, is AgentAction.FindElement, AgentAction.ReadPage,
                 -> {
                     error("${action.toolName} is not a single browser action")
                 }
             }
+        }
+
+        /**
+         * What to add when the text is on the page only as a part of longer words: `Ad boş` seen in `Soyad boş` is
+         * another message. The third look tells a text that has gone meanwhile from one that is a part of a word.
+         */
+        private suspend fun insideLongerWords(action: AgentAction.WaitText): String {
+            val session = runtime.session
+            if (action.exact || session.isTextVisible(action.text, exact = true) || !session.isTextVisible(action.text)) return ""
+            return " But it stands only inside longer words, which may be another text; to look for the words themselves, " +
+                "use wait_text with exact=true."
         }
 
         private suspend fun fetchEmailCode(
