@@ -25,7 +25,10 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -35,12 +38,14 @@ import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * A site whose API is on its own host, in real Chromium: the page (`site`) calls a second server (`api`). How the API
  * answers is in the address: `/cors/429` allows the page to read the answer, `/plain/429` sends no CORS headers, so the
- * browser hides it, and `/preflight/429` refuses the question the browser asks first.
+ * browser hides it, `/preflight/429` refuses the question the browser asks first, and `/cut/429` breaks off in the middle
+ * of its body.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SeparateApiTest {
@@ -60,8 +65,15 @@ class SeparateApiTest {
                     .split('/')
             val preflight = exchange.requestMethod == "OPTIONS"
             if (how == "slow") held.await(10, TimeUnit.SECONDS)
-            if (how == "cors" || (preflight && how == "plain")) {
+            if (how == "cors" || how == "cut" || (preflight && how == "plain")) {
                 listOf("Origin", "Headers", "Methods").forEach { exchange.responseHeaders.add("Access-Control-Allow-$it", "*") }
+            }
+            if (how == "cut" && !preflight) {
+                exchange.sendResponseHeaders(status.toInt(), 1_000)
+                exchange.responseBody.write("half".toByteArray())
+                exchange.responseBody.flush()
+                exchange.close()
+                return@server
             }
             answer(exchange, if (preflight && how != "preflight") 204 else status.toInt(), "")
         }
@@ -161,6 +173,20 @@ class SeparateApiTest {
                 health.errorsElsewhere shouldContainExactly listOf(ErrorElsewhere("POST", "$apiUrl$path", 500))
                 session.networkObservation().otherOrigins shouldContainExactly listOf(apiUrl.toString())
             }
+        }
+    }
+
+    @Test
+    fun `an error whose body broke off after its status is one failed request, a good answer cut short is a failure`() {
+        suspend fun BrowserSession.ended() = withTimeout(5.seconds) { while (networkObservation().pendingCalls > 0) delay(20.milliseconds) }
+
+        afterPosting("/cut/429") { session, since ->
+            session.ended()
+            session.failed(since) shouldContainExactly listOf("POST $apiUrl/cut/429 -> 429")
+        }
+        afterPosting("/cut/200") { session, since ->
+            session.ended()
+            session.failed(since).single() shouldStartWith "POST $apiUrl/cut/200 -> net::ERR_"
         }
     }
 

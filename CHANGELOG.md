@@ -80,6 +80,8 @@ pages, known issues, exact texts and script-made rows.
   page simply changed. The line is on the `DEBUG` level now, and a step's last line counts the changes.
 - The explorer no longer proposes actions for script-made clickable elements without an id: it addressed them by a
   selector (`role=clickable`) that can never match.
+- `site_health` and the report count a request once when it was answered with an error and its body then broke off or was
+  not read: it was listed twice, by its status and as `net::ERR_ABORTED`.
 - The quick example in both READMEs wrote `visible_text` and `latency_max` in a form `petek plan` refuses.
 
 ## 0.8.0 (2026-12-22)

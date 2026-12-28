@@ -214,7 +214,10 @@ internal class PlaywrightHandles private constructor(
             }
             page.onPageError { error -> health.consoleError("uncaught: $error", clock.now()) }
             page.onResponse { response -> health.answered(response.request().method(), response.url(), response.status(), clock.now()) }
-            page.onRequestFailed { request -> health.failed(request.method(), request.url(), request.failure(), clock.now()) }
+            page.onRequestFailed { request ->
+                val answered = request.existingResponse()?.status()
+                health.failed(request.method(), request.url(), request.failure(), clock.now(), answered)
+            }
             page.onRequestFinished { request ->
                 val end = request.timing().responseEnd
                 health.finished(request.method(), request.url(), if (end >= 0) end.toLong() else -1, clock.now())
