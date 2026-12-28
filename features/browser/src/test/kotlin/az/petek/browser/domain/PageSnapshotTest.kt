@@ -113,6 +113,18 @@ class PageSnapshotTest {
     }
 
     @Test
+    fun `rows that are clickable only by script do not push the page's own controls off the list`() {
+        val rows = (1..400).map { element(it, inView = it <= 200).copy(role = "clickable") }
+        val controls = listOf(element(401, "Search", inView = true), element(402, "Export"), element(403, "Next page"))
+
+        val listed = refs(page(rows + controls).render())
+
+        listed.size shouldBe 150
+        listed.takeLast(3) shouldContainExactly listOf(401, 402, 403)
+        listed.first() shouldBe 1
+    }
+
+    @Test
     fun `a gap among elements under no heading says only how many it leaves out`() {
         page((1..400).map { element(it) }).render() shouldContain Regex("""… \d+ elements omitted here\n""")
     }

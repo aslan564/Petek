@@ -110,9 +110,11 @@ sealed interface AgentAction {
         override val toolName = "read_text"
     }
 
+    /** Waits for [text]; [exact] wants whole words, else a part of a longer word is enough. */
     data class WaitText(
         val text: String,
         val timeout: Duration,
+        val exact: Boolean = false,
     ) : AgentAction {
         override val toolName = "wait_text"
     }

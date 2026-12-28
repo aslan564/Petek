@@ -17,13 +17,13 @@
 // A DOM change schedules a check at once (at most one per `gapMs`); a poll every `pollMs` catches what no DOM change
 // announces (a style sheet, an animation, a shadow root). The watch ends when the text is seen, when it is read with
 // text-watch-read.js, after `maxMs`, or with the page itself (a navigation replaces the window and everything in it).
-({ key, text, gapMs, pollMs, maxMs }) => {
+({ key, text, exact, gapMs, pollMs, maxMs }) => {
   const probe = __VISIBILITY_PROBE__;
   const watches = (window.__petekTextWatches = window.__petekTextWatches || {});
   if (watches[key]) watches[key].stop();
 
   const armedAt = performance.now();
-  const visible = () => probe({ text, selector: null });
+  const visible = () => probe({ text, selector: null, exact });
   if (visible()) {
     watches[key] = { armedAt, before: true, seenAt: null, stop: () => {} };
     return { before: true, armedAt };

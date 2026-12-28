@@ -49,11 +49,12 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
 
 - `agent`: `JsonDecisionProtocolTest`, `DefaultAgentLoopTest` (rejected actions, loop detection, whitelist,
   `fill_form`: all-or-nothing checks, stop on failure or page change, one decision, evidence per field; `pause`, the
-  action gap and the 429 wait in virtual time; `upload_file` only from the test files folder; `find_element` and `read_page` on a long page;
+  action gap and the 429 wait in virtual time; `upload_file` only from the test files folder; `find_element` and `read_page` on a long page; `wait_text` inside longer words and `exact`;
   which turns leave a screenshot),
   `PageSnapshotTest` (an open dialog first, what a long page keeps and counts as left out, the parts of a long text),
   `UploadFolderTest` (no path of the machine, no `..`, no link out of the folder, no hidden file),
   `FlowRunnerTest` and run-function tests with `FakeBrowserSession` and `ScriptedLlmClient`.
+- `browser`: `PlaywrightBrowserSessionTest` (`exact` texts, rows only a script makes clickable).
 - `verification`: `DefaultAssertionEvaluatorTest`, `RaceVerdictTest`.
 - `core/domain`: clock tests with `FakeHarnessClock`.
 

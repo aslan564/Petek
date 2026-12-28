@@ -55,7 +55,8 @@ data class PageSnapshot(
      *
      * An open dialog always comes first, under its own heading. A page with more than [maxElements] elements shows the
      * ones a tester needs most: the dialog's, those matching [sought] (`find_element`), those in the browser window, the
-     * last of the page (where long forms keep their buttons) and then the first. Every gap says how many it leaves out
+     * last of the page (where long forms keep their buttons) and then the first; in each of these, elements that are only
+     * clickable by script (role `clickable`, such as a table row) come after real controls. Every gap says how many it leaves out
      * and under which headings, so nothing is hidden without a word; text cut short says so too. [textPart] shows a
      * later part of a long text (`read_page`), each beginning with the last [SEAM_CHARS] characters of the one before, so
      * no word is lost where they meet; a part beyond the end shows the last one.
@@ -136,9 +137,13 @@ data class PageSnapshot(
         val end = max / END_SHARE
         add(elements.filter { it.inDialog })
         sought?.let { add(matching(it)) }
-        add(elements.filter { it.inView }, upTo = max - end)
-        add(elements.takeLast(end))
-        add(elements)
+        // A long table of clickable rows must not push the page's own buttons and fields off the list.
+        val (rows, controls) = elements.partition { it.role == CLICKABLE }
+        add(controls.filter { it.inView }, upTo = max - end)
+        add(rows.filter { it.inView }, upTo = max - end)
+        add(controls.takeLast(end))
+        add(controls)
+        add(rows)
         return chosen
     }
 
@@ -187,10 +192,14 @@ data class PageSnapshot(
          * changes in a way a reader of saved prompts would notice: 2 is 0.6.0's, which put an open dialog first under
          * its own heading; 3 (after 0.7.1) takes names in accname order (a button's own text before its `title`),
          * shows a `title` that is not the name as `(description: "…")`, names the headings of left-out elements and says
-         * when the text is cut; 4 (after 0.8.0) says the true length of a cut text and names `read_page`. The prompt is not an interface for other programs (the MCP tools are); this number only
-         * tells a reader that it changed.
+         * when the text is cut; 4 (after 0.8.0) says the true length of a cut text and names `read_page`, and lists
+         * elements only their hand cursor shows to be clickable (`[7] clickable "…"`). The prompt is not an interface for
+         * other programs (the MCP tools are); this number only tells a reader that it changed.
          */
         const val FORMAT = 4
+
+        /** The role of an element without one of its own that reacts to a click: a table row, a card. */
+        const val CLICKABLE = "clickable"
 
         /** How many elements a prompt lists at most. */
         const val DEFAULT_MAX_ELEMENTS = 150
@@ -576,9 +585,14 @@ interface BrowserSession {
         attribute: String,
     ): String?
 
+    /**
+     * Waits until [text] is on the page: any part of the visible text, ignoring case. [exact] asks for whole words:
+     * the text must not be a part of a longer word (`Ad boş` is not found in `Soyad boş`).
+     */
     suspend fun waitForText(
         text: String,
         timeout: Duration,
+        exact: Boolean = false,
     ): WaitOutcome
 
     suspend fun waitForSelector(
@@ -586,7 +600,11 @@ interface BrowserSession {
         timeout: Duration,
     ): WaitOutcome
 
-    suspend fun isTextVisible(text: String): Boolean
+    /** Whether [text] is visible now, matched like [waitForText]. */
+    suspend fun isTextVisible(
+        text: String,
+        exact: Boolean = false,
+    ): Boolean
 
     /**
      * Starts watching the current page for [text] (matched like [waitForText]) under [key], replacing an earlier watch
@@ -598,6 +616,7 @@ interface BrowserSession {
     suspend fun watchText(
         key: String,
         text: String,
+        exact: Boolean = false,
     ): TextWatch = TextWatch.Lost
 
     /**

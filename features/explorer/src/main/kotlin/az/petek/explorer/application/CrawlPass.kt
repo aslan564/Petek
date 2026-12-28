@@ -343,7 +343,12 @@ internal class CrawlPass(
         val selector =
             element.testId?.let(Selectors::testId)
                 ?: domIdOf(document, ref)?.let(Selectors::id)
-                ?: element.name.takeIf { it.isNotBlank() }?.let { Selectors.role(element.role, it) }
+                ?: element.name.takeIf { it.isNotBlank() && element.role != PageSnapshot.CLICKABLE }?.let {
+                    Selectors.role(
+                        element.role,
+                        it,
+                    )
+                }
                 ?: return null
         val field = (document.forms.flatMap { it.fields } + document.looseFields).any { it.ref == ref }
         val settled = if (field && kind !in FIELD_KINDS) ActionKind.OTHER else kind

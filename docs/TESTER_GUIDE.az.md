@@ -156,6 +156,8 @@ sonrakıların hamısını sındırır.
   səhifələri hər ekran ölçüsündə ölçmək üçün `site_health` addımına `checks: perf`, görünüşü üçün `checks: look` yazın.
 - Run-a saytın versiyasını verin (`petek run --release v1.4.2`), sonra `petek compare <run|latest>` əvvəlki run ilə
   tutuşdurur: nə sınıb, nə düzəlib, nə yavaşlayıb. Nəsə pisləşibsə çıxış kodu 1-dir.
+- `visible_text` və `not_visible` mətni uzun sözün içində də tapır ("Soyad" içində "Ad"). Yalnız sözün özü lazımdırsa,
+  məsələn, bir sahənin xəta mətni üçün, `exact: true` yazın.
 - Canlı çatdırılma (bildiriş, elan) `wait_for` + `visible_text` + `latency_max` ilə ölçülür.
 - Dayanıqlığı yoxlamaq üçün `petek run <fayl> --repeat 3`.
 

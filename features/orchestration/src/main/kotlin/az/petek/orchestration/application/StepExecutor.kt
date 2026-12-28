@@ -421,7 +421,7 @@ internal class StepExecutor(
     ): Verification {
         val specs = receptionSpecs(actor.step)
         val time = eventTime(waited.event)
-        val watch = run.takeWatch(actor.step.id, actor.agentId)?.let { WatchedText(it.text, read(actor, it)) }
+        val watch = run.takeWatch(actor.step.id, actor.agentId)?.let { WatchedText(it.text, read(actor, it), it.exact) }
         val templates = templateContext(actor.identity, waited.event.objectId, passOf(actor.step, waited.event))
         // An event of an earlier pass (a setup event carried into a later wave, or read in the swap) was delivered then:
         // its text is checked as shown, never timed from a write long past.
@@ -1008,18 +1008,18 @@ internal class StepExecutor(
                 .drop(1)
                 .filter { it.waitFor?.event == event }
                 .flatMap { receiver ->
-                    val text = receptionSpecs(receiver).firstNotNullOfOrNull { it as? AssertionSpec.VisibleText }?.text
-                    if (text == null) return@flatMap emptyList()
+                    val check = receptionSpecs(receiver).firstNotNullOfOrNull { it as? AssertionSpec.VisibleText }
+                    if (check == null) return@flatMap emptyList()
                     resolver
                         .resolve(receiver.actors, run.activeIdentities())
                         .filter { it.agentId !in emitting }
-                        .map { Triple(receiver.id + pass, it, text) }
+                        .map { Triple(receiver.id + pass, it, check) }
                 }
         if (arms.isEmpty()) return
         coroutineScope {
             arms
-                .map { (stepId, identity, text) ->
-                    async(services.diagnostics.of(run.runId, identity.agentId)) { arm(stepId, identity, text) }
+                .map { (stepId, identity, check) ->
+                    async(services.diagnostics.of(run.runId, identity.agentId)) { arm(stepId, identity, check) }
                 }.awaitAll()
         }
     }
@@ -1027,12 +1027,12 @@ internal class StepExecutor(
     private suspend fun arm(
         stepId: String,
         identity: Identity,
-        template: String,
+        check: AssertionSpec.VisibleText,
     ) {
         val text =
             try {
                 // The receivers read what the emitter writes now, in the pass now running.
-                services.renderer.render(template, templateContext(identity, lastId = null, pass = run.pass))
+                services.renderer.render(check.text, templateContext(identity, lastId = null, pass = run.pass))
             } catch (_: TemplateException) {
                 // It names the event's own object, which does not exist yet.
                 return
@@ -1040,7 +1040,7 @@ internal class StepExecutor(
         val session = run.sessions[identity.agentId] ?: return
         val reading =
             try {
-                session.watchText(stepId, text)
+                session.watchText(stepId, text, check.exact)
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${identity.agentId}: could not start watching for \"$text\" (${e.message})" }
@@ -1049,7 +1049,7 @@ internal class StepExecutor(
         if (reading == TextWatch.NotYet ||
             reading == TextWatch.WasThere
         ) {
-            run.armed(stepId, identity.agentId, RunState.ArmedWatch(stepId, text, reading))
+            run.armed(stepId, identity.agentId, RunState.ArmedWatch(stepId, text, reading, check.exact))
         }
     }
 

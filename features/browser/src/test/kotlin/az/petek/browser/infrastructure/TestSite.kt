@@ -82,6 +82,8 @@ internal class TestSite : AutoCloseable {
                 }
                 get("/form") { call.respondText(FORM_PAGE, ContentType.Text.Html) }
                 get("/names") { call.respondText(NAMES_PAGE, ContentType.Text.Html) }
+                get("/many-rows") { call.respondText(MANY_ROWS_PAGE, ContentType.Text.Html) }
+                get("/rows") { call.respondText(ROWS_PAGE, ContentType.Text.Html) }
                 get("/export") { call.respondText(EXPORT_PAGE, ContentType.Text.Html) }
                 get("/files/export.xlsx") { call.respondText("export-bytes") }
                 get("/Export") {
@@ -627,6 +629,37 @@ internal class TestSite : AutoCloseable {
             <div id="cover" style="position:fixed;inset:0;background:rgba(0,0,0,.2)"></div>
             </body></html>
             """.trimIndent()
+
+        /** Rows and cards that react to a click only through a listener of the page's script (the testers' P14). */
+        val ROWS_PAGE =
+            """
+            <!doctype html>
+            <html><head><title>İşçilər</title><style>.hand { cursor: pointer }</style></head><body>
+            <p id="error">Soyad boş ola bilməz</p>
+            <table>
+              <tr><th>Ad</th><th>Şöbə</th></tr>
+              <tr class="hand"><td>Leyla Əliyeva</td><td><b>Satış</b></td><td><button class="hand">Sil</button></td></tr>
+              <tr class="hand"><td>Rəşad Quliyev</td><td>Maliyyə</td><td></td></tr>
+              <tr><td>Kliklənməyən sətir</td></tr>
+            </table>
+            <div class="hand"><a href="/me">Profil</a></div>
+            <button class="hand"><span class="hand">Yeni işçi</span></button>
+            <label class="hand"><input type="checkbox"> Yalnız aktivlər</label>
+            <div class="hand" style="display:none">Gizli kart</div>
+            <p id="opened"></p>
+            <script>
+              document.querySelector('table').addEventListener('click', (e) => {
+                const row = e.target.closest('tr.hand');
+                if (row) document.getElementById('opened').textContent = 'Açıldı: ' + row.cells[0].textContent;
+              });
+            </script>
+            </body></html>
+            """.trimIndent()
+
+        val MANY_ROWS_PAGE =
+            "<!doctype html><title>Çox sətir</title><table>" +
+                (1..1200).joinToString("") { "<tr style=\"cursor: pointer\"><td>Sətir $it</td></tr>" } +
+                "</table><button>Növbəti səhifə</button>"
 
         /**
          * Accessible names and descriptions in accname order, the headings of a page's parts, and a list of roles whose

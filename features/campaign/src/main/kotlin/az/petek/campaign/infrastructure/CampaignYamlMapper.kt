@@ -641,7 +641,8 @@ internal class CampaignYamlMapper(
             val fields = body(node, path, VISIBLE_TEXT_KEYS) ?: return null
             val text = fields.text("text", required = true)
             val within = fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN
-            return text?.let { AssertionSpec.VisibleText(it, within) }
+            val exact = fields.bool("exact") ?: false
+            return text?.let { AssertionSpec.VisibleText(it, within, exact = exact) }
         }
 
         private fun notVisible(
@@ -654,7 +655,11 @@ internal class CampaignYamlMapper(
             if (fields.has("text") == fields.has("selector")) {
                 return reader.problem(path, "'$path' needs exactly one of text or selector")
             }
-            return if (text != null || selector != null) AssertionSpec.NotVisible(text, selector) else null
+            if (fields.has("exact") && fields.has("selector")) {
+                return reader.problem("$path.exact", "'$path.exact' is for a text, not for a selector")
+            }
+            val exact = fields.bool("exact") ?: false
+            return if (text != null || selector != null) AssertionSpec.NotVisible(text, selector, exact = exact) else null
         }
 
         private fun oracle(
@@ -796,8 +801,8 @@ internal class CampaignYamlMapper(
         val WAIT_FOR_KEYS = linkedSetOf("event", "timeout_s")
         val ASSERTION_TYPES =
             listOf("visible_text", "not_visible", "oracle", "http_status", "count", "latency_max", "only_one_succeeds", "sql", "db")
-        val VISIBLE_TEXT_KEYS = linkedSetOf("text", "within_s")
-        val NOT_VISIBLE_KEYS = linkedSetOf("text", "selector")
+        val VISIBLE_TEXT_KEYS = linkedSetOf("text", "within_s", "exact")
+        val NOT_VISIBLE_KEYS = linkedSetOf("text", "selector", "exact")
         val ORACLE_KEYS = linkedSetOf("path", "field", "equals", "contains")
         val HTTP_STATUS_KEYS = linkedSetOf("path", "method", "equals")
         val COUNT_KEYS = linkedSetOf("selector", "equals")

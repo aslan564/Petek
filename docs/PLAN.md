@@ -260,8 +260,8 @@ steps:
 
 | Assert | Parametrlər | Necə yoxlanır |
 |---|---|---|
-| `visible_text` | `text`, `within_s` | receiver-in səhifəsi mətni yazıdan əvvəl izləyir (və ya hadisədən sonra gözləyir); gecikmə = t1 − t0; yazıdan əvvəl görünən mətn `stale_text` |
-| `not_visible` | `text` və ya `selector` | element DOM-da yoxdur və ya gizlidir |
+| `visible_text` | `text`, `within_s`, `exact` (default `false`; `true`: yalnız bütöv sözlər, "Ad boş" "Soyad boş" içində tapılmır, 2026-12-28) | receiver-in səhifəsi mətni yazıdan əvvəl izləyir (və ya hadisədən sonra gözləyir); gecikmə = t1 − t0; yazıdan əvvəl görünən mətn `stale_text` |
+| `not_visible` | `text` (`exact` ilə də) və ya `selector` | element DOM-da yoxdur və ya gizlidir |
 | `oracle` | `path`, `field`, `equals` / `contains` | oracle API cavabı ilə müqayisə |
 | `http_status` | `path`, `method` (default `GET`), `equals` | agentin sessiyası ilə birbaşa HTTP çağırışı; gövdəsiz `POST`/`PUT`/`PATCH` boş forma kimi gedir. İcazə yoxlamasında (`equals` 401/403) sayt başqa səbəblə rədd edəndə (400, 404, 415, 422…) hökm `INCONCLUSIVE`-dir (`refused_otherwise`): icazənin qorunduğu nə sübut, nə inkar olunub |
 | `count` | `selector`, `equals` | elementlərin sayı |
@@ -537,7 +537,7 @@ Hazır sayılır: `plan` iki dəfə çağırılanda eyni 30 kimliyi verir; eyni 
 **Faza 2 — Tək agent (ən vacib faza)**
 
 - [x] Brauzer (`features/browser`: `PlaywrightBrowserSession`, `BrowserServerProcess`, `BrowserServerPool`): context yaratma, accessibility snapshot (nömrələnmiş elementlər), screenshot, `storage_state`
-- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `find_element(text)` (2026-12-15: uzun səhifədə siyahıya düşməyən elementi adı ilə tapır, səhifəni dəyişmir), `read_page()` (2026-12-23: 4000 simvoldan uzun mətnin növbəti hissəsini göstərir, səhifəni dəyişmir), `read_text(selector)`, `wait_text(text, timeout)`, `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
+- [x] Alətlər (`agent/domain/Tools.kt`): whitelist — `navigate`, `click(id)`, `type(id, text, submit)`, `select(id, option)`, `upload_file(id, file)` (2026-12-07: yalnız `PETEK_UPLOADS_DIR`-dəki fayl, adı ilə), `find_element(text)` (2026-12-15: uzun səhifədə siyahıya düşməyən elementi adı ilə tapır, səhifəni dəyişmir), `read_page()` (2026-12-23: 4000 simvoldan uzun mətnin növbəti hissəsini göstərir, səhifəni dəyişmir), `read_text(selector)`, `wait_text(text, exact, timeout)` (2026-12-28: `exact` yalnız bütöv sözləri axtarır; mətn yalnız uzun sözün içindədirsə, cavab bunu deyir), `pause(seconds)` (2026-12-07: yalnız gözləyir, keçdi sayılır, dövrə deyil), `get_email_code()`, `get_phone_code()`, `done(summary, success, object_id)`, `report_problem(kind, note)`; 2026-12-07-dən
   `fill_form(fields, submit_ref)` (bir formanın 10-a qədər sahəsi bir AI cavabında, hər sahə ayrıca yoxlanır və sübutlanır)
 - [x] Qərar: sxemlə yoxlanan strukturlu JSON (`JsonDecisionProtocol`, ADR-0003; tool calling yox), sistem promptu (`PromptBuilder`: rol, məqsəd, qaydalar), token sayğacı (`MeteredLlmClient`)
 - [x] Döngə (`DefaultAgentLoop`): gör → qərar → et → qeyd; addım limiti; dövrə = eyni səhifədə eyni əməliyyat son 6 qərarda 3 dəfə (`RepeatedStateLoopDetector`), dayandır

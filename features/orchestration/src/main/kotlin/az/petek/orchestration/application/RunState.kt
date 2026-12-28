@@ -138,6 +138,7 @@ internal class RunState(
         val key: String,
         val text: String,
         val reading: TextWatch,
+        val exact: Boolean = false,
     )
 
     /** Watches not read yet, by the executed step id of the receiving step (`read`, `read@swap`) and the receiver. */
