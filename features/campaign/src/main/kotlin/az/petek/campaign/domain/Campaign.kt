@@ -292,6 +292,15 @@ sealed interface IdSource {
         val attribute: String,
     ) : IdSource
 
+    /**
+     * The address of the link in the list row that shows [text] (the created object's own, `{pass}` filled in): the first
+     * capture group of [regex] in it. For a form that leaves the tester on a list, where no address names the object.
+     */
+    data class RowLink(
+        val text: String,
+        val regex: String,
+    ) : IdSource
+
     /** Fallback: the `object_id` the agent reported with `done`. Marked as agent-reported in evidence. */
     data object AgentReport : IdSource
 }
@@ -316,6 +325,7 @@ sealed interface AssertionSpec {
             is Oracle -> copy(knownIssue = issue)
             is HttpStatus -> copy(knownIssue = issue)
             is Count -> copy(knownIssue = issue)
+            is SavedOnce -> copy(knownIssue = issue)
             is LatencyMax -> copy(knownIssue = issue)
             is OnlyOneSucceeds -> copy(knownIssue = issue)
             is Sql -> copy(knownIssue = issue)
@@ -359,6 +369,19 @@ sealed interface AssertionSpec {
         override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "http_status"
+    }
+
+    /**
+     * What the step created is kept, and kept once: [text] is on the page within [within], no list of the page has two
+     * rows of it that say the same, and it is still there after the page is loaded again. [text] must be one only this
+     * step writes (`{pass}`).
+     */
+    data class SavedOnce(
+        val text: String,
+        val within: Duration,
+        override val knownIssue: KnownIssue? = null,
+    ) : AssertionSpec {
+        override val type = "saved_once"
     }
 
     data class Count(

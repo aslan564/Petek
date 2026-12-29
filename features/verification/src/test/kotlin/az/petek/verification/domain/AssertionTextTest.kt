@@ -52,6 +52,7 @@ class AssertionTextTest {
         AssertionText.describe(AssertionSpec.NotVisible(null, "#approve")) shouldBe "selector `#approve` not visible"
         AssertionText.describe(AssertionSpec.Oracle("/test/x", null, null, "a")) shouldBe "GET /test/x contains \"a\""
         AssertionText.describe(AssertionSpec.HttpStatus("/api/x", "POST", 409)) shouldBe "POST /api/x -> 409"
+        AssertionText.describe(AssertionSpec.SavedOnce("x", 2.seconds)) shouldBe "\"x\" kept once, within 2000 ms and after a reload"
         AssertionText.describe(AssertionSpec.Count("#x", 2)) shouldBe "count of `#x` = 2"
         AssertionText.describe(AssertionSpec.LatencyMax(3.seconds)) shouldBe "latency <= 3000 ms"
         AssertionText.describe(AssertionSpec.OnlyOneSucceeds()) shouldBe "exactly one actor succeeds"

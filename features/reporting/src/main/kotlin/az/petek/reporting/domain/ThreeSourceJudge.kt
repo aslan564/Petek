@@ -41,7 +41,7 @@ import az.petek.evidence.domain.Verdict
  * The step overload adds one finding per (scenario step, agent, failure key) for agent actions that failed with a
  * key ([FailureKeys.of]): `mail_timeout` is BACKEND (no e-mail was sent), `request_failed` INVESTIGATE (the target
  * turned down a racer's own request although its agent claimed success), a site defect a deterministic check saw
- * ([SITE_DEFECTS]: `unhealthy_page`, `access_not_refused`, `forbidden_accepted`) a SITE_CHECK finding about the site,
+ * ([SITE_DEFECTS]: `unhealthy_page`, `access_not_refused`, `empty_form_accepted`, `forbidden_accepted`) a SITE_CHECK finding about the site,
  * with the check's own words, any other key AGENT_FAILURE. An environment
  * problem such as `mail_unavailable` (the test inbox was unreachable) is an AGENT_FAILURE whose note says so, never a
  * finding about the target. An expected refusal (`permission_denied` in a forbidden-action test) and a lost race
@@ -345,13 +345,14 @@ class ThreeSourceJudge(
         /**
          * Failure keys of deterministic checks that saw the site itself go wrong: a blind `site_health` problem (a page
          * wider than a phone, a script error, a broken link, a slow request, a back button that leads elsewhere), a
-         * page `direct_url` found open to a role that must not see it, and a forbidden action the site accepted from
+         * page `direct_url` found open to a role that must not see it, a form `empty_form` got through empty, and a forbidden action the site accepted from
          * the tester's own page (`forbidden_accepted`). The agent only carried the check, so these are never a tool gap.
          */
         val SITE_DEFECTS: Map<String, FindingClass> =
             mapOf(
                 FailureKeys.UNHEALTHY_PAGE to FindingClass.SITE_CHECK,
                 FailureKeys.ACCESS_NOT_REFUSED to FindingClass.SITE_CHECK,
+                FailureKeys.EMPTY_FORM_ACCEPTED to FindingClass.SITE_CHECK,
                 FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
             )
         const val SITE_DEFECT_NOTE = "The site failed a check that code made on what the browser saw"

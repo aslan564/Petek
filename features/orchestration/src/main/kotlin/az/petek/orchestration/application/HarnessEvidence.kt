@@ -184,6 +184,7 @@ internal class HarnessEvidence(
                 is AssertionSpec.NotVisible -> "not_visible ${spec.text?.let { "'$it'${words(spec.exact)}" } ?: spec.selector}"
                 is AssertionSpec.Oracle -> "oracle ${spec.path} ${spec.field.orEmpty()}".trim()
                 is AssertionSpec.HttpStatus -> "http_status ${spec.method} ${spec.path} == ${spec.equals}"
+                is AssertionSpec.SavedOnce -> "saved_once \"${spec.text}\" within ${spec.within}"
                 is AssertionSpec.Count -> "count ${spec.selector} == ${spec.equals}"
                 is AssertionSpec.LatencyMax -> "latency_max ${spec.max}"
                 is AssertionSpec.Sql -> "sql ${spec.query} == ${spec.equals}"

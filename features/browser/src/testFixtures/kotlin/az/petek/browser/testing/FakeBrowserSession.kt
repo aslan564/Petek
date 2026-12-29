@@ -15,6 +15,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
@@ -25,6 +26,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
@@ -212,6 +214,22 @@ class FakeBrowserSession(
     override suspend fun count(selector: String): Int = counts[selector] ?: 0
 
     override suspend fun currentUrl(): String = url
+
+    /** What [rowsWith] answers for a text; null (not readable) unless set. [onReload] may change it, as a server would. */
+    val rows = ConcurrentHashMap<String, TextRows>()
+    var onReload: () -> Unit = {}
+
+    override suspend fun rowsWith(text: String): TextRows? = rows[text]
+
+    override suspend fun reload() {
+        record("reload")
+        onReload()
+    }
+
+    /** The fields beside a button, by its selector. */
+    val forms = ConcurrentHashMap<String, List<FormField>>()
+
+    override suspend fun formFields(submitSelector: String): List<FormField>? = forms[submitSelector]
 
     override suspend fun screenshot(): ByteArray = "png:$label:$url".toByteArray()
 

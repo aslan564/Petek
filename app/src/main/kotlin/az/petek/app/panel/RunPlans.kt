@@ -108,6 +108,10 @@ internal object RunPlans {
                 "http_status ${assertion.method} ${assertion.path} = ${assertion.equals}"
             }
 
+            is AssertionSpec.SavedOnce -> {
+                "saved_once '${assertion.text}' within ${assertion.within}"
+            }
+
             is AssertionSpec.Count -> {
                 "count ${assertion.selector} = ${assertion.equals}"
             }

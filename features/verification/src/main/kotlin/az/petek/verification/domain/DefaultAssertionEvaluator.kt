@@ -54,6 +54,7 @@ import kotlin.time.Duration.Companion.milliseconds
  *   possible delay is within the limit and fails when even the shortest exceeds it; when only a bound is known (the
  *   text was there at the first look, the write was not seen) and the limit lies inside the range, it is INCONCLUSIVE,
  *   with a note saying so (Faza 24.12).
+ * - `saved_once` loads the page again ([SavedOnceCheck]), so a check after it sees the page as it opens.
  * - Sources follow the three-source model: screen checks are RECEIVER, oracle and the target's own HTTP answers
  *   are ORACLE, `latency_max` is HARNESS and `only_one_succeeds` is SENDER.
  * - `only_one_succeeds` trusts only [ActorResult.succeeded] (derived by the caller from each actor's own requests,
@@ -70,6 +71,7 @@ class DefaultAssertionEvaluator(
 ) : AssertionEvaluator {
     private val matcher = OracleMatcher(fields)
     private val db = DbAssertion(dbProbe, clock)
+    private val savedOnce = SavedOnceCheck()
 
     override suspend fun evaluate(
         specs: List<AssertionSpec>,
@@ -92,6 +94,10 @@ class DefaultAssertionEvaluator(
 
                 is AssertionSpec.Count -> {
                     guarded(spec, input) { count(spec, input) }
+                }
+
+                is AssertionSpec.SavedOnce -> {
+                    guarded(spec, input) { savedOnce.check(spec, spec.rendered(input), input, lastVisibleText?.result) }
                 }
 
                 is AssertionSpec.Oracle -> {
@@ -574,6 +580,8 @@ class DefaultAssertionEvaluator(
     private fun AssertionSpec.NotVisible.rendered(input: AssertionInput) =
         copy(text = text?.let { template(it, input) }, selector = selector?.let { template(it, input) })
 
+    private fun AssertionSpec.SavedOnce.rendered(input: AssertionInput) = copy(text = template(text, input))
+
     private fun AssertionSpec.Count.rendered(input: AssertionInput) = copy(selector = template(selector, input))
 
     private fun AssertionSpec.Oracle.rendered(input: AssertionInput) =
@@ -599,6 +607,7 @@ class DefaultAssertionEvaluator(
                     is AssertionSpec.VisibleText -> spec.rendered(input)
                     is AssertionSpec.NotVisible -> spec.rendered(input)
                     is AssertionSpec.Count -> spec.rendered(input)
+                    is AssertionSpec.SavedOnce -> spec.rendered(input)
                     is AssertionSpec.Oracle -> spec.rendered(input)
                     is AssertionSpec.HttpStatus -> spec.rendered(input)
                     is AssertionSpec.Sql -> spec.rendered(input)
@@ -758,9 +767,14 @@ class DefaultAssertionEvaluator(
 
     private fun sourceOf(spec: AssertionSpec): EvidenceSource =
         when (spec) {
-            is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count -> EvidenceSource.RECEIVER
+            is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count,
+            is AssertionSpec.SavedOnce,
+            -> EvidenceSource.RECEIVER
+
             is AssertionSpec.Oracle, is AssertionSpec.HttpStatus, is AssertionSpec.Sql, is AssertionSpec.Db -> EvidenceSource.ORACLE
+
             is AssertionSpec.LatencyMax -> EvidenceSource.HARNESS
+
             is AssertionSpec.OnlyOneSucceeds -> EvidenceSource.SENDER
         }
 

@@ -380,6 +380,14 @@ internal class CampaignYamlMapper(
                     }
                 }
 
+                "link" -> {
+                    fields.map(kind, LINK_ID_KEYS, required = true)?.let { link ->
+                        val text = link.text("text", required = true)
+                        val regex = link.text("regex", required = true)
+                        if (text != null && regex != null) IdSource.RowLink(text, regex) else null
+                    }
+                }
+
                 "dom" -> {
                     fields.map(kind, DOM_ID_KEYS, required = true)?.let { dom ->
                         val selector = dom.text("selector", required = true)
@@ -615,6 +623,7 @@ internal class CampaignYamlMapper(
                 "oracle" -> oracle(body, path)
                 "http_status" -> httpStatus(body, path)
                 "count" -> count(body, path)
+                "saved_once" -> savedOnce(body, path)
                 "latency_max" -> latencyMax(body, path)
                 "only_one_succeeds" -> onlyOneSucceeds(body, path)
                 "sql" -> sql(body, path)
@@ -693,6 +702,16 @@ internal class CampaignYamlMapper(
             val selector = fields.text("selector", required = true)
             val equals = fields.int("equals", required = true)
             return if (selector != null && equals != null) AssertionSpec.Count(selector, equals) else null
+        }
+
+        private fun savedOnce(
+            node: YamlNode?,
+            path: String,
+        ): AssertionSpec? {
+            val fields = body(node, path, SAVED_ONCE_KEYS) ?: return null
+            val text = fields.text("text", required = true)
+            val within = fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN
+            return text?.let { AssertionSpec.SavedOnce(it, within) }
         }
 
         private fun latencyMax(
@@ -792,7 +811,8 @@ internal class CampaignYamlMapper(
         val TARGET_PROFILE_KEYS =
             linkedSetOf("paths", "selectors", "id_sources", "flows", "local_storage", "dismiss", "api_prefix", "visual")
         val VISUAL_KEYS = linkedSetOf("mask")
-        val ID_SOURCE_KEYS = linkedSetOf("url_regex", "oracle", "dom", "agent")
+        val ID_SOURCE_KEYS = linkedSetOf("url_regex", "link", "oracle", "dom", "agent")
+        val LINK_ID_KEYS = linkedSetOf("text", "regex")
         val ORACLE_ID_KEYS = linkedSetOf("path", "field")
         val DOM_ID_KEYS = linkedSetOf("selector", "attribute")
         val STEP_KEYS = linkedSetOf("id", "actor", "do", "run", "emits", "wait_for", "parallel", "on_fail", "assert")
@@ -800,11 +820,23 @@ internal class CampaignYamlMapper(
         val EMITS_KEYS = linkedSetOf("event", "id_from", "request")
         val WAIT_FOR_KEYS = linkedSetOf("event", "timeout_s")
         val ASSERTION_TYPES =
-            listOf("visible_text", "not_visible", "oracle", "http_status", "count", "latency_max", "only_one_succeeds", "sql", "db")
+            listOf(
+                "visible_text",
+                "not_visible",
+                "oracle",
+                "http_status",
+                "count",
+                "saved_once",
+                "latency_max",
+                "only_one_succeeds",
+                "sql",
+                "db",
+            )
         val VISIBLE_TEXT_KEYS = linkedSetOf("text", "within_s", "exact")
         val NOT_VISIBLE_KEYS = linkedSetOf("text", "selector", "exact")
         val ORACLE_KEYS = linkedSetOf("path", "field", "equals", "contains")
         val HTTP_STATUS_KEYS = linkedSetOf("path", "method", "equals")
+        val SAVED_ONCE_KEYS = linkedSetOf("text", "within_s")
         val COUNT_KEYS = linkedSetOf("selector", "equals")
         val LATENCY_KEYS = linkedSetOf("ms")
         val ONLY_ONE_SUCCEEDS_KEYS = linkedSetOf("request", "oracle")

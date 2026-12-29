@@ -132,6 +132,7 @@ class RunPlansTest {
     fun `actions and the remaining assertions have a readable line`() {
         RunPlans.describe(StepAction.Run("seed_company", mapOf("departments" to "IT"))) shouldBe "seed_company(departments=IT)"
         RunPlans.describe(StepAction.None) shouldBe "yalnız gözləyir və yoxlayır"
+        RunPlans.describe(AssertionSpec.SavedOnce("x", 2.seconds)) shouldBe "saved_once 'x' within 2s"
         RunPlans.describe(AssertionSpec.Count("[data-testid=item]", 1)) shouldBe "count [data-testid=item] = 1"
         RunPlans.describe(AssertionSpec.NotVisible("Təsdiqlə", null)) shouldBe "not_visible 'Təsdiqlə'"
         RunPlans.describe(AssertionSpec.Oracle("/test/x", null, null, "a@b")) shouldBe "oracle /test/x contains 'a@b'"

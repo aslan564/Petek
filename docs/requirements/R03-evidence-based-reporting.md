@@ -41,7 +41,7 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   only non-passing checks are such gets one `INCONCLUSIVE` finding on the "tool gap" shelf, never one about the site,
   and the run is not PASSED (the summaries count them as "inconclusive", JUnit as a property, SARIF as a note). A step that failed with a key becomes a
   finding of its own: a site defect a deterministic check saw (`unhealthy_page` from `site_health`, or from a `login` with `expect: refused` that met a server error,
-  `access_not_refused` from `direct_url`, `forbidden_accepted` when the site accepted the request a forbidden-action
+  `access_not_refused` from `direct_url`, `empty_form_accepted` from `empty_form`, `forbidden_accepted` when the site accepted the request a forbidden-action
   step's `http_status` expects it to refuse, sent by the tester's own page during the action) is `SITE_CHECK` with
   UI/network evidence, a finding about the site told in the check's own words, never a tool gap; so is a race several
   racers won by the site's own answers (`several_winners`, 2026-09-30), while a race nobody contested is

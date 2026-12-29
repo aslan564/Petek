@@ -217,7 +217,7 @@ class TestPatternLibrary {
                 }
 
                 TestPattern.BOUNDARY -> {
-                    "empty and too long input must be refused"
+                    "a form with its text fields empty must be refused"
                 }
 
                 TestPattern.IDEMPOTENCY -> {

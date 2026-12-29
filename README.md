@@ -83,8 +83,8 @@ campaign you write yourself runs the same way (`petek run scenarios/<campaign>.y
    as data; `do` steps ask the AI for one whitelisted action at a time, with a numbered snapshot of the page. After an
    action the tester waits for the site's answer (2 s at most), so the AI decides on what the site said. `emits`
    stamps t0 on the harness clock; `wait_for` in every receiver measures t1 in the DOM.
-4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `latency_max`, `http_status`,
-   `only_one_succeeds`, `oracle`) are evaluated by code. The three-source judge compares what the sender did (A), what
+4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `saved_once`, `latency_max`,
+   `http_status`, `only_one_succeeds`, `oracle`) are evaluated by code. The three-source judge compares what the sender did (A), what
    the receiver saw (B) and what the target's test API says (C) and classifies findings as backend, delivery/UI or
    investigate.
 5. **Report and teardown.** Markdown + HTML report with steps, screenshots, latency distribution, findings with A/B/C,
