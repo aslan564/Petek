@@ -80,7 +80,8 @@ campaign you write yourself runs the same way (`petek run scenarios/<campaign>.y
 2. **Browsers.** Chromium browser servers are started and sharded by load; every agent gets one isolated context, and
    every Playwright call of a session runs on that session's own single-thread dispatcher.
 3. **Steps.** Deterministic `run` steps (sign-up, login, join by invitation or company code) execute the target's flows
-   as data; `do` steps ask the AI for one whitelisted action at a time, with a numbered snapshot of the page. `emits`
+   as data; `do` steps ask the AI for one whitelisted action at a time, with a numbered snapshot of the page. After an
+   action the tester waits for the site's answer (2 s at most), so the AI decides on what the site said. `emits`
    stamps t0 on the harness clock; `wait_for` in every receiver measures t1 in the DOM.
 4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `latency_max`, `http_status`,
    `only_one_succeeds`, `oracle`) are evaluated by code. The three-source judge compares what the sender did (A), what

@@ -3,6 +3,18 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Changes you will notice
+
+- **The AI sees what the site answered in its very next decision.** A `do` step read the page right after a click, so a
+  message that came 50 ms later or more ("this name is taken") reached the AI one decision late, after it had acted on
+  the old page. The tester now waits until what the click, the form or the key press asked the site for is answered, at
+  most 2 seconds, and only then takes the screenshot and reads the page, once instead of twice. A request that was open
+  before the action (a long poll) is not waited for; an action that sends nothing costs 0.1 s, plain typing nothing. A
+  message drawn by a timer alone, or an answer slower than 2 seconds, still needs a `wait_text`. What an action changed
+  ("New text: ...") is in the AI's next question and no longer in the step's own detail.
+
 ## 0.9.0 (2026-12-28)
 
 The answer to the testers' runs on 0.7.0 and 0.8.0: an API on its own host, sign-ins that end early, page times, long

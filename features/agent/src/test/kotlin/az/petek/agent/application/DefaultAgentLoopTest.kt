@@ -27,6 +27,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageHealth
@@ -64,6 +65,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -281,7 +283,105 @@ class DefaultAgentLoopTest {
             loop(llm, timeSource = testScheduler.timeSource)
                 .execute(runtime, "Daxil ol", AgentTestData.step().copy(actionGap = 3.seconds))
 
-            sent.map { it.second } shouldContainExactly listOf(0L, 0L, 3_000L, 6_000L)
+            sent.map { it.second } shouldContainExactly listOf(0L, QUIET_MS, 3_000L, 6_000L)
+        }
+
+    /** Plays a site that answers the action [on] only after [after]: until then the request is pending and the page is the old one. */
+    private fun TestScope.answersLate(
+        on: String,
+        after: Duration,
+        open: Int = 0,
+    ): () -> Int {
+        var message = ""
+        var reads = 0
+        val page = browser.snapshotProvider
+        browser.observation = NetworkObservation(emptySet(), emptyList(), pendingCalls = open)
+        browser.snapshotProvider = {
+            reads++
+            page().let { it.copy(visibleText = it.visibleText + message) }
+        }
+        browser.onAction = { action ->
+            if (action.startsWith(on)) {
+                browser.observation = browser.observation.copy(pendingCalls = open + 1)
+                backgroundScope.launch {
+                    delay(after)
+                    message = "\nBu ad artıq var"
+                    browser.observation = browser.observation.copy(pendingCalls = open)
+                }
+            }
+        }
+        return { reads }
+    }
+
+    @Test
+    fun `an answer that comes after the click is in the very next question, and the page is read once a decision`() =
+        runTest {
+            val reads = answersLate("click 3", 1_500.milliseconds)
+            val llm = scripted(decision("click", """"ref": 3"""), decision("done", """"summary": "ok""""))
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            llm.userTurn(1) shouldContain "OK: clicked. The address stayed the same. New text: Bu ad artıq var."
+            reads() shouldBe 2
+            currentTime shouldBe 1_500 + QUIET_MS
+        }
+
+    @Test
+    fun `the answer to a form is in the very next question`() =
+        runTest {
+            answersLate("click 3", 700.milliseconds)
+            val llm =
+                scripted(fillForm("""{"ref": 1, "text": "{self.email}"}""", 3), decision("done", """"summary": "ok""""))
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            llm.userTurn(1) shouldContain "and clicked [3]. The address stayed the same. New text: Bu ad artıq var."
+        }
+
+    @Test
+    fun `a call that was open before the click is not waited for`() =
+        runTest {
+            answersLate("nothing", Duration.ZERO, open = 1)
+            val llm = scripted(decision("click", """"ref": 3"""), decision("done", """"summary": "ok""""))
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            currentTime shouldBe QUIET_MS
+        }
+
+    @Test
+    fun `an answer that does not come holds the tester for two seconds, then the AI reads the page as it is`() =
+        runTest {
+            answersLate("click 3", 1.minutes)
+            val llm = scripted(decision("click", """"ref": 3"""), decision("done", """"summary": "ok""""))
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            currentTime.milliseconds shouldBe DefaultAgentLoop.ANSWER_TIMEOUT
+            llm.userTurn(1) shouldNotContain "Bu ad artıq var"
+        }
+
+    @Test
+    fun `typing takes no extra time unless the field itself asks the site something`() =
+        runTest {
+            answersLate("fill 5", 300.milliseconds)
+            val llm =
+                scripted(
+                    decision("type", """"ref": 1, "text": "a""""),
+                    decision("type", """"ref": 5, "text": "b""""),
+                    decision("done", """"summary": "ok""""),
+                )
+            val asked = mutableListOf<Long>()
+
+            execute(
+                ScriptedLlmClient {
+                    asked += currentTime
+                    llm.complete(it).output
+                },
+            ).status shouldBe ActionStatus.SUCCEEDED
+
+            asked shouldContainExactly listOf(0L, 0L, 300 + QUIET_MS)
+            llm.userTurn(2) shouldContain "New text: Bu ad artıq var."
         }
 
     @Test
@@ -302,7 +402,7 @@ class DefaultAgentLoopTest {
             execute(llm)
 
             // The first click got 429: the second waits 5 s first, got 429 again, so typing waits 10 s first.
-            currentTime shouldBe 15_000
+            currentTime shouldBe 15_000 + 2 * QUIET_MS
             llm.userTurn(1) shouldNotContain "429"
             llm.userTurn(2) shouldContain "OK: clicked. The site answered 429 Too Many Requests; waited 5 s before this action."
             llm.userTurn(3) shouldContain "OK: typed. The site answered 429 Too Many Requests; waited 10 s before this action."
@@ -1090,7 +1190,8 @@ class DefaultAgentLoopTest {
             llm.requests.forEach { request -> request.messages.single().content shouldNotContain "482913" }
             evidence.stepList.first().action shouldBe "get_phone_code"
             evidence.stepList.first().status shouldBe StepStatus.PASSED
-            currentTime shouldBe 0
+            // The code was there at once; only the typed code's own request was given a moment to be sent.
+            currentTime shouldBe QUIET_MS
         }
 
     @Test
@@ -1591,6 +1692,9 @@ class DefaultAgentLoopTest {
         }
 
     private companion object {
+        /** How long a page that sends nothing after a click is looked at before the next decision. */
+        val QUIET_MS = (DefaultAgentLoop.ANSWER_POLL * (DefaultAgentLoop.ANSWER_CHECKS - 1)).inWholeMilliseconds
+
         const val DONE_ANSWER = """{"reason": "finished", "tool": "done", "summary": "Done"}"""
     }
 }
