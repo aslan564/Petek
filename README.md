@@ -286,7 +286,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_LLM_API_KEY` | — | Key of `anthropic-api` / `openai-compat`; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` are aliases |
 | `PETEK_LLM_STRUCTURED` | `schema` | `schema`, `json_object`, `prompt`; a rejected mode steps down by itself |
 | `PETEK_LLM_EFFORT` | `low` where supported | Reasoning effort (Codex CLI, `{effort}` of `cli`; `reasoning_effort` on `openai-compat`) |
-| `PETEK_LLM_CONCURRENCY` | `6` | AI calls in flight across all agents (1–64) |
+| `PETEK_LLM_CONCURRENCY` | auto | AI calls in flight across all agents (1–64). Not set: starts with 6 and opens more while testers wait, up to 24 with an API, 6–12 by processor cores with a CLI provider, 6 with a model served from this machine. Set or not, the number is halved when the provider rate-limits and comes back slowly |
 | `PETEK_LLM_TIMEOUT` | `240` | Seconds one AI call may take before it is given up and tried again (10–3600); raise it when a person answers through a `PETEK_LLM_BIN` bridge |
 | `PETEK_LANGUAGE` | `auto` | What the AI writes for you in (explorer questions and ideas, tester summaries, triage): `auto` follows the language of your own instructions and scenarios, or a name such as `English` |
 | `PETEK_BROWSER_HEADLESS` | `true` | `--headful` on `run` overrides it |

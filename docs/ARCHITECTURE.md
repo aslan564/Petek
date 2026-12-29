@@ -303,7 +303,7 @@ reserve of `max(2 GiB, 15 % of total)` free, fits testers into the rest at `byte
 measurement it uses documented estimates (180 MiB per session, 350 MiB per browser); `--measure N` opens N real
 sessions through the `BrowserEngine` and measures the memory growth of the browser and driver processes (`Pss` of
 `/proc/<pid>/smaps_rollup` over the JVM's descendants). The notes always add that LLM throughput
-(`PETEK_LLM_CONCURRENCY`, the AI provider's rate limits) limits how fast testers act, not how many can run. `run`
+(`PETEK_LLM_CONCURRENCY`, by itself up to 24, lowered while the provider rate-limits) limits how fast testers act, not how many can run. `run`
 computes the fast estimate first and only warns when the campaign asks for more; `plan` prints it as information.
 
 ## Scenario catalog and triage (Faza 7)

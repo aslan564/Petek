@@ -102,6 +102,28 @@ object LlmProviders {
         return factory(config, timeout)
     }
 
+    /**
+     * The most AI calls in flight at once: `PETEK_LLM_CONCURRENCY`, or what fits the provider when it is not set. A CLI
+     * provider starts a process of its own per call on this machine, so its number follows the [cores]; a model served
+     * from this machine answers no faster when asked more at once; an API takes many.
+     */
+    fun mostSlots(
+        config: PetekConfig,
+        cores: Int = Runtime.getRuntime().availableProcessors(),
+    ): Int {
+        val local = config.llmProvider == LlmProviderKey.OPENAI_COMPAT && config.llmBaseUrl?.host?.lowercase() in LOCAL_HOSTS
+        return config.llmConcurrency ?: when {
+            local -> PetekConfig.FIRST_LLM_SLOTS
+            config.llmProvider in CLI_PROVIDERS -> (cores * CLI_CALLS_PER_CORE).coerceIn(PetekConfig.FIRST_LLM_SLOTS, MOST_CLI_CALLS)
+            else -> MOST_API_CALLS
+        }
+    }
+
+    private const val CLI_CALLS_PER_CORE = 2
+    private const val MOST_CLI_CALLS = 12
+    private const val MOST_API_CALLS = 24
+    private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "[::1]", "host.docker.internal")
+
     private fun cliConfig(
         config: PetekConfig,
         timeout: Duration,

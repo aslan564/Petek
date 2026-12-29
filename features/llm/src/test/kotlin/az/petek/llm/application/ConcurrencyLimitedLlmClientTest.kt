@@ -28,7 +28,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,6 +39,7 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConcurrencyLimitedLlmClientTest {
@@ -222,6 +226,92 @@ class ConcurrencyLimitedLlmClientTest {
             shouldThrow<LlmException.Transient> { withContext(journal) { client.complete(request) } }
 
             journal.heard shouldContainExactly listOf("call", "called")
+        }
+
+    /** Answers after 1 s; while [limit] is set, a call that finds more than that many running is rate-limited. */
+    private class LimitedProvider(
+        var limit: Int? = null,
+    ) : LlmClient {
+        override val provider = LlmProviderKey.CODEX_CLI
+        override val model = "limited"
+        var active = 0
+        var maxActive = 0
+
+        override suspend fun complete(request: LlmRequest): LlmResponse {
+            active++
+            maxActive = maxOf(maxActive, active)
+            val refused = limit?.let { active > it } ?: false
+            try {
+                delay(1.seconds)
+                if (refused) throw LlmException.RateLimited("429", null)
+                return LlmTestData.response()
+            } finally {
+                active--
+            }
+        }
+    }
+
+    /** [testers] callers, each with one call at a time, as the agents have. */
+    private suspend fun ConcurrencyLimitedLlmClient.askedBy(
+        testers: Int,
+        times: Int,
+    ) = coroutineScope { repeat(testers) { launch { repeat(times) { runCatching { complete(request) } } } } }
+
+    @Test
+    fun `calls that queue open more slots up to the ceiling, and few testers never use more than one each`() =
+        runTest {
+            val many = LimitedProvider()
+            ConcurrencyLimitedLlmClient(many, start = 2) { 8 }.askedBy(testers = 20, times = 5)
+            many.maxActive shouldBe 8
+
+            val few = LimitedProvider()
+            ConcurrencyLimitedLlmClient(few, start = 2) { 8 }.askedBy(testers = 3, times = 10)
+            few.maxActive shouldBe 3
+        }
+
+    @Test
+    fun `a rate limit halves the slots once for the calls in flight together, and they come back slowly`() =
+        runTest {
+            val delegate = LimitedProvider(limit = 0)
+            val client = ConcurrencyLimitedLlmClient(delegate, permits = 8)
+
+            client.askedBy(testers = 8, times = 1)
+            client.currentPermits shouldBe 4
+
+            delegate.limit = null
+            val calls = List(9) { async { client.complete(request) } }
+            // Four answers in a row bring one slot back, not one slot each.
+            advanceTimeBy(1_001)
+            client.currentPermits shouldBe 5
+            calls.awaitAll()
+            client.askedBy(testers = 20, times = 10)
+            client.currentPermits shouldBe 8
+        }
+
+    @Test
+    fun `a provider that refuses every call still gets one at a time`() =
+        runTest {
+            val client = ConcurrencyLimitedLlmClient(LimitedProvider(limit = 0), permits = 4)
+
+            client.askedBy(testers = 1, times = 6)
+
+            client.currentPermits shouldBe 1
+            client.availablePermits shouldBe 1
+        }
+
+    @Test
+    fun `a lower ceiling holds from the next call on`() =
+        runTest {
+            val delegate = LimitedProvider()
+            var ceiling = 6
+            val client = ConcurrencyLimitedLlmClient(delegate, start = 6) { ceiling }
+            client.askedBy(testers = 6, times = 1)
+            ceiling = 2
+            delegate.maxActive = 0
+
+            client.askedBy(testers = 6, times = 2)
+
+            delegate.maxActive shouldBe 2
         }
 
     @Test

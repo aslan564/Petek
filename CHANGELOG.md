@@ -14,6 +14,12 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   before the action (a long poll) is not waited for; an action that sends nothing costs 0.1 s, plain typing nothing. A
   message drawn by a timer alone, or an answer slower than 2 seconds, still needs a `wait_text`. What an action changed
   ("New text: ...") is in the AI's next question and no longer in the step's own detail.
+- **`PETEK_LLM_CONCURRENCY` that is not set follows the testers.** It was 6. It now starts with 6 AI calls at once and
+  opens more while testers wait for one: up to 24 with an API, 6 to 12 by processor cores with a CLI provider (each call
+  is a process on your machine), 6 with a model served from your machine. The number of calls does not change, they only
+  wait less. A `.env` that says `PETEK_LLM_CONCURRENCY=6` (the old example did) stays at 6: empty it to get this.
+- **A rate limit of the AI provider slows the run down instead of being hit again and again.** The calls allowed at once
+  are halved, never below 1, and come back one by one while the provider answers; a number you set is the upper bound.
 
 ## 0.9.0 (2026-12-28)
 

@@ -284,7 +284,7 @@ məcburidir.
 | `PETEK_LLM_API_KEY` | — | `anthropic-api` / `openai-compat` açarı; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` alias-dır |
 | `PETEK_LLM_STRUCTURED` | `schema` | `schema`, `json_object`, `prompt`; rədd edilən rejim özü bir pillə aşağı düşür |
 | `PETEK_LLM_EFFORT` | dəstəkləyəndə `low` | Düşünmə səviyyəsi (Codex CLI, `cli`-nin `{effort}`-u; `openai-compat`-da `reasoning_effort`) |
-| `PETEK_LLM_CONCURRENCY` | `6` | Bütün agentlər üzrə eyni anda AI çağırışı (1–64) |
+| `PETEK_LLM_CONCURRENCY` | avtomatik | Bütün agentlər üzrə eyni anda AI çağırışı (1–64). Yazılmayıbsa 6 ilə başlayır və testerlər növbə gözlədikcə artır: API ilə 24-ə, CLI provayderi ilə nüvələrin sayına görə 6–12-yə, bu kompüterdəki modellə 6-ya qədər. Yazılıb-yazılmamasından asılı olmayaraq, provayder limitə görə rədd edəndə say yarıya enir və yavaş-yavaş geri qayıdır |
 | `PETEK_LLM_TIMEOUT` | `240` | Bir AI çağırışının saniyə ilə limiti, keçəndə dayandırılıb yenidən cəhd edilir (10–3600); suallara `PETEK_LLM_BIN` körpüsü ilə insan cavab verəndə artırın |
 | `PETEK_LANGUAGE` | `auto` | AI-ın sizin üçün nə dildə yazdığı (kəşfiyyatçının sualları və ideyaları, testerlərin xülasələri, triaj): `auto` sizin öz təlimat və ssenarilərinizin dilini izləyir, ya da `English` kimi ad |
 | `PETEK_BROWSER_HEADLESS` | `true` | `run --headful` bunu üstələyir |

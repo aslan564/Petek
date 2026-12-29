@@ -104,7 +104,7 @@ class ConfigLoaderTest {
         config.effectiveLlmEffort.shouldBeNull()
         config.llmBaseUrl.shouldBeNull()
         config.llmStructured shouldBe StructuredMode.SCHEMA
-        config.llmConcurrency shouldBe 6
+        config.llmConcurrency.shouldBeNull()
         config.llmTimeout shouldBe 240.seconds
         config.keepData shouldBe false
         config.overCapacity shouldBe false
