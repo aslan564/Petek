@@ -22,7 +22,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Where an emitted object's id came from. [source] is the evidence label (`url_regex`, `oracle`, `dom`,
+ * Where an emitted object's id came from. [source] is the evidence label (`url_regex`, `link`, `oracle`, `dom`,
  * `agent_report`); [problem] explains why a configured source could not deliver the id (the event then carries the
  * agent-reported id, labelled as such) or why an id was rejected as unsafe; [note] is informational (e.g. the oracle
  * is not configured).
@@ -62,6 +62,10 @@ internal class ObjectIdReader(
 
             is IdSource.UrlRegex -> {
                 attempt(URL_REGEX, outcome) { fromUrl(source, session) }
+            }
+
+            is IdSource.RowLink -> {
+                attempt(LINK, outcome) { fromRowLink(source, session, templates) }
             }
 
             is IdSource.DomAttribute -> {
@@ -106,6 +110,18 @@ internal class ObjectIdReader(
         return Lookup(id.takeIf { it.isNotBlank() }, "empty capture group in $url")
     }
 
+    private suspend fun fromRowLink(
+        source: IdSource.RowLink,
+        session: BrowserSession,
+        templates: TemplateContext,
+    ): Lookup {
+        val text = renderer.render(source.text, templates)
+        val links = session.rowsWith(text)?.links.orEmpty()
+        val regex = Regex(source.regex)
+        val ids = links.mapNotNull { regex.find(it)?.groupValues?.getOrNull(1) }.filter { it.isNotBlank() }.distinct()
+        return Lookup(ids.firstOrNull(), "no link matching '${source.regex}' in a row that shows '$text'")
+    }
+
     private suspend fun fromDom(
         source: IdSource.DomAttribute,
         session: BrowserSession,
@@ -144,6 +160,7 @@ internal class ObjectIdReader(
         const val URL_REGEX = "url_regex"
         const val ORACLE = "oracle"
         const val DOM = "dom"
+        const val LINK = "link"
         const val AGENT_REPORT = "agent_report"
         private const val MAX_SHOWN_CHARS = 60
         private val SAFE_ID = Regex("[A-Za-z0-9._~:@+=-]{1,256}")

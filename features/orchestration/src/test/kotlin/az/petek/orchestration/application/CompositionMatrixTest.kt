@@ -421,10 +421,11 @@ class CompositionMatrixTest {
                     ),
                 )
 
-                // The ticket never existed: the step cannot even be written down, a gap of the test, never the site's.
+                // The ticket never existed, and the failed step that should have created it is reported already.
                 f.step("forbidden", StepKind.DO, "a03").let {
-                    it.status shouldBe StepStatus.FAILED
-                    it.detail!! shouldStartWith "template_error: "
+                    it.status shouldBe StepStatus.SKIPPED
+                    it.detail!! shouldStartWith "creator_failed: "
+                    it.detail!! shouldContain "step 'ticket' failed"
                 }
                 f.evidence.assertionList
                     .filter { it.scenarioStep == "forbidden" }

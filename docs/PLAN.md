@@ -250,7 +250,7 @@ steps:
 | `actor` | Kim edir: `admin`, `manager[IT]`, `employee[*]` (hamısı), `employee[dept=IT, n=1]` (departamentdən n-ci), `employee[reg=invite]` (qoşulma yoluna görə: `invite`, `company_code`, `self`, `login`, `guest`); `a \| b` və ya siyahı = bir neçə aktor |
 | `do` | Təbii dil tapşırığı; LLM whitelist əməliyyatlarla icra edir |
 | `run` | Sabit Playwright və ya API funksiyası; LLM iştirak etmir |
-| `emits` | Addım bitəndə hadisə yayır; payload = `{id, actor, t0, published_at, write}`; uzun forma `{event, id_from, request}`: `request` (`"POST /api/announcements"`) dəyişikliyi yazan sorğudur, gecikmə onun cavabından ölçülür |
+| `emits` | Addım bitəndə hadisə yayır; payload = `{id, actor, t0, published_at, write}`; uzun forma `{event, id_from, request}`: `id_from` obyektin id-si haradan oxunur: `url_regex` (əməldən sonrakı ünvan), `link: {text, regex}` (`text`-i göstərən siyahı sətrinin linki, 2026-12-29), `oracle`, `dom`, `agent`; `request` (`"POST /api/announcements"`) dəyişikliyi yazan sorğudur, gecikmə onun cavabından ölçülür |
 | `wait_for` | Hadisə gələnə qədər gözləyir; `timeout_s` (default 30) |
 | `parallel` | Aktorlar eyni anda başlayır (yarış testləri üçün) |
 | `assert` | Bir və ya bir neçə typed yoxlama; hamısı keçməlidir |
@@ -265,6 +265,7 @@ steps:
 | `oracle` | `path`, `field`, `equals` / `contains` | oracle API cavabı ilə müqayisə |
 | `http_status` | `path`, `method` (default `GET`), `equals` | agentin sessiyası ilə birbaşa HTTP çağırışı; gövdəsiz `POST`/`PUT`/`PATCH` boş forma kimi gedir. İcazə yoxlamasında (`equals` 401/403) sayt başqa səbəblə rədd edəndə (400, 404, 415, 422…) hökm `INCONCLUSIVE`-dir (`refused_otherwise`): icazənin qorunduğu nə sübut, nə inkar olunub |
 | `count` | `selector`, `equals` | elementlərin sayı |
+| `saved_once` | `text`, `within_s` | addımın yaratdığı şey saxlanıb və bir dəfə saxlanıb (2026-12-29): mətn görünür, bir siyahıda rəqəmlərindən başqa eyni olan iki sətir yoxdur, səhifə yenidən açılanda sətir qalır. Mətn yalnız bu addımın yazdığı olmalıdır (`{pass}`). Tester özü formanı iki dəfə göndəribsə `INCONCLUSIVE`; mətn siyahıda deyildisə, səhifə başqa görünüşlə açılıbsa və ya siyahının yalnız bir hissəsi görünürsə, yenidən açma hökm vermir və qeyd bunu deyir. Səhifəni yenidən açdığı üçün addımın son yoxlaması kimi yazın |
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |
 | `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil. `{last_id}` kimi yer tutucu SQL mətninə yapışdırılmır, parametr kimi bağlanır (`'{last_id}'` və `{last_id}` hər ikisi `?` olur); uzun mətnin içində (`'%{last_id}%'`) qəbul olunmur, `'%' \|\| {last_id} \|\| '%'` yazılır. Dırnaq içindəki söz (`'update'`) yazma sayılmır. Server bazası yalnız oxuma tranzaksiyasında soruşulur və geri qaytarılır |
@@ -1309,6 +1310,11 @@ etmir, yanlış parol mesajda görünmür.
   (`core` `PathSegments`). Vitrinin üç naxışı beləcə tamdır: ölü link (`BROKEN_LINKS`, `OUTBOUND_LINKS`), dil
   güzgüləri (`LANGUAGE_MIRRORS`), boş siyahı (`EMPTY_LISTS`); "ölü düymə" isə hələ yox: klik etmədən düymənin heç nə
   etmədiyini kod bilə bilmir.
+- [x] Müqayisə sınağının qaçırdıqları kodla (2026-12-29): `page_checks`-in `leaks` yoxlaması (dəyər yerinə `undefined`,
+  `NaN`, `[object X]`, `{{ad}}`; proqramlaşdırmadan danışan səhifə qiymətləndirilmir), `empty_form` səhv e-poçtu da
+  göndərir (`wrong_email_accepted`), yeni `search_form` axtarışı yoxlayır (`search_ignored`); `BOUNDARY` naxışı axtarış
+  formasına onu yazır. Obyekti yaradan addım yıxılanda onun obyektindən asılı addım ikinci dəfə yıxılmır, buraxılır
+  (`creator_failed`). `LeakedTextTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `RunnerEventsTest`.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

@@ -35,6 +35,7 @@ internal object AssertionText {
             is AssertionSpec.NotVisible -> describeNotVisible(spec)
             is AssertionSpec.Oracle -> describeOracle(spec)
             is AssertionSpec.HttpStatus -> "${spec.method} ${spec.path} -> ${spec.equals}"
+            is AssertionSpec.SavedOnce -> "${quote(spec.text)} kept once, within ${ms(spec.within)} and after a reload"
             is AssertionSpec.Count -> "count of `${spec.selector}` = ${spec.equals}"
             is AssertionSpec.LatencyMax -> "latency <= ${ms(spec.max)}"
             is AssertionSpec.Sql -> "sql `${spec.query}` = ${quote(spec.equals)}"

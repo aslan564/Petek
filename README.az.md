@@ -83,8 +83,8 @@ run olunur; özünüzün yazdığı kampaniya da eyni cür işləyir (`petek run
    axınlarını data kimi icra edir; `do` addımları AI-dan bir dəfəyə bir whitelist hərəkəti istəyir, səhifənin
    nömrələnmiş snapshot-u ilə. Hərəkətdən sonra tester saytın cavabını gözləyir (ən çoxu 2 s), ona görə AI
    saytın dediyinə baxıb qərar verir. `emits` harness saatında t0 qoyur; hər alanda `wait_for` DOM-da t1 ölçür.
-4. **Yoxlama.** Tipli assertlər (`visible_text`, `not_visible`, `count`, `latency_max`, `http_status`,
-   `only_one_succeeds`, `oracle`) kodla yoxlanır. Üç mənbəli hakim göndərənin etdiyini (A), alanın gördüyünü (B) və
+4. **Yoxlama.** Tipli assertlər (`visible_text`, `not_visible`, `count`, `saved_once`, `latency_max`,
+   `http_status`, `only_one_succeeds`, `oracle`) kodla yoxlanır. Üç mənbəli hakim göndərənin etdiyini (A), alanın gördüyünü (B) və
    test API-nin dediyini (C) tutuşdurur; tapıntılar backend / çatdırılma-UI / araşdırılmalı kimi sinifləndirilir.
 5. **Hesabat və təmizlik.** Markdown + HTML hesabat: addımlar, screenshot-lar, gecikmə paylanması, A/B/C ilə
    tapıntılar, uğursuz agentlər, `--repeat` üzrə stabillik, agent başına token və xərc. Test məlumatı test API ilə,
@@ -135,11 +135,11 @@ olsun: login olduğunuz AI CLI və ya OpenAI-uyğun bir xidmətin API açarı (b
 istifadədə özü yükləyir.
 
 ```bash
-tar xzf petek-0.10.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
-cp ../petek-0.10.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
-../petek-0.10.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
-../petek-0.10.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
-../petek-0.10.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.11.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
+cp ../petek-0.11.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
+../petek-0.11.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
+../petek-0.11.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
+../petek-0.11.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
 Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır. Arxivi `tar` ilə açın: o, faylların vaxtını
@@ -162,9 +162,9 @@ image-i üstündə qurulmuş halıdır: Chromium və kitabxanaları içindədir;
 CI əmrlərdən və `--json`-dan istifadə edir. Test olunan layihə üçün hazır workflow: `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.10.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.10.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.10.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.11.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.11.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.11.0 panel --no-open
 ```
 
 **Mənbədən.** Tələblər: Gradle-ı işlətmək üçün JDK 21+ (build öz JDK 25 toolchain-ini yükləyir) və eyni AI; Docker

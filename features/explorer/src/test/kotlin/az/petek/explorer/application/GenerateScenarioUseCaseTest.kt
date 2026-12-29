@@ -78,6 +78,8 @@ class GenerateScenarioUseCaseTest {
             "site_health",
             "page_checks",
             "direct_url",
+            "empty_form",
+            "search_form",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -144,7 +146,8 @@ class GenerateScenarioUseCaseTest {
         // The pages are timed on their first visit, in the setup look step, before the look leaves them cached.
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
-        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe "anchors,images,alt,meta,totals,outbound,mirrors"
+        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe
+            "anchors,images,alt,meta,leaks,totals,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -295,7 +298,11 @@ class GenerateScenarioUseCaseTest {
         announce.emits!!.event shouldBe "announcements_created"
         // The form's request is the write its readers' delivery is measured from (Faza 24.10).
         announce.emits!!.request shouldBe RequestPattern("POST", "/announcements")
-        announce.assertions shouldContainExactly listOf(AssertionSpec.VisibleText("Pətək yoxlaması announcement-submit {pass}", 10.seconds))
+        announce.assertions shouldContainExactly
+            listOf(
+                AssertionSpec.VisibleText("Pətək yoxlaması announcement-submit {pass}", 10.seconds),
+                AssertionSpec.SavedOnce("Pətək yoxlaması announcement-submit {pass}", 10.seconds),
+            )
         val ticket = campaign.step("ticket-submit-happy")
         ticket.actors.raw shouldBe "employee[n=1]"
         ticket.emits!!.idSource shouldBe IdSource.UrlRegex("/tickets/([^/?#]+)")
@@ -363,6 +370,30 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a search form is searched, not sent empty`() {
+        val search = Models.form(ActionKind.SUBMIT, "ticket-find", "/tickets", Models.field("q"), method = "GET")
+        val portal = Models.portal()
+        val pages =
+            portal.pages.map {
+                if (it.urlPattern ==
+                    "/tickets"
+                ) {
+                    it.copy(forms = it.forms + search.copy(purpose = "search form 'Tap'"))
+                } else {
+                    it
+                }
+            }
+        val find = Models.action("ticket-find", ActionKind.SUBMIT, "/tickets", name = "Tap")
+
+        val composed = useCase().compose(portal.copy(pages = pages, actions = portal.actions + find), request(maxIdeas = 50))
+
+        composed.campaign.step("ticket-find-search").action shouldBe
+            StepAction.Run("search_form", mapOf("page" to "/tickets", "submit" to "[data-testid=\"ticket-find\"]"))
+        composed.campaign.steps.map { it.id } shouldNotContain "ticket-find-empty-form"
+        validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
+    }
+
+    @Test
     fun `with every idea the draft also has a race, idempotency counting and reasons for what it skipped`() {
         val composed = useCase().compose(Models.portal(), request(maxIdeas = 50))
 
@@ -377,7 +408,9 @@ class GenerateScenarioUseCaseTest {
             .single() shouldBe
             AssertionSpec.Count("[data-testid=\"ticket-item\"]:has-text(\"Pətək təkrar ticket-submit {pass}\")", 1)
         val skipped = composed.skipped.associate { (it.idea.actionId to it.idea.pattern) to it.reason }
-        skipped.getValue("ticket-submit" to TestPattern.BOUNDARY) shouldContain "input rules"
+        skipped.keys shouldNotContain ("ticket-submit" to TestPattern.BOUNDARY)
+        composed.campaign.step("ticket-submit-empty-form").action shouldBe
+            StepAction.Run("empty_form", mapOf("page" to "/tickets", "submit" to "[data-testid=\"ticket-submit\"]"))
         skipped.getValue("login-submit" to TestPattern.BOUNDARY) shouldContain "setup run functions"
         composed.covered.flatMap { it.stepIds }.toSet() shouldBe
             (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content")).toSet()
@@ -403,7 +436,7 @@ class GenerateScenarioUseCaseTest {
         val campaign = useCase().compose(Models.portal(), request(testApi = true)).campaign
 
         campaign.target.idSources["announcements_created"] shouldBe IdSource.OracleField("/test/announcements/latest?by={self.email}", "id")
-        campaign.step("announcement-submit-happy").assertions.last() shouldBe
+        campaign.step("announcement-submit-happy").assertions[1] shouldBe
             AssertionSpec.Oracle("/test/announcements/{last_id}", null, null, "Pətək yoxlaması announcement-submit {pass}")
         campaign.step("ticket-submit-happy").emits!!.idSource shouldBe null
         validator.validate(campaign, runFunctions).shouldBeEmpty()
@@ -833,7 +866,7 @@ class GenerateScenarioUseCaseTest {
         val composed = useCase().compose(site, request(maxIdeas = 50).copy(tenant = tenant, testers = 3))
 
         val coverage = composed.campaign.coverage
-        coverage.any { it.startsWith("BOUNDARY of 'Yadda saxla' was not written: ") } shouldBe true
+        coverage.any { it.startsWith("IDEMPOTENCY of 'Yadda saxla' was not written: ") } shouldBe true
         coverage.last() shouldContain "small-bug cards are not checked by code yet"
         coverage.none { "login-submit" in it || "Daxil ol" in it } shouldBe true
         // Written into the draft, read back by the loader as the same lines.
@@ -1065,6 +1098,16 @@ class GenerateScenarioUseCaseTest {
     ): String {
         val composed = useCase().compose(model, request(maxIdeas = 50))
         return (composed.campaign.step(step).action as StepAction.Do).instruction
+    }
+
+    @Test
+    fun `where the form goes back to its list the created object's id comes from its row's link`() {
+        val portal = Models.portal()
+        val model = portal.copy(actions = portal.actions.map { it.copy(trial = null) })
+
+        val created = useCase().compose(model, request(maxIdeas = 50)).campaign.step("ticket-submit-happy")
+
+        created.emits!!.idSource shouldBe IdSource.RowLink("Pətək yoxlaması ticket-submit {pass}", "/tickets/([^/?#]+)")
     }
 
     @Test

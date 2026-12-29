@@ -59,6 +59,8 @@ class SessionRunFunctionsTest {
                 "logout",
                 "site_health",
                 "direct_url",
+                "empty_form",
+                "search_form",
                 "page_checks",
             )
     }

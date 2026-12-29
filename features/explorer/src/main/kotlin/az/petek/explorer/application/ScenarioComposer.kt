@@ -45,16 +45,17 @@ import az.petek.explorer.domain.UrlPatterns
  *
  * | idea | steps and assertions |
  * |---|---|
- * | HAPPY_PATH of CREATE | the creator types a marker text; `visible_text` of it, `oracle` contains it when the test API serves the resource; emits `<resource>_created` |
+ * | HAPPY_PATH of CREATE | the creator types a marker text; `visible_text` of it, `oracle` contains it when the test API serves the resource, `saved_once`; emits `<resource>_created` |
  * | HAPPY_PATH of UPDATE/ASSIGN/SUBMIT | the action on the page (on the created object when the page needs one) |
  * | REALTIME | receivers open the page before the creation and `wait_for` it right after; `visible_text` of the marker and `latency_max` |
  * | PERMISSION | a role that was not offered the action tries it; `not_visible` of its element, `http_status` 403 on its form's path |
  * | RACE | two testers of an allowed role, `parallel`, on the created object; `only_one_succeeds` |
  * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1 |
+ * | BOUNDARY | `empty_form`: the form with its text fields empty, or a wrong e-mail, must not be taken like the filled one; `search_form` for a search, which must change its list |
  *
  * Ideas it cannot express are skipped with the reason: no campaign role (admin, manager, employee) was seen using the
  * action, no observed action creates the object an action needs (or a page needs more than one object), no list
- * selector, boundary rules that were never observed, sign-up and sign-in (the setup run functions do those), deletions
+ * selector, a form without a text field, sign-up and sign-in (the setup run functions do those), deletions
  * (never generated from an exploration), selectors with braces. Texts taken from the site never become template
  * placeholders: braces are replaced in texts, and a selector with braces is never written, so every draft validates.
  *
@@ -161,7 +162,7 @@ internal class ScenarioComposer(
             TestPattern.PERMISSION -> permission(action, page)
             TestPattern.RACE -> race(action, page)
             TestPattern.IDEMPOTENCY -> idempotency(action, page)
-            TestPattern.BOUNDARY -> boundary(action)
+            TestPattern.BOUNDARY -> boundary(action, page)
             TestPattern.DIRECT_URL -> directUrl(action, page)
             else -> Outcome.Skipped("${idea.pattern.name.lowercase()} is a site-wide check")
         }
@@ -201,11 +202,11 @@ internal class ScenarioComposer(
                 .filter { it != SESSION }
                 .flatMap { if (it == SLOW) listOf(it, PERF) else listOf(it) }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
-        // A total is read with whatever else is read on the page; it needs no idea of its own.
+        // Totals and leaked words are read with whatever else is read on the page; they need no idea of their own.
         val content =
             patterns
                 .mapNotNull { PAGE_CHECKS[it] }
-                .let { if (it.isEmpty()) it else it + TOTALS }
+                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
@@ -324,9 +325,8 @@ internal class ScenarioComposer(
         val role = actorRole(action) ?: return noRole(action)
         val resource = Resources.created(action, page)
         val objectPattern =
-            model.pages.map { it.urlPattern }.firstOrNull { pattern ->
-                pattern.split('/').count { it == UrlPatterns.ID } == 1 && Resources.objectOf(pattern) == resource
-            } ?: action.trial?.urlPatternAfter?.takeIf { pattern -> pattern.split('/').count { it == UrlPatterns.ID } == 1 }
+            objectPageOf(resource)
+                ?: action.trial?.urlPatternAfter?.takeIf { pattern -> pattern.split('/').count { it == UrlPatterns.ID } == 1 }
                 ?: return Outcome.Skipped("no page of one ${site(resource)} object was seen, so there is no address to type")
         // What a visitor sees is the site's to show to everyone; a draft must not open for anyone else all the same.
         if (Drafts.public(model, objectPattern) && !Drafts.saves(action)) {
@@ -360,6 +360,12 @@ internal class ScenarioComposer(
             )
         return Outcome.Covered(creator.steps + id)
     }
+
+    /** The page of one [resource] object (`/notes/{id}`) the explorer saw, or null. */
+    private fun objectPageOf(resource: String): String? =
+        model.pages.map { it.urlPattern }.firstOrNull { pattern ->
+            pattern.split('/').count { it == UrlPatterns.ID } == 1 && Resources.objectOf(pattern) == resource
+        }
 
     private fun happyPath(
         action: ActionModel,
@@ -504,15 +510,37 @@ internal class ScenarioComposer(
         return Outcome.Covered(prerequisites + id)
     }
 
-    private fun boundary(action: ActionModel): Outcome =
+    /**
+     * The form of [action] sent with its text fields empty, then filled in, then with a wrong e-mail (`empty_form`, code
+     * only); a search form is searched instead (`search_form`), since an empty search is a search for everything. How long an input
+     * may be was never observed, so too long input stays the owner's to add.
+     */
+    private fun boundary(
+        action: ActionModel,
+        page: PageModel,
+    ): Outcome {
         if (action.kind == ActionKind.LOGIN || action.kind == ActionKind.REGISTER) {
-            Outcome.Skipped("sign-up and sign-in are done by the setup run functions of every generated campaign")
-        } else {
-            Outcome.Skipped(
-                "the site's input rules (required fields, maximum length) were not observed; add the expected validation " +
-                    "message to test empty and too long input for '${site(action.name)}'",
-            )
+            return Outcome.Skipped("sign-up and sign-in are done by the setup run functions of every generated campaign")
         }
+        val role = actorRole(action) ?: return noRole(action)
+        val form = page.forms.firstOrNull { it.submitSelector == action.selector }
+        if (form == null || form.fields.none { it.type in TEXT_FIELDS }) {
+            return Outcome.Skipped("no form with a text field was seen for '${site(action.name)}', so nothing can be left empty")
+        }
+        if (!literal(action.selector)) return braces(action.selector)
+        val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
+        val searches = form.purpose.startsWith(SEARCH_FORM)
+        val id = stepId(action, if (searches) "search" else "empty-form")
+        val function = if (searches) settings.setup.searchForm else settings.setup.emptyForm
+        steps +=
+            step(
+                id = id,
+                phase = StepPhase.MAIN,
+                actor = single(role),
+                action = StepAction.Run(function, mapOf("page" to open, "submit" to action.selector)),
+            )
+        return Outcome.Covered(prerequisites + id)
+    }
 
     /**
      * The step that creates an object with [action] (made once per action; the first per resource is its creator),
@@ -542,7 +570,11 @@ internal class ScenarioComposer(
                         ?.urlPatternAfter
                         ?.let(::urlRegexOf)
                         ?.let(IdSource::UrlRegex)
+                        // Without a page of its own afterwards the object is still linked from its row in the list.
+                        ?: objectPageOf(resource)?.let(::urlRegexOf)?.let { IdSource.RowLink(marker, it) }
                 }
+            // Last, since it loads the page again: saved twice, or only shown and lost, passes every check before it.
+            assertions += AssertionSpec.SavedOnce(marker, settings.visibleWithin)
             val id = stepId(action, "happy")
             steps +=
                 step(
@@ -764,6 +796,7 @@ internal class ScenarioComposer(
         /** Which campaign role acts when several may: the least privileged first. */
         val PREFERENCE = listOf(Role.EMPLOYEE, Role.MANAGER, Role.ADMIN)
         val WRITE_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
+        val TEXT_FIELDS = setOf("text", "textarea", "email", "tel", "url")
         const val ITEM_SUFFIX = "-item"
 
         /** The most pages one group of site-wide checks visits. */
@@ -798,6 +831,10 @@ internal class ScenarioComposer(
             )
 
         const val TOTALS = "totals"
+        const val LEAKS = "leaks"
+
+        /** How the explorer names a form that searches ([FormClassifier]). */
+        const val SEARCH_FORM = "search form"
 
         /** The `page_checks` check of each site-wide pattern (Faza 19). */
         val PAGE_CHECKS: Map<TestPattern, String> =
@@ -826,6 +863,7 @@ internal class ScenarioComposer(
                 "images",
                 "alt",
                 "meta",
+                LEAKS,
                 TOTALS,
                 "outbound",
                 "mirrors",

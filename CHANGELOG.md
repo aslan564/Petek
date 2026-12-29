@@ -3,6 +3,44 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.11.0 (2026-12-29)
+
+Defects that no check found so far: one click that saves two orders, an order that is shown but not kept, a form that is
+taken without its name or with a wrong e-mail, a search that changes nothing, and `undefined` where a value belongs.
+
+### Changes you will notice
+
+- **Drafted scenarios check that what they create is kept, and kept once.** The step that creates something now ends with
+  the new assertion `saved_once: {text: "... {pass}", within_s: 10}`: the text is shown, no list has two rows of it that
+  say the same but for their numbers, and it is still there after the page is loaded again. A step of your own needs the
+  line added. Write it last: it loads the page again. When the tester itself sent the form twice the check is inconclusive;
+  when the reload cannot decide (the text was in no list, the page opened another view, or shows only a part of its list)
+  the note says so and nothing is failed.
+- **Drafted scenarios send each form empty.** The new run function
+  `run: {function: empty_form, args: {page: /order, submit: "#send"}}` sends the form with its text fields empty and then
+  filled in, without the AI, and reports `empty_form_accepted` when the site did the same both times. When the empty form
+  was refused, up to three fields the page needs (required, starred, a name or a title) are left empty one at a time.
+  Fields the page calls optional, coupons and remarks beside other fields are filled both times. When the filled form was
+  not clearly accepted either, there is nothing to compare with, and the step says that it could not judge. The explorer
+  writes this step for its `BOUNDARY` idea, which was always skipped before; how long an input may be is still not
+  tested. It leaves a few more test objects on the site per form.
+- **Drafted steps on one object work on sites that go back to the list after creating it.** Such a step ("close this
+  request" on `/requests/{id}`) failed every time, also on a healthy site, because no address named the new object. Its id
+  is now read from the link in the list row that shows the created text. Your own scenarios can use it too:
+  `emits: {event: x_created, id_from: {link: {text: "... {pass}", regex: "/requests/([^/?#]+)"}}}`.
+- **`empty_form` also sends a wrong e-mail address.** A form that takes `wrong-address` in its e-mail field just like a
+  real address fails with `wrong_email_accepted`; when an empty field was taken too, the one failure names both.
+- **Drafted scenarios try the search.** The new run function
+  `run: {function: search_form, args: {page: /orders, submit: "#find"}}` searches for a word nothing has and for a word of
+  the list, without the AI, and reports `search_ignored` when the page stays the same both times. Without a list of
+  objects to compare, the step says that it could not judge.
+- **`page_checks` finds a program's words on the page.** The new check `leaks`, on unless you name your own `checks`,
+  reports `undefined`, `NaN`, `[object Object]` and `{{name}}` where a value belongs. A page that speaks of programming is
+  not judged. A run that was green can turn red here: the words were on the page before, and nothing read them.
+- **One defect is no longer counted twice when a later step needs the object.** When the step that creates an object
+  failed, the steps about that object are skipped with `creator_failed` and the name of that step, instead of failing with
+  `template_error`. When the creating step passed and there is still no id, they fail as before.
+
 ## 0.10.0 (2026-12-29)
 
 Faster runs, and more of what is wrong on a site found, with a scenario and without one.

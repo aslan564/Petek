@@ -496,6 +496,37 @@ data class LinkFact(
     val url: String,
 )
 
+/**
+ * Where a text stands in the lists of the current page ([BrowserSession.rowsWith]). A row is an entry a list keeps: `li`,
+ * `tr`, `article`, their ARIA roles, or an element named an item; a text in a heading or a message is in no row.
+ */
+data class TextRows(
+    /** How many visible rows show the text. */
+    val rows: Int,
+    /** The most rows of one list that say the same but for their numbers (`#12 Tea`, `#13 Tea`); 1 when each is its own. */
+    val alike: Int,
+    /** The page's main headings and chosen tabs, without numbers and without the text: the same view shows the same. */
+    val view: String,
+    /** The page offers more of a list ("Next", "Load more"), so a row that is not shown may be on another part. */
+    val partial: Boolean = false,
+    /** The addresses the rows, or the text itself, link to, in page order. */
+    val links: List<String> = emptyList(),
+)
+
+/** A field a visitor can fill beside a button ([BrowserSession.formFields]). [selector] addresses it in the current page. */
+data class FormField(
+    val selector: String,
+    /** `text`, `email`, `number`, `select`, `textarea`, …: the input's type, or the tag. */
+    val type: String,
+    val label: String,
+    /** The page says it may stay empty, or it is a coupon or a remark beside other fields. */
+    val optional: Boolean,
+    /** The page says it must be filled (`required`, a star), or it is what the thing is called: a name, a title, a subject. */
+    val required: Boolean = false,
+    /** What a `<select>` offers, by value; empty for any other field. */
+    val options: List<String> = emptyList(),
+)
+
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */
 data class SlowResponse(
     val method: String,
@@ -721,6 +752,18 @@ interface BrowserSession {
 
     /** What a visitor can check on the current page without acting on it ([PageFacts]); null when the session cannot read it. */
     suspend fun pageFacts(): PageFacts? = null
+
+    /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */
+    suspend fun rowsWith(text: String): TextRows? = null
+
+    /**
+     * The visible, editable fields of the form the button [submitSelector] belongs to (its `<form>`, or the nearest part of
+     * the page around it that has fields), in page order; null when the session cannot read them.
+     */
+    suspend fun formFields(submitSelector: String): List<FormField>? = null
+
+    /** Loads the current address again without sending a form again; sessions that cannot throw. */
+    suspend fun reload(): Unit = throw BrowserActionException("reload is not implemented for this session")
 
     /** How fast the current page became usable, as the browser timed it ([PageTiming]); null when the session cannot read it. */
     suspend fun pageTiming(): PageTiming? = null

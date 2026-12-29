@@ -17,7 +17,7 @@ model's mood or vendor. It is also the precondition for bring-your-own-AI (R09).
 
 - **Clock.** `HarnessClock` (`core/domain`) pairs a wall `Instant` with `System.nanoTime`; every t0/t1, step duration
   and latency comes from it (rule 1).
-- **Assertions.** `features/verification` evaluates typed assertions in code: `visible_text`, `not_visible`, `count`,
+- **Assertions.** `features/verification` evaluates typed assertions in code: `visible_text`, `not_visible`, `count`, `saved_once`,
   `latency_max`, `http_status`, `only_one_succeeds` (from each actor's own mutating requests) and `oracle` (rule 2).
 - **Whitelist.** `features/agent` defines `AgentAction`; the model answers one structured JSON decision validated by
   `DecisionProtocol` against a JSON schema and the whitelist; anything else is rejected and retried, then failed

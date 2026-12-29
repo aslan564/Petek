@@ -143,7 +143,16 @@ class ExplorerNotesSiteIntegrationTest {
                     GenerateScenarioUseCase(
                         DefaultCampaignValidator(DefaultTemplateRenderer()),
                         DefaultTemplateRenderer(),
-                        setOf("register_and_login", "login", "verify_identity", "site_health", "page_checks", "direct_url"),
+                        setOf(
+                            "register_and_login",
+                            "login",
+                            "verify_identity",
+                            "site_health",
+                            "page_checks",
+                            "direct_url",
+                            "empty_form",
+                            "search_form",
+                        ),
                         repository,
                         clock,
                         UuidV7IdGenerator(),

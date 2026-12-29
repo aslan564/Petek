@@ -158,6 +158,7 @@ internal object CampaignYamlWriter {
     private fun idSource(source: IdSource): String =
         when (source) {
             is IdSource.UrlRegex -> "{url_regex: ${quote(source.regex)}}"
+            is IdSource.RowLink -> "{link: {text: ${quote(source.text)}, regex: ${quote(source.regex)}}}"
             is IdSource.OracleField -> "{oracle: {path: ${quote(source.path)}, field: ${quote(source.field)}}}"
             is IdSource.DomAttribute -> "{dom: {selector: ${quote(source.selector)}, attribute: ${quote(source.attribute)}}}"
             IdSource.AgentReport -> "{agent: true}"
@@ -192,6 +193,10 @@ internal object CampaignYamlWriter {
 
             is AssertionSpec.HttpStatus -> {
                 "http_status: {path: ${quote(spec.path)}, method: ${quote(spec.method)}, equals: ${spec.equals}}"
+            }
+
+            is AssertionSpec.SavedOnce -> {
+                "saved_once: {text: ${quote(spec.text)}, within_s: ${seconds(spec.within)}}"
             }
 
             is AssertionSpec.Count -> {

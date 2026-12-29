@@ -14,6 +14,7 @@ package az.petek.browser.infrastructure
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
+import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShot
@@ -28,6 +29,7 @@ import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TargetPaths
+import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
@@ -537,6 +539,54 @@ internal class PlaywrightBrowserSession private constructor(
                     PageFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
                 }
             }
+        }
+
+    override suspend fun rowsWith(text: String): TextRows? =
+        perform("look for a text in the page's lists") {
+            surviveNavigation {
+                (page.evaluate(BundledScripts.textRows, text) as? Map<*, *>)?.let { raw ->
+                    TextRows(
+                        rows = (raw["rows"] as? Number)?.toInt() ?: 0,
+                        alike = (raw["alike"] as? Number)?.toInt() ?: 0,
+                        view = SecretRedactor.redactText(raw["view"] as? String ?: "", masked()),
+                        partial = raw["partial"] as? Boolean ?: false,
+                        links =
+                            (raw["links"] as? List<*>).orEmpty().filterIsInstance<String>().map {
+                                SecretRedactor.redactText(
+                                    it,
+                                    masked(),
+                                )
+                            },
+                    )
+                }
+            }
+        }
+
+    override suspend fun formFields(submitSelector: String): List<FormField>? =
+        perform("read the fields beside $submitSelector") {
+            surviveNavigation {
+                (page.locator(submitSelector).first().evaluate(BundledScripts.formFields) as? List<*>)
+                    ?.filterIsInstance<Map<*, *>>()
+                    ?.mapNotNull { raw ->
+                        FormField(
+                            selector = raw["selector"] as? String ?: return@mapNotNull null,
+                            type = raw["type"] as? String ?: "text",
+                            label = SecretRedactor.redactText(raw["label"] as? String ?: "", masked()),
+                            optional = raw["optional"] as? Boolean ?: false,
+                            required = raw["required"] as? Boolean ?: false,
+                            options = (raw["options"] as? List<*>).orEmpty().filterIsInstance<String>(),
+                        )
+                    }
+            }
+        }
+
+    override suspend fun reload() =
+        performAction("reload the page") {
+            // Opening the address again never repeats a POST; only a page of a `#` address must be reloaded, since opening
+            // it again would load nothing.
+            val address = page.url()
+            if ('#' in address) page.reload() else page.navigate(address)
+            Unit
         }
 
     override suspend fun pageTiming(): PageTiming? =

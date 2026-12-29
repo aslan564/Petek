@@ -1,0 +1,159 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.verification.domain
+
+import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.TextRows
+import az.petek.campaign.domain.AssertionSpec.SavedOnce
+import az.petek.campaign.domain.AssertionSpec.VisibleText
+import az.petek.core.testing.FakeHarnessClock
+import az.petek.evidence.domain.EvidenceSource
+import az.petek.evidence.domain.Verdict
+import az.petek.oracle.testing.FakeTargetOracle
+import az.petek.verification.testing.FakeTemplateRenderer
+import az.petek.verification.testing.ScriptedSession
+import az.petek.verification.testing.SimpleJsonFieldSelector
+import az.petek.verification.testing.assertionInput
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** `saved_once`: a thing saved twice, or only shown and not kept, which no other check found (2026-12-29). */
+class SavedOnceTest {
+    private val clock = FakeHarnessClock()
+    private val session = ScriptedSession(clock)
+    private val page = session.fake
+    private val evaluator = DefaultAssertionEvaluator(FakeTargetOracle(), FakeTemplateRenderer(), SimpleJsonFieldSelector(), clock)
+    private val spec = SavedOnce(TEXT, 2.seconds)
+
+    private suspend fun check() = evaluator.evaluate(listOf(spec), assertionInput(session)).single()
+
+    private fun shown(
+        rows: Int = 1,
+        alike: Int = 1,
+        view: String = "orders",
+        partial: Boolean = false,
+    ) {
+        page.visibleTexts += TEXT
+        page.rows[TEXT] = TextRows(rows, alike, view, partial)
+    }
+
+    private fun goneAfterReload(rows: TextRows = TextRows(0, 0, "orders")) {
+        page.onReload = {
+            page.visibleTexts -= TEXT
+            page.rows[TEXT] = rows
+        }
+    }
+
+    @Test
+    fun `one row that is still there after a reload passes`() =
+        runTest {
+            shown()
+
+            val result = check()
+
+            result.verdict shouldBe Verdict.PASSED
+            result.source shouldBe EvidenceSource.RECEIVER
+            page.actions shouldContain "reload"
+        }
+
+    @Test
+    fun `two rows that say the same fail, before or after the reload`() =
+        runTest {
+            shown(rows = 2, alike = 2)
+            check().let {
+                it.verdict shouldBe Verdict.FAILED
+                it.observed shouldBe "2 rows that say the same"
+            }
+
+            shown()
+            page.onReload = { shown(rows = 2, alike = 2) }
+            check().verdict shouldBe Verdict.FAILED
+        }
+
+    @Test
+    fun `a tester that itself sent the form twice proves no defect, one click that sent it twice does`() =
+        runTest {
+            shown(rows = 2, alike = 2)
+            val start = clock.now()
+            page.observedMutations += ObservedMutation("POST", "/orders", 201, clock.now())
+            clock.advance(100.milliseconds)
+            page.observedMutations += ObservedMutation("POST", "/orders", 201, clock.now())
+            val input = assertionInput(session).copy(actionStartedAt = start)
+            evaluator.evaluate(listOf(spec), input).single().verdict shouldBe Verdict.FAILED
+
+            clock.advance(5.seconds)
+            page.observedMutations += ObservedMutation("POST", "/orders", 201, clock.now())
+            evaluator.evaluate(listOf(spec), input).single().let {
+                it.verdict shouldBe Verdict.INCONCLUSIVE
+                it.note!! shouldContain "POST /orders -> 201, 3 times"
+            }
+        }
+
+    @Test
+    fun `a row gone after the reload was never kept`() =
+        runTest {
+            shown()
+            goneAfterReload()
+
+            val result = check()
+
+            result.verdict shouldBe Verdict.FAILED
+            result.observed shouldBe "gone after a reload"
+        }
+
+    @Test
+    fun `what a reload cannot decide is said, not failed`() =
+        runTest {
+            shown(rows = 0, alike = 0)
+            goneAfterReload()
+            check().let {
+                it.verdict shouldBe Verdict.PASSED
+                it.note!! shouldContain "in no list"
+            }
+
+            shown()
+            goneAfterReload(TextRows(0, 0, "sign in | (password)"))
+            check().note!! shouldContain "another view"
+
+            shown(partial = true)
+            goneAfterReload()
+            check().note!! shouldContain "only a part of its list"
+
+            shown()
+            page.onReload = {
+                page.visibleTexts -= TEXT
+                page.rows[TEXT] = TextRows(0, 0, "orders")
+                page.url = "https://shop.test/login"
+            }
+            check().note!! shouldContain "another address"
+        }
+
+    @Test
+    fun `a text never seen fails once, by the visible_text before it when there is one`() =
+        runTest {
+            check().observed shouldBe "not seen within 2000 ms"
+
+            val both = evaluator.evaluate(listOf(VisibleText(TEXT, 1.seconds), spec), assertionInput(session))
+            both.map { it.verdict } shouldBe listOf(Verdict.FAILED, Verdict.NOT_APPLICABLE)
+            page.actions shouldNotContain "reload"
+        }
+
+    private companion object {
+        const val TEXT = "Leyla ab12-1"
+    }
+}

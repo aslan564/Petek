@@ -1,0 +1,88 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+// The visible, editable fields of the form a button belongs to: its <form>, or the nearest part of the page around it
+// that has fields. Reads only.
+(button) => {
+  const FIELDS = 'input, textarea, select';
+  const SKIPPED = ['hidden', 'submit', 'button', 'reset', 'image', 'file'];
+  const visible = (el) => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+  };
+  const usable = (el) => !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
+  let fields = button.form ? Array.from(button.form.elements).filter((el) => el.matches(FIELDS) && usable(el)) : [];
+  for (let part = button.parentElement; fields.length === 0 && part && part !== document.body; part = part.parentElement) {
+    fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
+  }
+  // Nothing around both but the page itself: its fields, without those of its frame (a search, a menu) and other forms.
+  if (fields.length === 0) {
+    const elsewhere = 'header, nav, footer, aside, form, dialog';
+    fields = Array.from(document.body.querySelectorAll(FIELDS)).filter((el) => usable(el) && !el.closest(elsewhere));
+  }
+
+  const only = (selector) => {
+    try { return document.querySelectorAll(selector).length === 1; } catch (e) { return false; }
+  };
+  const selectorOf = (el) => {
+    const testId = el.getAttribute('data-testid');
+    if (testId && only(`[data-testid="${CSS.escape(testId)}"]`)) return `[data-testid="${CSS.escape(testId)}"]`;
+    if (el.id && only(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+    const steps = [];
+    for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
+      const place = Array.from(at.parentElement.children).filter((other) => other.tagName === at.tagName).indexOf(at) + 1;
+      steps.unshift(`${at.tagName.toLowerCase()}:nth-of-type(${place})`);
+    }
+    return steps.join(' > ');
+  };
+  const text = (value) => (value || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const labelOf = (el) => {
+    const label = el.labels && el.labels[0] ? text(el.labels[0].innerText) : '';
+    // Old pages put the label in the cell before the field.
+    const cell = el.closest('td');
+    const before = cell && cell.previousElementSibling ? text(cell.previousElementSibling.innerText) : '';
+    return label || text(el.getAttribute('aria-label')) || text(el.placeholder) || before || text(el.name);
+  };
+  // What people leave empty by design, or what the page says may stay empty.
+  const OPTIONAL = new RegExp([
+    'optional', 'istəyə bağlı', 'vacib deyil', 'məcburi deyil', 'не ?обязательн', 'по желанию',
+    'coupon', 'promo', 'voucher', 'kupon', 'промокод', 'купон', 'middle name', 'line 2',
+    'note', 'comment', 'remark', 'qeyd', 'şərh', 'примечан', 'комментар',
+  ].join('|'), 'i');
+  const CALLED = new RegExp('^((your|full|first|last) ?)?(name|title|subject)$|^(ad|adınız|ad(,| və)? ?soyad|başlıq|mövzu)$|' +
+    '^(имя|фио|название|заголовок|тема)$', 'i');
+  // An empty search is a search for everything, also in a form of its own.
+  const SEARCH = /search|axtar|поиск|filter|süzgəc|фильтр/i;
+  const chosen = new Set();
+  return fields.filter((el) => {
+    if (el.type !== 'radio') return true;
+    if (chosen.has(el.name)) return false;
+    chosen.add(el.name);
+    return true;
+  }).slice(0, 60).map((el) => {
+    const label = labelOf(el);
+    const says = [label, el.name, el.placeholder, el.id].join(' ');
+    // A form of one field asks for that field, whatever it is called: a comment form without a comment is empty.
+    const alone = fields.filter((other) => !['checkbox', 'radio'].includes(other.type)).length === 1;
+    const optional = el.type === 'search' || SEARCH.test(says) || (!el.required && !alone && OPTIONAL.test(says));
+    const starred = /\*/.test(label) || el.getAttribute('aria-required') === 'true';
+    return {
+      selector: selectorOf(el),
+      type: el.tagName === 'INPUT' ? el.type : el.tagName.toLowerCase(),
+      label,
+      optional,
+      required: !optional && (el.required || starred || CALLED.test(label.replace(/[*:]/g, '').trim())),
+      options: el.tagName === 'SELECT'
+        ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '').map((o) => o.value) : [],
+    };
+  });
+}

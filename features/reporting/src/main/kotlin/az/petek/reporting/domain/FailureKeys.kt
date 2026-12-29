@@ -70,6 +70,15 @@ object FailureKeys {
     /** `direct_url` opened another tester's object and the site showed it: a page open to someone who must not see it. */
     const val ACCESS_NOT_REFUSED = "access_not_refused"
 
+    /** `empty_form` sent a form with its text fields empty and the site took it like the filled one: a check is missing. */
+    const val EMPTY_FORM_ACCEPTED = "empty_form_accepted"
+
+    /** `empty_form` sent a text that is no address in an e-mail field and the site took it like a real one. */
+    const val WRONG_EMAIL_ACCEPTED = "wrong_email_accepted"
+
+    /** `search_form` found the same list whatever was searched for. */
+    const val SEARCH_IGNORED = "search_ignored"
+
     /**
      * In a step whose `http_status` expects the site to refuse (401/403), the tester's own page sent the forbidden
      * request during the action and the site accepted it (status < 400), whatever the agent said (Faza 24.2): the
@@ -107,6 +116,9 @@ object FailureKeys {
             RATE_LIMITED,
             UNHEALTHY_PAGE,
             ACCESS_NOT_REFUSED,
+            EMPTY_FORM_ACCEPTED,
+            WRONG_EMAIL_ACCEPTED,
+            SEARCH_IGNORED,
             FORBIDDEN_ACCEPTED,
             "off_site",
             NOT_COVERED,
@@ -118,7 +130,17 @@ object FailureKeys {
      * target turning down a racer's own request.
      */
     private val SITE_KEYS: Set<String> =
-        setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, FORBIDDEN_ACCEPTED, MAIL_TIMEOUT, REQUEST_FAILED, "after_run")
+        setOf(
+            UNHEALTHY_PAGE,
+            ACCESS_NOT_REFUSED,
+            EMPTY_FORM_ACCEPTED,
+            WRONG_EMAIL_ACCEPTED,
+            SEARCH_IGNORED,
+            FORBIDDEN_ACCEPTED,
+            MAIL_TIMEOUT,
+            REQUEST_FAILED,
+            "after_run",
+        )
 
     /**
      * Keys of the run's surroundings rather than of the site or the tester's agent: the test inbox, a shared IP, the AI
@@ -139,7 +161,8 @@ object FailureKeys {
         )
 
     /** Keys of a check that code made on the site and the site failed, while the tester did all of its own work. */
-    private val SITE_CHECK_KEYS: Set<String> = setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, FORBIDDEN_ACCEPTED)
+    private val SITE_CHECK_KEYS: Set<String> =
+        setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, EMPTY_FORM_ACCEPTED, WRONG_EMAIL_ACCEPTED, SEARCH_IGNORED, FORBIDDEN_ACCEPTED)
 
     /**
      * Whether [key] is a failed check of the site itself (a page check, an access that was not refused), as opposed to

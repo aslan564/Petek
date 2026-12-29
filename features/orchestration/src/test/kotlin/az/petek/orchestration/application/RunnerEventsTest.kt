@@ -14,6 +14,7 @@ package az.petek.orchestration.application
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.TextRows
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.IdSource
 import az.petek.campaign.domain.StepAction
@@ -93,6 +94,46 @@ class RunnerEventsTest {
 
             f.event().objectId shouldBe "a9"
             f.event().objectIdSource shouldBe "oracle"
+        }
+
+    @Test
+    fun `an id from a row's link is read from the row that shows the created text`() =
+        runTest {
+            val f = fixture()
+            f.browser.configure = {
+                val links = listOf("https://staging.example.test/", "https://staging.example.test/tickets/8")
+                it.rows["Mine"] = TextRows(1, 1, "", links = links)
+            }
+
+            f.runner().run(emitting(IdSource.RowLink("Mine", "/tickets/([^/?#]+)")))
+
+            f.event().objectId shouldBe "8"
+            f.event().objectIdSource shouldBe "link"
+        }
+
+    @Test
+    fun `a step on an object that was not created is skipped when the creating step failed, and fails otherwise`() =
+        runTest {
+            val close = step("close", admin(), StepAction.Do("Close {event.thing_created.id}"))
+            val creating = emitting(IdSource.DomAttribute("[data-testid=item]", "data-id"))
+            val campaign = creating.copy(steps = creating.steps + close)
+
+            val refused = fixture()
+            refused.agents.script = { _, _ -> ActionOutcome(ActionStatus.FAILED, "the form was refused") }
+            val failed = refused.runner().run(campaign)
+
+            refused.step("close", StepKind.DO, "a01").let {
+                it.status shouldBe StepStatus.SKIPPED
+                it.detail!! shouldContain "creator_failed: not checked, since its object was not created: step 'create' failed"
+            }
+            failed.outcome shouldBe RunOutcome.FAILED
+            failed.stepsFailed shouldBe 1
+
+            // Nobody reported why there is no id: the step that needs it must not go quiet.
+            val silent = fixture()
+            val unknown = campaign.copy(steps = listOf(close, creating.steps.single()))
+            silent.runner().run(unknown)
+            silent.step("close", StepKind.DO, "a01").status shouldBe StepStatus.FAILED
         }
 
     @Test

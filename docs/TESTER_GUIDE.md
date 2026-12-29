@@ -123,6 +123,13 @@ petek run suite.yaml
   ago), written as `2026-12-15` and fixed for the whole run. They work in `do`, in `run` arguments and in checks. A
   flow gets them as an argument: `args: {from: "{date.plus_7}"}`, then `{args.from}` in the flow.
 - `{pass}` makes a text different in every pass and run, so an old one is not taken for the new one.
+- After a step that creates something, end its checks with `saved_once: {text: "... {pass}", within_s: 10}`: it fails when
+  the thing was saved twice, or shown and gone after a reload. For each form add
+  `run: {function: empty_form, args: {page: /order, submit: "#send"}}`: it fails when the site takes the form empty
+  or with a wrong e-mail address. For a search add `run: {function: search_form, args: {page: /orders, submit: "#find"}}`:
+  it fails when the list stays the same whatever is searched for.
+- A step about an object (`{event.order_created.id}`) is skipped as `creator_failed` when the step that creates the object
+  failed: that one failure is the defect to look at.
 - A defect of the site you already know about does not have to keep the run red. Write a note beside the one check that
   fails: `known_issue: {id: "BUG-12", reason: "A number shows instead of the name", until: "2027-01-31"}`. The run then
   passes "with 1 known issue", while any other error of that step still fails it. When the site is fixed the report asks
