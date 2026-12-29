@@ -14,6 +14,7 @@ package az.petek.app.panel.explorer
 import az.petek.app.di.AppContainer
 import az.petek.app.panel.PanelTargets
 import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.Tenant
 import az.petek.core.error.PetekException
 import az.petek.core.ids.ArtifactId
@@ -89,6 +90,7 @@ internal class PanelExplorerAdapter(
     private val answers: AnswerBook,
     private val scope: CoroutineScope,
     private val settings: ExplorerSettings = ExplorerSettings(language = container.config.language),
+    private val ownProfile: suspend (URI) -> TargetProfile? = { null },
 ) : PanelExplorer {
     /** The exploration on screen: the owner's request and its tracker. [instructions] is null for a replayed one. */
     private class Current(
@@ -98,7 +100,11 @@ internal class PanelExplorerAdapter(
         val tracker: ExplorationTracker,
         /** The model this exploration goes on from (Faza 18), or null for a fresh one. */
         val seed: SiteModel? = null,
-    )
+    ) {
+        /** Why none of the owner's accounts could sign in, once that was tried ([RoleSessions.refusedAccounts]). */
+        @Volatile
+        var refusedAccounts: String? = null
+    }
 
     /** What a scenario draft is generated from: the latest exploration with a stored site model. */
     data class DraftSource(
@@ -132,8 +138,12 @@ internal class PanelExplorerAdapter(
      */
     class StartedExploration internal constructor(
         val job: Job,
+        private val refused: () -> String? = { null },
         private val read: () -> ExplorationView,
     ) {
+        /** Why the explorer saw the site only as a visitor although the owner gave accounts; null otherwise. */
+        val refusedAccounts: String? get() = refused()
+
         fun view(): ExplorationView = read()
     }
 
@@ -177,7 +187,7 @@ internal class PanelExplorerAdapter(
             publish()
             val launched = scope.launch { explore(started) }
             job = launched
-            StartedExploration(launched) { synchronized(lock) { tracker.view(now()) } }
+            StartedExploration(launched, { started.refusedAccounts }) { synchronized(lock) { tracker.view(now()) } }
         }
     }
 
@@ -288,6 +298,18 @@ internal class PanelExplorerAdapter(
     /** Whether only a visitor run may start on [target]: its owner has not proved it is theirs (ADR-0012). */
     suspend fun readOnly(target: URI): Boolean = !container.ownership.check(target).allowsWrites
 
+    /** What the owner wrote about [target]'s paths, selectors and flows, for the drafts; null when they wrote nothing. */
+    suspend fun profile(target: URI): TargetProfile? = ownProfile(target)
+
+    /** How many accounts of each role the owner gave for [target]: the drafts' testers sign in with them. */
+    fun accounts(target: URI): Map<String, Int> =
+        container.config
+            .profileFor(target)
+            ?.accounts
+            .orEmpty()
+            .groupingBy { it.role }
+            .eachCount()
+
     /**
      * Whether drafts for [target] are for a site with companies (Faza 25.1): its profile's `tenant`, else companies only
      * when the explorer saw the site's own way into one in [model] and the test API can seed it ([GateMaps.tenantFor]).
@@ -349,6 +371,7 @@ internal class PanelExplorerAdapter(
                             ) { line -> note(run, ExplorationTracker.SESSIONS, line) }
                         }
                     sessions = opened
+                    run.refusedAccounts = opened.refusedAccounts
                     opened.note?.let { note(run, ExplorationTracker.SESSIONS, it) }
                     RoleWalk(opened.sessions, opened.accounts, opened.testCheck)
                 }
@@ -457,6 +480,8 @@ internal class PanelExplorerAdapter(
                                 tenant = tenant(run.target, it),
                                 testers = run.instructions?.testers?.takeIf { count -> count in 1..ScenarioRequest.MAX_TESTERS },
                                 readOnly = readOnly(run.target),
+                                profile = profile(run.target),
+                                accounts = accounts(run.target),
                             ),
                         ).yaml
                 } catch (e: Exception) {

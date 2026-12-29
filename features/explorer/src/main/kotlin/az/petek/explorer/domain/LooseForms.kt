@@ -16,7 +16,7 @@ package az.petek.explorer.domain
  * nearest part of the page around it that has any, when it stands after them. So a payment and a card limit on one page
  * are two forms, not one form with all of the page's fields and its last button.
  *
- * A button that says it does something else (cancel, delete, show the password, sign out), or says nothing, sends no form.
+ * A button that says it does something else (cancel, delete, show the password, sign out, another language), or says nothing in words, sends no form.
  * Of two buttons around the same fields the first one sends them. A part that only joins the fields of several forms has a
  * button of the page's own, and one whose fields are a part of a bigger form's is a helper beside a field.
  */
@@ -53,6 +53,28 @@ object LooseForms {
             "показать",
             "скрыть",
             "выйти",
+        )
+
+    /** Buttons of the page around the form that change its language; each says its own name. */
+    private val LANGUAGES =
+        setOf(
+            "english",
+            "español",
+            "français",
+            "deutsch",
+            "italiano",
+            "português",
+            "română",
+            "polski",
+            "türkçe",
+            "azərbaycanca",
+            "azərbaycan dili",
+            "русский",
+            "українська",
+            "ქართული",
+            "العربية",
+            "中文",
+            "日本語",
         )
 
     /** The kinds a lone button may have that decide about an object; such a button beside a comment box sends no comment. */
@@ -95,7 +117,9 @@ object LooseForms {
 
     private fun maySend(button: ScannedButton): Boolean {
         val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
-        return button.text.isNotBlank() && button.type != "reset" && !Keywords.containsStem(words, NOT_SENDING) &&
+        val says = button.text.trim().lowercase()
+        // "↑", "+" and "×" move the page or a number; a button that sends says so in words.
+        return says.any(Char::isLetter) && says !in LANGUAGES && button.type != "reset" && !Keywords.containsStem(words, NOT_SENDING) &&
             FormClassifier.buttonKind(words) !in DECIDING
     }
 

@@ -41,6 +41,11 @@ data class TargetProfile(
     val apiPrefix: String = DEFAULT_API_PREFIX,
     /** How the site's looks are compared between releases: the parts never compared ([VisualProfile.mask]). */
     val visual: VisualProfile = VisualProfile.NONE,
+    /**
+     * False: nobody knows an element of this site that holds nothing but the signed-in user's name (`session.user_name`).
+     * A tester is then signed in once the site's sign-in form is gone, and whose session it is stays unchecked.
+     */
+    val namesUser: Boolean = true,
 ) {
     fun path(key: String): String = paths[key] ?: DEFAULT_PATHS[key] ?: error("Unknown target path key '$key'")
 

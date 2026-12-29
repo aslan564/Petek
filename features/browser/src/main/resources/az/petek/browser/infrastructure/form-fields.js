@@ -71,6 +71,12 @@
   const numeric = (el) => el.type === 'text' && !/^(cc-|one-time-code|tel)/.test(el.autocomplete || '') &&
     (/^(numeric|decimal)$/.test(el.inputMode || '') || /^\^?(\\d|\[0-9\])/.test(el.pattern || '') ||
       NUMBER.test((el.value || el.placeholder || '').trim()));
+  // A password some pages ask for in a plain text field (HtmlScanner in the explorer says the same).
+  const PASSWORD = /password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])/i;
+  const typeOf = (el, says) => {
+    if (el.tagName !== 'INPUT') return el.tagName.toLowerCase();
+    return el.type === 'text' && PASSWORD.test(says) ? 'password' : el.type;
+  };
   const chosen = new Set();
   return fields.filter((el) => {
     if (el.type !== 'radio') return true;
@@ -85,18 +91,22 @@
     const optional = el.type === 'search' || SEARCH.test(says) || (!el.required && !alone && OPTIONAL.test(says));
     const starred = /\*/.test(label) || el.getAttribute('aria-required') === 'true';
     const options = el.tagName === 'SELECT' ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '') : [];
+    const type = typeOf(el, says);
     return {
       selector: selectorOf(el),
-      type: el.tagName === 'INPUT' ? el.type : el.tagName.toLowerCase(),
+      type,
       label,
+      names: text([el.name, el.id, el.placeholder].join(' ')),
+      example: text(el.placeholder),
       optional,
       required: !optional && (el.required || starred || CALLED.test(label.replace(/[*:]/g, '').trim())),
       options: options.map((o) => o.value),
       optionLabels: options.map((o) => text(o.text)),
-      value: el.type === 'password' ? '' : text(el.value),
+      value: type === 'password' ? '' : text(el.value),
       numeric: numeric(el),
       min: el.min || '',
       max: el.max || '',
+      length: el.maxLength > 0 ? el.maxLength : 0,
     };
   });
 }

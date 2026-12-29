@@ -3,16 +3,6 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
-## Unreleased
-
-### Changes you will notice
-
-- **A site made for testing is tested in full without an ownership proof.** Pətək used to only read practice and demo
-  sites, since nobody but their owner can publish the proof. It now runs everything there when the site carries
-  `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or is on Pətək's reviewed list. At most 10
-  testers are there at once, `PETEK_PROXIES` is not used, and pages the site's `robots.txt` or the list closes are not used. The
-  report names the site as not yours. Every other site needs the proof as before.
-
 ## 0.12.0 (2026-12-29)
 
 Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list
@@ -20,6 +10,67 @@ really do, and defects of a list and a double click are found.
 
 ### Changes you will notice
 
+- **A site made for testing is tested in full without an ownership proof.** Pətək used to only read practice and demo
+  sites, since nobody but their owner can publish the proof. It now runs everything there when the site carries
+  `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or is on Pətək's reviewed list. At most 10
+  testers are there at once, `PETEK_PROXIES` is not used, and pages the site's `robots.txt` or the list closes are
+  not used. The report names the site as not yours. Every other site needs the proof as before.
+- **The report shows what the explorer saw.** `petek test` and the panel's one-button test add the section
+  "Kəşfiyyatçının gördükləri": dead links, pages too wide for a phone and the like, one line per thing with its first
+  pages. Nobody checked them a second time, so they count nowhere. The number of findings now also says how many are the
+  site's, how many a person should look at, and how many are Pətək's own (a tester that could not go on).
+- **Your own sign-in flow is used by a run without a scenario.** When the site's target profile names a file with your
+  `login` flow, the draft kept waiting for the sign-in of Pətək's own contract and no signed-in step ran. The draft now
+  carries your flows and selectors. A file that cannot be loaded stops the test with the reason; it used to go on with
+  guessed forms. A site that never shows who is signed in is fine too: write `target_profile: {names_user: false}`.
+- **A site address with a path works.** With a target like `https://site.example/shop` the sign-in page `/login` was
+  looked for under `/shop`. A link that is only a question (`?page=2`) opened the folder instead of the page and was
+  reported as dead.
+- **A page that arranges itself for the phone by script is not "too wide" any more.** It was measured at the moment the
+  screen became small. A page that sticks out is now measured again for up to 0.8 s.
+- **A page that says "Loading…" is waited for.** It used to be read as it stood when it asked nothing of the site at that
+  moment, so the explorer learned empty pages and the AI needed one more decision after each opened page. The wait is at
+  most 4 s, and a tester does it once on a page that always says so.
+- **The part of the site you name comes first.** With a target like `/shop` the explorer spent most of its pages on the
+  rest of the site. On a page without `<form>`, buttons such as "↑", "+" or another language's name are not taken for the
+  button that sends the fields.
+- **A draft leaves alone what cannot be undone.** Forms and buttons that delete or close an account, a place or a
+  project ("Confirm Deletion") are not pressed by a drafted scenario.
+- **Forms are filled in as a person would.** Phone, personal number and income fields, and a password in a plain text
+  field, get a value of their kind; the field's name and example are read when it has no label. A message that appears
+  after sending and names no error counts as accepted. An empty sign-in form is tried without an account too. A settings
+  or webhook form with a secret field is no longer taken for a sign-up.
+- **`saved_once` does not ask a page to keep what it has no place for.** A calculator that shows its answer and keeps
+  nothing failed with "gone after a reload". Forms without a free text field get no such check in a draft.
+- **An administration page open to everybody is only looked at.** On a shared site the draft had listed the forms of
+  `/admin` ("Initialize", the site's settings) for testing. When a page of that kind opens without signing in, no step and
+  no trial touch sends its forms, and buttons such as "Clean", "Shutdown" or "Reset database" are pressed nowhere.
+- **A site that keeps its pages after the `#` is learned page by page.** `/#/contact` and `/#/product/17` used to be one page
+  with `/`, so their forms were never tried.
+- **Accounts you gave are used by a draft although the site has a sign-up.** Its testers opened accounts of their own
+  before; now each of your accounts serves one tester and the rest are visitors.
+- **The explorer passes on what the AI sees wrong on a page.** A misspelled word or an active button under "Out of stock"
+  is a line of "Kəşfiyyatçının gördükləri", marked as something a person must look at. Code checks that the quoted text is
+  really on the page. The AI's answer about a page has the new field `problems`.
+- **A page that answered with an error is named.** When a brick stops on such a page, its message starts with
+  "The page /contact answered 404"; when it goes on, the answer is noted beside the step.
+- **`read` with a pattern the page's text does not match is about the site.** It fails with `wrong_text` ("a person should
+  look") instead of a tester that got lost.
+- **Fewer false alarms.** A visit counter the site serves itself (`/trackevents`, `/analytics`) is no proof that a form was
+  accepted, and a slow image is looked at a second time before it counts as broken. A short value typed into a field is not
+  starred out inside other words any more (`1***000ms`).
+- **A flow can go back and point.** Two new flow steps: `back` is the browser's back button, `hover: "#row"` puts the pointer
+  on an element, for buttons shown only then.
+- **An account that cannot sign in is said first.** When none of the accounts you gave got in, `petek test` used to end like a
+  whole test of a small site. Its result and the report now start with that fact.
+- **`double_click` judges forms without a free text field.** They are told by the address, phone number or name typed into them.
+  A button the page keeps disabled until the form is right counts as a refusal and is not waited for.
+- **Addresses your own proxy blocks are not the site's errors.** `ERR_TUNNEL_CONNECTION_FAILED` is left out of the console
+  errors.
+- **New setting `PETEK_BROWSER_LOCALE`.** The testers' browsers ask the site for this language (`en-US`); the default stays
+  `az-AZ`.
+- **`pacing.action_gap_ms` holds for `run` steps too.** It only kept the AI's actions apart, so a site with request limits
+  still answered `429` to the steps done by code.
 - **A page built in the browser is read when it has drawn itself.** Checks used to read some of these pages while they
   were still empty and reported "no main heading" or a shared title on a healthy site, and the explorer missed what the
   page would show. Pətək now waits until the page's own calls are answered and it shows something, for at most 4 s; a
@@ -55,9 +106,9 @@ really do, and defects of a list and a double click are found.
   `&amp;` where a visitor should read `&`. A run that was green can turn red here.
 - **`site_health` finds a button nobody can press.** The check `mobile` now also reports a button that lies under
   something fixed to the phone's screen wherever the page is scrolled. Dialogs and consent bars are not told.
-- **A step that could not judge is named in the report.** `double_click`, `empty_form`, `edit_form` and `search_form` pass
-  when they cannot tell what the site did with the form. The report now lists these steps, with the reason, among what
-  the run did not check.
+- **A step that could not judge is skipped, not passed.** `double_click`, `empty_form`, `edit_form`, `search_form` and
+  `wrong_login` used to count as passed when they could not tell what the site did with the form. They now count as
+  skipped, and the report lists them, with the reason, among what the run did not check. A run stays green with them.
 - **Forms with amounts are filled in properly.** Fields the page means for a number (its keyboard, its pattern, or a number
   that stands in it) got a text and the site refused the form. They now keep the number that stands there, or get the
   least the field takes. A slider is left alone; it used to end `empty_form` with "Malformed value".

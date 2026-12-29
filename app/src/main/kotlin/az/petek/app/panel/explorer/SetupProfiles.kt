@@ -16,6 +16,7 @@ import az.petek.app.panel.PanelTargets
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.infrastructure.YamlCampaignSource
+import az.petek.dashboard.domain.PanelConflictException
 import az.petek.scenarios.application.ScenarioCatalog
 import az.petek.scenarios.domain.ScenarioLifecycle
 import az.petek.scenarios.domain.ScenarioSource
@@ -35,6 +36,8 @@ internal data class SetupProfile(
     val profile: TargetProfile,
     /** Shown to the owner, e.g. `portal-real v1` or the contract default. */
     val origin: String,
+    /** The owner wrote it (a campaign file), so drafts for the site use it too; the explorer's own drafts do not count. */
+    val owned: Boolean = false,
 )
 
 /** Where the explorer's setup campaign gets its target profile for a site. */
@@ -71,7 +74,7 @@ internal class CatalogSetupProfiles(
                 ?: versions.filter { it.source == ScenarioSource.USER }.maxByOrNull { it.createdAt }
                 ?: versions.maxByOrNull { it.createdAt }
                 ?: return DEFAULT
-        return SetupProfile(own.first { it.first == chosen }.second.target, chosen.label)
+        return SetupProfile(own.first { it.first == chosen }.second.target, chosen.label, owned = chosen.source == ScenarioSource.USER)
     }
 
     private suspend fun load(version: ScenarioVersion): Campaign? {
@@ -100,7 +103,7 @@ internal class PointedProfiles(
     private val container: AppContainer,
     private val workingDirectory: Path,
 ) {
-    /** [site]'s pointed profile; null when its target profile names no file, or the file does not load (logged). */
+    /** [site]'s pointed profile; null when its target profile names no file. A file that does not load stops the work. */
     suspend fun of(site: URI): SetupProfile? {
         val pointer =
             container.config
@@ -112,12 +115,15 @@ internal class PointedProfiles(
         return try {
             val file = workingDirectory.resolve(pointer).normalize()
             val campaign = withContext(Dispatchers.IO) { container.campaigns.execute(file, container.knownRunFunctions) }
-            SetupProfile(campaign.target, pointer)
+            SetupProfile(campaign.target, pointer, owned = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Going on without it would sign in with guessed forms and report the owner's site for it.
             logger.warn(e) { "The campaign file $pointer of ${PanelTargets.site(site)}'s target profile does not load" }
-            null
+            throw PanelConflictException(
+                "Hədəf profilinin göstərdiyi fayl ($pointer) yüklənmir: ${e.message?.lineSequence()?.firstOrNull().orEmpty()}",
+            )
         }
     }
 }

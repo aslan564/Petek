@@ -91,6 +91,7 @@ internal class EditFormRunFunction(
         value: String,
     ): String? {
         fill(field.selector, value)
+        if (isHeldBack(submit)) return null
         val before = visibleLines(runtime.session)
         runtime.session.mutations(now())
         val since = now()

@@ -23,6 +23,7 @@ import az.petek.browser.domain.WaitOutcome
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.testing.FakeHarnessClock
 import az.petek.core.time.HarnessTimestamp
+import az.petek.explorer.domain.UrlPatterns
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
@@ -167,7 +168,7 @@ class FakeSite(
             onNavigate(pathOrUrl)
         }
 
-        private fun pathOf(uri: URI): String = uri.rawPath.orEmpty().ifEmpty { "/" }
+        private fun pathOf(uri: URI): String = UrlPatterns.pathOf(uri)
 
         private fun currentPage(): Page? = lookup(pages, pathOf(current), view)
 

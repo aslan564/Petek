@@ -50,6 +50,31 @@ class PageChecksRunFunctionTest {
     private fun visited(): List<String> = browser.actions.filter { it.startsWith("navigate ") }.map { it.removePrefix("navigate ") }
 
     @Test
+    fun `a page that draws its heading a moment later has one, and lists may live after the hash`() =
+        runTest {
+            val listed = clean(links = listOf(LinkFact("Hammer", "https://portal.test/#/product/11")))
+            browser.factsInTurn += listOf(listed.copy(headings = emptyList()), listed)
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta,lists", "pages" to "/", "lists" to "/>/#/product/*>2"))
+
+            outcome.summary shouldContain "nothing wrong"
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `an image that was only slow is looked at once more before it counts as broken`() =
+        runTest {
+            fun shows(loaded: Boolean) = clean().copy(images = listOf(ImageFact("/slow.png", "Slow", loaded)))
+            browser.httpResponses["GET /slow.png"] = HttpProbeResult(200, "")
+
+            browser.factsInTurn += listOf(shows(false), shows(true))
+            fixture.run("page_checks", mapOf("checks" to "images")).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.factsInTurn += listOf(shows(false), shows(false))
+            fixture.run("page_checks", mapOf("checks" to "images")).summary shouldContain "the image /slow.png does not load"
+        }
+
+    @Test
     fun `a clean page passes every check`() =
         runTest {
             browser.facts = clean(links = listOf(LinkFact("Shop", "https://shop.example/store")))

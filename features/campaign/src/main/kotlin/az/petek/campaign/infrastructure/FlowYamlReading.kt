@@ -89,13 +89,14 @@ internal class FlowYamlReading(
         val at = childPath(path, type)
         val body = value.plain()
         return when (type) {
-            "save_session", "account_created" -> bareStepWithValue(type, body, at)
+            "save_session", "account_created", "back" -> bareStepWithValue(type, body, at)
             "goto" -> reader.text(required(body, at), at)?.let { FlowStep.Goto(it) }
             "fill" -> fill(body, at)
             "select" -> select(body, at)
             "check" -> selectorOnly(body, at)?.let { FlowStep.Check(it) }
             "click" -> selectorOnly(body, at)?.let { FlowStep.Click(it) }
             "press" -> press(body, at)
+            "hover" -> selectorOnly(body, at)?.let { FlowStep.Hover(it) }
             "flow" -> selectorOnly(body, at)?.let { FlowStep.Call(it) }
             "click_if_visible" -> selectorOnly(body, at)?.let { FlowStep.ClickIfVisible(it) }
             "assert_identity" -> selectorOnly(body, at)?.let { FlowStep.AssertIdentity(it) }
@@ -119,9 +120,24 @@ internal class FlowYamlReading(
         path: String,
     ): FlowStep? =
         when (word.trim()) {
-            "save_session" -> FlowStep.SaveSession
-            "account_created" -> FlowStep.AccountCreated
-            else -> reader.problem(path, "'$word' is not a step without arguments (save_session, account_created); other steps are maps")
+            "save_session" -> {
+                FlowStep.SaveSession
+            }
+
+            "account_created" -> {
+                FlowStep.AccountCreated
+            }
+
+            "back" -> {
+                FlowStep.Back
+            }
+
+            else -> {
+                reader.problem(
+                    path,
+                    "'$word' is not a step without arguments (save_session, account_created, back); other steps are maps",
+                )
+            }
         }
 
     /** `- save_session:` or `- save_session: true` read like the bare word. */

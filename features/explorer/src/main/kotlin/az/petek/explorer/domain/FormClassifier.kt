@@ -21,7 +21,8 @@ package az.petek.explorer.domain
  */
 object FormClassifier {
     private val LOGOUT = setOf("logout", "logoff", "signout", "çıxış", "cixis")
-    private val DELETE = setOf("delete", "remove", "destroy", "erase", "purge", "sil", "silin", "silmək", "silmek")
+    private val DELETE =
+        setOf("delete", "deletion", "remove", "destroy", "erase", "purge", "sil", "silin", "silmək", "silmek", "удалить", "удален")
     private val APPROVE = setOf("approve", "accept", "təsdiq", "təsdiqlə", "qəbul")
     private val REJECT = setOf("reject", "decline", "deny", "rədd", "imtina")
     private val ASSIGN = setOf("assign", "təyin", "reassign")
@@ -77,6 +78,10 @@ object FormClassifier {
     private val SEARCH = setOf("search", "find", "filter", "query", "axtar", "axtarış")
     private val CODE_FIELDS = setOf("code", "otp", "token", "pin")
 
+    private val SAVING = setOf("add", "save", "update", "edit", "əlavə", "yadda", "yenilə", "redaktə", "добавить", "сохранить", "обновить")
+    private val ACCOUNT =
+        setOf("account", "user", "member", "profile", "hesab", "istifadəçi", "üzv", "profil", "аккаунт", "пользователь", "профиль")
+
     /** A search reads; a form a script sends names no method. */
     private val SEARCH_METHODS = setOf("GET", "")
     private val SEARCH_FIELDS = setOf("q", "search", "query", "s")
@@ -112,7 +117,7 @@ object FormClassifier {
         val editable = form.fields.filter { it.type !in setOf("checkbox", "radio") }
         val kind =
             when {
-                form.fields.any { it.type == "password" } -> passwordForm(words, editable.size)
+                form.fields.any { it.type == "password" } -> passwordForm(words, form, editable, actionPattern)
                 else -> kindOf(words, editable, form, actionPattern)
             }
         val noun =
@@ -138,20 +143,43 @@ object FormClassifier {
             else -> null
         }
 
+    /**
+     * A form with a password field is a sign-in or a sign-up, unless it says otherwise: a webhook's secret or the password
+     * of a mirror is a field of an ordinary form ([savesSettings]), nobody signs in to delete something, and new passwords
+     * alone change the account's own, which no test may do.
+     */
     private fun passwordForm(
         words: String,
-        editableFields: Int,
+        form: ScannedForm,
+        editable: List<ScannedField>,
+        actionPattern: String?,
     ): ActionKind =
         when {
+            Keywords.containsStem(words, DELETE) -> ActionKind.DELETE
+
+            editable.size > 1 && editable.all { it.type == "password" } -> ActionKind.OTHER
+
             Keywords.containsStem(words, REGISTER) -> ActionKind.REGISTER
 
             Keywords.containsStem(words, LOGIN) -> ActionKind.LOGIN
 
             // e-mail + password (+ the password itself) is a sign-in; more fields ask for a new account.
-            editableFields <= 2 -> ActionKind.LOGIN
+            editable.size <= 2 -> ActionKind.LOGIN
+
+            savesSettings(form, editable) -> kindOf(words, editable, form, actionPattern)
 
             else -> ActionKind.REGISTER
         }
+
+    /** The button adds or saves a thing, none of its words speaks of an account, and only one password is asked for. */
+    private fun savesSettings(
+        form: ScannedForm,
+        editable: List<ScannedField>,
+    ): Boolean {
+        val button = form.buttons.firstOrNull { it.type == "submit" || it.type == "image" } ?: form.buttons.firstOrNull() ?: return false
+        val says = listOfNotNull(form.testId, form.id, button.text, button.testId, button.id, button.name).joinToString(" ")
+        return editable.count { it.type == "password" } == 1 && Keywords.containsStem(says, SAVING) && !Keywords.containsStem(says, ACCOUNT)
+    }
 
     private fun kindOf(
         words: String,

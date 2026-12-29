@@ -11,6 +11,7 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.BrowserEngineConfig
 import com.microsoft.playwright.Browser
 import com.microsoft.playwright.BrowserType
 import com.microsoft.playwright.Playwright
@@ -25,6 +26,9 @@ internal sealed interface BrowserConnector {
     /** [BrowserEngineConfig.ignoreTlsErrors] of the engine, applied to every context opened through this connector. */
     val ignoreTlsErrors: Boolean
 
+    /** [BrowserEngineConfig.locale] of the engine: the language every context asks the site for. */
+    val locale: String
+
     /**
      * SHARED_SERVER: a Playwright-protocol connection to the run's browser server. Contexts created through the
      * connection belong to it and are removed by the server when the connection closes.
@@ -34,6 +38,7 @@ internal sealed interface BrowserConnector {
         private val slowMo: Duration,
         private val connectTimeout: Duration = 30.seconds,
         override val ignoreTlsErrors: Boolean = false,
+        override val locale: String = BrowserEngineConfig.DEFAULT_LOCALE,
     ) : BrowserConnector {
         override fun connect(playwright: Playwright): Browser =
             playwright.chromium().connect(
@@ -52,6 +57,7 @@ internal sealed interface BrowserConnector {
         private val headless: Boolean,
         private val slowMo: Duration,
         override val ignoreTlsErrors: Boolean = false,
+        override val locale: String = BrowserEngineConfig.DEFAULT_LOCALE,
     ) : BrowserConnector {
         override fun connect(playwright: Playwright): Browser =
             playwright.chromium().launch(

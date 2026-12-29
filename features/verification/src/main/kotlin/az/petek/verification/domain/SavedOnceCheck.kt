@@ -30,8 +30,8 @@ import kotlin.time.Duration.Companion.milliseconds
  *   shown, not kept: FAILED.
  *
  * What the reload cannot decide is said in the note instead of being failed: a text that was in no list (a message), a
- * page that opened as another view (another address, heading, chosen tab, or a sign-in), or one that shows only a part
- * of its list.
+ * page that opened as another view (another address, heading, chosen tab, or a sign-in), one that shows only a part
+ * of its list, or one that keeps nothing at all (it asked no server and stored nothing in the browser: a demo).
  */
 internal class SavedOnceCheck {
     suspend fun check(
@@ -67,6 +67,7 @@ internal class SavedOnceCheck {
                 pathOf(session.currentUrl()) != pathOf(address) -> "the page opened at another address"
                 after.view != before.view -> "the page opened another view"
                 before.partial || after.partial -> "the page shows only a part of its list"
+                !before.keeps && wroteNothing(input) -> "the page has no place to keep anything, neither a server nor the browser"
                 else -> null
             }
         if (undecided != null) {
@@ -88,6 +89,14 @@ internal class SavedOnceCheck {
         val again =
             sentAgain(input) ?: return result.of(Verdict.FAILED, observed, "one step left the same thing in the list ${rows.alike} times")
         return result.of(Verdict.INCONCLUSIVE, observed, "the tester's page sent it more than once ($again), so the site may be right")
+    }
+
+    private suspend fun wroteNothing(input: AssertionInput): Boolean {
+        val since = input.actionStartedAt ?: return true
+        return input.session
+            ?.mutations(since)
+            .orEmpty()
+            .isEmpty()
     }
 
     /** The accepted request the tester's page sent again after a pause no single click explains; null when there is none. */

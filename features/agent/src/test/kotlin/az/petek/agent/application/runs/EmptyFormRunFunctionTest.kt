@@ -18,6 +18,7 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
+import az.petek.evidence.domain.StepStatus
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -60,6 +61,29 @@ class EmptyFormRunFunctionTest {
     }
 
     private suspend fun run(): ActionOutcome = fixture.run("empty_form", mapOf("page" to "/order", "submit" to SEND))
+
+    @Test
+    fun `a button held back until the name is there refuses the empty form`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", 201)
+                shown = "Order\nSaved #${++orders}\n$orders $name"
+            }
+            val sends = browser.onAction
+            browser.onAction = { action ->
+                sends(action)
+                if (action.startsWith("navigate")) browser.attributes[SEND to "disabled"] = ""
+                if (action.startsWith("fillSelector #name=") && action.length > "fillSelector #name=".length) {
+                    browser.attributes.remove(SEND to "disabled")
+                }
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "did not"
+            browser.actions.count { it == "clickSelector $SEND" } shouldBe 0
+        }
 
     @Test
     fun `a site that saves an order without a name is a defect of the site`() =
@@ -419,6 +443,63 @@ class EmptyFormRunFunctionTest {
         runTest {
             page(name) { typed -> shown = "Order\nHello ${typed["name"].orEmpty()}" }
                 .failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+        }
+
+    @Test
+    fun `what could not be judged is recorded as skipped, not as passed`() =
+        runTest {
+            site {
+                browser.mutated("POST", "/orders", 303)
+                shown = "Order\nPhone looks odd"
+            }
+
+            run().judged shouldBe false
+
+            fixture.steps.last().status shouldBe StepStatus.SKIPPED
+        }
+
+    @Test
+    fun `a page without a server that says it is done accepted the form`() =
+        runTest {
+            val income = FormField("#income", "text", "Monthly income", optional = false)
+            browser.forms[SEND] = listOf(name, income)
+            var earned = ""
+            browser.onAction = { action ->
+                when {
+                    action.startsWith("navigate") -> {
+                        opened()
+                    }
+
+                    action.startsWith("fillSelector #income=") -> {
+                        earned = action.substringAfter('=')
+                    }
+
+                    action == "clickSelector $SEND" -> {
+                        shown =
+                            if (earned.isEmpty()) "Order\nWrite a number" else "Order\nSimulation completed"
+                    }
+                }
+            }
+
+            val outcome = run()
+
+            outcome.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+            browser.actions shouldContain "fillSelector #income=3000"
+        }
+
+    @Test
+    fun `whoever is signed in keeps the sign-in, and a secret of the site never gets the tester's password`() =
+        runTest {
+            val login = FormField("#login", "text", "User name", optional = false)
+            val secret = FormField("#secret", "password", "Secret", optional = false)
+            browser.forms[SEND] = listOf(login, secret)
+            browser.visibleSelectors += fixture.runtime.target.resolveSelector("session.user_name")
+            site { browser.mutated("POST", "/hooks", 422) }
+
+            run()
+
+            browser.actions.none { it == "forgetSignIn" } shouldBe true
+            browser.actions.none { fixture.identity.password.reveal() in it } shouldBe true
         }
 
     private companion object {

@@ -48,6 +48,15 @@ class LooseFormsTest {
     }
 
     @Test
+    fun `a button that moves the page or changes its language sends no form`() {
+        val order = """<section><input name="item"><button>Order</button></section>"""
+
+        for (other in listOf("Español", "↑", "+")) {
+            forms("""<main>$order<input name="q"><button>$other</button></main>""") shouldBe listOf(listOf("item") to "Order")
+        }
+    }
+
+    @Test
     fun `a button of the whole page, one before its fields and one that decides or cancels send no form`() {
         val search = """<div><input name="q"><button>Find</button></div>"""
         val note = """<div><textarea name="note"></textarea><button>Cancel</button><button>Comment</button><button>Preview</button></div>"""

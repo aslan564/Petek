@@ -17,6 +17,7 @@ import az.petek.app.panel.PanelTargets
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.SessionOptions
+import az.petek.browser.domain.TargetPaths
 import az.petek.campaign.domain.FlowNames
 import az.petek.campaign.domain.SignInMethod
 import az.petek.campaign.domain.TargetProfile
@@ -55,6 +56,7 @@ internal class SignInChain(
                 ?.spec
                 ?.signIn ?: SignInMethod.DEFAULT_CHAIN
         val reasons = mutableListOf<String>()
+        var refused: String? = null
         for (method in order) {
             if (method == SignInMethod.ANONYMOUS) break
             val source = methods[method] ?: continue
@@ -65,12 +67,13 @@ internal class SignInChain(
                 return opened
             }
             opened.close()
+            refused = refused ?: opened.refusedAccounts
             val why = opened.note ?: "sessiya alınmadı"
             reasons += "${label(method)}: $why"
             progress("${label(method)} alınmadı: $why")
         }
         val summary = reasons.joinToString(" · ").ifEmpty { "hədəf profili yalnız anonim girişə icazə verir" }
-        return RoleSessions.none("Kəşfiyyat anonim davam edir. $summary")
+        return RoleSessions.none("Kəşfiyyat anonim davam edir. $summary", refused)
     }
 
     private fun label(method: SignInMethod): String =
@@ -120,7 +123,7 @@ internal class OwnAccountRoleSessions(
                 ?.spec
                 ?.name
                 ?: PanelTargets.site(request.target).substringAfter("://").replace(Regex("[^A-Za-z0-9]+"), "-")
-        val profile = withSeenLogin(profiles.profile(request.target).profile, request.seen)
+        val profile = withSeenLogin(profiles.profile(request.target).profile, request.seen, request.target)
         val opened = LinkedHashMap<String, BrowserSession>()
         val failures = mutableListOf<String>()
         for (account in accounts.distinctBy { it.role }) {
@@ -140,7 +143,7 @@ internal class OwnAccountRoleSessions(
                 failures += "${account.role}: ${e::class.simpleName}"
             }
         }
-        if (opened.isEmpty()) return RoleSessions.none(failures.joinToString("; "))
+        if (opened.isEmpty()) return failures.joinToString("; ").let { RoleSessions.none(it, refusedAccounts = it) }
         if (failures.isNotEmpty()) progress("Bəzi hesablar daxil ola bilmədi: ${failures.joinToString("; ")}")
         return RoleSessions(
             sessions = opened,
@@ -156,6 +159,7 @@ internal class OwnAccountRoleSessions(
     private fun withSeenLogin(
         profile: TargetProfile,
         seen: SiteModel?,
+        target: java.net.URI,
     ): TargetProfile {
         val login = seen?.let { GateMaps.of(it).login } ?: return profile
         val default = TargetProfile.DEFAULT
@@ -164,8 +168,18 @@ internal class OwnAccountRoleSessions(
                 profile.path(LOGIN) != default.path(LOGIN) ||
                 profile.flow(FlowNames.LOGIN) != default.flow(FlowNames.LOGIN)
         if (written || !login.selectors.keys.containsAll(LOGIN_KEYS)) return profile
-        return profile.copy(paths = profile.paths + (LOGIN to login.path), selectors = profile.selectors + login.selectors)
+        return profile.copy(
+            paths = profile.paths + (LOGIN to addressOf(target, login.path)),
+            selectors =
+                profile.selectors + login.selectors,
+        )
     }
+
+    /** [path] as seen on the site: a page beside the target's own path is named in full, or it would be opened under it. */
+    private fun addressOf(
+        target: java.net.URI,
+        path: String,
+    ): String = if (TargetPaths.bind(target, path) == path) path else target.resolve(path).toString()
 
     private suspend fun signIn(
         request: RoleSessionRequest,
@@ -311,7 +325,7 @@ internal class OwnAccountRoleSessions(
         session: BrowserSession,
         profile: TargetProfile,
     ): Boolean {
-        val login = profile.path("login")
+        val login = profile.path("login").let { if (it.startsWith("/")) it else runCatching { java.net.URI(it).path }.getOrNull() ?: it }
         val path =
             runCatching {
                 java.net

@@ -151,7 +151,9 @@ sequenceDiagram
    `evidence/<run_id>/report/`; its PDF (`report.pdf`) is printed only when asked for (`ExportReportPdfUseCase` over the
    `ReportPdfPrinter` port; the app gives `PlaywrightPdfPrinter`, Chromium's own print of `share.html`). Its summary also names what the scenario left unchecked: the campaign's `coverage:`
    lines, recorded as a `SYSTEM` step (`coverage`) when the run starts, and every `run` step whose summary begins with
-   `NOT_JUDGED` ("could not judge"): it passed, but told nothing.
+   `NOT_JUDGED` ("could not judge"): it is `SKIPPED` (`ActionOutcome.judged`), neither passed nor failed. For a run started
+   by `petek test` or the panel's one-button test the app also writes what the explorer noticed as a `SYSTEM` step
+   (`explorer_notes`, `ExplorerNotes`); the report shows it as a section of its own and counts it nowhere.
 
 The live console board fits the terminal whatever the number of agents: a headline counts the agents per state, the
 rows show the agents that need attention first (working, blocked, failed, waiting) and one line counts the rest.
@@ -270,7 +272,7 @@ Every page a run function opens is read only after it has drawn itself (`awaitDr
 
 The defaults (`TargetProfile.DEFAULT_FLOWS`) are the contract flows, written against the profile's selector keys, so the
 fake target needs no flows and a campaign that overrides a selector changes them too. A flow is a list of steps
-(`goto`, `fill`, `select`, `check`, `click`, `press`, `flow`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
+(`goto`, `fill`, `select`, `check`, `click`, `press`, `hover`, `back`, `flow`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
 `phone_code`, `read`, `set_shared`, `if_visible`, `save_session`, `account_created`, `assert_identity` and `journey`, a
 small state machine for sites whose next page depends on the account: e-mail code, phone code, login page; and `pause`,
 a plain wait of at most 60 s; and `upload`, a file of `PETEK_UPLOADS_DIR` attached to a file field or the button that
@@ -448,7 +450,7 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   inside.
 - **Reading a page.** Code first: `HtmlScanner` (links, forms, fields, buttons), `PageHeuristics`, `FormClassifier` and
   `Keywords` (English and Azerbaijani). Then one structured LLM question per page (`PageAnalyst`,
-  `PageAnalysisProtocol`: purpose, actions, unknowns) over a `PromptRedaction`-cleaned snapshot; the answer is
+  `PageAnalysisProtocol`: purpose, actions, unknowns, problems whose quoted text code finds on the page) over a `PromptRedaction`-cleaned snapshot; the answer is
   validated in code and merged by `SiteModelAccumulator`. Unknowns are questions to the owner; answers are kept per
   site in the app's `AnswerBook` and ground the next exploration and the drafts.
 - **From model to campaign.** `TestPatterns` derive `TestIdea`s per action (happy path, permission, race, realtime,

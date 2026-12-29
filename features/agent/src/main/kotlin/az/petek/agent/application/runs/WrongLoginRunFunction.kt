@@ -142,7 +142,7 @@ internal class WrongLoginRunFunction(
                 stays || writes.any { it.status >= REFUSED_FROM } -> Verdict.OUT
 
                 // A page for somebody signed in may hold any word, so what it offers counts before what it says.
-                lines.any { SIGN_OUT.containsMatchIn(it) } -> Verdict.IN
+                lines.any { SiteWords.SIGN_OUT.containsMatchIn(it) } -> Verdict.IN
 
                 said != null -> Verdict.OUT
 
@@ -189,9 +189,6 @@ internal class WrongLoginRunFunction(
         const val REFUSED_FROM = 400
         const val MAX_LINE = 80
 
-        /** What a page says to somebody who is signed in. */
-        val SIGN_OUT = Regex("log ?out|sign ?out|log ?off|(?<!\\p{L})(çıxış|çıx|выйти|выход)(?!\\p{L})", RegexOption.IGNORE_CASE)
-
         /** How sites in the languages under test turn a sign-in down; also what they ask for before they decide. */
         val REFUSAL =
             Regex(
@@ -200,7 +197,8 @@ internal class WrongLoginRunFunction(
                     "unable|no (such )?(user|account)|try again|attempts|locked|blocked|captcha|robot|verif|" +
                     "please (enter|fill|provide|type)|" +
                     "xəta|səhv|yanlış|düzgün deyil|tapılmadı|mövcud deyil|uyğun|yenidən cəhd|bloklan|daxil edin|doldur|vacib|mütləq|kod|" +
-                    "ошибк|неверн|неправильн|не найден|не существует|не совпада|попыт|заблок|введите|заполните|код",
+                    "ошибк|неверн|неправильн|не найден|не существует|не совпада|попыт|заблок|введите|заполните|код|" +
+                    SiteWords.OTHER_REFUSALS,
                 RegexOption.IGNORE_CASE,
             )
     }

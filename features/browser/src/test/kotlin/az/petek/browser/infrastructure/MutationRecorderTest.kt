@@ -133,4 +133,17 @@ class MutationRecorderTest {
     fun `a mutation describes itself as method path and status`() {
         ObservedMutation("POST", "/tickets/t2/approve", 409, start).describe() shouldBe "POST /tickets/t2/approve -> 409"
     }
+
+    @Test
+    fun `a visit counter the site serves itself saves nothing of the visitor`() {
+        val recorder = recorder()
+
+        listOf("/__app/trackevents", "/api/analytics", "/telemetry/v1", "/track_event", "/g/collect").forEach {
+            recorder.responded("POST", "https://staging.portal.test$it", 202, at(1))
+        }
+        recorder.responded("POST", "https://staging.portal.test/orders/tracking", 201, at(2))
+        recorder.responded("POST", "https://staging.portal.test/collect", 201, at(3))
+
+        recorder.since(start).map { it.path } shouldContainExactly listOf("/orders/tracking", "/collect")
+    }
 }

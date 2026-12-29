@@ -195,12 +195,16 @@ internal class ShownList private constructor(
 
         private fun hostOf(url: String): String? = runCatching { URI(url.substringBefore('#').substringBefore('?')).authority }.getOrNull()
 
-        fun pathOf(url: String): String =
-            runCatching { URI(url.substringBefore('#').substringBefore('?')).rawPath }
-                .getOrNull()
-                .orEmpty()
-                .trimEnd('/')
-                .ifEmpty { "/" }
+        /** The path of [url], with the route a page keeps after the `#` (`/#/orders/17`): there it is the page's own address. */
+        fun pathOf(url: String): String {
+            val path =
+                runCatching { URI(url.substringBefore('#').substringBefore('?')).rawPath }
+                    .getOrNull()
+                    .orEmpty()
+            val route = url.substringAfter('#', "").substringBefore('?').trimEnd('/')
+            if (route.startsWith("/") || route.startsWith("!/")) return path.ifEmpty { "/" } + "#" + route
+            return path.trimEnd('/').ifEmpty { "/" }
+        }
 
         private fun String.words(): List<String> = LETTERS.findAll(lowercase()).map { it.value }.toList()
 

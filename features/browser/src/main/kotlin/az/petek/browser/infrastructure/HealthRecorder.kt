@@ -50,6 +50,8 @@ internal class HealthRecorder(
         at: HarnessTimestamp,
         source: String? = null,
     ) {
+        // The tester's own way out (its proxy) refused the address: nothing the site did or can mend.
+        if (message.startsWith(FAILED_RESOURCE) && OWN_PROXY.any { it in message }) return
         val address = source?.takeIf { message.startsWith(FAILED_RESOURCE) }?.let(SiteOrigins::addressOf)
         add(console, Timed(at, (message + address?.let { " ($it)" }.orEmpty()).take(MAX_TEXT)))
     }
@@ -148,6 +150,7 @@ internal class HealthRecorder(
         const val MAX_TEXT = 300
 
         /** How Chromium starts the console error of a resource that did not load. */
+        val OWN_PROXY = listOf("ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED")
         const val FAILED_RESOURCE = "Failed to load resource"
 
         /** What Playwright calls a request whose answer the browser did not show to the page. */

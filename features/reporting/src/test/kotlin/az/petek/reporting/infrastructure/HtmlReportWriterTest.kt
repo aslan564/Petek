@@ -180,6 +180,22 @@ class HtmlReportWriterTest {
     }
 
     @Test
+    fun `what the explorer noticed stands apart from the findings, and the findings say whose they are`() {
+        val model = SampleReport.model().copy(explorerNotes = listOf("Səhifə (/<a>): 404"))
+
+        val text = visibleText(writer.render(model))
+        val markdown = MarkdownReportWriter().render(model)
+
+        text shouldContain "Kəşfiyyatçının gördükləri (1)"
+        text shouldContain "Səhifə (/&lt;a&gt;): 404"
+        markdown shouldContain "## Kəşfiyyatçının gördükləri (1)"
+        visibleText(writer.render(SampleReport.model())) shouldNotContain "Kəşfiyyatçının"
+        ReportFormat.findingsByShelf(emptyList()) shouldBe null
+        val shelves = ReportFormat.findingsByShelf(model.findings)
+        if (shelves != null) text shouldContain shelves
+    }
+
+    @Test
     fun `the summary names what the scenario left unchecked, and says nothing of it when nothing was left out`() {
         val model =
             SampleReport.model().copy(

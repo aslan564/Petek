@@ -24,6 +24,7 @@ import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Provenance
 import az.petek.explorer.domain.Resources
+import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.TestApiProbe
 import az.petek.explorer.domain.TrialOutcome
 import az.petek.explorer.domain.TrialTouch
@@ -191,12 +192,34 @@ internal class TrialToucher(
         form: FormModel,
     ): String? =
         when {
-            form.kind != ActionKind.CREATE -> "code classified the form as ${form.kind}, not CREATE"
-            form.method.uppercase() in NEVER_SENT -> "the form is sent with ${form.method.uppercase()}"
-            form.fields.any { it.type in NEVER_FILLED } -> "the form asks for a password or a file"
-            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> "the form looks destructive"
-            form.fields.none { it.type !in SKIPPED_TYPES } -> "the form has no field to fill"
-            else -> null
+            form.kind != ActionKind.CREATE -> {
+                "code classified the form as ${form.kind}, not CREATE"
+            }
+
+            form.method.uppercase() in NEVER_SENT -> {
+                "the form is sent with ${form.method.uppercase()}"
+            }
+
+            form.fields.any { it.type in NEVER_FILLED } -> {
+                "the form asks for a password or a file"
+            }
+
+            LinkPolicy.isAdminPage(page.urlPattern) && SiteModelAccumulator.ANONYMOUS in page.reachableBy -> {
+                "it is an administration page open to everybody"
+            }
+
+            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) ||
+                LinkPolicy.looksIrreversible(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> {
+                "the form looks destructive"
+            }
+
+            form.fields.none { it.type !in SKIPPED_TYPES } -> {
+                "the form has no field to fill"
+            }
+
+            else -> {
+                null
+            }
         }
 
     /**

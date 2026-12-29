@@ -16,7 +16,11 @@ import az.petek.agent.domain.FailureReason
 import az.petek.mail.application.AwaitVerificationUseCase
 import az.petek.mail.domain.MailPurpose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.Normalizer
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Pieces of the sign-in journey shared by the run functions and the flow steps ([FlowRunner]): the newest e-mail code,
@@ -34,6 +38,11 @@ internal class TargetFlows(
         trace: RunTrace,
         userName: String = USER_NAME,
     ): String {
+        if (!trace.runtime.target.namesUser && userName == USER_NAME && !trace.isVisible(userName)) {
+            val signedIn = trace.probe("the sign-in form is gone", { signedInWithin(trace) }) { it }
+            if (!signedIn) throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: ${trace.currentUrl()} still asks for it.")
+            return "The sign-in form is gone; the site shows no name Pətək knows to check whose session it is"
+        }
         val expected = normalizeName(trace.runtime.identity.displayName)
         if (!trace.waitFor(userName, settings.uiTimeout)) {
             throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: no current user name on ${trace.currentUrl()}.")
@@ -45,6 +54,35 @@ internal class TargetFlows(
         }
         return "The session shows '$expected'"
     }
+
+    /**
+     * Whether the site shows that somebody is signed in: the user's name, or, where nobody knows how the site shows it
+     * ([az.petek.campaign.domain.TargetProfile.namesUser]), a quiet page without a sign-in or sign-up form. Such a page is
+     * looked at for [SETTLED] before it counts: between two pages of a site no form is shown either.
+     */
+    suspend fun signedInShown(trace: RunTrace): Boolean {
+        if (trace.isVisible(USER_NAME)) return true
+        if (trace.runtime.target.namesUser) return false
+        var quiet = Duration.ZERO
+        while (GATE_FIELDS.none { trace.isVisible(it) }) {
+            if (quiet >= SETTLED && trace.runtime.session
+                    .networkObservation()
+                    .pendingCalls == 0
+            ) {
+                return true
+            }
+            if (quiet >= SETTLED * PATIENCE) return true
+            delay(LOOK_AGAIN)
+            quiet += LOOK_AGAIN
+        }
+        return false
+    }
+
+    private suspend fun signedInWithin(trace: RunTrace): Boolean =
+        withTimeoutOrNull(settings.uiTimeout) {
+            while (!signedInShown(trace)) delay(settings.pollInterval)
+            true
+        } ?: false
 
     /** Awaits the newest e-mail code for this agent and stores it as `{vars.email_code}`. */
     suspend fun awaitEmailCode(trace: RunTrace): String {
@@ -79,6 +117,15 @@ internal class TargetFlows(
     companion object {
         /** Selector key of the signed-in user's name: the "logged in" sign every run function relies on. */
         const val USER_NAME = "session.user_name"
+
+        /** A page that shows one of these still asks who the visitor is. */
+        private val GATE_FIELDS =
+            listOf("login.password", "login.email", "register.password", "register.submit", "verify.code", "verify.phone_code")
+        private val SETTLED = 1.seconds
+        private val LOOK_AGAIN = 200.milliseconds
+
+        /** A page that never stops asking its server is taken as settled after this many times [SETTLED]. */
+        private const val PATIENCE = 4
 
         fun normalizeName(name: String): String = Normalizer.normalize(name.trim().replace(WHITESPACE, " "), Normalizer.Form.NFC)
 

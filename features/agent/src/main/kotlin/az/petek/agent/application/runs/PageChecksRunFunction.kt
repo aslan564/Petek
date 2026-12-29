@@ -22,6 +22,7 @@ import az.petek.core.model.PathSegments
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -103,7 +104,7 @@ internal class PageChecksRunFunction(
                     val where = job.where(path)
                     val before = problems.size
                     if (!opens(ref)) continue
-                    val facts = act("read what a visitor sees on $path") { runtime.session.pageFacts() }
+                    val facts = factsOf(path)
                     if (facts == null) {
                         note("page facts of $where", StepStatus.SKIPPED, "the browser could not read the page")
                         continue
@@ -112,10 +113,7 @@ internal class PageChecksRunFunction(
                         facts.missingAnchors.forEach { problems += "$where links to $it, which names no element on the page" }
                     }
                     if ("images" in checks) {
-                        facts.images
-                            .filterNot { it.loaded }
-                            .take(MAX_LISTED)
-                            .forEach { problems += "$where: the image ${it.src} does not load" }
+                        brokenImages(ref, facts).forEach { problems += "$where: the image $it does not load" }
                     }
                     if ("alt" in checks) altProblem(where, facts)?.let { problems += it }
                     if ("meta" in checks) {
@@ -300,7 +298,7 @@ internal class PageChecksRunFunction(
             }.groupBy({ it.first }, { it.second })
 
     /** The path of [url] (absolute or not), or null when it is not an address. */
-    private fun linkPath(url: String): String? = runCatching { URI(withoutFragment(url)).rawPath }.getOrNull()?.takeIf { it.isNotEmpty() }
+    private fun linkPath(url: String): String? = ShownList.pathOf(url).takeIf { it != "/" }
 
     /** A language version named by the page [page] (at [from]) as its [language] version. */
     private data class Mirror(
@@ -404,6 +402,47 @@ internal class PageChecksRunFunction(
 
     private fun hostOf(url: String): String? = runCatching { URI(url).host?.lowercase() }.getOrNull()
 
+    /**
+     * What a visitor sees on the page. One without a heading may still be putting itself together behind its menu, with
+     * nothing asked of the site that could be waited for: it is read once more a moment later.
+     */
+    private suspend fun RunTrace.factsOf(path: String): PageFacts? {
+        val facts = act("read what a visitor sees on $path") { runtime.session.pageFacts() } ?: return null
+        if (facts.headings.isNotEmpty()) return facts
+        delay(HEADING_WAIT)
+        return act("read what a visitor sees on $path once more") { runtime.session.pageFacts() } ?: facts
+    }
+
+    /**
+     * The images that show nothing. One whose address answers well when asked for may only have been slow or cut off: the
+     * page is opened once more, and it counts when it shows nothing then too.
+     */
+    private suspend fun RunTrace.brokenImages(
+        ref: String,
+        facts: PageFacts,
+    ): List<String> {
+        val broken =
+            facts.images
+                .filterNot { it.loaded }
+                .map { it.src }
+                .take(MAX_LISTED)
+        if (broken.none { answersWell(it) } || !opens(ref)) return broken
+        val again = act("look at the images once more") { runtime.session.pageFacts() } ?: return broken
+        val loaded =
+            again.images
+                .filter { it.loaded }
+                .map { it.src }
+                .toSet()
+        return broken - loaded
+    }
+
+    private suspend fun RunTrace.answersWell(src: String): Boolean =
+        try {
+            act("ask for the image $src") { runtime.session.request("GET", src) }.status in 200..299
+        } catch (_: BrowserActionException) {
+            false
+        }
+
     private fun withoutFragment(url: String): String = url.substringBefore('#')
 
     private fun list(text: String?): List<String> =
@@ -439,6 +478,7 @@ internal class PageChecksRunFunction(
                 RegexOption.IGNORE_CASE,
             )
         private val LIST_WAIT = 1.seconds
+        private val HEADING_WAIT = 600.milliseconds
         private val ROWS = listOf("tbody tr", "main li", "li", "article", "[role=listitem]", "[role=row]")
 
         /** A link to another part of a list. */

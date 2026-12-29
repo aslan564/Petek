@@ -71,6 +71,7 @@ internal object ExplorerTexts {
             FindingKind.ACCESSIBILITY -> "Əlçatanlıq"
             FindingKind.UNEXPECTED_UI -> "Gözlənilməz UI"
             FindingKind.CONTROL_GONE -> "Düymə yoxa çıxıb"
+            FindingKind.AI_NOTICED -> "Süni intellektin gözünə dəyən (insan baxmalıdır)"
         }
 
     /** Why the explorer skipped a phase, in the owner's words (see ExploreSiteUseCase for the English originals). */

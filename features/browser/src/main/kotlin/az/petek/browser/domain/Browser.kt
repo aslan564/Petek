@@ -518,12 +518,14 @@ data class TextRows(
     val partial: Boolean = false,
     /** The addresses the rows, or the text itself, link to, in page order. */
     val links: List<String> = emptyList(),
+    /** False when the page asked no server for anything by script and keeps nothing in the browser: it shows, but stores nothing. */
+    val keeps: Boolean = true,
 )
 
 /** A field a visitor can fill beside a button ([BrowserSession.formFields]). [selector] addresses it in the current page. */
 data class FormField(
     val selector: String,
-    /** `text`, `email`, `number`, `select`, `textarea`, …: the input's type, or the tag. */
+    /** `text`, `email`, `number`, `select`, `textarea`, …: the input's type, or the tag; `password` for a text field called one. */
     val type: String,
     val label: String,
     /** The page says it may stay empty, or it is a coupon or a remark beside other fields. */
@@ -541,6 +543,12 @@ data class FormField(
     /** The least and the most the field says it takes; empty when it does not say. */
     val min: String = "",
     val max: String = "",
+    /** What else the page calls the field: its name, its id and its placeholder, for a field whose label says little. */
+    val names: String = "",
+    /** What the page shows in the empty field as an example (its placeholder). */
+    val example: String = "",
+    /** The most characters the field takes; 0 when it does not say. */
+    val length: Int = 0,
 )
 
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */
@@ -593,6 +601,9 @@ interface BrowserSession {
 
     // Deterministic `run` functions address elements by selector.
     suspend fun clickSelector(selector: String)
+
+    /** Puts the pointer on [selector], so what the page shows only then can be used next. Adapters that cannot keep the default. */
+    suspend fun hoverSelector(selector: String): Unit = throw BrowserActionException("hover is not implemented for this session")
 
     /** Two clicks on [selector] at once, as an impatient visitor makes them. Adapters that cannot keep the default. */
     suspend fun doubleClickSelector(selector: String): Unit =
@@ -846,6 +857,8 @@ data class BrowserEngineConfig(
      * the owner says otherwise.
      */
     val ignoreTlsErrors: Boolean = false,
+    /** The language the testers' browsers ask the site for (`Accept-Language`, `navigator.language`), such as `en-US`. */
+    val locale: String = DEFAULT_LOCALE,
 ) {
     init {
         require(contextsPerBrowser >= 1) { "contextsPerBrowser must be at least 1, was $contextsPerBrowser" }
@@ -854,6 +867,7 @@ data class BrowserEngineConfig(
     companion object {
         /** Twenty contexts keep one Chromium responsive; 100 agents then use five browser servers. */
         const val DEFAULT_CONTEXTS_PER_BROWSER = 20
+        const val DEFAULT_LOCALE = "az-AZ"
     }
 }
 

@@ -14,12 +14,14 @@ package az.petek.reporting.infrastructure
 import az.petek.evidence.domain.CapacityDetail
 import az.petek.evidence.domain.EvidenceTier
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.KnownIssueState
 import az.petek.evidence.domain.NotReached
 import az.petek.evidence.domain.RunResult
 import az.petek.evidence.domain.StepStatus
 import az.petek.reporting.domain.FailureKeys
 import az.petek.reporting.domain.ReportModel
+import az.petek.reporting.domain.Shelf
 import az.petek.reporting.domain.StabilityRow
 import az.petek.reporting.domain.StepRow
 import java.nio.file.AtomicMoveNotSupportedException
@@ -105,6 +107,23 @@ internal object ReportFormat {
 
     /** How the reports head what the run's scenario left unchecked (its `coverage:` lines, 2026-09-30). */
     const val COVERAGE_TITLE = "Bu ssenarinin yoxlamadıqları"
+
+    /** What the explorer noticed while it learned the site for the run: told apart, since nobody checked it again. */
+    const val EXPLORER_NOTES_TITLE = "Kəşfiyyatçının gördükləri"
+    const val EXPLORER_NOTES_NOTE =
+        "Kəşfiyyatçı saytı öyrənərkən bunları qeyd edib. Testerlər onları ayrıca yoxlamayıb, ona görə run-ın nəticəsinə və " +
+            "tapıntıların sayına daxil deyil."
+
+    /** Whose the findings are: `saytda 3 · baxılmalı 1 · Pətəkin özünün edə bilmədiyi 2`; null when all are the site's. */
+    fun findingsByShelf(findings: List<FindingRecord>): String? {
+        val count = findings.groupingBy { Shelf.of(it) }.eachCount()
+        if (count.keys.all { it == Shelf.SITE_BUG }) return null
+        return listOf(
+            "saytda" to count[Shelf.SITE_BUG],
+            "insan baxmalıdır" to count[Shelf.INVESTIGATE],
+            "Pətəkin özü edə bilmədi" to count[Shelf.TOOL_GAP],
+        ).joinToString(" · ") { (name, many) -> "$name: ${many ?: 0}" }
+    }
 
     /** The section of the pages' own timing: every page a tester opened. */
     const val PAGE_SPEED_TITLE = "Səhifə sürəti"

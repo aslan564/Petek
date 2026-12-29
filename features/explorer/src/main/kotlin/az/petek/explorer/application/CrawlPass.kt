@@ -74,10 +74,17 @@ internal class CrawlPass(
         val score: Int,
         val order: Long,
         val guessed: Boolean,
+        val inside: Boolean = true,
     )
 
+    /** The part of the host the owner named (`/shop`); its pages come before those of the site around it. */
+    private val ownPath =
+        context.request.target.path
+            .orEmpty()
+            .trimEnd('/')
+
     private val frontier =
-        PriorityQueue(compareByDescending<QueuedLink> { it.score }.thenBy { it.depth }.thenBy { it.order })
+        PriorityQueue(compareByDescending<QueuedLink> { it.inside }.thenByDescending { it.score }.thenBy { it.depth }.thenBy { it.order })
     private val queuedPatterns = HashSet<String>()
     private val visitedPatterns = HashSet<String>()
     private val probes = HashMap<URI, HttpProbeResult?>()
@@ -160,8 +167,13 @@ internal class CrawlPass(
     ) {
         val pattern = UrlPatterns.of(url)
         if (pattern in visitedPatterns || !queuedPatterns.add(pattern)) return
-        val score = Keywords.score(context.keywords, "$text ${url.rawPath.orEmpty()}")
-        frontier += QueuedLink(url, depth, score, order++, guessed)
+        val score = Keywords.score(context.keywords, "$text ${url.rawPath.orEmpty()} ${url.rawFragment.orEmpty()}")
+        frontier += QueuedLink(url, depth, score, order++, guessed, isInside(url))
+    }
+
+    private fun isInside(url: URI): Boolean {
+        val path = url.path.orEmpty()
+        return path == ownPath || path.startsWith("$ownPath/") || ownPath.isEmpty()
     }
 
     private suspend fun visit(link: QueuedLink) {
@@ -330,6 +342,16 @@ internal class CrawlPass(
         recordActions(pageId, facts, analysis, snapshot, captured.document, evidence)
         analysis?.unknowns?.forEach { context.raiseUnknown(it.question, it.context, pageId, Provenance.INFERRED, evidence) }
         recordFindings(url, facts, load, evidence)
+        analysis?.problems?.forEach {
+            context.findings.record(
+                FindingKind.AI_NOTICED,
+                Severity.LOW,
+                UrlPatterns.display(url),
+                "'${it.quote}': ${it.problem}",
+                role,
+                evidence,
+            )
+        }
         recordBrowserHealth(url, since, evidence)
         observeRealtime(pageId, evidence)
         followLinks(url, pattern, depth, facts, evidence)
@@ -580,7 +602,7 @@ internal class CrawlPass(
         facts.links
             .mapNotNull { UrlPatterns.resolve(page, it.href) }
             .filter { context.origin.contains(it) }
-            .map { UrlPatterns.of(it) to it.rawPath.orEmpty().trimEnd('/') }
+            .map { UrlPatterns.of(it) to UrlPatterns.display(it).trimEnd('/') }
             .filter { (pattern, _) -> pattern.endsWith("/${UrlPatterns.ID}") && pattern.split('/').count { it == UrlPatterns.ID } == 1 }
             .groupBy({ it.first }, { it.second })
             .mapValues { (_, paths) -> paths.distinct().size }
@@ -655,9 +677,10 @@ internal class CrawlPass(
      */
     private suspend fun probe(url: URI): HttpProbeResult? {
         if (url in probes) return probes[url]
+        val address = url.toString().substringBefore('#')
         val answer =
             try {
-                session.request("GET", url.toString())
+                session.request("GET", address)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: BrowserActionException) {

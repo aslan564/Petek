@@ -286,6 +286,8 @@ data class ReportModel(
     val usage: List<UsageRecord> = emptyList(),
     /** What the run's scenario left unchecked (its `coverage:` lines), which the summary names (2026-09-30). */
     val coverage: List<String> = emptyList(),
+    /** What the explorer noticed on the pages while it learned the site for this run; it counts nowhere. */
+    val explorerNotes: List<String> = emptyList(),
     /** How fast each page became usable, per screen, as the testers' browsers timed it (`site_health`'s `perf`). */
     val pageSpeed: List<PageSpeedRow> = emptyList(),
     val screenChanges: List<ScreenChangeRow> = emptyList(),

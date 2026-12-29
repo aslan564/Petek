@@ -110,6 +110,14 @@ internal class ExplorerLoginFlow(
                     session.clickSelector(selector(step.selector, values))
                 }
 
+                is FlowStep.Hover -> {
+                    session.hoverSelector(selector(step.selector, values))
+                }
+
+                FlowStep.Back -> {
+                    session.goBack()
+                }
+
                 is FlowStep.Press -> {
                     session.pressSelector(selector(step.selector, values), values.render(step.chord))
                 }
@@ -327,7 +335,7 @@ internal class ExplorerLoginFlow(
 
                 is FlowStep.Goto, is FlowStep.Fill, is FlowStep.Select, is FlowStep.Check, is FlowStep.Click,
                 is FlowStep.Press, is FlowStep.ClickIfVisible, is FlowStep.WaitFor, is FlowStep.ExpectUrl,
-                is FlowStep.AssertIdentity, FlowStep.SaveSession,
+                is FlowStep.Hover, FlowStep.Back, is FlowStep.AssertIdentity, FlowStep.SaveSession,
                 -> {
                     null
                 }
@@ -368,6 +376,7 @@ internal class ExplorerLoginFlow(
             is FlowStep.Select -> listOf(step.selector, step.option)
             is FlowStep.Check -> listOf(step.selector)
             is FlowStep.Click -> listOf(step.selector)
+            is FlowStep.Hover -> listOf(step.selector)
             is FlowStep.Press -> listOf(step.selector, step.chord)
             is FlowStep.Call -> listOf(step.name)
             is FlowStep.ClickIfVisible -> listOf(step.selector)

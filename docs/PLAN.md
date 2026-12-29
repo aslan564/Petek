@@ -364,7 +364,7 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | Addım | Nə edir |
 |---|---|
 | `goto: <path>` | səhifəni açır (path açarı, `/path` və ya `{vars.link}` kimi şablon) |
-| `fill: {selector, value}`, `select: {selector, option}`, `check`, `click`, `click_if_visible`, `press: {selector, key}` | forma əməliyyatları; `press` düyməni basır (`Enter`, `Control+A`) |
+| `fill: {selector, value}`, `select: {selector, option}`, `check`, `click`, `click_if_visible`, `press: {selector, key}`, `hover`, `back` | forma əməliyyatları; `press` düyməni basır (`Enter`, `Control+A`) |
 | `flow: <ad>` | eyni profilin başqa axınını çağırır; artıq işləyən axın özünü çağıra bilməz |
 | `wait_for: <selector>` / `{selector \| any: [...] \| text, timeout_s, fail}` | element və ya mətn görünənə qədər gözləyir |
 | `expect_url: {regex, timeout_s, fail}` | URL uyğun gələnə qədər gözləyir |
@@ -1334,6 +1334,21 @@ etmir, yanlış parol mesajda görünmür.
   fərqli təkrar şifrəni (`password_mismatch_accepted`), sahənin `max`-ından və balansdan böyük ədədi yoxlayır. Kodun
   göndərdiyi formalar AI ideyalarının on yerini tutmur; sahibliyi sübut olunmayan saytda draft yalnız oxuyur.
   `LooseFormsTest`, `WrongLoginRunFunctionTest`, `EmptyFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
+- [x] Görünməmiş saytlarda tapılan nasazlıqlar (2026-12-29): draft sahibin giriş axınını özü ilə aparır, adı göstərməyən
+  sayt üçün `names_user: false`; yolu olan hədəf və `?…` linkləri düzgün açılır (`WebAddresses`); telefon eni səhifə
+  sakitləşəndən sonra ölçülür; geri qaytarılmayan düymələrə draft toxunmur (`LinkPolicy.looksIrreversible`); qərar verə
+  bilməyən addım `SKIPPED` olur; sahələr adına və nümunəsinə görə doldurulur; `saved_once` yaddaşı olmayan səhifədən
+  saxlamağı tələb etmir; kəşfiyyatçının gördükləri hesabatda ayrıca bölmədir (`ExplorerNotes`); `PETEK_BROWSER_LOCALE`;
+  `action_gap_ms` kod addımlarında da. Axınlarda
+  `back` və `hover` addımları; sahibin hesabları daxil ola bilməyəndə nəticə bunu birinci deyir; `double_click` mətnsiz
+  formanı yazılan ünvan və ya nömrə ilə tanıyır. Qalır: siyahı sətrindəki düymə ilə açılan forma, söndürülmüş "Saxla"
+  düyməsi üçün yazılan addım, rədd edilməli addımda adı çəkilməyən xəta mətni.
+- [x] Canlı məşq saytlarında tapılanlar (2026-12-29): hamıya açıq idarəetmə səhifəsinin formalarına nə draft, nə sınaq
+  toxunuşu toxunur (`LinkPolicy.isAdminPage`), sayt bazasını boşaldan düymələr heç yerdə basılmır; `/#/yol` ayrıca səhifədir
+  (`UrlPatterns.routeOf`); sahibin hesabları qeydiyyatı olan saytda da işlədilir; AI-nin səhifədə gördüyü səhv sitatı kodla
+  yoxlanıb qeydlərə düşür (`AI_NOTICED`); xəta cavablı səhifə adı ilə deyilir; `read` uyğunsuzluğu `wrong_text`; statistika
+  sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. Qalır: `site_health`-in eyni problemi iki sinifdə yazması,
+  siyahıdakı eyni adlı düymələrə `double_click`, `--max-pages`-in iki gedişin hər birinə ayrıca tətbiqi.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

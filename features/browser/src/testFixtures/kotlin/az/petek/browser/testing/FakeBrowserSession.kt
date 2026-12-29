@@ -120,6 +120,8 @@ class FakeBrowserSession(
         file: Path,
     ) = record("uploadSelector $selector ${file.fileName}")
 
+    override suspend fun hoverSelector(selector: String) = record("hoverSelector $selector")
+
     override suspend fun pressSelector(
         selector: String,
         key: String,
@@ -358,7 +360,10 @@ class FakeBrowserSession(
     val pageFactsByUrl = ConcurrentHashMap<String, PageFacts>()
     var facts: PageFacts? = null
 
-    override suspend fun pageFacts(): PageFacts? = pageFactsByUrl[url] ?: facts
+    /** Facts answered first, one for each look, before [facts]. */
+    val factsInTurn = ArrayDeque<PageFacts>()
+
+    override suspend fun pageFacts(): PageFacts? = factsInTurn.removeFirstOrNull() ?: pageFactsByUrl[url] ?: facts
 
     /** What [pageTiming] reports for the current page, by URL, else [timing]; null plays a session that cannot read it. */
     val pageTimingByUrl = ConcurrentHashMap<String, PageTiming>()

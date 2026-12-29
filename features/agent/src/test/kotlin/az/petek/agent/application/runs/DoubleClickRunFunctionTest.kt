@@ -95,9 +95,33 @@ class DoubleClickRunFunctionTest {
     fun `a form without a text of its own cannot be told in a list`() =
         runTest {
             site(TextRows(rows = 2, alike = 2, view = ""))
-            browser.forms[SEND] = listOf(FormField("#mail", "text", "E-mail", optional = false))
+            browser.forms[SEND] = listOf(FormField("#count", "number", "Count", optional = false))
 
             run().summary shouldContain "no text field to tell its objects by"
+            browser.actions.none { it.startsWith("doubleClick") } shouldBe true
+        }
+
+    @Test
+    fun `a form without a free text is told by the address typed into it, less the rows that showed it before`() =
+        runTest {
+            browser.forms[SEND] = listOf(FormField("#mail", "email", "To", optional = false))
+            var rows = 1
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #mail=")) text = action.substringAfter('=')
+                if (action == "doubleClickSelector $SEND") rows += 2
+                browser.rows[AgentTestData.itEmployee.email] = TextRows(rows, alike = rows, view = "")
+            }
+
+            run().failureReason shouldBe FailureReason.SAVED_TWICE
+        }
+
+    @Test
+    fun `a button that stays disabled is not pressed for its whole timeout`() =
+        runTest {
+            site(TextRows(rows = 1, alike = 1, view = ""))
+            browser.attributes[SEND to "disabled"] = ""
+
+            run().summary shouldContain "stays disabled"
             browser.actions.none { it.startsWith("doubleClick") } shouldBe true
         }
 
