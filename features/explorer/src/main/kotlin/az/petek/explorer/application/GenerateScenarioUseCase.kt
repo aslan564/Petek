@@ -275,6 +275,7 @@ class GenerateScenarioUseCase(
                 model.actions.flatMap { it.allowedRoles },
                 signUp = gate.register != null || gate.login == null,
                 testers = request.testers,
+                accounts = request.accounts,
             )
         } else {
             // A company draft (Faza 25.2): the owner's team and departments, else the roles and departments the explorer saw.

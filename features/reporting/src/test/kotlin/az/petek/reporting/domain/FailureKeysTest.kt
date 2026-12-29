@@ -159,6 +159,7 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_SORTING) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.EDIT_LOST) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.FORBIDDEN_ACCEPTED) shouldBe true
+        FailureKeys.causeOf(FailureKeys.WRONG_TEXT) shouldBe FailureCause.SITE
         // The site's fault too, but the tester waiting for the e-mail did not finish.
         FailureKeys.isSiteCheckKey(FailureKeys.MAIL_TIMEOUT) shouldBe false
         FailureKeys.isSiteCheckKey(FailureKeys.BLOCKED) shouldBe false

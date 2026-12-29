@@ -20,6 +20,7 @@ import az.petek.agent.testing.OPENED_EMPTY_MS
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.agent.testing.ScriptedSite
 import az.petek.browser.domain.NetworkObservation
+import az.petek.browser.domain.PageHealth
 import az.petek.campaign.domain.Flow
 import az.petek.campaign.domain.FlowFailure
 import az.petek.campaign.domain.FlowFailureReason
@@ -57,6 +58,7 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -840,6 +842,36 @@ class FlowRunnerTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.pageErrors shouldBe listOf("the page shows \"Error: payment failed\"")
+        }
+
+    @Test
+    fun `a brick that reads another text than the scenario says fails on the site, not on the tester`() =
+        runTest {
+            val brick = Flow(listOf(Goto("/sum"), Read("#t", ValueTarget.vars("x"), "^17$")))
+            val (fixture, site) = fixture(employee, "sum" to brick)
+            site.page("/sum", "#t", texts = mapOf("#t" to "125"))
+
+            val outcome = fixture.run("sum")
+
+            outcome.failureReason shouldBe FailureReason.WRONG_TEXT
+            outcome.summary shouldBe "#t shows '125', which does not match \"^17$\"."
+        }
+
+    @Test
+    fun `what fails on a page the site answered with an error is told with that answer`() =
+        runTest {
+            val stuck = Flow(listOf(Goto("/contact"), WaitFor(listOf("#name"), null, 2.seconds)))
+            val (fixture, site) = fixture(employee, "contact" to stuck, "look" to Flow(listOf(Goto("/contact"))))
+            site.page("/contact", "#none")
+            fixture.browser.pageHealth = PageHealth(emptyList(), listOf("GET /contact -> 404"), emptyList())
+
+            val outcome = fixture.run("contact")
+            outcome.failureReason shouldBe FailureReason.FLOW_FAILED
+            outcome.summary shouldStartWith "The page /contact answered 404. "
+
+            val opened = fixture.run("look")
+            opened.status shouldBe ActionStatus.SUCCEEDED
+            opened.pageErrors shouldBe listOf("the page /contact answered 404")
         }
 
     @Test

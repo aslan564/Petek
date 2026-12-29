@@ -65,15 +65,36 @@ object TargetKey {
  * counter such as `t17`/`a3` (never an API version like `v2`), a date (`2026-09-25`, `2026-09`), a numbered slug
  * (`123-noutbuk-islemir`) or a long random token (letters and digits mixed). Without the dates and numbered slugs a
  * calendar or a list of slugged items would spend the whole page budget on copies of one page.
- * Query strings and fragments are dropped: they select data, not a different kind of page.
+ * Query strings and anchors are dropped: they select data, not a different kind of page. A route a page keeps after the
+ * `#` (`/#/contact`, `/#!/contact`) is a page of its own and stays, without its query.
  */
 object UrlPatterns {
     const val ID = "{id}"
+    private val ROUTE = Regex("^#!?/")
 
     fun isIdSegment(segment: String): Boolean = PathSegments.isId(segment)
 
-    /** The pattern of [url]'s path, e.g. `/tickets/{id}`; the root is `/`. */
-    fun of(url: URI): String = ofPath(url.rawPath ?: "")
+    /** The pattern of [url]'s path and route, e.g. `/tickets/{id}`, `/#/tickets/{id}`; the root is `/`. */
+    fun of(url: URI): String {
+        val path = ofPath(url.rawPath ?: "")
+        val route = routeOf(url) ?: return path
+        val slash = if (path != "/" && url.rawPath.endsWith("/")) "/" else ""
+        val mark = if (route.startsWith("!")) "#!" else "#"
+        return path + slash + mark + ofPath(route.removePrefix("!"))
+    }
+
+    /** The pattern of the address a request to [url] goes to: the browser never sends the part after the `#`. */
+    fun ofRequest(url: URI): String = ofPath(url.rawPath ?: "")
+
+    /**
+     * The route a page built in the browser keeps after the `#`, without its query: `/contact` of `/#/contact?from=menu`.
+     * Null for an anchor (`#top`) and for the first page (`#/`), which is the page itself.
+     */
+    fun routeOf(url: URI): String? =
+        url.rawFragment
+            ?.substringBefore('?')
+            ?.takeIf { it.startsWith("/") || it.startsWith("!/") }
+            ?.takeIf { route -> route.any { it != '/' && it != '!' } }
 
     /** The pattern of a path or an absolute address. */
     fun of(pathOrUrl: String): String {
@@ -98,28 +119,31 @@ object UrlPatterns {
     }
 
     /** First static segment, e.g. `tickets` for `/tickets/{id}`; null for `/`. */
-    fun resource(pattern: String): String? = pattern.split('/').firstOrNull { it.isNotEmpty() && it != ID }
+    fun resource(pattern: String): String? = pattern.substringAfter('#').split('/').firstOrNull { it.isNotEmpty() && it != ID && it != "!" }
 
     /** Stable, readable page id derived from a pattern: `/` -> `home`, `/tickets/{id}` -> `tickets-id`. */
     fun pageId(pattern: String): String = Slugs.of(pattern.replace(ID, "id")).ifEmpty { "home" }
 
-    /** [url] without query, fragment and user info, for events and findings (those parts may carry tokens). */
+    /** [url] without query, anchor and user info, for events and findings (those parts may carry tokens). */
     fun display(url: URI): String {
         val origin = runCatching { SiteOrigin.of(url).toString() }.getOrNull() ?: return url.rawPath ?: ""
-        return origin + (url.rawPath?.ifEmpty { "/" } ?: "/")
+        return origin + pathOf(url)
     }
+
+    /** The path of [url] with its route ([routeOf]), as a tester types it: `/`, `/tickets/t17`, `/#/contact`. */
+    fun pathOf(url: URI): String = (url.rawPath?.ifEmpty { "/" } ?: "/") + routeOf(url)?.let { "#$it" }.orEmpty()
 
     /**
      * Resolves a link's `href` against the page address. Returns null for anything that is not an http(s) address
-     * (`mailto:`, `javascript:`, fragments of the same page) or cannot be parsed. The fragment and any user info
-     * (`user:password@`) are removed, dot segments are resolved and an empty path becomes `/`.
+     * (`mailto:`, `javascript:`, anchors of the same page) or cannot be parsed. The anchor and any user info
+     * (`user:password@`) are removed, a route after the `#` ([routeOf]) stays, dot segments are resolved and an empty path becomes `/`.
      */
     fun resolve(
         base: URI,
         href: String,
     ): URI? {
         val trimmed = href.trim()
-        if (trimmed.isEmpty() || trimmed.startsWith("#")) return null
+        if (trimmed.isEmpty() || (trimmed.startsWith("#") && !ROUTE.containsMatchIn(trimmed))) return null
         val candidate =
             try {
                 WebAddresses.resolve(base, URI(trimmed.replace(" ", "%20")))
@@ -134,8 +158,9 @@ object UrlPatterns {
         val port = if (candidate.port == -1) "" else ":${candidate.port}"
         val path = candidate.rawPath?.ifEmpty { "/" } ?: "/"
         val query = candidate.rawQuery?.let { "?$it" } ?: ""
+        val route = routeOf(candidate)?.let { "#" + candidate.rawFragment }.orEmpty()
         return try {
-            URI("$scheme://$host$port$path$query").normalize()
+            URI("$scheme://$host$port$path$query$route").normalize()
         } catch (_: URISyntaxException) {
             null
         }

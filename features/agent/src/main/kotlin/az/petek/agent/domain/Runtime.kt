@@ -191,6 +191,9 @@ enum class FailureReason(
     /** A brick (a flow a `run: <name>` step executes) stopped: a step's element or text did not show up. */
     FLOW_FAILED("flow_failed"),
 
+    /** A brick read a text of the page and it is not what the scenario says it must be. */
+    WRONG_TEXT("wrong_text"),
+
     /**
      * `site_health` found broken links, console or network errors, slow requests, a bad back button or layout, or the
      * site broke (a server error) where a sign-in was to be refused.

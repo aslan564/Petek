@@ -112,10 +112,7 @@ internal class PageChecksRunFunction(
                         facts.missingAnchors.forEach { problems += "$where links to $it, which names no element on the page" }
                     }
                     if ("images" in checks) {
-                        facts.images
-                            .filterNot { it.loaded }
-                            .take(MAX_LISTED)
-                            .forEach { problems += "$where: the image ${it.src} does not load" }
+                        brokenImages(ref, facts).forEach { problems += "$where: the image $it does not load" }
                     }
                     if ("alt" in checks) altProblem(where, facts)?.let { problems += it }
                     if ("meta" in checks) {
@@ -403,6 +400,36 @@ internal class PageChecksRunFunction(
     }
 
     private fun hostOf(url: String): String? = runCatching { URI(url).host?.lowercase() }.getOrNull()
+
+    /**
+     * The images that show nothing. One whose address answers well when asked for may only have been slow or cut off: the
+     * page is opened once more, and it counts when it shows nothing then too.
+     */
+    private suspend fun RunTrace.brokenImages(
+        ref: String,
+        facts: PageFacts,
+    ): List<String> {
+        val broken =
+            facts.images
+                .filterNot { it.loaded }
+                .map { it.src }
+                .take(MAX_LISTED)
+        if (broken.none { answersWell(it) } || !opens(ref)) return broken
+        val again = act("look at the images once more") { runtime.session.pageFacts() } ?: return broken
+        val loaded =
+            again.images
+                .filter { it.loaded }
+                .map { it.src }
+                .toSet()
+        return broken - loaded
+    }
+
+    private suspend fun RunTrace.answersWell(src: String): Boolean =
+        try {
+            act("ask for the image $src") { runtime.session.request("GET", src) }.status in 200..299
+        } catch (_: BrowserActionException) {
+            false
+        }
 
     private fun withoutFragment(url: String): String = url.substringBefore('#')
 

@@ -115,4 +115,25 @@ class UrlPatternsTest {
         Slugs.identifier("2024-report", "item") shouldBe "item_2024_report"
         Slugs.identifier("***", "item") shouldBe "item"
     }
+
+    @Test
+    fun `a route kept after the hash is a page of its own, an anchor is not`() {
+        UrlPatterns.of("https://site.test/#/contact") shouldBe "/#/contact"
+        UrlPatterns.of("https://site.test/#/product/17?from=menu") shouldBe "/#/product/{id}"
+        UrlPatterns.of("https://site.test/#!/contact") shouldBe "/#!/contact"
+        UrlPatterns.of("https://site.test/app/#/users/t17") shouldBe "/app/#/users/{id}"
+        UrlPatterns.of("https://site.test/app#/users") shouldBe "/app#/users"
+        UrlPatterns.of("https://site.test/#/") shouldBe "/"
+        UrlPatterns.of("https://site.test/#top") shouldBe "/"
+
+        val page = URI("https://site.test/#/contact")
+        UrlPatterns.resolve(page, "#/auth/login").toString() shouldBe "https://site.test/#/auth/login"
+        UrlPatterns.resolve(page, "/help#top").toString() shouldBe "https://site.test/help"
+        UrlPatterns.resolve(page, "#top").shouldBeNull()
+        UrlPatterns.ofRequest(page) shouldBe "/"
+        UrlPatterns.display(URI("https://site.test/#/reset?token=abc")) shouldBe "https://site.test/#/reset"
+        UrlPatterns.pageId("/#/product/{id}") shouldBe "product-id"
+        UrlPatterns.resource("/#/product/{id}") shouldBe "product"
+        UrlPatterns.resource("/#!/product/{id}") shouldBe "product"
+    }
 }

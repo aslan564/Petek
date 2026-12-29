@@ -100,6 +100,9 @@ object FailureKeys {
     /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
     const val EDIT_LOST = "edit_lost"
 
+    /** A brick read a text of the page that is not what the scenario says it must be. */
+    const val WRONG_TEXT = "wrong_text"
+
     /** The browser could not do what was asked: a button that is gone or covered, a page that crashed. */
     const val BROWSER_ERROR = "browser_error"
 
@@ -154,6 +157,7 @@ object FailureKeys {
             WRONG_SORTING,
             EDIT_LOST,
             SAVED_TWICE,
+            WRONG_TEXT,
             FORBIDDEN_ACCEPTED,
             "off_site",
             NOT_COVERED,
@@ -179,6 +183,7 @@ object FailureKeys {
             WRONG_SORTING,
             EDIT_LOST,
             SAVED_TWICE,
+            WRONG_TEXT,
             FORBIDDEN_ACCEPTED,
             MAIL_TIMEOUT,
             REQUEST_FAILED,

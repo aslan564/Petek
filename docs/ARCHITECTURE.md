@@ -450,7 +450,7 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   inside.
 - **Reading a page.** Code first: `HtmlScanner` (links, forms, fields, buttons), `PageHeuristics`, `FormClassifier` and
   `Keywords` (English and Azerbaijani). Then one structured LLM question per page (`PageAnalyst`,
-  `PageAnalysisProtocol`: purpose, actions, unknowns) over a `PromptRedaction`-cleaned snapshot; the answer is
+  `PageAnalysisProtocol`: purpose, actions, unknowns, problems whose quoted text code finds on the page) over a `PromptRedaction`-cleaned snapshot; the answer is
   validated in code and merged by `SiteModelAccumulator`. Unknowns are questions to the owner; answers are kept per
   site in the app's `AnswerBook` and ground the next exploration and the drafts.
 - **From model to campaign.** `TestPatterns` derive `TestIdea`s per action (happy path, permission, race, realtime,

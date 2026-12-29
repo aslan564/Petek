@@ -298,6 +298,15 @@ internal class PanelExplorerAdapter(
     /** What the owner wrote about [target]'s paths, selectors and flows, for the drafts; null when they wrote nothing. */
     suspend fun profile(target: URI): TargetProfile? = ownProfile(target)
 
+    /** How many accounts of each role the owner gave for [target]: the drafts' testers sign in with them. */
+    fun accounts(target: URI): Map<String, Int> =
+        container.config
+            .profileFor(target)
+            ?.accounts
+            .orEmpty()
+            .groupingBy { it.role }
+            .eachCount()
+
     /**
      * Whether drafts for [target] are for a site with companies (Faza 25.1): its profile's `tenant`, else companies only
      * when the explorer saw the site's own way into one in [model] and the test API can seed it ([GateMaps.tenantFor]).
@@ -450,6 +459,7 @@ internal class PanelExplorerAdapter(
                                 testers = run.instructions?.testers?.takeIf { count -> count in 1..ScenarioRequest.MAX_TESTERS },
                                 readOnly = readOnly(run.target),
                                 profile = profile(run.target),
+                                accounts = accounts(run.target),
                             ),
                         ).yaml
                 } catch (e: Exception) {

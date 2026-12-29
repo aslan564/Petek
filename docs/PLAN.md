@@ -1343,6 +1343,12 @@ etmir, yanlış parol mesajda görünmür.
   `back` və `hover` addımları; sahibin hesabları daxil ola bilməyəndə nəticə bunu birinci deyir; `double_click` mətnsiz
   formanı yazılan ünvan və ya nömrə ilə tanıyır. Qalır: siyahı sətrindəki düymə ilə açılan forma, söndürülmüş "Saxla"
   düyməsi üçün yazılan addım, rədd edilməli addımda adı çəkilməyən xəta mətni.
+- [x] Canlı məşq saytlarında tapılanlar (2026-12-29): hamıya açıq idarəetmə səhifəsinin formalarına nə draft, nə sınaq
+  toxunuşu toxunur (`LinkPolicy.isAdminPage`), sayt bazasını boşaldan düymələr heç yerdə basılmır; `/#/yol` ayrıca səhifədir
+  (`UrlPatterns.routeOf`); sahibin hesabları qeydiyyatı olan saytda da işlədilir; AI-nin səhifədə gördüyü səhv sitatı kodla
+  yoxlanıb qeydlərə düşür (`AI_NOTICED`); xəta cavablı səhifə adı ilə deyilir; `read` uyğunsuzluğu `wrong_text`; statistika
+  sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. Qalır: `site_health`-in eyni problemi iki sinifdə yazması,
+  siyahıdakı eyni adlı düymələrə `double_click`, `--max-pages`-in iki gedişin hər birinə ayrıca tətbiqi.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

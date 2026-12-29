@@ -195,7 +195,7 @@ object PageHeuristics {
         private fun destination(action: String?): Destination {
             val resolved = (if (action == null) url else UrlPatterns.resolve(url, action)) ?: return Destination.Unknown
             if (origin == null) return Destination.Unknown
-            return if (origin.contains(resolved)) Destination.SameSite(UrlPatterns.of(resolved)) else Destination.OtherSite
+            return if (origin.contains(resolved)) Destination.SameSite(UrlPatterns.ofRequest(resolved)) else Destination.OtherSite
         }
 
         private fun field(

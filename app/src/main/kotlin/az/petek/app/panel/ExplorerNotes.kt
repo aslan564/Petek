@@ -20,6 +20,7 @@ import az.petek.evidence.domain.StepRecord
 import az.petek.evidence.domain.StepStatus
 import az.petek.explorer.domain.ExplorationFinding
 import az.petek.explorer.domain.ExplorationId
+import az.petek.explorer.domain.UrlPatterns
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -117,6 +118,6 @@ internal class ExplorerNotes(
 
         private fun pages(group: List<ExplorationFinding>): List<String> = group.map { pathOf(it.pageUrl) }.distinct()
 
-        private fun pathOf(url: String): String = runCatching { URI(url).rawPath }.getOrNull()?.ifEmpty { "/" } ?: url
+        private fun pathOf(url: String): String = runCatching { UrlPatterns.pathOf(URI(url)) }.getOrDefault(url)
     }
 }

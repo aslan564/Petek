@@ -687,6 +687,15 @@ class GenerateScenarioUseCaseTest {
             .forEach { it.path shouldStartWith "/test/recipes/" }
         composed.yaml shouldNotContain "announcement"
         composed.yaml shouldNotContain "ticket"
+
+        // The owner's two accounts serve two testers, whatever sign-up the site has; the others are visitors.
+        val given =
+            useCase()
+                .compose(recipes, request(maxIdeas = 50).copy(tenant = tenant, testers = 5, accounts = mapOf("member" to 2, "cook" to 1)))
+                .campaign.settings.registration
+        given.login shouldBe 2
+        given.guest shouldBe 3
+        given.self shouldBe 0
     }
 
     @Test
@@ -1434,5 +1443,39 @@ class GenerateScenarioUseCaseTest {
             StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]"))
         (campaign.step("site-content").action as StepAction.Run).args["pages"] shouldBe "/,/bookings,/>/events/*"
         validator.validate(campaign, runFunctions).shouldBeEmpty()
+    }
+
+    @Test
+    fun `the forms of an administration page anybody may open are sent by no step`() {
+        fun model(seenBy: Set<String>) =
+            Models.model(
+                pages =
+                    listOf(
+                        Models.page("/"),
+                        Models.page(
+                            "/bank/admin.htm",
+                            Models.form(ActionKind.CREATE, "settings-submit", "/bank/admin.htm", Models.field("title")),
+                            reachableBy = seenBy,
+                        ),
+                    ),
+                actions =
+                    listOf(
+                        Models.action(
+                            "settings-submit",
+                            ActionKind.CREATE,
+                            "/bank/admin.htm",
+                            allowed = setOf("manager"),
+                            httpPath = "/bank/admin.htm",
+                        ),
+                    ),
+            )
+
+        val open = useCase().compose(model(setOf("anonymous", "manager")), request(maxIdeas = 50))
+        val closed = useCase().compose(model(setOf("manager")), request(maxIdeas = 50))
+
+        open.yaml shouldNotContain "data-testid=\"settings-submit"
+        open.skipped.any { "administration page open to everybody" in it.reason } shouldBe true
+        closed.yaml shouldContain "settings-submit"
+        closed.skipped.none { "administration page" in it.reason } shouldBe true
     }
 }

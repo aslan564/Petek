@@ -42,6 +42,23 @@ really do, and defects of a list and a double click are found.
   or webhook form with a secret field is no longer taken for a sign-up.
 - **`saved_once` does not ask a page to keep what it has no place for.** A calculator that shows its answer and keeps
   nothing failed with "gone after a reload". Forms without a free text field get no such check in a draft.
+- **An administration page open to everybody is only looked at.** On a shared site the draft had listed the forms of
+  `/admin` ("Initialize", the site's settings) for testing. When a page of that kind opens without signing in, no step and
+  no trial touch sends its forms, and buttons such as "Clean", "Shutdown" or "Reset database" are pressed nowhere.
+- **A site that keeps its pages after the `#` is learned page by page.** `/#/contact` and `/#/product/17` used to be one page
+  with `/`, so their forms were never tried.
+- **Accounts you gave are used by a draft although the site has a sign-up.** Its testers opened accounts of their own
+  before; now each of your accounts serves one tester and the rest are visitors.
+- **The explorer passes on what the AI sees wrong on a page.** A misspelled word or an active button under "Out of stock"
+  is a line of "Kəşfiyyatçının gördükləri", marked as something a person must look at. Code checks that the quoted text is
+  really on the page. The AI's answer about a page has the new field `problems`.
+- **A page that answered with an error is named.** When a brick stops on such a page, its message starts with
+  "The page /contact answered 404"; when it goes on, the answer is noted beside the step.
+- **`read` with a pattern the page's text does not match is about the site.** It fails with `wrong_text` ("a person should
+  look") instead of a tester that got lost.
+- **Fewer false alarms.** A visit counter the site serves itself (`/trackevents`, `/analytics`) is no proof that a form was
+  accepted, and a slow image is looked at a second time before it counts as broken. A short value typed into a field is not
+  starred out inside other words any more (`1***000ms`).
 - **A flow can go back and point.** Two new flow steps: `back` is the browser's back button, `hover: "#row"` puts the pointer
   on an element, for buttons shown only then.
 - **An account that cannot sign in is said first.** When none of the accounts you gave got in, `petek test` used to end like a

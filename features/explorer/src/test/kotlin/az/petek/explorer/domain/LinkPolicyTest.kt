@@ -183,4 +183,23 @@ class KeywordsTest {
         Keywords.matches("an", "announcement") shouldBe false
         Keywords.score(setOf("ticket", "approval"), "/tickets/{id} Approve ticket") shouldBe 1
     }
+
+    @Test
+    fun `a button that empties or stops the whole site is never pressed, a page of its owner is known by its path`() {
+        listOf("Clean", "Initialize", "Shutdown", "Reset database", "BAZANI TƏMİZLƏ").forEach {
+            LinkPolicy.looksIrreversible(it) shouldBe true
+        }
+        listOf("Reset password", "Cleaning service", "Startup name", "Clear filter").forEach {
+            LinkPolicy.looksIrreversible(it) shouldBe
+                false
+        }
+        listOf("/bank/admin.htm", "/admin", "/shop/admin/settings", "/#/admin/users").forEach { LinkPolicy.isAdminPage(it) shouldBe true }
+        listOf("/administrative-court", "/tickets", "/").forEach { LinkPolicy.isAdminPage(it) shouldBe false }
+    }
+
+    @Test
+    fun `a route after the hash is judged like a path`() {
+        LinkPolicy(SiteOrigin.of(URI("https://site.test"))).verdict(URI("https://site.test/#/logout")) shouldBe
+            LinkVerdict.Skip(SkipReason.UNSAFE)
+    }
 }

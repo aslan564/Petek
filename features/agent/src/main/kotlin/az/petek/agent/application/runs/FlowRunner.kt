@@ -27,6 +27,7 @@ import az.petek.campaign.domain.FlowStep
 import az.petek.campaign.domain.JourneyPage
 import az.petek.campaign.domain.LinkPurpose
 import az.petek.campaign.domain.ValueTarget
+import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.StepStatus
 import az.petek.mail.application.AwaitVerificationUseCase
 import az.petek.mail.domain.MailPurpose
@@ -278,12 +279,34 @@ internal class FlowRunner(
         private suspend fun goto(step: FlowStep.Goto) {
             val rendered = templates.render(step.path).trim()
             val path = runtime.target.resolvePath(rendered)
-            if (path.startsWith("/") && !path.startsWith("//")) return trace.open(path)
-            if (WEB_ADDRESS.containsMatchIn(path)) return trace.openUrl(path)
-            throw RunFailure(
-                defaultReason,
-                "Flow '$flowName' cannot open '$rendered': it is neither a path on the target nor a web address.",
-            )
+            val since = trace.now()
+            when {
+                path.startsWith("/") && !path.startsWith("//") -> trace.open(path)
+
+                WEB_ADDRESS.containsMatchIn(path) -> trace.openUrl(path)
+
+                else -> throw RunFailure(
+                    defaultReason,
+                    "Flow '$flowName' cannot open '$rendered': it is neither a path on the target nor a web address.",
+                )
+            }
+            noteRefusedPage(since)
+        }
+
+        /** A page that answered with an error (`/contact` is 404) fails no step by itself, but what fails after it is told with it. */
+        private suspend fun noteRefusedPage(since: HarnessTimestamp) {
+            val noted = progress.pageErrors ?: return
+            val page = ShownList.pathOf(trace.currentUrl())
+            val refused =
+                try {
+                    runtime.session
+                        .health(since, NEVER_SLOW)
+                        .failedRequests
+                        .firstOrNull { it.startsWith("GET $page -> ") }
+                } catch (_: BrowserActionException) {
+                    null
+                }
+            progress.refusedPage = refused?.let { "$page answered ${it.substringAfterLast("-> ")}" }?.also { noted += "the page $it" }
         }
 
         private suspend fun fill(step: FlowStep.Fill) {
@@ -487,7 +510,8 @@ internal class FlowRunner(
                     val match =
                         Regex(regex).find(text)
                             ?: throw RunFailure(
-                                defaultReason,
+                                // The page is there and says something else: a question about the site, not about the tester.
+                                if (defaultReason == FailureReason.FLOW_FAILED) FailureReason.WRONG_TEXT else defaultReason,
                                 "${trace.describe(selector)} shows '$text', which does not match ${quoted(regex)}.",
                             )
                     if (match.groupValues.size > 1) match.groupValues[1] else match.value
@@ -698,6 +722,7 @@ internal class FlowRunner(
 
     private companion object {
         val WEB_ADDRESS = Regex("^https?://", RegexOption.IGNORE_CASE)
+        val NEVER_SLOW = Duration.INFINITE
 
         /** How the e-mail of each link purpose reads in evidence and messages. */
         val MAIL_KIND: Map<LinkPurpose, String> =
@@ -713,6 +738,8 @@ internal class FlowRunner(
 internal class FlowProgress(
     /** Collects the error texts shown beside an awaited sign; null when the caller does not report them. */
     val pageErrors: MutableSet<String>? = null,
+    /** The page the flow opened last, when the site answered it with an error: `/contact answered 404`. */
+    var refusedPage: String? = null,
 ) {
     /** The site accepted a registration (`account_created`): a retry signs in instead of registering again. */
     var accountCreated: Boolean = false

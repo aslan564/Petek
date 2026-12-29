@@ -57,6 +57,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -1205,5 +1206,51 @@ class ExploreSiteUseCaseTest {
                 .single()
                 .navigations
                 .none { "secret" in it } shouldBe true
+        }
+
+    @Test
+    fun `a site that keeps its pages after the hash is learned page by page`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Əlaqə", "#/contact")
+                link("Məhsul", "/#/product/11")
+                link("Başqa məhsul", "/#/product/12")
+                link("Yuxarı", "#top")
+            }
+            site.page("/#/contact", "Əlaqə") {
+                formless {
+                    field("Mesaj", "message", testId = "contact-message")
+                    submit("Göndər", testId = "contact-submit")
+                }
+            }
+            site.page("/#/product/11", "Məhsul") { text("Çəkic") }
+
+            val result = useCase().execute(request())
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/#/contact", "/#/product/{id}")
+            result.model
+                .pageByPattern("/#/contact")!!
+                .forms
+                .single()
+                .submitSelector shouldContain "contact-submit"
+        }
+
+    @Test
+    fun `what the AI sees wrong on a page is a hint among the findings`() =
+        runTest {
+            site.page("/", "Mağaza") { text("Contakt us") }
+            val llm =
+                ScriptedLlmClient { request ->
+                    JsonObject(
+                        purposeOnly(request) +
+                            ("problems" to Json.parseToJsonElement("""[{"quote": "Contakt", "problem": "Hərf səhvi: Contact"}]""")),
+                    )
+                }
+
+            val result = useCase(llm).execute(request())
+
+            val hint = result.findings.single { it.kind == FindingKind.AI_NOTICED }
+            hint.detail shouldBe "'Contakt': Hərf səhvi: Contact"
+            hint.severity shouldBe Severity.LOW
         }
 }

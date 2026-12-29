@@ -41,13 +41,19 @@ enum class FindingKind {
 
     /** A button the exploration before this one saw on the page is not there any more. */
     CONTROL_GONE,
+
+    /**
+     * What the AI that read the page says looks wrong on it: a misspelled word, a button that contradicts the text next to
+     * it. Code checked only that the quoted text is on the page; it is a hint for a person, never a verdict.
+     */
+    AI_NOTICED,
 }
 
 enum class Severity { LOW, MEDIUM, HIGH }
 
 /**
  * A problem the explorer noticed while learning the site. Findings are recorded by code from observations, never
- * judged by the LLM; [evidence] links the screenshot, DOM or HTTP answer they are based on. [role] is the viewpoint
+ * judged by the LLM (only [FindingKind.AI_NOTICED] is the LLM's own hint, and says so); [evidence] links the screenshot, DOM or HTTP answer they are based on. [role] is the viewpoint
  * (`anonymous` or a role name) and [pageUrl] the page without query string.
  */
 data class ExplorationFinding(

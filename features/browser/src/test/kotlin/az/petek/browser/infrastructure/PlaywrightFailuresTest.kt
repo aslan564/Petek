@@ -142,4 +142,11 @@ class PlaywrightFailuresTest {
 
         shouldThrow<BrowserActionException> { translatingFailures("click [9]") { throw original } } shouldBeSameInstanceAs original
     }
+
+    @Test
+    fun `a short typed value is masked where it stands alone, never inside a number or a name`() {
+        PlaywrightFailures
+            .describe("fill #number5Field", PlaywrightException("Timeout 15000ms exceeded for #number5Field, value 5"), "5")
+            .message shouldBe "fill #number5Field failed: Timeout 15000ms exceeded for #number5Field, value ***"
+    }
 }

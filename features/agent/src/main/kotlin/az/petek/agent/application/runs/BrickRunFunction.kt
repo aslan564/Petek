@@ -16,6 +16,8 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 
 /**
  * `run: <brick>`: one of the target profile's own flows, by name, with the step's `args` as `{args.<param>}`. The
@@ -34,7 +36,17 @@ internal class BrickRunFunction(
     ): ActionOutcome =
         engine.execute(brick, runtime, step) {
             val progress = FlowProgress(pageErrors = linkedSetOf())
-            flows.run(this, brick, progress, FailureReason.FLOW_FAILED, args = args)
+            try {
+                flows.run(this, brick, progress, FailureReason.FLOW_FAILED, args = args)
+            } catch (e: RunFailure) {
+                val refused = progress.refusedPage ?: throw e
+                throw RunFailure(e.reason, "The page $refused. ${e.message}", e.status, e.siteSaid)
+            } catch (e: BrowserActionException) {
+                val refused = progress.refusedPage
+                // The element is not there because the page is not: the site's answer is the reason, not the browser.
+                if (refused == null || e is BrowserContextLostException) throw e
+                throw RunFailure(FailureReason.FLOW_FAILED, "The page $refused. ${e.message}")
+            }
             succeeded("Ran $brick.").copy(pageErrors = progress.pageErrors.orEmpty().toList())
         }
 }

@@ -185,4 +185,19 @@ class PageAnalysisProtocolTest {
         auto shouldNotContain "write in Azerbaijani"
         PageAnalysisProtocol.system(WorkingLanguage("English")) shouldContain "in English, whatever language the page"
     }
+
+    @Test
+    fun `a problem is kept only when its quoted text is on the page`() {
+        val analysis =
+            parse(
+                """
+                {"purpose": "p", "actions": [], "unknowns": [], "problems": [
+                  {"quote": "elanlar", "problem": "Hərf səhvi"}, {"quote": "Serch", "problem": "Misspelled"}, {"quote": "Göndər"}]}
+                """.trimIndent(),
+            )
+
+        analysis.problems shouldContainExactly listOf(ProposedProblem("elanlar", "Hərf səhvi"))
+        analysis.rejected shouldContainExactly
+            listOf("problems[1]: 'Serch' is not on the page", "problems[2]: quote or problem is missing")
+    }
 }

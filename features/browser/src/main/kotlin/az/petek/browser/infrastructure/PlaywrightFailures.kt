@@ -58,11 +58,22 @@ internal object PlaywrightFailures {
     ): BrowserActionException {
         val raw = failure.message.orEmpty()
         val masked = (listOfNotNull(typedText) + secrets).filter { it.isNotEmpty() }.distinct().sortedByDescending { it.length }
-        val reason = masked.fold(reasonOf(raw)) { text, secret -> text.replace(secret, "***") }
+        val reason = masked.fold(reasonOf(raw)) { text, secret -> mask(text, secret) }
         val cause = if (!keepCause || masked.any { raw.contains(it) }) null else failure
         if (LOST_CONTEXT.any { raw.contains(it, ignoreCase = true) }) return BrowserContextLostException("$action failed: $reason", cause)
         return BrowserActionException("$action failed: $reason", cause)
     }
+
+    /** A short value ("5") is masked only where it stands alone: inside `15000ms` or `#field5` it is no value of anybody. */
+    private fun mask(
+        text: String,
+        secret: String,
+    ): String =
+        if (secret.length >= SecretRedactor.MIN_FREE_TEXT_LENGTH) {
+            text.replace(secret, "***")
+        } else {
+            Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(secret) + "(?![\\p{L}\\p{N}])").replace(text, "***")
+        }
 
     /** What Playwright says when the page, context or browser behind a session is gone for good. */
     private val LOST_CONTEXT =

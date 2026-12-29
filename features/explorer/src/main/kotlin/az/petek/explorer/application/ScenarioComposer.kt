@@ -36,6 +36,7 @@ import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
 import az.petek.explorer.domain.Selectors
 import az.petek.explorer.domain.SiteModel
+import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.SkippedIdea
 import az.petek.explorer.domain.Slugs
 import az.petek.explorer.domain.TestIdea
@@ -171,6 +172,11 @@ internal class ScenarioComposer(
         if (idea.pattern !in REFUSED_PATTERNS && action.kind != ActionKind.DELETE && irreversible(action, page)) {
             return Outcome.Skipped("'${site(action.name)}' deletes or closes something for good; no step of a draft presses it")
         }
+        if (idea.pattern !in REFUSED_PATTERNS && openAdminPage(page)) {
+            return Outcome.Skipped(
+                "${page.urlPattern} is an administration page open to everybody; its forms change the site for all, so they are only looked at",
+            )
+        }
         return when (idea.pattern) {
             TestPattern.HAPPY_PATH -> happyPath(action, page)
             TestPattern.REALTIME -> realtime(action, page)
@@ -182,6 +188,9 @@ internal class ScenarioComposer(
             else -> Outcome.Skipped("${idea.pattern.name.lowercase()} is a site-wide check")
         }
     }
+
+    private fun openAdminPage(page: PageModel): Boolean =
+        SiteModelAccumulator.ANONYMOUS in page.reachableBy && LinkPolicy.isAdminPage(page.urlPattern)
 
     /** Whether the action's button, its form or the address it sends to says that something is gone for good. */
     private fun irreversible(
