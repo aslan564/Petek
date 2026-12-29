@@ -314,6 +314,7 @@ class SiteModelAccumulator(
                     old.copy(
                         fields = old.fields + new.fields.filter { it.key !in known },
                         evidence = (old.evidence + new.evidence).distinct().take(MAX_EVIDENCE),
+                        trials = old.trials ?: new.trials,
                     )
                 }
             }

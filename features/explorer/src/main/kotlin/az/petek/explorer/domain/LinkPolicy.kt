@@ -26,6 +26,9 @@ enum class SkipReason {
     /** Disallowed by the site's `robots.txt`. */
     ROBOTS,
 
+    /** Closed to testers by whoever opened the site for testing: no step could use the page, so it is not learned. */
+    CLOSED,
+
     /** A machine endpoint (`/api/…`, `/graphql`, the `/test/…` oracle API), not a page. */
     NOT_A_PAGE,
 
@@ -50,6 +53,8 @@ sealed interface LinkVerdict {
 class LinkPolicy(
     private val origin: SiteOrigin,
     private val robots: RobotsRules = RobotsRules.NONE,
+    /** Tells of a raw path, with its query if any, whether testers must keep off it. */
+    private val closed: (String) -> Boolean = { false },
 ) {
     fun verdict(
         url: URI,
@@ -71,11 +76,15 @@ class LinkPolicy(
 
             isDownload(url.rawPath.orEmpty()) -> LinkVerdict.Skip(SkipReason.DOWNLOAD)
 
-            !robots.allows(url.rawPath.orEmpty() + (url.rawQuery?.let { "?$it" } ?: "")) -> LinkVerdict.Skip(SkipReason.ROBOTS)
+            !robots.allows(asked(url)) -> LinkVerdict.Skip(SkipReason.ROBOTS)
+
+            closed(asked(url)) -> LinkVerdict.Skip(SkipReason.CLOSED)
 
             else -> LinkVerdict.Follow
         }
     }
+
+    private fun asked(url: URI): String = url.rawPath.orEmpty().ifEmpty { "/" } + (url.rawQuery?.let { "?$it" } ?: "")
 
     /** Path, query and fragment with percent-escapes decoded; empty when the escapes are not valid UTF-8. */
     private fun decoded(url: URI): String =

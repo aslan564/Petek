@@ -17,6 +17,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.AlternateFact
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
@@ -59,6 +60,19 @@ class PageChecksRunFunctionTest {
 
             outcome.summary shouldContain "nothing wrong"
             outcome.status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a page closed to testers is passed over, the others are looked at`() =
+        runTest {
+            browser.factsInTurn += listOf(clean(), clean())
+            browser.onAction =
+                { if (it.startsWith("navigate") && "/closed" in it) throw ClosedPageException("/closed is closed to testers") }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta", "pages" to "/closed,/"))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "nothing wrong"
         }
 
     @Test

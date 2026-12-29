@@ -155,7 +155,7 @@ class GenerateScenarioUseCase(
         val cards = SmallBugCatalog.coverage(model, SiteKinds.of(model).kind, covered, unwritten, signUps)
         val draft =
             Campaign(
-                settings = campaignSettings(model, name, settings),
+                settings = campaignSettings(model, name, settings.forSteps(setup.size + composer.mainSteps.size)),
                 target = targetProfile(model, settings, composer.idSources.toMap(), request.profile),
                 setup = setup,
                 steps = composer.mainSteps,

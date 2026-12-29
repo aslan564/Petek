@@ -11,8 +11,8 @@
 
 package az.petek.orchestration.application
 
-import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.orchestration.domain.ClosedPaths
 import java.net.URI
@@ -120,7 +120,7 @@ class ClosedPathsBrowserSession(
     }
 
     private fun refusal(path: String) =
-        BrowserActionException(
+        ClosedPageException(
             "$path is closed to testers (by the site's robots.txt, or it is not open for testing), so nothing is done there.",
         )
 

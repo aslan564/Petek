@@ -143,7 +143,7 @@ internal class CrawlPass(
         val answer = probe(context.request.target.resolve("/robots.txt")) ?: return
         if (answer.status != 200) return
         val rules = RobotsRules.parse(answer.body)
-        context.policy = LinkPolicy(context.origin, rules)
+        context.policy = LinkPolicy(context.origin, rules, context.request.closed)
         if (rules.disallowCount > 0) {
             context.notes += "robots.txt keeps ${rules.disallowCount} path rule(s) out of the exploration"
         }
@@ -310,6 +310,8 @@ internal class CrawlPass(
         val facts = PageHeuristics.inspect(snapshot, captured.document, url)
         // A known page is not asked about again: what the AI said of it is in the seed.
         val analysis = if (known) null else context.analyst.analyse(snapshot, pattern, viewer, context.request.grounding, facts.forms)
+        val asks = context.request.askAboutForms && !known && !LinkPolicy.isAdminPage(pattern)
+        val forms = if (asks) context.analyst.withTrials(snapshot, pattern, context.request.grounding, facts.forms) else facts.forms
         val evidence = captured.evidence
         val pageId = context.accumulator.pageIdOf(pattern)
         context.accumulator.recordPage(
@@ -319,7 +321,7 @@ internal class CrawlPass(
                 url = url,
                 title = snapshot.title,
                 purpose = analysis?.purpose,
-                forms = facts.forms.map { it.copy(evidence = evidence) },
+                forms = forms.map { it.copy(evidence = evidence) },
                 testIds = facts.testIds,
                 linkCount = facts.links.size,
                 loadMs = load.millis,
@@ -342,6 +344,7 @@ internal class CrawlPass(
         recordActions(pageId, facts, analysis, snapshot, captured.document, evidence)
         analysis?.unknowns?.forEach { context.raiseUnknown(it.question, it.context, pageId, Provenance.INFERRED, evidence) }
         recordFindings(url, facts, load, evidence)
+        // The same mistake in a menu is on every page: it is told once.
         analysis?.problems?.forEach {
             context.findings.record(
                 FindingKind.AI_NOTICED,
@@ -350,6 +353,7 @@ internal class CrawlPass(
                 "'${it.quote}': ${it.problem}",
                 role,
                 evidence,
+                key = "${FindingKind.AI_NOTICED}|${it.quote.lowercase()}",
             )
         }
         recordBrowserHealth(url, since, evidence)

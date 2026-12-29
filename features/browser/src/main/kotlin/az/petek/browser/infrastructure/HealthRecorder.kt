@@ -99,6 +99,8 @@ internal class HealthRecorder(
         answered: Int? = null,
     ) {
         if (answered != null && answered >= FIRST_ERROR) return
+        // The browser or the page itself called the request off, mostly because another page was opened: no fault of the site.
+        if (error == CALLED_OFF) return
         val request = requestOnSite(method, url) ?: return
         if (error == HIDDEN_FAILURE && synchronized(lock) { hidden.remove(request) }) return
         add(failures, Timed(at, "$request -> ${error?.take(MAX_TEXT) ?: "no answer"}"))
@@ -147,6 +149,7 @@ internal class HealthRecorder(
     private companion object {
         const val DEFAULT_CAPACITY = 500
         const val FIRST_ERROR = 400
+        const val CALLED_OFF = "net::ERR_ABORTED"
         const val MAX_TEXT = 300
 
         /** How Chromium starts the console error of a resource that did not load. */
