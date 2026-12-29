@@ -201,6 +201,12 @@ enum class FailureReason(
     UNHEALTHY_PAGE("unhealthy_page"),
 
     /**
+     * The action stopped on a page the site itself answered with an error: a server error, or a link or form that led to an
+     * empty page with a status of 400 or more. Decided by code from the browser's requests, whatever the agent said.
+     */
+    ERROR_PAGE("error_page"),
+
+    /**
      * The site answered `429 Too Many Requests` during the action: every tester came from one IP address. A gap of the
      * test set-up, not a bug of the site (Faza 21); `PETEK_PROXIES` gives each tester its own address.
      */
@@ -289,7 +295,7 @@ data class ActionOutcome(
     val failureReason: FailureReason? = null,
     /** Number of LLM decisions (do) or sub-actions (run) performed. */
     val stepsTaken: Int = 0,
-    /** Error texts the page showed beside a success the action waited for ([PageErrors.shown]); they fail nothing. */
+    /** What the page itself showed to be wrong during the action ([PageErrors.shown], a page left blank); it fails nothing. */
     val pageErrors: List<String> = emptyList(),
 ) {
     val succeeded: Boolean get() = status == ActionStatus.SUCCEEDED

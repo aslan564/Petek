@@ -84,4 +84,7 @@ class RunLock(
 /** Another run holds the [RunLock]: [holder] says who (what started it, its process, since when). */
 class RunLockBusyException(
     val holder: String,
-) : PetekException("Another run is going over this evidence store ($holder); wait for it to end.")
+) : PetekException(
+        "Another run is going over this evidence store ($holder); wait for it to end. To run both at once, give this one a " +
+            "store of its own: another folder in PETEK_EVIDENCE_DIR, and another file in PETEK_DB if you set it.",
+    )

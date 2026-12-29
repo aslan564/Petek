@@ -138,10 +138,10 @@ class SimulatedPortal(
     override suspend fun selectSelector(
         selector: String,
         option: String,
-    ) {
-        browser.selectSelector(selector, option)
-        fields[key(selector)] = option
-    }
+    ): String =
+        browser.selectSelector(selector, option).also {
+            fields[key(selector)] = option
+        }
 
     override suspend fun clickSelector(selector: String) {
         browser.clickSelector(selector)

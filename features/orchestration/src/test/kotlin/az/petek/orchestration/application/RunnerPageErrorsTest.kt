@@ -36,6 +36,7 @@ class RunnerPageErrorsTest {
         action: StepAction,
         text: String = "",
         console: List<String> = emptyList(),
+        requests: List<String> = emptyList(),
         status: ActionStatus = ActionStatus.SUCCEEDED,
     ): List<Pair<StepStatus, String?>> {
         var found = emptyList<Pair<StepStatus, String?>>()
@@ -43,7 +44,7 @@ class RunnerPageErrorsTest {
             val f = RunnerFixture(VirtualClock(testScheduler))
             f.agents.script = { _, runtime ->
                 val session = f.browser.session(runtime.identity.agentId.value)
-                session.pageHealth = PageHealth(console, emptyList(), emptyList())
+                session.pageHealth = PageHealth(console, requests, emptyList())
                 session.snapshotProvider = { PageSnapshot("https://staging.example.test/cart", "Cart", emptyList(), text) }
                 ActionOutcome(status, "done")
             }
@@ -62,6 +63,14 @@ class RunnerPageErrorsTest {
         for (action in listOf(StepAction.Do("Order tea"), StepAction.Run("buy"))) {
             errorsOf(action, console = thrown) shouldBe
                 listOf(StepStatus.SKIPPED to "the page's own code failed: TypeError: x is undefined")
+        }
+    }
+
+    @Test
+    fun `a server error during an action that passed is kept, a refusal and a request the browser gave up are not`() {
+        val requests = listOf("GET /api/cart -> 500", "GET /api/cart -> 500", "POST /api/order -> 422", "GET /old -> net::ERR_ABORTED")
+        for (action in listOf(StepAction.Do("Order tea"), StepAction.Run("buy"))) {
+            errorsOf(action, requests = requests) shouldBe listOf(StepStatus.SKIPPED to "the site answered GET /api/cart -> 500")
         }
     }
 

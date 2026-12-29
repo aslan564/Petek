@@ -1349,6 +1349,11 @@ etmir, yanlış parol mesajda görünmür.
   yoxlanıb qeydlərə düşür (`AI_NOTICED`); xəta cavablı səhifə adı ilə deyilir; `read` uyğunsuzluğu `wrong_text`; statistika
   sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. Qalır: `site_health`-in eyni problemi iki sinifdə yazması,
   siyahıdakı eyni adlı düymələrə `double_click`, `--max-pages`-in iki gedişin hər birinə ayrıca tətbiqi.
+- [x] Testerlərin P20–P26 problemləri (2026-12-29): boş səhifə `blank_page` yazılır və AI-ya deyilir; xəta cavablı səhifə
+  saytın uğursuzluğudur (`error_page`, `PageHealth.lastPage`); uğursuz addımın səbəbində kəsilən sorğular, keçən addımda
+  `5xx` ayrıca qeyd; `select` yalnız istənilən variantı seçir; `find_element` böyük dialoqda da tapdığını göstərir;
+  `junit.xml` və "Səbəb" sətri addımı öz nəticəsinə görə sayır; məşğul sübut qovluğunun mesajı ikinci run-ın yolunu deyir.
+  Qalır: iki sübut bazasını bir hesabatda birləşdirən əmr.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı
@@ -1655,7 +1660,7 @@ dərəcədə aiddir (Faza 25).
 
 - [x] **24.13 Flaky-nin səbəbi.** `StabilityAnalyzer` dəyişkənliyi sayt, agent (LLM) və mühit üzrə ayırır; yalnız
   agent xətaları ilə dəyişən addım "saytda flaky" sayılmır.
-  - *Vəziyyət:* `FailureKeys.causeOf`: sayt (`unhealthy_page`, `access_not_refused`, `forbidden_accepted`,
+  - *Vəziyyət:* `FailureKeys.causeOf`: sayt (`error_page`, `unhealthy_page`, `access_not_refused`, `forbidden_accepted`,
     `mail_timeout`, `request_failed` və uğursuz yoxlama), mühit (`mail_unavailable`, `rate_limited`, `llm_unavailable`,
     `browser_error`, `not_covered`), qalan hər şey agent. Hər run-da hər aktorun səbəbi ayrıca, addımın səbəbi ən
     ağırıdır (sayt > mühit > agent); öz action-ı agent/mühit səbəbindən pozulan aktorun uğursuz yoxlaması mənasızdır.

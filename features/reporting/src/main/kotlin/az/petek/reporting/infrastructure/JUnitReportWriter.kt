@@ -20,7 +20,8 @@ import java.nio.file.Path
 /**
  * The run as JUnit XML (`report/junit.xml`, Faza 12 CI mode): one test case per step row (scenario step × agent), so CI
  * servers show Pətək's steps like unit tests. A lost race and an expected refusal are passes (the step asked for them),
- * a skipped or blocked step is `<skipped>`, a failed or errored one a `<failure>` with its detail. Findings go to SARIF.
+ * a skipped or blocked step is `<skipped>`, a failed or errored one a `<failure>` with its detail. What went wrong inside
+ * an action that passed all the same is told in the case's `<system-out>`. Findings go to SARIF.
  */
 class JUnitReportWriter : ReportWriter {
     override val fileName: String = "junit.xml"
@@ -84,20 +85,25 @@ class JUnitReportWriter : ReportWriter {
     /**
      * One test case per tester and scenario step: the step's own record and the agent's actions inside it are rows of
      * the step table, but a CI system counts tests, so one failed step is one failure. The case failed when any of its
-     * rows failed (as the stability table judges a step), was skipped when all of them were, and lasted as long as its
+     * rows failed (as the stability table judges a step), where an action is judged by its own record and not by the calls
+     * inside it ([StepRow.partOfAction]): the agent may have recovered from one. It was skipped when all of them were, and lasted as long as its
      * longest row, the step's own record that spans the others.
      */
     private class Case(
         val rows: List<StepRow>,
     ) {
         val first: StepRow = rows.first()
+        private val decisive: List<StepRow> = rows.filterNot { it.partOfAction }.ifEmpty { rows }
+        val failed: Boolean = decisive.any(::failed)
         val failures: List<StepRow> = rows.filter(::failed)
-        val failed: Boolean = failures.isNotEmpty()
         val skipped: Boolean = !failed && rows.all { it.status in SKIPPED_STATUSES }
         val durationMs: Long = rows.maxOf { it.durationMs }
 
         /** The longest failed row (the step's own record) names the failure; the body keeps every failed row's detail. */
-        val failure: StepRow? = failures.maxByOrNull { it.durationMs }
+        val failure: StepRow? = if (failed) decisive.filter(::failed).maxByOrNull { it.durationMs } else null
+
+        /** What failed inside although the step passed. */
+        val recovered: List<String> = if (failed) emptyList() else failures.map { it.detail ?: it.status }.distinct()
     }
 
     private fun cases(rows: List<StepRow>): List<Case> = rows.groupBy { it.scenarioStep to it.agentId }.values.map(::Case)
@@ -121,6 +127,11 @@ class JUnitReportWriter : ReportWriter {
 
             case.skipped -> {
                 append(">\n      <skipped message=\"").append(xml(row.detail ?: row.status)).append("\"/>\n    </testcase>\n")
+            }
+
+            case.recovered.isNotEmpty() -> {
+                val note = "Went wrong inside, and the step went on: ${case.recovered.joinToString("\n")}"
+                append(">\n      <system-out>").append(xml(note)).append("</system-out>\n    </testcase>\n")
             }
 
             else -> {

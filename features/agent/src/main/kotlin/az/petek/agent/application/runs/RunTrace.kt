@@ -252,7 +252,11 @@ internal class RunTrace(
     suspend fun select(
         ref: String,
         option: String,
-    ) = act("select ${describe(ref)} ${quote(option)}") { session.selectSelector(selector(ref), option) }
+    ) {
+        act("select ${describe(ref)} ${quote(option)}", { chosen -> "chose ${quote(chosen)}".takeIf { chosen != option } }) {
+            session.selectSelector(selector(ref), option)
+        }
+    }
 
     suspend fun waitFor(
         ref: String,
