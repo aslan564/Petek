@@ -137,7 +137,8 @@ internal class PageChecksRunFunction(
                     }
                     if ("totals" in checks) {
                         val text = act("read the amounts of $path") { runtime.session.snapshot().visibleText }
-                        PageTotals.problem(text)?.let { problems += "$where $it" }
+                        // First of all: the outcome names ten problems, and wrong money must not hide behind missing titles.
+                        PageTotals.problem(text)?.let { problems.add(0, "$where $it") }
                     }
                     if ("mirrors" in checks && job.asksLinks) {
                         val here = runtime.session.currentUrl()
