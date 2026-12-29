@@ -20,7 +20,9 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.PageFacts
 import az.petek.core.model.PathSegments
 import az.petek.evidence.domain.StepStatus
+import kotlinx.coroutines.delay
 import java.net.URI
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * `page_checks`: what a visitor sees on each page, checked by code (Faza 19, the showcase cards). Only reads, so it
@@ -36,6 +38,9 @@ import java.net.URI
  *   page that speaks of programming is not judged ([LeakedText]);
  * - `totals`: a total is the sum of the lines above it (`2 x 3 AZN`); a page with any other amount on it, such as a
  *   delivery fee or a discount, is not judged ([PageTotals]);
+ * - `counts`: the number the page gives for its list is the number of its entries; `order`: a list said to be newest first
+ *   does not start with the oldest; `objects`: a list entry opens its own page, not another entry's (the first, middle
+ *   and last are opened). All three look at the page's largest list of links on a desktop screen ([ShownList]);
  * - `outbound`: the links to other sites answer; up to `max_outbound` (default 40) distinct addresses are asked once,
  *   and only an answer of 404 or 410, or none at all, is a dead link: 401, 403, 405, 429, 999 and 5xx mean the other
  *   site refuses automated visitors, which is noted, not reported;
@@ -143,6 +148,9 @@ internal class PageChecksRunFunction(
                         // First of all: the outcome names ten problems, and wrong money must not hide behind missing titles.
                         if ("totals" in checks) PageTotals.problem(text)?.let { problems.add(0, "$where $it") }
                     }
+                    if (checks.any { it in LIST_CHECKS } && (job.device == null || job.device == Device.DESKTOP)) {
+                        problems.addAll(0, listProblems(facts, ref, checks).map { "$where $it" })
+                    }
                     if ("mirrors" in checks && job.asksLinks) {
                         val here = runtime.session.currentUrl()
                         facts.alternates
@@ -200,6 +208,45 @@ internal class PageChecksRunFunction(
                 screens.restore()
             }
         }
+
+    /** What the page's own list contradicts ([ShownList]); the page is open again afterwards. */
+    private suspend fun RunTrace.listProblems(
+        facts: PageFacts,
+        page: String,
+        checks: Set<String>,
+    ): List<String> {
+        val list = ShownList.of(facts.links, currentUrl()) ?: return emptyList()
+        val found = mutableListOf<String>()
+        val text = act("read the list of $page") { runtime.session.snapshot().visibleText }
+        if ("counts" in checks && list.wrongCount(text, facts.headings) != null) {
+            // A page that loads its list after its number is given a moment, and one that shows a part is not judged.
+            delay(LIST_WAIT)
+            val now = act("read the list of $page again") { runtime.session.pageFacts() } ?: facts
+            val again =
+                ShownList.of(now.links, currentUrl())?.wrongCount(runtime.session.snapshot().visibleText, now.headings) { said ->
+                    // An entry without a link is an entry too.
+                    ROWS.any { runtime.session.count(it) == said }
+                }
+            val partial =
+                runtime.session.rowsWith(list.entries.last().title)?.partial == true || now.links.any { PAGED.containsMatchIn(it.url) }
+            if (again != null && !partial) found += again
+        }
+        if ("order" in checks) list.wrongOrder(text)?.let { found += it }
+        if ("objects" in checks) {
+            val telling = list.telling()
+            for (entry in telling) {
+                open(entry.path)
+                val shown = act("read ${entry.path}") { runtime.session.pageFacts() } ?: continue
+                val problem = list.wrongObject(entry, shown.headings, shown.title, runtime.session.snapshot().visibleText)
+                if (problem != null) {
+                    found += problem
+                    break
+                }
+            }
+            if (telling.isNotEmpty()) open(page)
+        }
+        return found
+    }
 
     /**
      * A list of [objects] (an object page, its id segment an asterisk) the explorer saw a page show [seen] of; a link is
@@ -338,7 +385,14 @@ internal class PageChecksRunFunction(
 
     companion object {
         const val LISTS = "lists"
-        val ALL_CHECKS: List<String> = listOf("anchors", "images", "alt", "meta", "leaks", "totals", "outbound", "mirrors", LISTS)
+        val ALL_CHECKS: List<String> =
+            listOf("anchors", "images", "alt", "meta", "leaks", "totals", "counts", "order", "objects", "outbound", "mirrors", LISTS)
+        private val LIST_CHECKS = setOf("counts", "order", "objects")
+        private val LIST_WAIT = 1.seconds
+        private val ROWS = listOf("tbody tr", "main li", "li", "article", "[role=listitem]", "[role=row]")
+
+        /** A link to another part of a list. */
+        private val PAGED = Regex("[?&](page|p|offset|cursor|after)=", RegexOption.IGNORE_CASE)
         private const val LIST_PARTS = 3
         const val DEFAULT_MAX_OUTBOUND = 40
         const val DEFAULT_MAX_MIRRORS = 30

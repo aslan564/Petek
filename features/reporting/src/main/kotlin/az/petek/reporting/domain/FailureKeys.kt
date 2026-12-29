@@ -79,6 +79,12 @@ object FailureKeys {
     /** `search_form` found the same list whatever was searched for. */
     const val SEARCH_IGNORED = "search_ignored"
 
+    /** The browser could not do what was asked: a button that is gone or covered, a page that crashed. */
+    const val BROWSER_ERROR = "browser_error"
+
+    /** `double_click` left the same thing in the list more than once. */
+    const val SAVED_TWICE = "saved_twice"
+
     /**
      * In a step whose `http_status` expects the site to refuse (401/403), the tester's own page sent the forbidden
      * request during the action and the site accepted it (status < 400), whatever the agent said (Faza 24.2): the
@@ -119,6 +125,7 @@ object FailureKeys {
             EMPTY_FORM_ACCEPTED,
             WRONG_EMAIL_ACCEPTED,
             SEARCH_IGNORED,
+            SAVED_TWICE,
             FORBIDDEN_ACCEPTED,
             "off_site",
             NOT_COVERED,
@@ -136,6 +143,7 @@ object FailureKeys {
             EMPTY_FORM_ACCEPTED,
             WRONG_EMAIL_ACCEPTED,
             SEARCH_IGNORED,
+            SAVED_TWICE,
             FORBIDDEN_ACCEPTED,
             MAIL_TIMEOUT,
             REQUEST_FAILED,
@@ -152,7 +160,7 @@ object FailureKeys {
             MAIL_UNAVAILABLE,
             RATE_LIMITED,
             "llm_unavailable",
-            "browser_error",
+            BROWSER_ERROR,
             NOT_COVERED,
             "emitter_absent",
             // A tester the run went on without: a gap of Pətək itself, never of the site or the tester's agent.
@@ -162,7 +170,15 @@ object FailureKeys {
 
     /** Keys of a check that code made on the site and the site failed, while the tester did all of its own work. */
     private val SITE_CHECK_KEYS: Set<String> =
-        setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, EMPTY_FORM_ACCEPTED, WRONG_EMAIL_ACCEPTED, SEARCH_IGNORED, FORBIDDEN_ACCEPTED)
+        setOf(
+            UNHEALTHY_PAGE,
+            ACCESS_NOT_REFUSED,
+            EMPTY_FORM_ACCEPTED,
+            WRONG_EMAIL_ACCEPTED,
+            SEARCH_IGNORED,
+            SAVED_TWICE,
+            FORBIDDEN_ACCEPTED,
+        )
 
     /**
      * Whether [key] is a failed check of the site itself (a page check, an access that was not refused), as opposed to

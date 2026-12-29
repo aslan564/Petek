@@ -1,0 +1,86 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.browser.domain.FormField
+import az.petek.core.time.HarnessTimestamp
+import az.petek.identity.domain.Identity
+import java.time.ZoneOffset
+
+/** Harmless values for the fields of a form that code fills in (`empty_form`, `double_click`). */
+internal object FormValues {
+    private const val MONTH_CHARS = 7
+    private val MAIL = Regex("e-?mail|e-?poçt|почт", RegexOption.IGNORE_CASE)
+    private val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
+    private val COUNT =
+        Regex(
+            "quantity|amount|price|\\bage\\b|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|количеств|сумма|цена|возраст",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** Values by selector, [text] for every plain text; a field that cannot be filled safely is left as it is. */
+    fun of(
+        fields: List<FormField>,
+        identity: Identity,
+        now: HarnessTimestamp,
+        text: String,
+    ): Map<String, String> {
+        val today = now.wall.atOffset(ZoneOffset.UTC).toLocalDate()
+        return fields
+            .mapNotNull { field ->
+                val value =
+                    when (kindOf(field)) {
+                        "text", "textarea", "search" -> text
+                        "email" -> identity.email
+                        "tel" -> identity.phone
+                        "url" -> "https://example.com"
+                        "number", "range" -> "1"
+                        "date" -> today.plusDays(1).toString()
+                        "datetime-local" -> "${today.plusDays(1)}T10:00"
+                        "time" -> "10:00"
+                        "month" -> today.toString().take(MONTH_CHARS)
+                        "password" -> identity.password.reveal()
+                        "select" -> field.options.firstOrNull()
+                        "checkbox", "radio" -> "on"
+                        else -> null
+                    }
+                value?.let { field.selector to it }
+            }.toMap()
+    }
+
+    /** Types [values] into [fields]; a field without a value is left as it is. */
+    suspend fun fill(
+        trace: RunTrace,
+        fields: List<FormField>,
+        values: Map<String, String>,
+    ) {
+        for (field in fields) {
+            val value = values[field.selector] ?: continue
+            when (field.type) {
+                "select" -> trace.select(field.selector, value)
+                "checkbox", "radio" -> if (trace.attribute(field.selector, "checked") == null) trace.click(field.selector)
+                "password" -> trace.fillMasked(field.selector, value)
+                else -> trace.fill(field.selector, value)
+            }
+        }
+    }
+
+    /** What a plain text field is for, by its label: an e-mail address typed as a name is refused by a working site. */
+    fun kindOf(field: FormField): String =
+        when {
+            field.type != "text" -> field.type
+            MAIL.containsMatchIn(field.label) -> "email"
+            PHONE.containsMatchIn(field.label) -> "tel"
+            COUNT.containsMatchIn(field.label) -> "number"
+            else -> field.type
+        }
+}

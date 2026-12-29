@@ -238,6 +238,27 @@ class PageChecksRunFunctionTest {
         }
 
     @Test
+    fun `what a page says about its list is compared with the list, and its entries are opened`() =
+        runTest {
+            val links = listOf("Lamp", "Door", "Desk").mapIndexed { at, name -> LinkFact(name, "https://site.test/requests/${at + 1}") }
+            browser.pageFactsByUrl["/requests"] = clean(title = "Requests", links = links).copy(headings = listOf("Requests"))
+            browser.pageFactsByUrl["/requests/1"] = clean(title = "One").copy(headings = listOf("Lamp"))
+            browser.pageFactsByUrl["/requests/2"] = clean(title = "Two").copy(headings = listOf("Lamp"))
+            val snapshot = browser.snapshotProvider
+            browser.snapshotProvider = {
+                val text = if (browser.url.endsWith("/requests")) "Total 4 requests, newest first" else "Lamp"
+                snapshot().copy(visibleText = text)
+            }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "counts,order,objects", "pages" to "/requests"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.summary shouldContain "3 problem(s): /requests says \"Total 4 requests\", but its list has 3"
+            outcome.summary shouldContain "/requests says \"newest first\", but its list starts with the oldest"
+            outcome.summary shouldContain "/requests 'Door' in its list opens 'Lamp' (/requests/2)"
+        }
+
+    @Test
     fun `two pages with the same title are named`() =
         runTest {
             browser.pageFactsByUrl["/"] = clean(title = "Home")

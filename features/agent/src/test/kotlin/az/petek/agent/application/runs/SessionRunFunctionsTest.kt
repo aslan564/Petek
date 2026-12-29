@@ -61,6 +61,7 @@ class SessionRunFunctionsTest {
                 "direct_url",
                 "empty_form",
                 "search_form",
+                "double_click",
                 "page_checks",
             )
     }

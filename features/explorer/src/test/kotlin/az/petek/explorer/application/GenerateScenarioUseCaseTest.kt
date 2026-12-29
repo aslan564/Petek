@@ -80,6 +80,7 @@ class GenerateScenarioUseCaseTest {
             "direct_url",
             "empty_form",
             "search_form",
+            "double_click",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -147,7 +148,7 @@ class GenerateScenarioUseCaseTest {
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
         (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe
-            "anchors,images,alt,meta,leaks,totals,outbound,mirrors"
+            "anchors,images,alt,meta,leaks,totals,counts,order,objects,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -866,7 +867,10 @@ class GenerateScenarioUseCaseTest {
         val composed = useCase().compose(site, request(maxIdeas = 50).copy(tenant = tenant, testers = 3))
 
         val coverage = composed.campaign.coverage
-        coverage.any { it.startsWith("IDEMPOTENCY of 'Yadda saxla' was not written: ") } shouldBe true
+        coverage.any { it.startsWith("DIRECT_URL of 'Yadda saxla' was not written: ") } shouldBe true
+        // No item has a test id to count by: code double-clicks the button and reads the list.
+        composed.campaign.step("note-submit-double-click").action shouldBe
+            StepAction.Run("double_click", mapOf("page" to "/notes", "submit" to "[data-testid=\"note-submit\"]"))
         coverage.last() shouldContain "small-bug cards are not checked by code yet"
         coverage.none { "login-submit" in it || "Daxil ol" in it } shouldBe true
         // Written into the draft, read back by the loader as the same lines.

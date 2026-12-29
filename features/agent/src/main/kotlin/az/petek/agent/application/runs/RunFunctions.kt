@@ -34,6 +34,7 @@ object RunFunctions {
     const val PAGE_CHECKS = "page_checks"
     const val EMPTY_FORM = "empty_form"
     const val SEARCH_FORM = "search_form"
+    const val DOUBLE_CLICK = "double_click"
 
     /** Every built-in name; the campaign validator accepts exactly these (plus any custom additions). */
     val NAMES: Set<String> =
@@ -50,6 +51,7 @@ object RunFunctions {
             PAGE_CHECKS,
             EMPTY_FORM,
             SEARCH_FORM,
+            DOUBLE_CLICK,
         )
 
     /**
@@ -84,6 +86,7 @@ object RunFunctions {
                 DirectUrlRunFunction(engine),
                 EmptyFormRunFunction(engine),
                 SearchFormRunFunction(engine),
+                DoubleClickRunFunction(engine),
             ),
             bricks = BrickRunFunction(engine, runner),
         )

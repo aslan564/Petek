@@ -1636,6 +1636,18 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a double click presses the button twice`() =
+        withSession { session ->
+            session.navigate("/ticket?id=double")
+            val start = clock.now()
+
+            session.doubleClickSelector("#api")
+
+            session.waitForText("call 2: POST 409", 3.seconds).found shouldBe true
+            session.mutations(start).size shouldBe 2
+        }
+
+    @Test
     fun `only the requests answered since the given time are returned`() =
         withSession { session ->
             session.navigate("/ticket?id=window")

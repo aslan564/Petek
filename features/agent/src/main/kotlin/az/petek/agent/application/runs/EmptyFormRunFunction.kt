@@ -18,7 +18,6 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.ObservedMutation
-import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -57,7 +56,7 @@ internal class EmptyFormRunFunction(
             val fields = formOn(page, submit) ?: return@execute notJudged("$submit was not shown on $page")
             val texts = fields.filter { it.type in TEXT_TYPES && !it.optional }
             if (texts.isEmpty()) return@execute notJudged("the form of $submit on $page asks for no text")
-            val values = values(fields, step)
+            val values = FormValues.of(fields, runtime.identity, now(), "Pətək ${step.templates.pass ?: step.scenarioStep}")
 
             val empty = send(submit, fields, values, texts.toSet())
             // One field left empty is told apart from all of them: a site may check the e-mail and forget the name.
@@ -189,15 +188,7 @@ internal class EmptyFormRunFunction(
         values: Map<String, String>,
         emptied: Set<FormField>,
     ): Result {
-        for (field in fields) {
-            val value = if (field in emptied) "" else values[field.selector] ?: continue
-            when (field.type) {
-                "select" -> select(field.selector, value)
-                "checkbox", "radio" -> if (attribute(field.selector, "checked") == null) click(field.selector)
-                "password" -> fillMasked(field.selector, value)
-                else -> fill(field.selector, value)
-            }
-        }
+        FormValues.fill(this, fields, values + emptied.associate { it.selector to "" })
         val before = visibleLines(runtime.session)
         val address = currentUrl()
         // Read once before the start, so answers to earlier requests are not taken for this one's.
@@ -221,58 +212,11 @@ internal class EmptyFormRunFunction(
         )
     }
 
-    /** Harmless values by selector; a field that cannot be filled safely is left as it is. */
-    private fun RunTrace.values(
-        fields: List<FormField>,
-        step: StepContext,
-    ): Map<String, String> {
-        val today = now().wall.atOffset(ZoneOffset.UTC).toLocalDate()
-        val mark = "Pətək ${step.templates.pass ?: step.scenarioStep}"
-        return fields
-            .mapNotNull { field ->
-                val value =
-                    when (kindOf(field)) {
-                        "text", "textarea", "search" -> mark
-                        "email" -> runtime.identity.email
-                        "tel" -> runtime.identity.phone
-                        "url" -> "https://example.com"
-                        "number", "range" -> "1"
-                        "date" -> today.plusDays(1).toString()
-                        "datetime-local" -> "${today.plusDays(1)}T10:00"
-                        "time" -> "10:00"
-                        "month" -> today.toString().take(MONTH_CHARS)
-                        "password" -> runtime.identity.password.reveal()
-                        "select" -> field.options.firstOrNull()
-                        "checkbox", "radio" -> "on"
-                        else -> null
-                    }
-                value?.let { field.selector to it }
-            }.toMap()
-    }
-
-    /** What a plain text field is for, by its label: an e-mail address typed as a name is refused by a working site. */
-    private fun kindOf(field: FormField): String =
-        when {
-            field.type != "text" -> field.type
-            MAIL.containsMatchIn(field.label) -> "email"
-            PHONE.containsMatchIn(field.label) -> "tel"
-            COUNT.containsMatchIn(field.label) -> "number"
-            else -> field.type
-        }
-
     private companion object {
-        val MAIL = Regex("e-?mail|e-?poçt|почт", RegexOption.IGNORE_CASE)
-
         /** A label that asks for nothing but an address: "E-mail subject" takes any text. */
         val ADDRESS =
             Regex(
                 "((your|work|contact|sizin) )?(e-?mail|e-?poçt|(электронная )?почта)( address| ünvanı(nız)?)?[\\s*:]*",
-                RegexOption.IGNORE_CASE,
-            )
-        val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
-        val COUNT =
-            Regex(
-                "quantity|amount|price|\\bage\\b|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|количеств|сумма|цена|возраст",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -294,7 +238,6 @@ internal class EmptyFormRunFunction(
         const val MAX_ALONE = 3
         const val REFUSED_FROM = 400
         const val MIN_TYPED = 3
-        const val MONTH_CHARS = 7
         const val MAX_LINE = 80
     }
 }

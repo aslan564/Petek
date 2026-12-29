@@ -41,7 +41,7 @@ import az.petek.evidence.domain.Verdict
  * The step overload adds one finding per (scenario step, agent, failure key) for agent actions that failed with a
  * key ([FailureKeys.of]): `mail_timeout` is BACKEND (no e-mail was sent), `request_failed` INVESTIGATE (the target
  * turned down a racer's own request although its agent claimed success), a site defect a deterministic check saw
- * ([SITE_DEFECTS]: `unhealthy_page`, `access_not_refused`, `empty_form_accepted`, `forbidden_accepted`) a SITE_CHECK finding about the site,
+ * ([SITE_DEFECTS]: `unhealthy_page`, `access_not_refused`, `empty_form_accepted`, `saved_twice`, `forbidden_accepted`) a SITE_CHECK finding about the site,
  * with the check's own words, any other key AGENT_FAILURE. An environment
  * problem such as `mail_unavailable` (the test inbox was unreachable) is an AGENT_FAILURE whose note says so, never a
  * finding about the target. An expected refusal (`permission_denied` in a forbidden-action test) and a lost race
@@ -136,19 +136,49 @@ class ThreeSourceJudge(
         groups: List<FindingRecord>,
         steps: List<FindingRecord>,
     ): List<FindingRecord> {
-        val accepted = steps.filter { it.note == FORBIDDEN_ACCEPTED_NOTE }.map { GroupKey(it.scenarioStep, it.agentId) }
-        if (accepted.isEmpty()) return groups + steps
-        val folded = groups.filter { it.findingClass == FindingClass.INVESTIGATE && GroupKey(it.scenarioStep, it.agentId) in accepted }
-        val byKey = folded.associateBy { GroupKey(it.scenarioStep, it.agentId) }
-        return (groups - folded.toSet()) +
+        val accepted = steps.filter { it.note == FORBIDDEN_ACCEPTED_NOTE }.map(::keyOf)
+        val folded = groups.filter { it.findingClass == FindingClass.INVESTIGATE && keyOf(it) in accepted }
+        val byKey = folded.associateBy(::keyOf)
+        val explained =
             steps.map { finding ->
-                val group = byKey[GroupKey(finding.scenarioStep, finding.agentId)] ?: return@map finding
+                val group = byKey[keyOf(finding)] ?: return@map finding
                 finding.copy(
                     note = "${finding.note} Also seen: ${listOfNotNull(group.b, group.c).joinToString("; ")}",
                     artifactIds = (finding.artifactIds + group.artifactIds).distinct(),
                 )
             }
+        return withTesterWords(groups - folded.toSet(), explained)
     }
+
+    /**
+     * A tester whose checks of a step failed and whose own action failed too met one problem, told twice (2026-12-29): the
+     * tester's words go into the note of the finding the checks made. A failure of the surroundings (the AI provider, the
+     * test inbox) keeps its line, since it may be why the checks failed.
+     */
+    private fun withTesterWords(
+        groups: List<FindingRecord>,
+        steps: List<FindingRecord>,
+    ): List<FindingRecord> {
+        val failed = groups.filter { it.agentId != null && it.findingClass != FindingClass.INCONCLUSIVE }.map(::keyOf).toSet()
+        val told = steps.filter { it.findingClass == FindingClass.AGENT_FAILURE && keyOf(it) in failed && !ofSurroundings(it) }
+        val words = told.groupBy(::keyOf)
+        return groups.map { group ->
+            val said = words[keyOf(group)].orEmpty().mapNotNull { it.b }
+            if (said.isEmpty() || group.findingClass == FindingClass.INCONCLUSIVE) {
+                group
+            } else {
+                group.copy(note = "${group.note} The tester's own action failed too: ${said.joinToString("; ")}")
+            }
+        } + (steps - told.toSet())
+    }
+
+    /** A click that failed is about the page like the check is; the AI provider or the inbox is not. */
+    private fun ofSurroundings(finding: FindingRecord): Boolean {
+        val key = FailureKeys.find(finding.b)
+        return key != FailureKeys.BROWSER_ERROR && FailureKeys.causeOf(key) == FailureCause.ENVIRONMENT
+    }
+
+    private fun keyOf(finding: FindingRecord) = GroupKey(finding.scenarioStep, finding.agentId)
 
     private fun judgeGroups(
         run: RunRecord,
@@ -355,6 +385,7 @@ class ThreeSourceJudge(
                 FailureKeys.EMPTY_FORM_ACCEPTED to FindingClass.SITE_CHECK,
                 FailureKeys.WRONG_EMAIL_ACCEPTED to FindingClass.SITE_CHECK,
                 FailureKeys.SEARCH_IGNORED to FindingClass.SITE_CHECK,
+                FailureKeys.SAVED_TWICE to FindingClass.SITE_CHECK,
                 FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
             )
         const val SITE_DEFECT_NOTE = "The site failed a check that code made on what the browser saw"

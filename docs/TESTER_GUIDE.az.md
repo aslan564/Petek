@@ -153,7 +153,9 @@ sonrakıların hamısını sındırır.
   saxlanıbsa və ya görünüb səhifə yenilənəndə itirsə, addım keçmir. Hər forma üçün
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı və ya
   səhv e-poçt ünvanını qəbul edəndə keçmir. Axtarış üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
-  yazın: nə axtarılsa da siyahı eyni qalanda keçmir.
+  yazın: nə axtarılsa da siyahı eyni qalanda keçmir. Nəsə yaradan forma üçün
+  `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
+  şey saxlanırsa, keçmir.
 - Bir obyekt haqqında addım (`{event.order_created.id}`), həmin obyekti yaradan addım keçməyibsə, `creator_failed` səbəbi
   ilə buraxılır: baxmalı olduğunuz xəta yaradan addımdakı tək xətadır.
 

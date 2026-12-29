@@ -214,6 +214,9 @@ enum class FailureReason(
     /** `search_form`: the page showed the same list whatever was searched for. */
     SEARCH_IGNORED("search_ignored"),
 
+    /** `double_click`: one double click on a form's button left the same thing in the list more than once. */
+    SAVED_TWICE("saved_twice"),
+
     /**
      * A forbidden-action step: the tester's own page sent the very request the step expects the site to refuse, and
      * the site accepted it (status < 400). Decided by code from the browser's requests, whatever the agent said.
@@ -241,6 +244,7 @@ enum class FailureReason(
                 EMPTY_FORM_ACCEPTED,
                 WRONG_EMAIL_ACCEPTED,
                 SEARCH_IGNORED,
+                SAVED_TWICE,
             ).map { it.key }.toSet()
     }
 }
