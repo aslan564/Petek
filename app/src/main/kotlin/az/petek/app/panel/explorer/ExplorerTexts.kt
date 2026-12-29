@@ -70,6 +70,7 @@ internal object ExplorerTexts {
             FindingKind.SLOW_PAGE -> "Yavaş səhifə"
             FindingKind.ACCESSIBILITY -> "Əlçatanlıq"
             FindingKind.UNEXPECTED_UI -> "Gözlənilməz UI"
+            FindingKind.CONTROL_GONE -> "Düymə yoxa çıxıb"
         }
 
     /** Why the explorer skipped a phase, in the owner's words (see ExploreSiteUseCase for the English originals). */

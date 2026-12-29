@@ -20,5 +20,5 @@ if not exist "%JAVA%" (
     exit /b 1
 )
 
-"%JAVA%" --enable-native-access=ALL-UNNAMED -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 "-Dpetek.home=%APP_HOME%" %PETEK_OPTS% -cp "%APP_HOME%\lib\*" az.petek.app.MainKt %*
+"%JAVA%" --enable-native-access=ALL-UNNAMED -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 "-Dpetek.home=%APP_HOME%" "-Dplaywright.cli.dir=%APP_HOME%\driver" %PETEK_OPTS% -cp "%APP_HOME%\lib\*" az.petek.app.MainKt %*
 exit /b %ERRORLEVEL%

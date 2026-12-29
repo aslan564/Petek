@@ -20,8 +20,8 @@ that the open core deliberately leaves to paid editions, without ever carrying t
 ## Architecture
 
 - **Sidecar, not a library in the target's build.** Pətək ships as a standalone distribution: platform bundles
-  (`app/build.gradle.kts` `bundle`: `bin/petek` or `bin/petek.cmd`, `lib/` with Playwright's driver-bundle jar repacked
-  for the one platform, `runtime/` from jlink with the modules jdeps finds plus locale, charset, EC and zipfs data, the
+  (`app/build.gradle.kts` `bundle`: `bin/petek` or `bin/petek.cmd`, `lib/` with the jars and `petek.aot`, `driver/` with
+  Playwright's driver for the one platform, unpacked, `runtime/` from jlink with the modules jdeps finds plus locale, charset, EC and zipfs data, the
   documents; `-Ppetek.platform=` names the platform, the runtime always comes from the building JDK, so the release
   matrix builds each bundle on its own runner), the generic `any-jdk25` zip from the distribution plugin, the Docker
   image (`docker/Dockerfile`: the Linux bundle on Playwright's official image of the same Playwright version, so
@@ -33,6 +33,11 @@ that the open core deliberately leaves to paid editions, without ever carrying t
   the npm launcher sets `PETEK_LAUNCHER=npm@<version>` for the bundle it starts: `petek init` writes the MCP entry the
   way Pətək was started (`McpLaunch`): `petek` when it is on PATH, `npx -y @aslanovaslan/petek@<version> mcp` after `npx @aslanovaslan/petek init`,
   else the bundle's own launcher by its absolute path (this machine only, and `init` says so).
+- **A bundle starts fast.** The driver is shipped unpacked (`playwright.cli.dir`), so no start unpacks it again, and
+  `lib/petek.aot` is the JDK's ahead-of-time cache of the loaded classes, written at build time by one `petek plan` of
+  the example campaign. The cache fits only the archive's own jars (path order, size and file time) and its own Java; the
+  launcher silences Java about it, and Java starts without it when it does not fit. Not in the Windows zip and the
+  generic `any-jdk25` zip: a zip keeps local times, and the generic one runs on the user's Java.
 - **In the project:** `petek init` writes `.petek/` and `petek.yaml` (target profile) plus the skill pack (R10);
   `petek dev` starts the panel when the app's health URL answers.
 - **CI mode:** `petek run --ci` → exit code, JUnit XML, SARIF for findings, HTML report artifact; GitHub Actions and
@@ -51,7 +56,7 @@ that the open core deliberately leaves to paid editions, without ever carrying t
 ## Verification
 
 - Done: the linux-x64 bundle, extracted outside the repository and started with no JDK on `PATH` (through a symlink,
-  from a site directory), runs `--help` and `doctor` against the real target (Chromium starts from the repacked
+  from a site directory), runs `--help` and `doctor` against the real target (Chromium starts from the shipped
   driver); `build.yml` (run by hand) repeats the `--help` start, `release.yml` on every platform before
   publishing. When GitHub has no macOS runner free, `release.yml` run with `without_mac` publishes without the
   mac-arm64 bundle and says so in the release notes.

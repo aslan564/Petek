@@ -26,6 +26,7 @@ import az.petek.evidence.domain.EvidenceTier
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.NOT_REACHED_ACTION
+import az.petek.evidence.domain.PAGE_ERRORS_ACTION
 import az.petek.evidence.domain.RaceNotes
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.StepKind
@@ -566,6 +567,23 @@ class ThreeSourceJudgeTest {
             Shelf.of(finding) shouldBe Shelf.SITE_BUG
             finding.note shouldContain "(forbidden_accepted)"
             finding.evidenceTier shouldBe EvidenceTier.UI_NETWORK
+        }
+
+        @Test
+        fun `an error the page reported while the step passed is one finding for a person, however many testers met it`() {
+            val steps =
+                listOf("a01", "a02").flatMap { agent ->
+                    listOf(
+                        step("buy", agent, StepStatus.PASSED, action = "run buy"),
+                        step("buy", agent, StepStatus.SKIPPED, detail = "the page's own code failed: x", action = PAGE_ERRORS_ACTION),
+                    )
+                }
+
+            val finding = judge.findings(run, emptyList(), steps).single()
+
+            finding.findingClass shouldBe FindingClass.INVESTIGATE
+            finding.b shouldBe "the page's own code failed: x"
+            finding.note shouldContain "The step passed"
         }
 
         @Test

@@ -65,6 +65,8 @@ jobs:
           ./gradlew :app:bundle --no-daemon --console=plain
           tar xzf app/build/distributions/petek-*-linux-x64.tar.gz -C "$RUNNER_TEMP"
           env -u JAVA_HOME PATH=/usr/bin:/bin "$RUNNER_TEMP"/petek-*-linux-x64/bin/petek --help
+          # Java refuses to start here when the archive's class cache does not fit; users' starts would only be slow.
+          env -u JAVA_HOME PATH=/usr/bin:/bin PETEK_OPTS=-XX:AOTMode=on "$RUNNER_TEMP"/petek-*-linux-x64/bin/petek --version
 
       - name: The Docker image builds from the bundle and its Chromium starts (doctor's browser row is green)
         run: |

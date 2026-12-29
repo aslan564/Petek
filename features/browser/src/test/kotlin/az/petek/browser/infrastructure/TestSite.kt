@@ -528,7 +528,7 @@ internal class TestSite : AutoCloseable {
             <link rel="alternate" hreflang="az" href="/facts"><link rel="alternate" hreflang="en" href="/en/facts">
             <link rel="stylesheet" href="data:text/css,"></head>
             <body><h1>Başlıq</h1><h1>İkinci başlıq</h1>
-            <a href="#var">Var</a> <a href="#yoxdur">Yoxdur</a> <a href="https://example.org/x">Kənar</a>
+            <a href="#var">Var</a> <a href="#yoxdur">Yoxdur</a> <a href="#/aktiv">Aktiv</a> <a href="#!/bitmis">Bitmiş</a> <a href="https://example.org/x">Kənar</a>
             <section id="var">Bölmə</section>
             <img src="/missing.png" alt="Qırıq"> <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
             </body></html>

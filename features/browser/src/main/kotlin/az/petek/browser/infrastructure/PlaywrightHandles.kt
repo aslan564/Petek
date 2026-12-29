@@ -103,7 +103,7 @@ internal class PlaywrightHandles private constructor(
                     page.onRequest(pending::sent)
                     page.onRequestFinished(pending::ended)
                     page.onRequestFailed(pending::ended)
-                    page.onFrameNavigated { frame -> if (frame.parentFrame() == null) pending.addressChanged() }
+                    page.onFrameNavigated { frame -> if (frame.parentFrame() == null) pending.addressChanged(frame.url()) }
                 }
                 observeHiddenAnswers(context, page, clock) { method, url, status, at ->
                     mutations.responded(method, url, status, at)
@@ -188,9 +188,11 @@ internal class PlaywrightHandles private constructor(
                 .setIgnoreHTTPSErrors(ignoreTlsErrors)
                 .apply { options.storageState?.let { setStorageStatePath(it) } }
                 .apply {
-                    options.proxy?.let { proxy ->
+                    val system = if (options.proxy == null) EnvironmentProxy.forSite(options.baseUrl) else null
+                    (options.proxy ?: system?.proxy)?.let { proxy ->
                         setProxy(
                             Proxy(proxy.server).apply {
+                                system?.let { setBypass(it.bypass) }
                                 proxy.username?.let(::setUsername)
                                 proxy.password?.let { setPassword(it.reveal()) }
                             },

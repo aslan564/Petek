@@ -195,7 +195,7 @@ private val logger = KotlinLogging.logger {}
  *   [AppOverrides.database] shares its caller's instead of opening its own);
  * - explorations get their own browser engine ([explorerBrowserEngine]), so a run stopping its browsers never closes
  *   an exploration's pages;
- * - the LLM is `Metered(Retrying(ConcurrencyLimited(provider, PETEK_LLM_CONCURRENCY)))`: a permit covers one attempt,
+ * - the LLM is `Metered(Retrying(ConcurrencyLimited(provider, slots)))`, the slots of [LlmProviders.mostSlots]: one covers one attempt,
  *   and metering counts one call per agent decision; the [usageMeter] is flushed into the evidence store per run by
  *   the [finalizer] ([UsageFlushingFinalizer]) before the report is written;
  * - the recorder handed to the agent loop and the run functions reports progress to the runner's watchdog;
@@ -354,9 +354,14 @@ class AppContainer(
             config = config.copy(targets = fresh.targets)
         }
 
-    /** The client agents use: metered, retried and limited to `PETEK_LLM_CONCURRENCY` calls in flight. */
+    /** The client agents use: metered, retried and limited to [LlmProviders.mostSlots] calls in flight. */
     val llm: LlmClient by lazy {
-        MeteredLlmClient(RetryingLlmClient(ConcurrencyLimitedLlmClient(llmProvider, config.llmConcurrency)), usageMeter)
+        val slots =
+            ConcurrencyLimitedLlmClient(
+                llmProvider,
+                config.llmConcurrency ?: PetekConfig.FIRST_LLM_SLOTS,
+            ) { LlmProviders.mostSlots(config) }
+        MeteredLlmClient(RetryingLlmClient(slots), usageMeter)
     }
 
     /**

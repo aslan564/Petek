@@ -55,7 +55,7 @@ class AppContainerTest {
     lateinit var dir: Path
 
     private fun config(
-        concurrency: Int = 6,
+        concurrency: Int? = 6,
         provider: LlmProviderKey = LlmProviderKey.CODEX_CLI,
         fallbacks: List<LlmProviderKey> = emptyList(),
     ) = PetekConfig(
@@ -312,5 +312,23 @@ class AppContainerTest {
             container.browserConfig().headless shouldBe true
             container.browserConfig(headless = false).headless shouldBe false
         }
+    }
+
+    @Test
+    fun `an AI call limit that is not set follows the provider, and one that is set is kept`() {
+        fun most(
+            provider: LlmProviderKey,
+            cores: Int = 4,
+            set: Int? = null,
+        ) = LlmProviders.mostSlots(config(set, provider), cores)
+
+        most(LlmProviderKey.ANTHROPIC_API) shouldBe 24
+        most(LlmProviderKey.CODEX_CLI, cores = 2) shouldBe 6
+        most(LlmProviderKey.CODEX_CLI, cores = 4) shouldBe 8
+        most(LlmProviderKey.CLI, cores = 32) shouldBe 12
+        // The test's openai-compat server is on this machine: one model, no faster when asked more at once.
+        most(LlmProviderKey.OPENAI_COMPAT) shouldBe 6
+        most(LlmProviderKey.ANTHROPIC_API, set = 3) shouldBe 3
+        most(LlmProviderKey.OPENAI_COMPAT, set = 40) shouldBe 40
     }
 }

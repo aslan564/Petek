@@ -17,7 +17,8 @@ import java.util.IdentityHashMap
 
 /**
  * The page's own calls (`fetch`, XHR) and page loads that were sent and have no complete answer yet. A request leaves
- * when it finished or failed; one the browser drops with its page fails. Fed and read on the session's thread.
+ * when it finished or failed, and with its page: a call a page sends on its way out (a visitor counter) gets neither
+ * event, and nobody waits for it on the next page. Fed and read on the session's thread.
  */
 internal class PendingCalls {
     private val open: MutableSet<Request> = Collections.newSetFromMap(IdentityHashMap())
@@ -30,11 +31,20 @@ internal class PendingCalls {
     /** How many were sent since the page last went to another address ([addressChanged]). */
     val ofThisScreen: Int get() = open.count { it !in older }
 
-    fun addressChanged() {
+    /** The last page load of the tab itself: the page it brings replaces the one before with all its calls. */
+    private var load: Request? = null
+
+    /** The tab went to [address], by a page load or, with the page staying, by the page's own script. */
+    fun addressChanged(address: String) {
+        load?.takeIf { it.url().substringBefore('#') == address.substringBefore('#') }?.let { loaded ->
+            open.removeIf { it !== loaded }
+            load = null
+        }
         older = Collections.newSetFromMap<Request>(IdentityHashMap()).apply { addAll(open) }
     }
 
     fun sent(request: Request) {
+        if (request.isNavigationRequest && request.frame().parentFrame() == null) load = request
         if (request.resourceType() in AWAITED_TYPES) open += request
     }
 

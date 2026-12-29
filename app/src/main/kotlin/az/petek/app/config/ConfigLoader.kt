@@ -194,7 +194,7 @@ class ConfigLoader(
                     llmApiKey = apiKey,
                     llmStructured = checkNotNull(structured),
                     llmEffort = effort,
-                    llmConcurrency = checkNotNull(concurrency),
+                    llmConcurrency = concurrency,
                     llmTimeout = checkNotNull(llmTimeout),
                     language = language,
                     browserHeadless = headless,
@@ -458,7 +458,7 @@ class ConfigLoader(
         }
 
         private fun concurrency(): Int? {
-            val raw = text(Keys.LLM_CONCURRENCY) ?: return PetekConfig.DEFAULT_LLM_CONCURRENCY
+            val raw = text(Keys.LLM_CONCURRENCY) ?: return null
             val value = raw.toIntOrNull()
             if (value == null || value !in 1..MAX_LLM_CONCURRENCY) {
                 problems += "${Keys.LLM_CONCURRENCY} must be a whole number between 1 and $MAX_LLM_CONCURRENCY, was '$raw'"

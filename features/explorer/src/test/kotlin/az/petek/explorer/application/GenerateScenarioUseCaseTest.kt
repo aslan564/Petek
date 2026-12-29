@@ -144,7 +144,7 @@ class GenerateScenarioUseCaseTest {
         // The pages are timed on their first visit, in the setup look step, before the look leaves them cached.
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
-        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe "anchors,images,alt,meta,outbound,mirrors"
+        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe "anchors,images,alt,meta,totals,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -1035,6 +1035,36 @@ class GenerateScenarioUseCaseTest {
             .none { "{id}" in it } shouldBe true
         validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
         reload(composed.yaml).steps shouldBe composed.campaign.steps
+    }
+
+    @Test
+    fun `what a form creates is looked for on the page that lists it when the form's own page was not seen to`() {
+        val order = Models.form(ActionKind.CREATE, "order-submit", null, Models.field("name"), method = "")
+        val action = Models.action("order-submit", ActionKind.CREATE, "/cart", name = "Sifariş ver", allowed = setOf("employee"))
+        val model =
+            Models.portal().copy(
+                pages = listOf(Models.page("/cart", order), Models.page("/orders")),
+                actions = listOf(action),
+                realtime = emptyList(),
+            )
+
+        val elsewhere = instructionOf(model, "order-submit-happy")
+        val listed =
+            instructionOf(
+                model.copy(pages = listOf(Models.page("/cart", order, testIds = listOf("cart-item", "order-item")))),
+                "order-submit-happy",
+            )
+
+        elsewhere shouldContain "yaradılan qeydlərin siyahısını aç"
+        listed shouldNotContain "siyahısını aç"
+    }
+
+    private fun instructionOf(
+        model: SiteModel,
+        step: String,
+    ): String {
+        val composed = useCase().compose(model, request(maxIdeas = 50))
+        return (composed.campaign.step(step).action as StepAction.Do).instruction
     }
 
     @Test

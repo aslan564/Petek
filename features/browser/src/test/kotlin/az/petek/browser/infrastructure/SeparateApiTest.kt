@@ -36,6 +36,7 @@ import org.junit.jupiter.api.TestInstance
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -50,13 +51,17 @@ import kotlin.time.Duration.Companion.seconds
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SeparateApiTest {
     private val clock = SystemHarnessClock()
+    private val threads = Executors.newCachedThreadPool()
     private val engine = PlaywrightBrowserEngine(clock)
     private lateinit var sessions: BrowserSessionFactory
 
     /** Holds the answers of `/slow/…` until a test lets them go. */
     private val held = CountDownLatch(1)
 
-    private val site = server { answer(it, 200, PAGE) }
+    /** Holds the answers of `/farewell/…`, the call of a page that is being left. */
+    private val left = CountDownLatch(1)
+
+    private val site = server { answer(it, 200, if (it.requestURI.path == "/leaving") LEAVING else PAGE) }
     private val api =
         server { exchange ->
             val (how, status) =
@@ -65,6 +70,7 @@ class SeparateApiTest {
                     .split('/')
             val preflight = exchange.requestMethod == "OPTIONS"
             if (how == "slow") held.await(10, TimeUnit.SECONDS)
+            if (how == "farewell") left.await(10, TimeUnit.SECONDS)
             if (how == "cors" || how == "cut" || (preflight && how == "plain")) {
                 listOf("Origin", "Headers", "Methods").forEach { exchange.responseHeaders.add("Access-Control-Allow-$it", "*") }
             }
@@ -83,6 +89,8 @@ class SeparateApiTest {
     private fun server(handler: (HttpExchange) -> Unit): HttpServer =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { handler(it) }
+            // An answer that is held back must not hold the others.
+            executor = threads
             start()
         }
 
@@ -109,6 +117,7 @@ class SeparateApiTest {
         runBlocking { engine.stop() }
         site.stop(0)
         api.stop(0)
+        threads.shutdownNow()
     }
 
     /** Opens the page, which posts to [path] of the API (its query is a token nobody may see), and waits for its end. */
@@ -212,7 +221,31 @@ class SeparateApiTest {
             }
         }
 
+    @Test
+    fun `a call the page sent on its way out is not waited for on the next page`() =
+        runBlocking<Unit> {
+            val session = sessions.open(SessionOptions("tester", siteUrl, defaultTimeout = 5.seconds))
+            try {
+                session.navigate("/leaving?to=$apiUrl/farewell/200")
+                session.navigate("/?to=$apiUrl/cors/200")
+                session.waitForText("finished", 5.seconds).found shouldBe true
+                session.networkObservation().pendingCalls shouldBe 0
+            } finally {
+                left.countDown()
+                session.close()
+            }
+        }
+
     private companion object {
+        /** Reports its end to the address in `to`, as a visitor counter does. */
+        val LEAVING =
+            """
+            <!doctype html><html><head><title>Leaving</title><link rel="icon" href="data:,"></head><body><script>
+              addEventListener('beforeunload', () => {
+                fetch(new URLSearchParams(location.search).get('to'), { method: 'POST', keepalive: true, mode: 'no-cors', body: 'bye' });
+              });
+            </script></body></html>
+            """.trimIndent()
         val PAGE =
             """
             <!doctype html><html><head><title>Site</title><link rel="icon" href="data:,"></head><body><p id="state">...</p><script>

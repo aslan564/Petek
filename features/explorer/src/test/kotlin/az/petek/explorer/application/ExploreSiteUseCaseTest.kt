@@ -306,6 +306,107 @@ class ExploreSiteUseCaseTest {
                 .single()
                 .actions
                 .count { it == "empty snapshot" } shouldBeInRange 4..6
+            result.findings.filter { it.pageUrl.endsWith("/login") }.map { it.kind } shouldContain FindingKind.UNEXPECTED_UI
+        }
+
+    @Test
+    fun `the wait for a page that stays empty is not reported as the site being slow`() =
+        runTest {
+            site.page("/", "Mağaza") { link("Kataloq", "/catalog") }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.rendersLate("/catalog", emptySnapshots = 1_000)
+
+            val result = useCase().execute(request())
+
+            result.findings.map { it.kind } shouldContainExactly listOf(FindingKind.UNEXPECTED_UI)
+            result.model.pageByPattern("/catalog")!!.loadMs shouldBe 100
+        }
+
+    @Test
+    fun `a site that shows its first page at every address has no sign-in page to learn`() =
+        runTest {
+            val home: FakeSite.PageBuilder.() -> Unit = { link("Səbət", "/cart") }
+            (listOf("/") + ExplorerSettings().seedPaths).forEach { site.page(it, "Mağaza", build = home) }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+
+            val result = useCase().execute(request(budget = ExplorationBudget(maxPages = 2)))
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/cart")
+            llm.requests.size shouldBe 2
+        }
+
+    @Test
+    fun `a guessed address that shows nothing is no page of the site`() =
+        runTest {
+            site.page("/", "Mağaza") { link("Səbət", "/cart") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            site.page("/signup", "Mağaza") { text("heç vaxt görünmür") }
+            site.rendersLate("/signup", emptySnapshots = 1_000)
+
+            val result = useCase().execute(request())
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/cart")
+            result.findings.shouldBeEmpty()
+        }
+
+    @Test
+    fun `a button the exploration before saw and this one does not is a finding, once, and none while it is there`() =
+        runTest {
+            fun cart(button: Boolean) =
+                site.page("/", "Səbət") {
+                    formless {
+                        field("Ad", "name")
+                        if (button) submit("Sifariş ver", id = "order")
+                    }
+                }
+
+            suspend fun gone() = useCase().execute(request()).findings.filter { it.kind == FindingKind.CONTROL_GONE }
+
+            cart(button = true)
+            gone().shouldBeEmpty()
+            gone().shouldBeEmpty()
+            cart(button = false)
+            gone().single().detail shouldContain "'Sifariş ver' was on / in the exploration before this one (model v2)"
+            gone().shouldBeEmpty()
+        }
+
+    @Test
+    fun `one button found by code and named by the model is one action, of the kind the model saw`() =
+        runTest {
+            site.page("/", "Səbət") {
+                formless {
+                    field("Ad", "name")
+                    submit("Sifariş ver", id = "order")
+                }
+            }
+            val llm =
+                ScriptedLlmClient { request ->
+                    val submit =
+                        Regex("""\[(\d+)] button "Sifariş ver"""")
+                            .find(prompt(request))!!
+                            .groupValues[1]
+                            .toInt()
+                    buildJsonObject {
+                        put("purpose", "Səbət")
+                        putJsonArray("actions") {
+                            addJsonObject {
+                                put("ref", submit)
+                                put("name", "Sifariş ver")
+                                put("kind", "CREATE")
+                            }
+                        }
+                        putJsonArray("unknowns") {}
+                    }
+                }
+
+            val action =
+                useCase(llm)
+                    .execute(request())
+                    .model.actions
+                    .single()
+
+            action.kind shouldBe ActionKind.CREATE
+            action.provenance shouldBe Provenance.OBSERVED
         }
 
     @Test
