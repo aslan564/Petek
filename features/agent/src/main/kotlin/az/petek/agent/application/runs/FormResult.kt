@@ -104,6 +104,8 @@ internal class FormResult(
         val own = lines.map { it.text }.toSet()
         val same = own.all { said -> filled.lines.any { it.text == said } }
         val complete = filled.lines.all { it.typed || it.text in own }
+        // Both saved and went on to the same place: it may have drawn less of that place by now, but said nothing of its own.
+        if (same && moved && filled.moved && writes.any { it.status in SUCCESS }) return true
         // A filled form that showed something, and an empty one that showed nothing, may be a refusal without a word.
         return same && complete && (moved || lines.isNotEmpty())
     }

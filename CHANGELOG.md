@@ -53,8 +53,11 @@ really do, and defects of a list and a double click are found.
   such buttons (at most four a page, sixteen a site) while the browser lets nothing out that could change the site, learns the form
   and tries it through its button; the run functions take `page: "/bills press #pay"`. Buttons that delete, decide or sign out are
   never pressed, nor is any on a page with a WebSocket or a service worker, where writing could not be stopped.
-- **A form that changes the tester's own account is not tried.** A new password, user name or e-mail address of the account in use
-  would lock the rest of the run out of it.
+- **A draft writes over nothing that was there before the run.** The normal use of an edit form renamed a page somebody had
+  written and saved the settings of a whole site. Forms that open with somebody's text in them, forms of a site-wide settings page
+  and forms that change the password, user name or e-mail address of the account in use are sent by no step of a draft now; the
+  draft says which and why, and the owner may write such a step by hand.
+- **A late answer is waited for.** A form that answers after a second or two, silently or with "Processing…", was read too early.
 - **A page closed to testers does not stop the test.** On a site open for testing the explorer learned closed pages as well,
   and the first step that went there stopped its tester. They are left out now, and a check of many pages goes on
   with the next one.

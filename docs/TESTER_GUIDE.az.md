@@ -161,7 +161,9 @@ sonrakıların hamısını sındırır.
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
   şey saxlanırsa, keçmir. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
-  (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
+  (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
+  Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
+  göndərmir; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
   yoxlanmayanların arasında adı ilə göstərir.
 - Ünvanını bilmədiyiniz obyekt üçün `page: "/>/events/*"` yazın: `/` səhifəsindəki siyahının birinci tədbiri açılır.
 - Bir obyekt haqqında addım (`{event.order_created.id}`), həmin obyekti yaradan addım keçməyibsə, `creator_failed` səbəbi

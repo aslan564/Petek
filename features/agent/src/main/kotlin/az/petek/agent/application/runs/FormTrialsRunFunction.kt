@@ -139,7 +139,7 @@ internal class FormTrialsRunFunction(
             if (untried == 0) {
                 ""
             } else {
-                " $untried of ${trials.size} trials said nothing: the valid form was not clearly accepted" +
+                " $untried of ${trials.size} trials said nothing: a field was not found, or the valid form was not clearly accepted" +
                     filled?.let { " (${it.describe()})" }.orEmpty() + "."
             }
         val where = addressOf(form.page)
@@ -224,6 +224,8 @@ internal class FormTrialsRunFunction(
         val required = FormValues.of(fields.filter { it.required && it.value.isEmpty() }, runtime.identity, now(), "Pətək", form.signsUp)
         val given = inForm(fields, form.valid)
         val changed = inForm(fields, instead)
+        // Without the field a trial is about, the form sent would be the valid one, or another box of the same name.
+        if (changed.size < instead.size) return null
         val values = required + given + account.filterKeys { it in required || it in given } + changed
         val before = changes.map { numberAfter(it.label) }
         val typed = named(fields, changed.ifEmpty { given })
@@ -288,14 +290,17 @@ internal class FormTrialsRunFunction(
         return SiteNumbers.of(behind).firstOrNull() ?: lines.getOrNull(at + 1)?.let { SiteNumbers.of(it).firstOrNull() }
     }
 
-    /** [values] by the selectors the page's own form is read with; a field that is not in the form is left out. */
+    /** [values] by the selectors the page's own form is read with; a field that is not in the form, or not told from others, is left out. */
     private fun RunTrace.inForm(
         fields: List<FormField>,
         values: Map<String, String>,
     ): Map<String, String> =
         values
             .mapNotNull { (selector, value) ->
-                val field = fields.firstOrNull { same(it, selector) } ?: return@mapNotNull null
+                val field =
+                    fields.firstOrNull { it.selector == selector } ?: fields.filter { same(it, selector) }.let { called ->
+                        called.singleOrNull() ?: called.singleOrNull { it.label == NAME.find(selector)?.groupValues?.get(1) }
+                    } ?: return@mapNotNull null
                 field.selector to dated(value)
             }.toMap()
 
@@ -306,6 +311,8 @@ internal class FormTrialsRunFunction(
         if (field.selector == selector) return true
         val id = ID.find(selector)?.groupValues?.get(1)
         if (id != null) return field.selector == "#$id"
+        // A field without a name, an id or a label is only known by its kind.
+        KIND.find(selector)?.let { return field.type == it.groupValues[1] }
         val name = NAME.find(selector)?.groupValues?.get(1) ?: return false
         return field.label == name || field.names == name || field.names.startsWith("$name ")
     }
@@ -390,6 +397,7 @@ internal class FormTrialsRunFunction(
         const val BY = " by "
         val WORDS = listOf("shows", "hides", "changes", "rule")
         val ID = Regex("^\\[id=\"(.*)\"]$")
+        val KIND = Regex("^[a-z]+\\[type=\"([^\"]*)\"]$")
         val NAME = Regex("\\[name=\"([^\"]*)\"]$")
         val TODAY = Regex("today([+-]\\d{1,4})?")
         val SPACES = Regex("\\s+")

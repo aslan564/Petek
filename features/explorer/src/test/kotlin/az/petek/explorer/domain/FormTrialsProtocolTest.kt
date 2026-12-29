@@ -92,20 +92,6 @@ class FormTrialsProtocolTest {
     }
 
     @Test
-    fun `a form that changes the tester's own account is told from one that only names somebody`() {
-        fun with(
-            name: String,
-            type: String = "text",
-        ) = transfer.copy(fields = listOf(FieldModel(name, name, type, true, null, "#x")))
-
-        FormTrialsProtocol.changesOwnAccount(with("username"), "/user/settings") shouldBe true
-        FormTrialsProtocol.changesOwnAccount(with("new", "password"), "/security") shouldBe true
-        FormTrialsProtocol.changesOwnAccount(with("email", "email"), "/contact") shouldBe false
-        FormTrialsProtocol.changesOwnAccount(with("title"), "/user/settings") shouldBe false
-        FormTrialsProtocol.changesOwnAccount(with("password", "password").copy(kind = ActionKind.REGISTER), "/register") shouldBe false
-    }
-
-    @Test
     fun `an unknown field, an option that is not offered, braces and a trial that compares nothing are dropped`() {
         val rejected = mutableListOf<String>()
 

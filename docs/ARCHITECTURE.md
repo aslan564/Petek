@@ -470,6 +470,10 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   there; problems whose quoted text code finds on the page) over a `PromptRedaction`-cleaned snapshot; the answer is
   validated in code and merged by `SiteModelAccumulator`. Unknowns are questions to the owner; answers are kept per
   site in the app's `AnswerBook` and ground the next exploration and the drafts.
+- **What was there before the run stays.** `NotOurs` names the forms a draft never sends and the explorer never writes trials for:
+  a field of the form held words when the page was opened (`FieldModel.prefilled`) and the form edits rather than adds, an
+  administration page's settings, and a new password, user name or e-mail address for the account in use. The draft lists each as
+  skipped with the reason.
 - **From model to campaign.** `TestPatterns` derive `TestIdea`s per action (happy path, permission, race, realtime,
   boundary, idempotency); `GenerateScenarioUseCase` with `ScenarioComposer` writes a campaign (`CampaignYamlWriter`:
   fixed setup, then the ideas as steps, `target_profile` paths, selectors and id sources, no flows) that must pass the

@@ -116,6 +116,7 @@ internal data class FieldDto(
     val testId: String?,
     val selector: String,
     val options: List<String>,
+    val prefilled: Boolean = false,
 )
 
 @Serializable
@@ -482,9 +483,9 @@ internal object ExplorationJsonMapper {
 
     private fun List<String>.artifacts() = map(::ArtifactId)
 
-    private fun FieldModel.toDto() = FieldDto(label, name, type, required, testId, selector, options)
+    private fun FieldModel.toDto() = FieldDto(label, name, type, required, testId, selector, options, prefilled)
 
-    private fun FieldDto.toDomain() = FieldModel(label, name, type, required, testId, selector, options)
+    private fun FieldDto.toDomain() = FieldModel(label, name, type, required, testId, selector, options, prefilled)
 
     private fun FormModel.toDto() =
         FormDto(

@@ -1261,6 +1261,8 @@ class ExploreSiteUseCaseTest {
                 text("Su: 20 AZN")
                 button("Ödə", "pay")
                 button("Ödə", "pay")
+                clickable("Plătește")
+                clickable("Azərsu, iyul")
                 button("Yenilə", "refresh")
                 button("Sil", "remove")
             }
@@ -1284,7 +1286,7 @@ class ExploreSiteUseCaseTest {
             home.forms.single().opener shouldBe "[data-testid=\"pay\"]"
             home.forms.single().submitSelector shouldBe "[data-testid=\"confirm\"]"
             site.sessions.flatMap { it.actions }.filter { it.startsWith("lookBehind") } shouldContainExactlyInAnyOrder
-                listOf("lookBehind [data-testid=\"pay\"]", "lookBehind [data-testid=\"refresh\"]")
+                listOf("[data-testid=\"pay\"]", "[data-testid=\"refresh\"]", ":text-is(\"Plătește\")").map { "lookBehind $it" }
             site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true
         }
 

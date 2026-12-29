@@ -122,6 +122,8 @@ data class FieldModel(
     val testId: String?,
     val selector: String,
     val options: List<String> = emptyList(),
+    /** Words stood in the field when the page was opened: somebody's text, or the site's own suggestion. */
+    val prefilled: Boolean = false,
 ) {
     /** Identity of the field within its form across versions. */
     val key: String get() = name.ifBlank { testId ?: label }

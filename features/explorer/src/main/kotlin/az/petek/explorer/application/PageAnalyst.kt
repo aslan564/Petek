@@ -15,6 +15,7 @@ import az.petek.browser.domain.PageSnapshot
 import az.petek.explorer.domain.ExplorationId
 import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormTrialsProtocol
+import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageAnalysis
 import az.petek.explorer.domain.PageAnalysisProtocol
 import az.petek.explorer.domain.PromptRedaction
@@ -125,7 +126,7 @@ internal class PageAnalyst(
     ): List<FormModel> {
         // A form that stands on every page (a newsletter in the footer) is asked about once.
         val asked =
-            FormTrialsProtocol.asked(forms.filterNot { FormTrialsProtocol.changesOwnAccount(it, urlPattern) }).filterNot {
+            FormTrialsProtocol.asked(forms.filterNot { NotOurs.reason(it, urlPattern) != null }).filterNot {
                 formOf(it) in
                     askedForms
             }

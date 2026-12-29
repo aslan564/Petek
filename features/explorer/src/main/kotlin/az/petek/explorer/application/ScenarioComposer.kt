@@ -32,9 +32,9 @@ import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormClassifier
 import az.petek.explorer.domain.FormTrials
-import az.petek.explorer.domain.FormTrialsProtocol
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
 import az.petek.explorer.domain.Selectors
@@ -181,6 +181,14 @@ internal class ScenarioComposer(
                 "${page.urlPattern} is an administration page open to everybody; its forms change the site for all, so they are only looked at",
             )
         }
+        if (idea.pattern !in REFUSED_PATTERNS) {
+            // An action whose form was not told apart may send any form of its page.
+            val forms =
+                page.forms.filter { it.submitSelector == action.selector }.ifEmpty { page.forms }
+            forms.firstNotNullOfOrNull { NotOurs.reason(it, page.urlPattern) }?.let {
+                return Outcome.Skipped("'${site(action.name)}' is sent by no step of a draft: $it; write the step by hand if it may")
+            }
+        }
         return when (idea.pattern) {
             TestPattern.HAPPY_PATH -> happyPath(action, page)
             TestPattern.REALTIME -> realtime(action, page)
@@ -203,7 +211,7 @@ internal class ScenarioComposer(
             .filterNot(::openAdminPage)
             .flatMap { page ->
                 page.forms.filter { it.trials != null || it.opener != null }.map { page to it }
-            }.filterNot { (page, form) -> FormTrialsProtocol.changesOwnAccount(form, page.urlPattern) }
+            }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null }
             .take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach

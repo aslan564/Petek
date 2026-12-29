@@ -14,6 +14,7 @@ package az.petek.explorer.application
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.ids.ArtifactId
@@ -375,13 +376,17 @@ internal class CrawlPass(
     ) {
         val opened =
             openedForms.of(url, page, known) { button, on ->
-                candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector
+                candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
             }
         opened.forEach {
             val asked = context.analyst.withTrials(it.page.snapshot, pattern, context.request.grounding, it.forms)
             context.accumulator.recordForms(pageId, asked)
         }
     }
+
+    /** A clickable text without a role, an id or a test id is only told by its words. */
+    private fun byText(element: PageElement): String? =
+        element.name.takeIf { it.length <= MAX_WORDS && it.none { char -> char in "\"\\\n" } }?.let { ":text-is(\"$it\")" }
 
     private suspend fun recordActions(
         pageId: String,
@@ -739,6 +744,9 @@ internal class CrawlPass(
 
         /** How many script errors or failed requests one finding lists before it only counts the rest. */
         const val MAX_LISTED = 5
+
+        /** A clickable text longer than this is a card, not a button. */
+        const val MAX_WORDS = 40
 
         /** The fewest objects a page shows for them to count as a list ([PageModel.lists]). */
         const val MIN_LIST = 2

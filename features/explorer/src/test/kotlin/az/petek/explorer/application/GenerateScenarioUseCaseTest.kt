@@ -409,6 +409,22 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a form that would write over somebody's text is sent by no step, and the draft says why`() {
+        val field = Models.field("name").copy(prefilled = true)
+        val action = Models.action("save", ActionKind.UPDATE, "/docs/edit", allowed = setOf("manager"), httpPath = "/docs")
+        val page = Models.page("/docs/edit", Models.form(ActionKind.UPDATE, "save", "/docs", field), reachableBy = setOf("manager"))
+
+        val draft =
+            useCase().compose(
+                Models.model(pages = listOf(Models.page("/"), page), actions = listOf(action)),
+                request(maxIdeas = 50),
+            )
+
+        draft.yaml shouldNotContain "data-testid=\"save"
+        draft.skipped.any { "before the run" in it.reason } shouldBe true
+    }
+
+    @Test
     fun `a form with trials gets its step however many forms without any come before it`() {
         val portal = Models.portal()
         val plain = (1..12).map { Models.form(ActionKind.SUBMIT, "plain-$it", null, Models.field("note")) }

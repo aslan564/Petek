@@ -89,9 +89,6 @@ object FormTrialsProtocol {
     private const val LABEL = "label"
     private const val BY = "by"
     private const val RULE = "rule"
-    private val OWN_ACCOUNT =
-        setOf("profile", "account", "settings", "preferences", "profil", "hesabım", "ayarlar", "профиль", "аккаунт", "настройки", "cont")
-    private val WHO = setOf("username", "login", "email", "mail", "istifadəçi", "логин", "почта", "utilizator")
     private val SPACES = Regex("\\s+")
 
     /** What separates the parts of a trial in a scenario, and braces, which it reads as placeholders. */
@@ -157,23 +154,6 @@ object FormTrialsProtocol {
                 }
             }
         }
-
-    /**
-     * True for a form that changes who the tester is on the site: a new password, user name or e-mail address of the account in
-     * use would lock the run out of it, so such a form is not tried. A sign-up makes an account of its own.
-     */
-    fun changesOwnAccount(
-        form: FormModel,
-        urlPattern: String,
-    ): Boolean =
-        form.kind != ActionKind.REGISTER &&
-            (
-                form.fields.any { it.type == "password" } ||
-                    (
-                        Keywords.containsStem("$urlPattern ${form.purpose}", OWN_ACCOUNT) &&
-                            form.fields.any { it.type == "email" || Keywords.containsStem("${it.name} ${it.label}", WHO) }
-                    )
-            )
 
     /** The forms worth asking about: those with a button and fields that are neither a sign-in nor a deletion. */
     fun asked(forms: List<FormModel>): List<FormModel> =

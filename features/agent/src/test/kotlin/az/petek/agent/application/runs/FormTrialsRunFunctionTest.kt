@@ -21,6 +21,8 @@ import az.petek.browser.domain.PageSnapshot
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -34,12 +36,16 @@ class FormTrialsRunFunctionTest {
     private var balance = BigDecimal("1000")
     private var said = ""
 
+    /** What the page does by itself while somebody looks at it. */
+    private var late: () -> Unit = {}
+
     private val valid = "valid" to "[id=\"amount\"] = 100"
 
     init {
         browser.visibleSelectors += SEND
         browser.forms[SEND] = listOf(FormField("#amount", "text", "Amount", optional = false))
         browser.snapshotProvider = {
+            late()
             PageSnapshot(browser.url, "", emptyList(), "Transfer\nMinimum 10 AZN\nBalance: ${balance.toPlainString()} AZN\n$said")
         }
     }
@@ -241,6 +247,53 @@ class FormTrialsRunFunctionTest {
             }
 
             run("refused | [id=\"amount\"] = 900 | rule: Minimum 10 AZN").failureReason shouldBe FailureReason.RULE_BROKEN
+        }
+
+    @Test
+    fun `one of many boxes of a name is told by its label, and a trial of a field that is not there is not judged`() =
+        runTest {
+            site()
+            browser.forms[SEND] =
+                listOf("Hammer", "Saw").mapIndexed {
+                    at,
+                    label,
+                    ->
+                    FormField("#box$at", "checkbox", label, optional = true, names = "kind")
+                } +
+                FormField("#amount", "text", "Amount", optional = false)
+
+            run("typed | role=checkbox[name=\"Saw\"] = checked | hides: Hammer | rule: Minimum 10 AZN")
+            browser.actions.filter { "#box" in it } shouldBe listOf("clickSelector #box1")
+
+            // The only field of its kind needs no name.
+            run("refused | input[type=\"text\"] = 9 | rule: Minimum 10 AZN").summary shouldContain "as 1 trials"
+
+            val unclear = run("refused | input[name=\"kind\"] = checked | rule: Minimum 10 AZN")
+            unclear.status shouldBe ActionStatus.SUCCEEDED
+            unclear.summary shouldContain "1 of 1 trials said nothing"
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an answer that comes late, with or without a word that it is coming, is waited for`() =
+        runTest {
+            for (meanwhile in listOf("", "Processing…")) {
+                var sentAt: Long? = null
+                browser.onAction = { action ->
+                    if (action.startsWith("navigate")) sentAt = null
+                    if (action.startsWith("fillSelector #amount=")) amount = action.substringAfter('=')
+                    if (action == "clickSelector $SEND") {
+                        fixture.clock.advance(1.seconds)
+                        sentAt = currentTime
+                    }
+                    if (sentAt == null) said = ""
+                }
+                late = {
+                    sentAt?.let { said = if (currentTime - it > 1_500) "Payment received" else meanwhile }
+                }
+
+                run("refused | [id=\"amount\"] = 900 | rule: Minimum 10 AZN").failureReason shouldBe FailureReason.RULE_BROKEN
+            }
         }
 
     @Test

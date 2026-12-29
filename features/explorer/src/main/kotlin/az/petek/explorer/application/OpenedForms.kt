@@ -14,6 +14,7 @@ package az.petek.explorer.application
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.PageElement
+import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.awaitDrawn
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.FormClassifier
@@ -57,7 +58,9 @@ internal class OpenedForms(
         val seen = known.mapNotNull { it.submitSelector }.toMutableSet()
         val buttons =
             page.snapshot.elements
-                .filter { it.role == "button" && it.enabled && mayOpen(it.name) }
+                .filter { it.enabled && mayOpen(it.name) }
+                // A text that only reacts to a click is pressed when it says what it opens.
+                .filter { it.role == "button" || (it.role == PageSnapshot.CLICKABLE && Keywords.containsStem(it.name, OPENING)) }
                 .distinctBy { it.name.trim().lowercase() }
                 .sortedBy { if (Keywords.containsStem(it.name, OPENING)) 0 else 1 }
                 .mapNotNull { selectorOf(it, page) }
@@ -152,7 +155,9 @@ internal class OpenedForms(
                 "открыть",
                 "nou",
                 "adaug",
-                "plăt",
+                "plăti",
+                "plătește",
+                "plata",
                 "achit",
                 "edit",
                 "modific",
@@ -168,6 +173,12 @@ internal class OpenedForms(
                 "düzenle",
                 "ekle",
                 "öde",
+                "ödeme",
+                "ödəniş",
+                "payer",
+                "pagar",
+                "bezahlen",
+                "оплата",
             )
     }
 }
