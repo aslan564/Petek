@@ -96,7 +96,7 @@ internal class FlowRunner(
         loginFirst: Boolean = false,
         company: String = RegisterOwnerRunFunction.DEFAULT_COMPANY,
     ) {
-        val signedIn = progress.identityShown != null || trace.isVisible(TargetFlows.USER_NAME)
+        val signedIn = progress.identityShown != null || flows.signedInShown(trace)
         if (loginFirst || !signedIn) run(trace, FlowNames.LOGIN, progress, FailureReason.LOGIN_FAILED, company)
         if (progress.identityShown == null) run(trace, FlowNames.VERIFY_IDENTITY, progress, FailureReason.LOGIN_FAILED, company)
         if (!progress.sessionSaved) {
@@ -312,19 +312,29 @@ internal class FlowRunner(
             val text = step.text?.let { templates.render(it) }
             val selectors = step.selectors.map { ref(it) }
             val error = step.failure?.error
+            // A site whose user name nobody knows shows the end of a sign-in by its form being gone.
+            val orSignedIn = TargetFlows.USER_NAME in selectors && !runtime.target.namesUser
+
+            suspend fun shown() = selectors.any { trace.isVisible(it) } || (orSignedIn && flows.signedInShown(trace))
             val found =
                 when {
                     error != null -> {
                         val what = text?.let { "text ${quoted(it)}" } ?: selectors.joinToString(" | ") { trace.describe(it) }
                         trace.probe("wait for $what", {
                             reachedBeforeError(error, timeout) {
-                                if (text != null) runtime.session.isTextVisible(text) else selectors.any { trace.isVisible(it) }
+                                if (text != null) runtime.session.isTextVisible(text) else shown()
                             }
                         }) { it }
                     }
 
                     text != null -> {
                         trace.probe("wait for text ${quoted(text)}", { runtime.session.waitForText(text, timeout).found }) { it }
+                    }
+
+                    orSignedIn -> {
+                        val description =
+                            "wait for " + selectors.joinToString(" | ") { trace.describe(it) } + " or for the sign-in form to go"
+                        trace.probe(description, { withTimeoutOrNull(timeout) { pollUntil { shown() } } ?: false }) { it }
                     }
 
                     selectors.size == 1 -> {
@@ -667,7 +677,9 @@ internal class FlowRunner(
             /** [until] first, then the pages in their order; nothing known is [State.Unknown]. */
             private suspend fun detect(): State {
                 if (trace.isVisible(ref(until))) return State.Done
-                return journey.pages.firstOrNull { trace.isVisible(ref(it.selector)) }?.let(State::On) ?: State.Unknown
+                val page = journey.pages.firstOrNull { trace.isVisible(ref(it.selector)) }
+                if (page != null) return State.On(page)
+                return if (until == TargetFlows.USER_NAME && flows.signedInShown(trace)) State.Done else State.Unknown
             }
         }
     }

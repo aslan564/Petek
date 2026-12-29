@@ -26,6 +26,7 @@ import az.petek.core.ids.RunTag
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
 import az.petek.core.security.Secret
+import az.petek.dashboard.domain.PanelConflictException
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ExplorationId
 import az.petek.explorer.domain.FieldModel
@@ -41,6 +42,7 @@ import az.petek.identity.domain.IdentityStatus
 import az.petek.orchestration.application.TeardownResult
 import az.petek.orchestration.application.TeardownUseCase
 import az.petek.orchestration.domain.RunOutcome
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
@@ -408,6 +410,22 @@ class TestCompanyRoleSessionsTest {
             chosen.origin shouldBe "site-flows.yaml"
             chosen.profile.selector("login.email") shouldBe "#pointed-email"
             profiles.profile(URI("http://127.0.0.2:9")).origin shouldBe "docs/TARGET_CONTRACT.md default"
+        }
+
+    @Test
+    fun `a target profile whose file does not load stops the work instead of going on with guessed forms`() =
+        runBlocking<Unit> {
+            Files.writeString(dir.resolve("broken-flows.yaml"), "campaign: [")
+            val broken = TargetSpec("demo", URI("http://127.0.0.1:9"), profile = "broken-flows.yaml")
+            val panel =
+                PanelHarness(dir, targets = listOf(ResolvedTarget(broken, testToken = Secret("dev-token"), accounts = emptyList()))).also {
+                    open += it
+                }
+
+            val refused =
+                shouldThrow<PanelConflictException> { PointedProfiles(panel.panel.container, dir).of(URI("http://127.0.0.1:9")) }
+
+            refused.message.shouldNotBeNull() shouldContain "broken-flows.yaml"
         }
 
     @Test

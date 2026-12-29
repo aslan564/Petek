@@ -33,6 +33,7 @@ import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
+import az.petek.core.model.WebAddresses
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import com.google.gson.JsonObject
@@ -543,7 +544,7 @@ internal class PlaywrightBrowserSession private constructor(
                 val hrefs = page.evaluate(LINKS_SCRIPT) as? List<String> ?: emptyList()
                 val base = URI(page.url())
                 hrefs
-                    .mapNotNull { href -> runCatching { base.resolve(href.trim()) }.getOrNull() }
+                    .mapNotNull { href -> runCatching { WebAddresses.resolve(base, URI(href.trim())) }.getOrNull() }
                     .filter { sameOrigin(it, options.baseUrl) }
                     .map { (it.rawPath.orEmpty().ifEmpty { "/" }) + (it.rawQuery?.let { query -> "?$query" } ?: "") }
                     .distinct()
@@ -570,6 +571,7 @@ internal class PlaywrightBrowserSession private constructor(
                         alike = (raw["alike"] as? Number)?.toInt() ?: 0,
                         view = SecretRedactor.redactText(raw["view"] as? String ?: "", masked()),
                         partial = raw["partial"] as? Boolean ?: false,
+                        keeps = raw["keeps"] as? Boolean ?: true,
                         links =
                             (raw["links"] as? List<*>).orEmpty().filterIsInstance<String>().map {
                                 SecretRedactor.redactText(
@@ -600,6 +602,9 @@ internal class PlaywrightBrowserSession private constructor(
                             numeric = raw["numeric"] as? Boolean ?: false,
                             min = raw["min"] as? String ?: "",
                             max = raw["max"] as? String ?: "",
+                            names = raw["names"] as? String ?: "",
+                            example = raw["example"] as? String ?: "",
+                            length = (raw["length"] as? Number)?.toInt() ?: 0,
                         )
                     }
             }
@@ -905,11 +910,27 @@ internal class PlaywrightBrowserSession private constructor(
             val own = page.viewportSize()
             page.setViewportSize(width, height)
             try {
-                (page.evaluate(OVERFLOW_SCRIPT) as? Number)?.toInt()
+                settledOverflow()
             } finally {
                 if (own != null) page.setViewportSize(own.width, own.height)
             }
         }
+
+    /**
+     * How far the page sticks out once it has taken the new size: a page that lays its menu out by script does so a moment
+     * after the resize, so one that sticks out is looked at again until it fits or [OVERFLOW_SETTLES_MS] have passed.
+     */
+    private fun settledOverflow(): Int? {
+        fun measure() = (page.evaluate(OVERFLOW_SCRIPT) as? Number)?.toInt()
+        var out = measure()
+        var waited = 0
+        while (out != null && out > 0 && waited < OVERFLOW_SETTLES_MS) {
+            page.waitForTimeout(OVERFLOW_LOOK_MS.toDouble())
+            waited += OVERFLOW_LOOK_MS
+            out = measure()
+        }
+        return out
+    }
 
     override suspend fun resizeViewport(
         width: Int,
@@ -1304,6 +1325,8 @@ internal class PlaywrightBrowserSession private constructor(
         private const val LINKS_SCRIPT =
             "() => [...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href'))" +
                 ".filter(h => h && !/^(mailto|tel|javascript|data):/i.test(h) && !h.startsWith('#'))"
+        private const val OVERFLOW_SETTLES_MS = 800
+        private const val OVERFLOW_LOOK_MS = 100
         private const val OVERFLOW_SCRIPT =
             "() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)"
 

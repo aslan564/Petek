@@ -82,6 +82,7 @@ class LinkPolicy(
                 "logoff",
                 "signout",
                 "delete",
+                "deletion",
                 "remove",
                 "destroy",
                 "erase",
@@ -99,6 +100,9 @@ class LinkPolicy(
                 "silin",
                 "silmək",
                 "silmek",
+                "удалить",
+                "удален",
+                "выйти",
                 "ləğv",
                 "legv",
                 // A crawl never decides anything, even when a badly built site does it with a GET link.
@@ -112,6 +116,30 @@ class LinkPolicy(
          * approvals) is a page worth exploring.
          */
         val UNSAFE_WORDS: Set<String> = setOf("təsdiqlə", "rədd", "imtina")
+
+        /** Words of a button after which something is gone for good: no step of a draft may press it. */
+        private val IRREVERSIBLE =
+            setOf(
+                "delete",
+                "deletion",
+                "remove",
+                "removal",
+                "destroy",
+                "erase",
+                "purge",
+                "wipe",
+                "terminate",
+                "deactivate",
+                "deactivation",
+                "sil",
+                "silin",
+                "silmək",
+                "silinmə",
+                "удалить",
+                "удален",
+            )
+        private val IRREVERSIBLE_PHRASES =
+            listOf("close account", "close my account", "close the account", "transfer ownership", "hesabı bağla", "закрыть аккаунт")
 
         /** Two-word forms such as `log out`, `sign-out`, `log_off` (the words are split at any separator). */
         private val UNSAFE_PAIRS = setOf("log out", "log off", "sign out", "sign off")
@@ -166,6 +194,12 @@ class LinkPolicy(
                 Keywords.containsStem(text, UNSAFE_STEMS) ||
                     UNSAFE_WORDS.any { Keywords.containsPhrase(text, it) } ||
                     UNSAFE_PAIRS.any { Keywords.containsPhrase(text, it) }
+            }
+
+        /** True when one of [texts] (a button, its form, the address it sends to) says that it deletes or closes something. */
+        fun looksIrreversible(vararg texts: String): Boolean =
+            texts.any { text ->
+                Keywords.containsStem(text, IRREVERSIBLE) || IRREVERSIBLE_PHRASES.any { Keywords.containsPhrase(text, it) }
             }
 
         private fun isMachineEndpoint(path: String): Boolean {

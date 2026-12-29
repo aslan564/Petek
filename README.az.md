@@ -297,6 +297,7 @@ məcburidir.
 | `PETEK_LANGUAGE` | `auto` | AI-ın sizin üçün nə dildə yazdığı (kəşfiyyatçının sualları və ideyaları, testerlərin xülasələri, triaj): `auto` sizin öz təlimat və ssenarilərinizin dilini izləyir, ya da `English` kimi ad |
 | `PETEK_BROWSER_HEADLESS` | `true` | `run --headful` bunu üstələyir |
 | `PETEK_BROWSER_TOPOLOGY` | `shared-server` | və ya `per-session` |
+| `PETEK_BROWSER_LOCALE` | `az-AZ` | testerlərin brauzerinin saytdan istədiyi dil, məsələn `en-US`; bir neçə dilli sayt bu dildə açılır |
 | `PETEK_BROWSER_IGNORE_TLS_ERRORS` | `false` | etibarsız sertifikatları qəbul et (self-signed staging, trafiki yenidən imzalayan proxy); `doctor` açıq olduğunu göstərir |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | - | maşının öz proksisi (şirkət şəbəkəsi); brauzer də, linklərin birbaşa yoxlaması da ondan keçir, testerin `PETEK_PROXIES` ünvanı ondan üstündür |
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testerlər `X-Petek-Correlation-Id` göndərir (CORS icazə verməlidir); saytın logunda tapıntının ID-si olan sətirlər paketinə düşür (`petek findings`, MCP `get_finding_bundle`) |

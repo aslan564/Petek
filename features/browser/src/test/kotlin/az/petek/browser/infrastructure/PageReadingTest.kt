@@ -19,7 +19,9 @@ import az.petek.browser.domain.SessionOptions
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.comparables.shouldBeLessThan
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -137,9 +139,37 @@ class PageReadingTest {
             fields.single { it.label == "Loan" }.let { it.min to it.max } shouldBe ("500" to "9000")
         }
 
+    @Test
+    fun `a page that takes the phone's width by script a moment later is not told as too wide`() =
+        opened("/settles") { session ->
+            session.horizontalOverflow(375, 812) shouldBe 0
+
+            session.navigate("/wide")
+            (session.horizontalOverflow(375, 812) ?: 0) shouldBeGreaterThan 0
+        }
+
+    @Test
+    fun `a field called a password is one whatever its type, and tells its names and example`() =
+        opened("/plain-password") { session ->
+            val (user, password) = session.formFields("#send")!!
+
+            user.type shouldBe "text"
+            password.type shouldBe "password"
+            password.value shouldBe ""
+            user.example shouldBe "Your name"
+            user.names shouldContain "username"
+        }
+
     private companion object {
         val PAGES =
             mapOf(
+                "/settles" to
+                    "<div id=menu style='width:900px'>menu</div><script>addEventListener('resize', () => " +
+                    "setTimeout(() => { menu.style.width = innerWidth < 800 ? '100%' : '900px' }, 200))</script>",
+                "/wide" to "<div style='width:900px'>menu</div>",
+                "/plain-password" to
+                    "<form><input name=username placeholder='Your name'><input name=password placeholder=Password value=known>" +
+                    "<button id=send>Send</button></form>",
                 "/list" to "<a href=/>Home</a><ul><li><a href=/items/1>Tea</a><p>3 AZN</p></li></ul>",
                 "/covered" to "<button>Buy</button><div style='position:fixed;top:0;left:0;right:0;height:60%;background:red'></div>",
                 "/bar" to

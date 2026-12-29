@@ -64,6 +64,7 @@ internal class PanelTestFlowAdapter(
     private val runs: PanelRunsAdapter,
     private val scope: CoroutineScope,
     private val clock: HarnessClock,
+    private val notes: ExplorerNotes,
 ) : PanelTestFlow {
     private val lock = Any()
     private val starting = Mutex()
@@ -137,6 +138,7 @@ internal class PanelTestFlowAdapter(
                 }
             run = launched
             update { it.copy(runId = launched.view.runId) }
+            notes.keep(ExplorationId(explorationId), launched.view.runId)
             // The explorer goes on while the run goes (the owner's decision, LINK_ONLY_SWARM.md section 0.8): what it
             // finds goes to the next run's scenario, never to this run.
             continuing = goOn(instructions, ExplorationId(explorationId))

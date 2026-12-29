@@ -75,8 +75,16 @@ enum class StepKind { DO, RUN, WAIT, EMIT, ASSERT, SYSTEM }
 const val COVERAGE_ACTION = "scenario_coverage"
 
 /**
- * How the summary of a `run` step begins that sent a form but could not tell what the site did with it. The step passed,
- * since the site did nothing wrong, but nothing was checked, so the report names it beside what the scenario left out.
+ * The action of the harness step (agent id null, SKIPPED: neutral, it fails nothing) that keeps what the explorer noticed
+ * on the pages while it learned the site for this run, one line per kind of thing. The report shows it apart from the
+ * findings: nobody checked it a second time.
+ */
+const val EXPLORER_NOTES_ACTION = "explorer_notes"
+
+/**
+ * How the summary of a `run` step begins that sent a form but could not tell what the site did with it. Its record is
+ * SKIPPED, neither passed nor failed: the site did nothing wrong, but nothing was checked, so the report names it beside
+ * what the scenario left out.
  */
 const val NOT_JUDGED = "could not judge"
 

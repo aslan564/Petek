@@ -13,6 +13,7 @@ package az.petek.app.config
 
 import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
+import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
 import az.petek.core.model.WorkingLanguage
@@ -102,6 +103,8 @@ data class PetekConfig(
     val browserTopology: BrowserTopology = BrowserTopology.SHARED_SERVER,
     /** Accept TLS certificates the browser does not trust (self-signed staging, re-signing proxy). Off by default. */
     val browserIgnoreTlsErrors: Boolean = false,
+    /** The language the testers' browsers ask the site for. */
+    val browserLocale: String = BrowserEngineConfig.DEFAULT_LOCALE,
     val evidenceDir: Path,
     val dbPath: Path = evidenceDir.resolve(DEFAULT_DB_FILE),
     /** `PETEK_TELEMETRY=local`: counters only, into [telemetryFile]; off by default (ADR-0011). */
@@ -219,6 +222,7 @@ data class PetekConfig(
             "llmBaseUrl=${llmBaseUrl?.let(::masked)}, llmApiKey=${setOrUnset(llmApiKey)}, llmStructured=${llmStructured.key}, " +
             "llmEffort=$effectiveLlmEffort, llmConcurrency=${llmConcurrency ?: "auto"}, llmTimeout=$llmTimeout, language=$language, " +
             "browserHeadless=$browserHeadless, browserTopology=$browserTopology, browserIgnoreTlsErrors=$browserIgnoreTlsErrors, " +
+            "browserLocale=$browserLocale, " +
             "evidenceDir=$evidenceDir, dbPath=$dbPath, proxies=${proxies.size}, keepData=$keepData, overCapacity=$overCapacity, " +
             "telemetry=${if (telemetry) "local" else "off"}, targets=${targets.map {
                 it.spec.name

@@ -36,9 +36,12 @@ import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private val logger = KotlinLogging.logger {}
 
@@ -57,7 +60,9 @@ internal class RunTrace(
     val runtime: AgentRuntime,
     private val step: StepContext,
     private val function: String,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
+    private var lastSend: TimeMark? = null
     private val startedAt = evidence.now()
 
     /** `site_health` opens pages for its checks (other screens, a reload, no cookies) and times them itself (`perf`). */
@@ -84,6 +89,20 @@ internal class RunTrace(
         detail: (T) -> String?,
         block: suspend () -> T,
     ): T = probeDescribed(block, { description }, detail) { true }
+
+    /**
+     * [act] for what may send a request: it keeps the scenario's pause between two actions of one tester
+     * (`pacing.action_gap_ms`), as the AI's own actions do. The pause stands before the sub-action, so it is not timed.
+     */
+    suspend fun <T> paced(
+        description: String,
+        detail: (T) -> String? = { null },
+        block: suspend () -> T,
+    ): T {
+        val left = step.actionGap - (lastSend?.elapsedNow() ?: step.actionGap)
+        if (left > Duration.ZERO) delay(left)
+        return act(description, detail) { block() }.also { lastSend = timeSource.markNow() }
+    }
 
     /** Like [act], but the step is FAILED when the returned value does not satisfy [passed]. */
     suspend fun <T> probe(
@@ -185,7 +204,7 @@ internal class RunTrace(
 
     /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
     suspend fun openUrl(url: String) {
-        act("open $url") { session.navigate(url) }
+        paced("open $url") { session.navigate(url) }
         try {
             session.awaitDrawn()
         } catch (e: BrowserActionException) {
@@ -207,12 +226,13 @@ internal class RunTrace(
         value: String,
     ) = act("fill ${describe(ref)} \"***\"") { session.fillSelector(selector(ref), value) }
 
-    suspend fun click(ref: String) = act("click ${describe(ref)}", { session.takeDownloadNote() }) { session.clickSelector(selector(ref)) }
+    suspend fun click(ref: String) =
+        paced("click ${describe(ref)}", { session.takeDownloadNote() }) { session.clickSelector(selector(ref)) }
 
     suspend fun press(
         ref: String,
         key: String,
-    ) = act("press ${describe(ref)} ${quote(key)}") { session.pressSelector(selector(ref), key) }
+    ) = paced("press ${describe(ref)} ${quote(key)}") { session.pressSelector(selector(ref), key) }
 
     suspend fun select(
         ref: String,
@@ -316,9 +336,13 @@ internal class RunTrace(
         val result = outcome.copy(summary = runtime.redact(outcome.summary), stepsTaken = subActions)
         val status =
             when (result.status) {
-                ActionStatus.SUCCEEDED -> StepStatus.PASSED
+                // Nothing was checked, so the step is no pass either; what it says is told under what was not covered.
+                ActionStatus.SUCCEEDED -> if (result.judged) StepStatus.PASSED else StepStatus.SKIPPED
+
                 ActionStatus.FAILED -> StepStatus.FAILED
+
                 ActionStatus.BLOCKED -> StepStatus.BLOCKED
+
                 ActionStatus.ERROR -> StepStatus.ERROR
             }
         val detail = withNote((result.failureReason?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())

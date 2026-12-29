@@ -24,6 +24,7 @@ import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.CAPACITY_ACTION
 import az.petek.evidence.domain.COVERAGE_ACTION
 import az.petek.evidence.domain.CapacityDetail
+import az.petek.evidence.domain.EXPLORER_NOTES_ACTION
 import az.petek.evidence.domain.EvidenceSource.HARNESS
 import az.petek.evidence.domain.EvidenceSource.ORACLE
 import az.petek.evidence.domain.EvidenceSource.RECEIVER
@@ -522,6 +523,17 @@ class BuildReportUseCaseTest {
                     action = COVERAGE_ACTION,
                 ),
             )
+            evidence.step(
+                step(
+                    "harness",
+                    null,
+                    StepStatus.SKIPPED,
+                    StepKind.SYSTEM,
+                    detail = "Broken link (/help): 404",
+                    action = EXPLORER_NOTES_ACTION,
+                    stepId = "notes",
+                ),
+            )
             // The runner's own record of a wave's receivers is another thing, never a line of the scenario's coverage.
             evidence.step(
                 step("harness", null, StepStatus.PASSED, StepKind.SYSTEM, detail = "2 of 5 receivers could wait", action = "coverage"),
@@ -529,6 +541,7 @@ class BuildReportUseCaseTest {
 
             val model = useCase.build(RUN_ID)
 
+            model.explorerNotes shouldContainExactly listOf("Broken link (/help): 404")
             model.coverage shouldContainExactly
                 listOf("The explorer never saw the site as manager.", "BOUNDARY of 'Göndər' was not written: no rules.")
             model.summary.stepsPassed shouldBe 1

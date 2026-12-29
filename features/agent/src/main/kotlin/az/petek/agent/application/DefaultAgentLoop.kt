@@ -28,6 +28,7 @@ import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.agent.domain.StepContext
 import az.petek.agent.domain.UploadFiles
 import az.petek.browser.domain.PageSnapshot
+import az.petek.browser.domain.saysLoading
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
@@ -262,20 +263,24 @@ class DefaultAgentLoop(
          * The page as the model sees it. A single-page application answers `load` with an empty shell and draws the
          * page afterwards (seen on a real single-page application, 2026-09-26): an empty snapshot is retried every [PAGE_SETTLE_POLL] for at most
          * [PAGE_SETTLE_TIMEOUT], so the model's first decision and the step's first screenshot show the page, not the
-         * shell. A page that stays empty is shown as it is; the model then reports what it sees. A blank tab
+         * shell. One that says "Loading…" is waited for the same way, until one turn waited in vain. A page that stays empty is shown as it is; the model then reports what it sees. A blank tab
          * (`about:blank`, where a tester's browser starts) never draws anything, so it is shown at once.
          */
         private suspend fun settledSnapshot(): PageSnapshot {
             var snapshot = runtime.session.snapshot()
-            if (snapshot.hasContent || snapshot.url == BLANK_PAGE) return snapshot
+            if (snapshot.url == BLANK_PAGE || (snapshot.hasContent && (alwaysLoading || !snapshot.saysLoading))) return snapshot
             withTimeoutOrNull(PAGE_SETTLE_TIMEOUT) {
                 do {
                     delay(PAGE_SETTLE_POLL)
                     snapshot = runtime.session.snapshot()
-                } while (!snapshot.hasContent)
+                } while (!snapshot.hasContent || snapshot.saysLoading)
             }
+            if (snapshot.saysLoading) alwaysLoading = true
             return snapshot
         }
+
+        /** The page still said "Loading…" after a whole wait: it is part of the page, and no turn waits for it again. */
+        private var alwaysLoading = false
 
         private val PageSnapshot.hasContent: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
 

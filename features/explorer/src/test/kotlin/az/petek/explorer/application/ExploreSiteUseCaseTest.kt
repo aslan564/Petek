@@ -336,6 +336,25 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `the part of the site the owner named is learned before the site around it`() =
+        runTest {
+            site.page("/", "Portal") { link("Mağaza", "/shop") }
+            site.page("/bank", "Bank")
+            site.page("/shop", "Mağaza") {
+                link("Portal", "/")
+                link("Bank", "/bank")
+                link("Çay", "/shop/tea")
+                link("Kofe", "/shop/coffee")
+            }
+            site.page("/shop/tea", "Çay")
+            site.page("/shop/coffee", "Kofe")
+
+            val result = useCase().execute(request(budget = ExplorationBudget(maxPages = 3)).copy(target = target.resolve("/shop")))
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/shop", "/shop/tea", "/shop/coffee")
+        }
+
+    @Test
     fun `a guessed address that shows nothing is no page of the site`() =
         runTest {
             site.page("/", "Mağaza") { link("Səbət", "/cart") }

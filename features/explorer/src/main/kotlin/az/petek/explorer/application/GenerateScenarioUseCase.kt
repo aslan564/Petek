@@ -11,11 +11,13 @@
 
 package az.petek.explorer.application
 
+import az.petek.browser.domain.TargetPaths
 import az.petek.campaign.domain.ActorExpressionParser
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignSettings
 import az.petek.campaign.domain.CampaignValidator
 import az.petek.campaign.domain.DefaultActorExpressionParser
+import az.petek.campaign.domain.FlowNames
 import az.petek.campaign.domain.IdSource
 import az.petek.campaign.domain.OnFail
 import az.petek.campaign.domain.RegistrationQuota
@@ -49,6 +51,7 @@ import az.petek.explorer.domain.TestIdea
 import az.petek.explorer.domain.TestPattern
 import az.petek.explorer.domain.TestPatternLibrary
 import az.petek.explorer.domain.UrlPatterns
+import java.net.URI
 import java.security.MessageDigest
 
 /** A generated campaign failed validation: a bug in the generator, never something the owner has to fix. */
@@ -153,7 +156,7 @@ class GenerateScenarioUseCase(
         val draft =
             Campaign(
                 settings = campaignSettings(model, name, settings),
-                target = targetProfile(model, settings, composer.idSources.toMap()),
+                target = targetProfile(model, settings, composer.idSources.toMap(), request.profile),
                 setup = setup,
                 steps = composer.mainSteps,
                 sourceHash = "",
@@ -285,16 +288,38 @@ class GenerateScenarioUseCase(
     /**
      * The draft's target profile: its id sources, and for a site without companies the gate the explorer learned
      * (Faza 17-18): the sign-up and sign-in pages and their fields mapped onto the profile's keys, so testers pass the
-     * gate by code with the default `sign_up` and `login` flows.
+     * gate by code with the default `sign_up` and `login` flows. What the owner wrote about the site ([own]) counts more
+     * than what the explorer guessed. Unless the owner or the pages say where the site shows the signed-in user's name,
+     * the draft says that nobody knows ([TargetProfile.namesUser]).
      */
     private fun targetProfile(
         model: SiteModel,
         settings: ScenarioSettings,
         idSources: Map<String, IdSource>,
+        own: TargetProfile?,
     ): TargetProfile {
-        if (settings.tenant != Tenant.NONE) return TargetProfile(emptyMap(), emptyMap(), idSources)
+        val base = own ?: TargetProfile.DEFAULT
+        val sources = base.idSources + idSources
+        if (settings.tenant != Tenant.NONE) return base.copy(idSources = sources)
         val gate = GateMaps.of(model)
-        return TargetProfile(gate.profilePaths, gate.profileSelectors, idSources)
+        val flowsOwn = GATE_FLOWS.any { base.flow(it) != TargetProfile.DEFAULT_FLOWS[it] }
+        return base.copy(
+            paths = gate.profilePaths + base.paths,
+            selectors = gate.profileSelectors + base.selectors,
+            idSources = sources,
+            namesUser = base.namesUser && (flowsOwn || USER_NAME in base.selectors || model.pages.any { NAME_TEST_ID in it.testIds }),
+        )
+    }
+
+    /**
+     * The site the draft runs on. An exploration may start deep in a site (`/shop/boards`) and find its other pages
+     * beside that place (`/user/login`); a step's path stays under the target's own, so such a draft runs from the
+     * site's first page, where every learned path means what it says.
+     */
+    private fun draftTarget(model: SiteModel): URI {
+        val target = model.target
+        val beside = model.pages.any { TargetPaths.bind(target, it.urlPattern) != it.urlPattern }
+        return if (beside) target.resolve("/") else target
     }
 
     private fun campaignSettings(
@@ -309,7 +334,7 @@ class GenerateScenarioUseCase(
                     .groupBy({ settings.gateOf(it.key) }, { it.value })
                     .mapValues { it.value.sum() }
             return CampaignSettings(
-                target = model.target,
+                target = draftTarget(model),
                 testers = team.total,
                 seed = settings.seed,
                 names = emptyList(),
@@ -333,7 +358,7 @@ class GenerateScenarioUseCase(
         val joining = team.manager + team.employee
         val invite = minOf(joining, maxOf(team.manager, (joining + 1) / 2))
         return CampaignSettings(
-            target = model.target,
+            target = draftTarget(model),
             testers = team.total,
             seed = settings.seed,
             names = emptyList(),
@@ -412,6 +437,12 @@ class GenerateScenarioUseCase(
 
         /** How many of the ideas the limit cut the coverage line names; the rest are counted. */
         const val MAX_CUT_NAMED = 5
+
+        const val USER_NAME = "session.user_name"
+
+        /** The contract's own mark of the signed-in user's name (docs/TARGET_CONTRACT.md). */
+        const val NAME_TEST_ID = "current-user-name"
+        val GATE_FLOWS = listOf(FlowNames.LOGIN, FlowNames.SIGN_UP, FlowNames.VERIFY_IDENTITY)
 
         /** Actions the setup does for every tester (sign-up and sign-in): not a gap of the draft. */
         val SET_UP_KINDS = setOf(ActionKind.LOGIN, ActionKind.REGISTER)

@@ -19,6 +19,7 @@ import az.petek.core.ids.CorrelationId
 import az.petek.core.ids.RunId
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
+import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.identity.domain.Identity
 import java.nio.file.Path
 import java.time.Instant
@@ -289,4 +290,7 @@ data class ActionOutcome(
     val pageErrors: List<String> = emptyList(),
 ) {
     val succeeded: Boolean get() = status == ActionStatus.SUCCEEDED
+
+    /** False for a check that did its work but could not tell what the site did with it ([NOT_JUDGED]). */
+    val judged: Boolean get() = !succeeded || !summary.startsWith(NOT_JUDGED)
 }

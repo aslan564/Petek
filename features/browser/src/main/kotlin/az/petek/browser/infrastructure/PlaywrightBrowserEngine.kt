@@ -142,7 +142,11 @@ class PlaywrightBrowserEngine internal constructor(
     }
 
     private fun startPerSession(config: BrowserEngineConfig): RunningEngine =
-        RunningEngine(clock, settings, ownBrowser = BrowserConnector.OwnBrowser(config.headless, config.slowMo, config.ignoreTlsErrors))
+        RunningEngine(
+            clock,
+            settings,
+            ownBrowser = BrowserConnector.OwnBrowser(config.headless, config.slowMo, config.ignoreTlsErrors, config.locale),
+        )
 
     /** Starts one browser server and registers the JVM shutdown hook that kills it. */
     private suspend fun launchServer(config: BrowserEngineConfig): LaunchedServer {
@@ -158,7 +162,12 @@ class PlaywrightBrowserEngine internal constructor(
         Runtime.getRuntime().addShutdownHook(hook)
         return LaunchedServer(
             server,
-            BrowserConnector.SharedServer(server.wsEndpoint, config.slowMo, ignoreTlsErrors = config.ignoreTlsErrors),
+            BrowserConnector.SharedServer(
+                server.wsEndpoint,
+                config.slowMo,
+                ignoreTlsErrors = config.ignoreTlsErrors,
+                locale = config.locale,
+            ),
             hook,
         )
     }

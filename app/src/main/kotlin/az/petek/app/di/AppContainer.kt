@@ -389,7 +389,12 @@ class AppContainer(
     val browserEngine: BrowserEngine by lazy { overrides.browser ?: PlaywrightBrowserEngine(clock).also { ownsBrowserEngine.set(true) } }
 
     fun browserConfig(headless: Boolean = config.browserHeadless): BrowserEngineConfig =
-        BrowserEngineConfig(headless = headless, topology = config.browserTopology, ignoreTlsErrors = config.browserIgnoreTlsErrors)
+        BrowserEngineConfig(
+            headless = headless,
+            topology = config.browserTopology,
+            ignoreTlsErrors = config.browserIgnoreTlsErrors,
+            locale = config.browserLocale,
+        )
 
     /** This machine's memory and cores: every run records its size next to the capacity they advise (`capacity`). */
     private val hostResources: HostResourceProbe by lazy { overrides.hostResources ?: SystemHostResourceProbe() }

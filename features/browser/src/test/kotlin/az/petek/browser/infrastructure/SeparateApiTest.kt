@@ -29,6 +29,7 @@ import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -160,6 +161,10 @@ class SeparateApiTest {
     @Test
     fun `a refused preflight is read, and the write that was never sent is no write`() =
         afterPosting("/preflight/429") { session, since ->
+            // The browser tells of its own question in an event apart from the page's call, a moment later on a busy machine.
+            withTimeoutOrNull(5.seconds) {
+                while (session.failed(since).none { it.startsWith("OPTIONS") }) delay(50)
+            }
             session.failed(since) shouldContain "OPTIONS $apiUrl/preflight/429 -> 429"
             session.written(since).shouldBeEmpty()
         }

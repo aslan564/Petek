@@ -151,7 +151,9 @@ sequenceDiagram
    `evidence/<run_id>/report/`; its PDF (`report.pdf`) is printed only when asked for (`ExportReportPdfUseCase` over the
    `ReportPdfPrinter` port; the app gives `PlaywrightPdfPrinter`, Chromium's own print of `share.html`). Its summary also names what the scenario left unchecked: the campaign's `coverage:`
    lines, recorded as a `SYSTEM` step (`coverage`) when the run starts, and every `run` step whose summary begins with
-   `NOT_JUDGED` ("could not judge"): it passed, but told nothing.
+   `NOT_JUDGED` ("could not judge"): it is `SKIPPED` (`ActionOutcome.judged`), neither passed nor failed. For a run started
+   by `petek test` or the panel's one-button test the app also writes what the explorer noticed as a `SYSTEM` step
+   (`explorer_notes`, `ExplorerNotes`); the report shows it as a section of its own and counts it nowhere.
 
 The live console board fits the terminal whatever the number of agents: a headline counts the agents per state, the
 rows show the agents that need attention first (working, blocked, failed, waiting) and one line counts the rest.

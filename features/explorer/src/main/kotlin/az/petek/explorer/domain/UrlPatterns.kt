@@ -12,6 +12,7 @@
 package az.petek.explorer.domain
 
 import az.petek.core.model.PathSegments
+import az.petek.core.model.WebAddresses
 import java.net.URI
 import java.net.URISyntaxException
 import java.text.Normalizer
@@ -121,7 +122,7 @@ object UrlPatterns {
         if (trimmed.isEmpty() || trimmed.startsWith("#")) return null
         val candidate =
             try {
-                base.resolve(URI(trimmed.replace(" ", "%20")))
+                WebAddresses.resolve(base, URI(trimmed.replace(" ", "%20")))
             } catch (_: URISyntaxException) {
                 return null
             } catch (_: IllegalArgumentException) {

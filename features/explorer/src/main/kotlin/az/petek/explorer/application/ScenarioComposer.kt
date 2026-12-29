@@ -29,7 +29,9 @@ import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.Drafts
+import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.Keywords
+import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
 import az.petek.explorer.domain.Selectors
@@ -166,6 +168,9 @@ internal class ScenarioComposer(
         action: ActionModel,
     ): Outcome {
         val page = model.page(action.pageId) ?: return Outcome.Skipped("the page of the action is not in the model")
+        if (idea.pattern !in REFUSED_PATTERNS && action.kind != ActionKind.DELETE && irreversible(action, page)) {
+            return Outcome.Skipped("'${site(action.name)}' deletes or closes something for good; no step of a draft presses it")
+        }
         return when (idea.pattern) {
             TestPattern.HAPPY_PATH -> happyPath(action, page)
             TestPattern.REALTIME -> realtime(action, page)
@@ -176,6 +181,19 @@ internal class ScenarioComposer(
             TestPattern.DIRECT_URL -> directUrl(action, page)
             else -> Outcome.Skipped("${idea.pattern.name.lowercase()} is a site-wide check")
         }
+    }
+
+    /** Whether the action's button, its form or the address it sends to says that something is gone for good. */
+    private fun irreversible(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean {
+        val purpose =
+            page.forms
+                .firstOrNull { it.submitSelector == action.selector }
+                ?.purpose
+                .orEmpty()
+        return LinkPolicy.looksIrreversible(action.name, action.selector, action.httpPath.orEmpty(), purpose)
     }
 
     /**
@@ -410,7 +428,9 @@ internal class ScenarioComposer(
             return Outcome.Skipped("sign-up and sign-in are done by the setup run functions of every generated campaign")
         }
         val role = actorRole(action) ?: return noRole(action)
-        if (action.kind == ActionKind.CREATE) {
+        val form = page.forms.firstOrNull { it.submitSelector == action.selector }
+        // Nothing typed into choices, numbers and dates can be looked for afterwards, so such a form is only used.
+        if (action.kind == ActionKind.CREATE && (form == null || form.fields.isEmpty() || form.fields.any(::takesText))) {
             val creator = creator(action, page, role) ?: return noCreator(action, page)
             return Outcome.Covered(creator.steps)
         }
@@ -632,6 +652,10 @@ internal class ScenarioComposer(
         return Outcome.Covered(listOf(id))
     }
 
+    /** Whether a text of the tester's own fits the field: no amount, date, phone number, code or address of one kind. */
+    private fun takesText(field: FieldModel): Boolean =
+        field.type in setOf("text", "textarea") && !SHAPED.containsMatchIn("${field.label} ${field.name}")
+
     /**
      * The step that creates an object with [action] (made once per action; the first per resource is its creator),
      * after the steps that create the object its page shows, if any. Null when that object cannot be created.
@@ -644,6 +668,8 @@ internal class ScenarioComposer(
         creators[action.id]?.let { return it }
         if (!composing.add(action.id)) return null
         try {
+            val form = page.forms.firstOrNull { it.submitSelector == action.selector }
+            if (form != null && form.fields.isNotEmpty() && form.fields.none(::takesText)) return null
             val own = objectPage(page)
             val (open, prerequisites) = own ?: formPage(page) ?: return null
             val resource = Resources.created(action, page)
@@ -913,6 +939,18 @@ internal class ScenarioComposer(
     }
 
     private companion object {
+        /** Whether a role is refused is asked of deleting buttons too: nothing happens on a site that refuses. */
+        val REFUSED_PATTERNS = setOf(TestPattern.PERMISSION, TestPattern.RACE)
+
+        /** Fields that take one kind of value only, by their name or label. */
+        val SHAPED =
+            Regex(
+                "amount|\\bsuma?\\b|price|quantity|\\bqty\\b|\\bage\\b|income|salary|\\bdate\\b|e-?mail|phone|\\biban\\b|" +
+                    "card ?(no|number)|\\bcvv|\\bcvc|\\bzip\\b|postcode|\\bcnp\\b|\\bssn\\b|məbləğ|qiymət|miqdar|tarix|telefon|e-?poçt|" +
+                    "сумма|цена|количеств|дата|почта|телефон",
+                RegexOption.IGNORE_CASE,
+            )
+
         /** Added to a create whose result the explorer did not see on the form's page: the check reads the page shown last. */
         const val LOOK_FOR_IT =
             "; sonra həmin mətnin saytda göründüyünü yoxla: bu səhifədə yoxdursa, yaradılan qeydlərin siyahısını aç və orada qal"

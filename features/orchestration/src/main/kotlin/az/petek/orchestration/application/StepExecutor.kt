@@ -1364,6 +1364,8 @@ internal class StepExecutor(
 
                 lost != null -> TaskState.LOST_RACE
 
+                !outcome.judged -> TaskState.SKIPPED
+
                 else -> TaskState.PASSED
             }
         val detail =

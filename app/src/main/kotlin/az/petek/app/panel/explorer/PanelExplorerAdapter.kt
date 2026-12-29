@@ -13,6 +13,7 @@ package az.petek.app.panel.explorer
 
 import az.petek.app.di.AppContainer
 import az.petek.app.panel.PanelTargets
+import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.Tenant
 import az.petek.core.ids.ArtifactId
 import az.petek.core.time.HarnessTimestamp
@@ -86,6 +87,7 @@ internal class PanelExplorerAdapter(
     private val answers: AnswerBook,
     private val scope: CoroutineScope,
     private val settings: ExplorerSettings = ExplorerSettings(language = container.config.language),
+    private val ownProfile: suspend (URI) -> TargetProfile? = { null },
 ) : PanelExplorer {
     /** The exploration on screen: the owner's request and its tracker. [instructions] is null for a replayed one. */
     private class Current(
@@ -285,6 +287,9 @@ internal class PanelExplorerAdapter(
     /** Whether only a visitor run may start on [target]: its owner has not proved it is theirs (ADR-0012). */
     suspend fun readOnly(target: URI): Boolean = !container.ownership.check(target).allowsWrites
 
+    /** What the owner wrote about [target]'s paths, selectors and flows, for the drafts; null when they wrote nothing. */
+    suspend fun profile(target: URI): TargetProfile? = ownProfile(target)
+
     /**
      * Whether drafts for [target] are for a site with companies (Faza 25.1): its profile's `tenant`, else companies only
      * when the explorer saw the site's own way into one in [model] and the test API can seed it ([GateMaps.tenantFor]).
@@ -435,6 +440,7 @@ internal class PanelExplorerAdapter(
                                 tenant = tenant(run.target, it),
                                 testers = run.instructions?.testers?.takeIf { count -> count in 1..ScenarioRequest.MAX_TESTERS },
                                 readOnly = readOnly(run.target),
+                                profile = profile(run.target),
                             ),
                         ).yaml
                 } catch (e: Exception) {

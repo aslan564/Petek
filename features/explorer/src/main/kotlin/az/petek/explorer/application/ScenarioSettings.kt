@@ -13,6 +13,7 @@ package az.petek.explorer.application
 
 import az.petek.campaign.domain.Budget
 import az.petek.campaign.domain.RoleQuota
+import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.Tenant
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
@@ -206,6 +207,8 @@ data class ScenarioRequest(
      * send the site's sign-in and sign-up forms, which would make a draft that only reads one that writes.
      */
     val readOnly: Boolean = false,
+    /** What the owner wrote about the site's paths, selectors and flows; null when they wrote nothing. */
+    val profile: TargetProfile? = null,
 ) {
     init {
         require(maxIdeas in 1..MAX_IDEAS) { "maxIdeas must be in 1..$MAX_IDEAS, was $maxIdeas" }

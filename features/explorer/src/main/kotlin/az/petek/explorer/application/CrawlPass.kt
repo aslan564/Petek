@@ -74,10 +74,17 @@ internal class CrawlPass(
         val score: Int,
         val order: Long,
         val guessed: Boolean,
+        val inside: Boolean = true,
     )
 
+    /** The part of the host the owner named (`/shop`); its pages come before those of the site around it. */
+    private val ownPath =
+        context.request.target.path
+            .orEmpty()
+            .trimEnd('/')
+
     private val frontier =
-        PriorityQueue(compareByDescending<QueuedLink> { it.score }.thenBy { it.depth }.thenBy { it.order })
+        PriorityQueue(compareByDescending<QueuedLink> { it.inside }.thenByDescending { it.score }.thenBy { it.depth }.thenBy { it.order })
     private val queuedPatterns = HashSet<String>()
     private val visitedPatterns = HashSet<String>()
     private val probes = HashMap<URI, HttpProbeResult?>()
@@ -161,7 +168,12 @@ internal class CrawlPass(
         val pattern = UrlPatterns.of(url)
         if (pattern in visitedPatterns || !queuedPatterns.add(pattern)) return
         val score = Keywords.score(context.keywords, "$text ${url.rawPath.orEmpty()}")
-        frontier += QueuedLink(url, depth, score, order++, guessed)
+        frontier += QueuedLink(url, depth, score, order++, guessed, isInside(url))
+    }
+
+    private fun isInside(url: URI): Boolean {
+        val path = url.path.orEmpty()
+        return path == ownPath || path.startsWith("$ownPath/") || ownPath.isEmpty()
     }
 
     private suspend fun visit(link: QueuedLink) {

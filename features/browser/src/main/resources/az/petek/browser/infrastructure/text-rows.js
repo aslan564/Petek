@@ -81,5 +81,12 @@
   const partial = Array.from(document.querySelectorAll('a, button, [role="button"]')).some((el) => visible(el) &&
     (el.getAttribute('rel') === 'next' || MORE.test((el.innerText || '').trim()) || MORE.test(el.getAttribute('aria-label') || '')));
 
-  return { rows: rows.size, alike, view: view.join(' | '), partial, links: Array.from(links).slice(0, 50) };
+  // A page that asked its server for nothing by script and keeps nothing in the browser has no place to keep a thing in.
+  const ASKED = ['fetch', 'xmlhttprequest', 'beacon', 'eventsource'];
+  const keeps = () => {
+    try { if (localStorage.length > 0 || sessionStorage.length > 0 || document.cookie) return true; } catch (e) { return true; }
+    return performance.getEntriesByType('resource').some((entry) => ASKED.includes(entry.initiatorType));
+  };
+
+  return { keeps: keeps(), rows: rows.size, alike, view: view.join(' | '), partial, links: Array.from(links).slice(0, 50) };
 }

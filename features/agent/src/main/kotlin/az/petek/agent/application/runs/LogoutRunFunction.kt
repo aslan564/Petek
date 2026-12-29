@@ -32,7 +32,7 @@ internal class LogoutRunFunction(
         step: StepContext,
     ): ActionOutcome =
         engine.execute(name, runtime, step) {
-            if (!isVisible(TargetFlows.USER_NAME)) return@execute succeeded("Already signed out.")
+            if (runtime.target.namesUser && !isVisible(TargetFlows.USER_NAME)) return@execute succeeded("Already signed out.")
             click("session.logout")
             val signedOut =
                 probe("wait until signed out", { awaitSignedOut(this) }) { it }

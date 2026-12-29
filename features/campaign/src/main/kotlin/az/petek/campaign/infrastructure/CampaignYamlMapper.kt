@@ -329,6 +329,7 @@ internal class CampaignYamlMapper(
                 visual =
                     fields.map("visual", VISUAL_KEYS)?.let { visual -> VisualProfile(mask = visual.textList("mask").orEmpty()) }
                         ?: VisualProfile.NONE,
+                namesUser = fields.bool("names_user") ?: true,
             )
 
         private fun textMap(
@@ -809,7 +810,7 @@ internal class CampaignYamlMapper(
         val BUDGET_KEYS = linkedSetOf("max_steps_per_agent", "max_minutes", "max_cost_usd")
         val PACING_KEYS = linkedSetOf("start_stagger_ms", "max_parallel_actors", "action_gap_ms")
         val TARGET_PROFILE_KEYS =
-            linkedSetOf("paths", "selectors", "id_sources", "flows", "local_storage", "dismiss", "api_prefix", "visual")
+            linkedSetOf("paths", "selectors", "id_sources", "flows", "local_storage", "dismiss", "api_prefix", "visual", "names_user")
         val VISUAL_KEYS = linkedSetOf("mask")
         val ID_SOURCE_KEYS = linkedSetOf("url_regex", "link", "oracle", "dom", "agent")
         val LINK_ID_KEYS = linkedSetOf("text", "regex")

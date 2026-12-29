@@ -22,7 +22,8 @@ private val STILL = 1.seconds
 /**
  * Waits until a page that was just opened has drawn itself, and tells whether it shows anything. A page built in the
  * browser answers `load` with an empty shell or a bare menu, asks its API and draws the rest afterwards; read at once it
- * has no heading, no list and no form (2026-12-29). The page is ready when none of its own calls is open twice in a row,
+ * has no heading, no list and no form (2026-12-29), and one that says "Loading…" is not there yet either
+ * ([PageSnapshot.saysLoading]), whether or not a call is open. The page is ready when none of its own calls is open twice in a row,
  * [poll] apart, and it shows an element or text. A page that keeps a call open for good (a long poll) is ready once it has
  * not changed for a second. A page that shows nothing is waited for at most [empty], any page at most [timeout].
  * [changed] is called when the page last became ready to read, so a caller can time the page without this wait.
@@ -43,7 +44,8 @@ suspend fun BrowserSession.awaitDrawn(
         if (quiet == 1) changed()
         if (calling || quiet >= QUIET_LOOKS) {
             val now = snapshot()
-            if (now.showsSomething && !calling) {
+            val loading = now.saysLoading
+            if (now.showsSomething && !calling && !loading) {
                 if (last != null && !last.showsSomething) changed()
                 return true
             }
@@ -54,7 +56,7 @@ suspend fun BrowserSession.awaitDrawn(
                 changed()
             }
             last = now
-            if (now.showsSomething && still >= STILL) return true
+            if (now.showsSomething && !loading && still >= STILL) return true
             if (!now.showsSomething && !calling && waited >= empty) return false
         }
         if (waited >= timeout) return last?.showsSomething == true
@@ -62,6 +64,15 @@ suspend fun BrowserSession.awaitDrawn(
         waited += poll
     }
 }
+
+/** A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". */
+private val LOADING =
+    Regex(
+        "(?im)^\\W*(loading|please wait|yüklənir|yüklənilir|gözləyin|zəhmət olmasa gözləyin|yükleniyor|загрузка|подождите)\\W*$",
+    )
+
+/** Whether the page itself says that a part of it is still loading. */
+val PageSnapshot.saysLoading: Boolean get() = LOADING.containsMatchIn(visibleText)
 
 private val PageSnapshot.showsSomething: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
 

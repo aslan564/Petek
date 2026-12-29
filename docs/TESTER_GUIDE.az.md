@@ -45,7 +45,7 @@ steps:
 - `parallel: true` sürət üçün deyil. O, aktorları eyni saniyədə başladır və yalnız yarış testlərinə
   (`only_one_succeeds`) lazımdır.
 - Sayt sorğu limiti qoyursa `campaign.pacing` ilə tənzimləyin (`start_stagger_ms`, `max_parallel_actors`,
-  `action_gap_ms`). Maşın bu qədər brauzeri daşımırsa `campaign.wave_size` testerləri dalğalara bölür.
+  `action_gap_ms`; sonuncu həm `do`, həm `run` addımlarında bir testerin sorğularını aralı saxlayır). Maşın bu qədər brauzeri daşımırsa `campaign.wave_size` testerləri dalğalara bölür.
   `petek capacity` bu maşının həddini deyir.
 
 ## 2. Təkrarlanan işi `run` ilə, yalnız mühakiməni `do` ilə yazın
@@ -159,8 +159,8 @@ sonrakıların hamısını sındırır.
   itirsə, keçmir. Axtarış, süzgəc və ya sıralama üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
   yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir. Nəsə yaradan forma üçün
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
-  şey saxlanırsa, keçmir. Belə addım saytın nə etdiyini ayırd edə bilməyəndə keçir, hesabat isə onu yoxlanmayanların
-  arasında adı ilə göstərir.
+  şey saxlanırsa, keçmir. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
+  yoxlanmayanların arasında adı ilə göstərir.
 - Ünvanını bilmədiyiniz obyekt üçün `page: "/>/events/*"` yazın: `/` səhifəsindəki siyahının birinci tədbiri açılır.
 - Bir obyekt haqqında addım (`{event.order_created.id}`), həmin obyekti yaradan addım keçməyibsə, `creator_failed` səbəbi
   ilə buraxılır: baxmalı olduğunuz xəta yaradan addımdakı tək xətadır.

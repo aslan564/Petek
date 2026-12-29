@@ -115,6 +115,8 @@ object HtmlScanner {
     private val ENTITY = Regex("&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z]+);")
     private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
     private val WHITESPACE = Regex("\\s+")
+    private val PASSWORD =
+        Regex("password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])", RegexOption.IGNORE_CASE)
 
     fun scan(html: String): ScannedDocument {
         val state = ScanState()
@@ -177,15 +179,21 @@ object HtmlScanner {
         var place: DomPlace? = null
         val options = mutableListOf<String>()
 
+        /** Some pages ask for a password in a plain text field; form-fields.js of the browser says the same. */
+        private fun asksPassword(label: String?): Boolean =
+            listOf("name", "id", "placeholder", "aria-label").any { PASSWORD.containsMatchIn(attributes[it].orEmpty()) } ||
+                PASSWORD.containsMatchIn(label.orEmpty())
+
         fun build(labelsFor: Map<String, String>): ScannedField {
             val id = attributes["id"]?.takeIf { it.isNotBlank() }
+            val named = label?.takeIf { it.isNotBlank() } ?: id?.let(labelsFor::get)
             return ScannedField(
                 tag = tag,
-                type = type,
+                type = if (type == "text" && asksPassword(named)) "password" else type,
                 name = attributes["name"]?.takeIf { it.isNotBlank() },
                 id = id,
                 testId = attributes["data-testid"]?.takeIf { it.isNotBlank() },
-                label = label?.takeIf { it.isNotBlank() } ?: id?.let(labelsFor::get),
+                label = named,
                 ariaLabel = attributes["aria-label"]?.let(::collapse)?.takeIf { it.isNotBlank() },
                 placeholder = attributes["placeholder"]?.let(::collapse)?.takeIf { it.isNotBlank() },
                 required = "required" in attributes || attributes["aria-required"] == "true",

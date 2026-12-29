@@ -20,6 +20,7 @@ import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.DialogType
 import az.petek.browser.domain.ErrorElsewhere
 import az.petek.browser.domain.PageHealth
+import az.petek.campaign.domain.TargetProfile
 import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.StepStatus
 import az.petek.mail.domain.MailPurpose
@@ -190,6 +191,16 @@ class SessionRunFunctionsTest {
 
             outcome.failureReason shouldBe FailureReason.LOGIN_FAILED
             outcome.summary shouldContain "Not signed in"
+        }
+
+    @Test
+    fun `where nobody knows how the site shows the user's name, a page without a sign-in form is a sign-in`() =
+        runTest {
+            val nameless = RunFunctionFixture(identity, contractSite = false, target = TargetProfile.DEFAULT.copy(namesUser = false))
+            nameless.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
+
+            nameless.browser.visibleSelectors += nameless.runtime.target.resolveSelector("login.password")
+            nameless.run("verify_identity").failureReason shouldBe FailureReason.LOGIN_FAILED
         }
 
     @Test

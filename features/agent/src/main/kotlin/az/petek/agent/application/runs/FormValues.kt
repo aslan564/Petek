@@ -31,9 +31,25 @@ internal object FormValues {
         )
     private val COUNT =
         Regex(
-            "quantity|amount|price|\\bage\\b|\\bsuma?\\b|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|количеств|сумма|цена|возраст",
+            "quantity|amount|price|\\bage\\b|\\bsuma?\\b|income|salary|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|gəlir|maaş|" +
+                "количеств|сумма|цена|возраст|доход|зарплат|\\bvenit|salari",
             RegexOption.IGNORE_CASE,
         )
+
+    /** What somebody earns: a lender turns 1 down, so the field gets a usual salary. */
+    private val INCOME = Regex("income|salary|gəlir|maaş|доход|зарплат|\\bvenit|salari", RegexOption.IGNORE_CASE)
+    private const val USUAL_INCOME = "3000"
+
+    /** A number that says who somebody is: digits, as many as the field takes. */
+    private val PERSONAL_NUMBER =
+        Regex(
+            "national id|identity (number|card)|id number|personal (number|code)|social security|\\bssn\\b|\\bcnp\\b|tax (id|number)|" +
+                "şəxsiyyət|fin ?kod|\\bfin\\b|vöen|\\bинн\\b|снилс|паспорт|passport",
+            RegexOption.IGNORE_CASE,
+        )
+    private const val DIGITS = "1234567890"
+    private const val USUAL_DIGITS = 10
+    private const val OTHER_SECRET = "Petek-secret-7"
 
     private val MONEY = Regex("amount|\\bsuma?\\b|məbləğ|сумма", RegexOption.IGNORE_CASE)
     private val ACCOUNT = Regex("user ?(name|id)|\\blogin\\b|nickname|istifadəçi|логин|пользовател", RegexOption.IGNORE_CASE)
@@ -84,6 +100,7 @@ internal object FormValues {
         identity: Identity,
         now: HarnessTimestamp,
         text: String,
+        signsUp: Boolean = signsUp(fields),
     ): Map<String, String> {
         val today = now.wall.atOffset(ZoneOffset.UTC).toLocalDate()
         return fields
@@ -91,21 +108,44 @@ internal object FormValues {
                 val value =
                     when (kindOf(field)) {
                         "text", "textarea", "search" -> text
+
                         "email" -> identity.email
+
                         "tel" -> identity.phone
+
                         "url" -> "https://example.com"
+
                         "number" -> number(field)
+
                         "date" -> today.plusDays(1).toString()
+
                         "datetime-local" -> "${today.plusDays(1)}T10:00"
+
                         "time" -> "10:00"
+
                         "month" -> today.toString().take(MONTH_CHARS)
-                        "password" -> identity.password.reveal()
+
+                        "personal number" -> personalNumber(field)
+
+                        // A webhook's secret, a token: the tester's own password has no business there.
+                        "password" -> if (signsUp) identity.password.reveal() else OTHER_SECRET
+
                         "select" -> field.options.firstOrNull()
+
                         "checkbox", "radio" -> "on"
+
                         else -> null
                     }
                 value?.let { field.selector to it }
             }.toMap()
+    }
+
+    /** The page's own example when it shows one, else as many digits as the field takes. */
+    private fun personalNumber(field: FormField): String {
+        val example = field.example.filter { it.isDigit() }
+        if (example.length >= USUAL_DIGITS) return example
+        val length = field.length.takeIf { it > 0 } ?: USUAL_DIGITS
+        return DIGITS.repeat(length / DIGITS.length + 1).take(length)
     }
 
     /** What already stands there when that is a number the field takes, else the least it takes, 1 at the lowest. */
@@ -118,6 +158,7 @@ internal object FormValues {
             fits || (field.numeric && now == null && field.value.any { it in '1'..'9' }) -> field.value
             min != null && min > BigDecimal.ONE -> field.min
             max != null && max < BigDecimal.ONE -> field.max
+            max == null && says(field, INCOME) -> USUAL_INCOME
             else -> "1"
         }
     }
@@ -139,13 +180,30 @@ internal object FormValues {
         }
     }
 
-    /** What a plain text field is for, by its label: an e-mail address typed as a name is refused by a working site. */
+    /**
+     * What a plain text field is for, by its label, or by its name and placeholder where the label says nothing of the kind:
+     * an e-mail address typed as a name is refused by a working site.
+     */
     fun kindOf(field: FormField): String =
         when {
             field.type != "text" -> field.type
-            MAIL.containsMatchIn(field.label) -> "email"
-            PHONE.containsMatchIn(field.label) -> "tel"
-            field.numeric || COUNT.containsMatchIn(field.label) -> "number"
-            else -> field.type
+            else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: if (field.numeric) "number" else field.type
         }
+
+    /** The names behind a field without a label of its own: its placeholder is then all the page says. */
+    private fun otherNames(field: FormField): String = if (field.label.isEmpty() || field.label == field.example) field.names else ""
+
+    private fun kindBy(words: String): String? =
+        when {
+            MAIL.containsMatchIn(words) -> "email"
+            PHONE.containsMatchIn(words) -> "tel"
+            PERSONAL_NUMBER.containsMatchIn(words) -> "personal number"
+            COUNT.containsMatchIn(words) -> "number"
+            else -> null
+        }
+
+    private fun says(
+        field: FormField,
+        words: Regex,
+    ): Boolean = words.containsMatchIn(field.label) || words.containsMatchIn(otherNames(field))
 }

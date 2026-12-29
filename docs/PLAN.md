@@ -1334,6 +1334,13 @@ etmir, yanlış parol mesajda görünmür.
   fərqli təkrar şifrəni (`password_mismatch_accepted`), sahənin `max`-ından və balansdan böyük ədədi yoxlayır. Kodun
   göndərdiyi formalar AI ideyalarının on yerini tutmur; sahibliyi sübut olunmayan saytda draft yalnız oxuyur.
   `LooseFormsTest`, `WrongLoginRunFunctionTest`, `EmptyFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
+- [x] Görünməmiş saytlarda tapılan nasazlıqlar (2026-12-29): draft sahibin giriş axınını özü ilə aparır, adı göstərməyən
+  sayt üçün `names_user: false`; yolu olan hədəf və `?…` linkləri düzgün açılır (`WebAddresses`); telefon eni səhifə
+  sakitləşəndən sonra ölçülür; geri qaytarılmayan düymələrə draft toxunmur (`LinkPolicy.looksIrreversible`); qərar verə
+  bilməyən addım `SKIPPED` olur; sahələr adına və nümunəsinə görə doldurulur; `saved_once` yaddaşı olmayan səhifədən
+  saxlamağı tələb etmir; kəşfiyyatçının gördükləri hesabatda ayrıca bölmədir (`ExplorerNotes`); `PETEK_BROWSER_LOCALE`;
+  `action_gap_ms` kod addımlarında da. Qalır: siyahı sətrindəki düymə ilə açılan forma, yalnız siçan üstünə gələndə çıxan
+  düymələr, söndürülmüş "Saxla" düyməsi üçün yazılan addım.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

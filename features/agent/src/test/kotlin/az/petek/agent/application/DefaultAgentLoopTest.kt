@@ -56,6 +56,7 @@ import az.petek.oracle.testing.FakeTargetOracle
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -1042,6 +1043,20 @@ class DefaultAgentLoopTest {
             (testScheduler.currentTime - before).milliseconds shouldBe DefaultAgentLoop.PAGE_SETTLE_TIMEOUT
             llm.userTurn(0) shouldContain "Elements:"
             llm.userTurn(0) shouldNotContain "Xoş gəlmisiniz"
+        }
+
+    @Test
+    fun `a page that says it is loading is given time, but only once when it always says so`() =
+        runTest {
+            val full = browser.snapshotProvider
+            browser.snapshotProvider = { full().copy(visibleText = "Loading…\nMenyu") }
+            val llm = scripted(decision("read_text", """"selector": "#status""""), decision("done", """"summary": "ok""""))
+
+            val before = testScheduler.currentTime
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            (testScheduler.currentTime - before).milliseconds shouldBeLessThan DefaultAgentLoop.PAGE_SETTLE_TIMEOUT * 2
+            llm.userTurn(0) shouldContain "Menyu"
         }
 
     @Test

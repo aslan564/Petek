@@ -62,7 +62,7 @@ internal class DoubleClickRunFunction(
             val before = visibleLines(runtime.session)
             runtime.session.mutations(now())
             val since = now()
-            act("double-click $submit") { runtime.session.doubleClickSelector(submit) }
+            paced("double-click $submit") { runtime.session.doubleClickSelector(submit) }
             val (writes, _) = settle(runtime.session, since, before)
 
             var saved = rows(text)

@@ -61,8 +61,7 @@ internal class PlaywrightHandles private constructor(
     }
 
     companion object {
-        /** Every context speaks the target's language and time zone, whatever the machine running Pətək uses. */
-        const val LOCALE = "az-AZ"
+        /** Every context lives in the target's time zone, whatever the machine running Pətək uses. */
         const val TIMEZONE = "Asia/Baku"
 
         private const val EVENT_STREAM = "text/event-stream"
@@ -88,7 +87,7 @@ internal class PlaywrightHandles private constructor(
             val playwright = Playwright.create()
             try {
                 val browser = connector.connect(playwright)
-                val context = browser.newContext(contextOptions(options, connector.ignoreTlsErrors))
+                val context = browser.newContext(contextOptions(options, connector.ignoreTlsErrors, connector.locale))
                 context.setDefaultTimeout(options.defaultTimeout.toPlaywrightTimeout())
                 if (options.blockedHosts.isNotEmpty()) blockHosts(context, options.blockedHosts)
                 LocalStorageSeed.script(options)?.let(context::addInitScript)
@@ -178,12 +177,13 @@ internal class PlaywrightHandles private constructor(
         private fun contextOptions(
             options: SessionOptions,
             ignoreTlsErrors: Boolean,
+            locale: String,
         ): Browser.NewContextOptions =
             Browser
                 .NewContextOptions()
                 .setBaseURL(options.baseUrl.toString())
                 .setViewportSize(options.viewport.width, options.viewport.height)
-                .setLocale(LOCALE)
+                .setLocale(locale)
                 .setTimezoneId(TIMEZONE)
                 .setIgnoreHTTPSErrors(ignoreTlsErrors)
                 .apply { options.storageState?.let { setStorageStatePath(it) } }

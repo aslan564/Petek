@@ -21,6 +21,7 @@ import az.petek.app.panel.explorer.PanelExplorerAdapter
 import az.petek.app.panel.explorer.PointedProfiles
 import az.petek.app.panel.explorer.RoleSessionSource
 import az.petek.app.panel.explorer.SelfRegisterRoleSessions
+import az.petek.app.panel.explorer.SetupProfileSource
 import az.petek.app.panel.explorer.SetupRuns
 import az.petek.app.panel.explorer.SignInChain
 import az.petek.app.panel.explorer.TestCompanyRoleSessions
@@ -151,16 +152,26 @@ internal class AppPanelBackend(
             val targetsDir = container.config.targetsDir ?: workingDirectory.resolve(TARGETS_DIRECTORY)
             val sites = PanelSitesAdapter(container, envFile, targetsDir, reloadConfig)
             val accounts = OwnerAccounts({ container.config }, envFile, targetsDir, onWritten = sites::takeProfiles)
+            val profiles =
+                CatalogSetupProfiles(
+                    container.scenarioCatalog,
+                    container.scenarioValidator,
+                    container.config.target,
+                    PointedProfiles(container, workingDirectory)::of,
+                )
             val sessions =
                 RoleSessionSource { request, factory, progress ->
-                    val source = roleSessions?.invoke(runs) ?: signInChain(container, runs, accounts, workingDirectory)
+                    val source = roleSessions?.invoke(runs) ?: signInChain(container, runs, accounts, profiles)
                     source.open(request, factory, progress)
                 }
-            val explorer = PanelExplorerAdapter(container, sessions, answers, scope)
+            val explorer =
+                PanelExplorerAdapter(container, sessions, answers, scope) { site ->
+                    profiles.profile(site).takeIf { it.owned }?.profile
+                }
             val scenarios = PanelScenariosAdapter(container, explorer, workingDirectory.resolve(SCENARIO_DIRECTORY), scope)
             runs = PanelRunsAdapter(container, scenarios, RunTargets(container, derive), watch, board, scope)
             val manual = container.manualCodes.takeIf { container.config.mailSource == MailSource.MANUAL }
-            val testFlow = PanelTestFlowAdapter(explorer, scenarios, runs, scope, container.clock)
+            val testFlow = PanelTestFlowAdapter(explorer, scenarios, runs, scope, container.clock, ExplorerNotes(container))
             val readiness =
                 PanelReadinessAdapter(container, envFile, reloadConfig) { testFlow.busy() || explorer.busy() || runs.busy() }
             return AppPanelBackend(
@@ -182,15 +193,8 @@ internal class AppPanelBackend(
             container: AppContainer,
             runs: SetupRuns,
             accounts: OwnerAccounts,
-            workingDirectory: Path,
+            profiles: SetupProfileSource,
         ): RoleSessionSource {
-            val profiles =
-                CatalogSetupProfiles(
-                    container.scenarioCatalog,
-                    container.scenarioValidator,
-                    container.config.target,
-                    PointedProfiles(container, workingDirectory)::of,
-                )
             val testCompany = TestCompanyRoleSessions(container, runs, profiles = profiles)
             return SignInChain(
                 container,

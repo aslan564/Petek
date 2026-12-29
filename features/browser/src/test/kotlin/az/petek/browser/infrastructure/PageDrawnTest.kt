@@ -46,6 +46,7 @@ class PageDrawnTest {
                     when (val path = exchange.requestURI.path) {
                         "/api/items" -> "Items".also { Thread.sleep(600) }
                         "/api/poll" -> "".also { Thread.sleep(20_000) }
+                        "/loading" -> LOADING
                         "/empty" -> "<!doctype html><title>Empty</title>"
                         else -> "<!doctype html><nav><a href=/>Menu</a></nav><main></main>" + if (path == "/poll") POLLING else BUILT
                     }
@@ -108,7 +109,18 @@ class PageDrawnTest {
             session.awaitDrawn() shouldBe false
         }
 
+    @Test
+    fun `a page that says it is loading is not there yet, though it asks nothing of the site`() =
+        opened("/loading") { session ->
+            session.awaitDrawn() shouldBe true
+
+            session.pageFacts()?.headings shouldBe listOf("Balance")
+        }
+
     private companion object {
+        const val LOADING =
+            "<!doctype html><nav><a href=/>Menu</a></nav><main><p>Loading...</p></main>" +
+                "<script>setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Balance</h1>' }, 1500)</script>"
         const val BUILT =
             "<script>fetch('/api/items').then(r => r.text()).then(t => { document.querySelector('main').innerHTML = '<h1>' + t + '</h1>' })</script>"
         const val POLLING = "<script>fetch('/api/poll')</script>"

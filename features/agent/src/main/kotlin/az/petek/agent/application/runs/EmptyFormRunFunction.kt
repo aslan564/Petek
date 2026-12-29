@@ -66,7 +66,8 @@ internal class EmptyFormRunFunction(
                     ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "empty_form needs a submit argument, the form's button")
 
             val fields = formOn(page, submit) ?: return@execute notJudged("$submit was not shown on ${addressOf(page)}")
-            val signsUp = FormValues.signsUp(fields)
+            // Whoever is signed in already opens no account of its own: a form that adds one, or a secret, is the site's.
+            val signsUp = FormValues.signsUp(fields) && !signedIn()
             val asked = fields.filter { !it.optional }
             // A form of numbers alone (a limit, an amount) is empty without its numbers.
             val texts = asked.filter { it.type in TEXT_TYPES }.ifEmpty { asked.filter { it.type == "number" } }
@@ -75,7 +76,7 @@ internal class EmptyFormRunFunction(
                 Form(
                     page,
                     submit,
-                    FormValues.of(fields, runtime.identity, now(), "Pətək & ${step.templates.pass ?: step.scenarioStep}"),
+                    FormValues.of(fields, runtime.identity, now(), "Pətək & ${step.templates.pass ?: step.scenarioStep}", signsUp),
                     signsUp,
                 )
             try {
@@ -85,6 +86,9 @@ internal class EmptyFormRunFunction(
                 if (signsUp) runtime.session.forgetSignIn()
             }
         }
+
+    private suspend fun RunTrace.signedIn(): Boolean =
+        isVisible(TargetFlows.USER_NAME) || visibleLines(runtime.session).any(SiteWords.SIGN_OUT::containsMatchIn)
 
     /** The form under test; a form that [signsUp] is sent by a signed-out browser, each time for a new account. */
     private class Form(
@@ -121,7 +125,9 @@ internal class EmptyFormRunFunction(
         val filled =
             again(form)
                 ?: return notJudged("$submit was not shown on ${addressOf(page)} a second time")
-        if (!filled.confirmed) {
+        // A site without a server answers in words alone: words that say it is done, and that the empty form did not get.
+        val told = filled.done && !empty.sameAs(filled)
+        if (!filled.confirmed && !told) {
             return notJudged("the filled form was not clearly accepted either (${filled.describe()})")
         }
         var taken: Pair<List<FormField>, Result>? = if (empty.sameAs(filled)) texts to empty else null
@@ -356,6 +362,9 @@ internal class EmptyFormRunFunction(
          */
         val confirmed get() = accepted && (lines.any { it.typed } || (moved && writes.isNotEmpty()) || writes.any { it.status in SUCCESS })
 
+        /** Nothing was sent, and the page says that it is done. */
+        val done get() = shown && !refused && lines.any { SiteWords.DONE.containsMatchIn(it.text) }
+
         fun describe(): String =
             listOfNotNull(
                 writes.joinToString { it.describe() }.ifEmpty { "nothing was sent" },
@@ -440,7 +449,7 @@ internal class EmptyFormRunFunction(
             Regex(
                 "error|invalid|required|must |cannot|can't|can not|not valid|missing|failed|please (enter|fill|provide|type|select)|" +
                     "xəta|səhv|düzgün deyil|yanlış|yazın|yazmalı|doldur|daxil edin|daxil olunmalı|vacib|mütləq|məcburi|boş ola|boş qal|" +
-                    "ошибк|неверн|некоррект|обязат|заполните|введите|укажите|не может быть",
+                    "ошибк|неверн|некоррект|обязат|заполните|введите|укажите|не может быть|" + SiteWords.OTHER_REFUSALS,
                 RegexOption.IGNORE_CASE,
             )
         const val BELOW_ZERO = "-2"
