@@ -14,6 +14,7 @@ package az.petek.orchestration.application
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.TextRows
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.IdSource
 import az.petek.campaign.domain.StepAction
@@ -93,6 +94,21 @@ class RunnerEventsTest {
 
             f.event().objectId shouldBe "a9"
             f.event().objectIdSource shouldBe "oracle"
+        }
+
+    @Test
+    fun `an id from a row's link is read from the row that shows the created text`() =
+        runTest {
+            val f = fixture()
+            f.browser.configure = {
+                val links = listOf("https://staging.example.test/", "https://staging.example.test/tickets/8")
+                it.rows["Mine"] = TextRows(1, 1, "", links = links)
+            }
+
+            f.runner().run(emitting(IdSource.RowLink("Mine", "/tickets/([^/?#]+)")))
+
+            f.event().objectId shouldBe "8"
+            f.event().objectIdSource shouldBe "link"
         }
 
     @Test

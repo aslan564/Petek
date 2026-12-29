@@ -48,6 +48,8 @@ data class AssertionInput(
      * than the target an `http_status` check may call. Null: only the target.
      */
     val apiOrigin: URI? = null,
+    /** When the step's own action began: what the tester's page wrote since then is the step's doing (`saved_once`). */
+    val actionStartedAt: HarnessTimestamp? = null,
 )
 
 /**

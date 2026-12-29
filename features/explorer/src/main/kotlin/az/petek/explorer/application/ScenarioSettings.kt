@@ -32,6 +32,8 @@ data class SetupFunctions(
     val pageChecks: String = "page_checks",
     /** Someone else's object opened by its address (Faza 13). */
     val directUrl: String = "direct_url",
+    /** A form sent with its text fields empty, compared with the filled one (2026-12-29). */
+    val emptyForm: String = "empty_form",
 )
 
 /**

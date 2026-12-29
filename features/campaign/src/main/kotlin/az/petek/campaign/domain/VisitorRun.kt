@@ -99,8 +99,12 @@ object VisitorRun {
             val writesOrAsksTheTestApi =
                 when (assertion) {
                     is AssertionSpec.Oracle, is AssertionSpec.OnlyOneSucceeds, is AssertionSpec.Sql, is AssertionSpec.Db -> true
+
                     is AssertionSpec.HttpStatus -> !assertion.method.equals("GET", ignoreCase = true)
-                    is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count, is AssertionSpec.LatencyMax -> false
+
+                    is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count, is AssertionSpec.SavedOnce,
+                    is AssertionSpec.LatencyMax,
+                    -> false
                 }
             if (writesOrAsksTheTestApi) problems += Problem.WritingCheck(step.id, assertion.type)
         }

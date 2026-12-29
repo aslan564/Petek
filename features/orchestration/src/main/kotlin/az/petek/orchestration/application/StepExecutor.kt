@@ -307,6 +307,7 @@ internal class StepExecutor(
                     afterActionSpecs(step),
                     templateContext(identity, lastId, passOf(step, waited?.event)),
                     waited?.event?.let(::eventTime),
+                    actionStartedAt = performed.startedAt,
                 )
             val acted = Acted(actor, performed, requests, emitted, listOfNotNull(reception, checks))
             return if (requests == null) ActorRun.Settled(conclude(acted, lost = null)) else ActorRun.Raced(acted)
@@ -1142,6 +1143,7 @@ internal class StepExecutor(
         time: EventTime?,
         watch: WatchedText? = null,
         earlierDelivery: String? = null,
+        actionStartedAt: HarnessTimestamp? = null,
     ): Verification {
         if (specs.isEmpty()) return Verification(emptyList(), error = false)
         val input =
@@ -1156,6 +1158,7 @@ internal class StepExecutor(
                 watch,
                 earlierDelivery,
                 apiOrigin = run.campaign.apiOriginInUse,
+                actionStartedAt = actionStartedAt,
             )
         return try {
             val records = services.verify.verifyActor(specs, input)

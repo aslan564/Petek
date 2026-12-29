@@ -1,0 +1,182 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.ActionStatus
+import az.petek.agent.domain.FailureReason
+import az.petek.agent.testing.AgentTestData
+import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.FormField
+import az.petek.browser.domain.PageSnapshot
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.seconds
+
+/** `empty_form`: a form taken without its texts just like the filled one, which no other check found (2026-12-29). */
+class EmptyFormRunFunctionTest {
+    private val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
+    private val browser = fixture.browser
+    private val name = FormField("#name", "text", "Name", optional = false)
+    private val note = FormField("#note", "textarea", "Note (optional)", optional = true)
+    private val size = FormField("#size", "select", "Size", optional = false, options = listOf("s"))
+    private val typed = HashMap<String, String>()
+    private var shown = "Order"
+    private var orders = 11
+
+    init {
+        browser.visibleSelectors += SEND
+        browser.forms[SEND] = listOf(name, note, size)
+        browser.snapshotProvider = { PageSnapshot(browser.url, "", emptyList(), shown) }
+    }
+
+    private fun opened() {
+        fixture.clock.advance(1.seconds)
+        shown = "Order"
+    }
+
+    /** A site: [answer] gets the typed name when the form is sent. */
+    private fun site(answer: (String) -> Unit) {
+        browser.onAction = { action ->
+            when {
+                action.startsWith("navigate") -> opened()
+                action.startsWith("fillSelector #name") -> typed["name"] = action.removePrefix("fillSelector #name").trim()
+                action == "clickSelector $SEND" -> answer(typed["name"].orEmpty().trim('=', ' ', '"', '\''))
+            }
+        }
+    }
+
+    private suspend fun run(): ActionOutcome = fixture.run("empty_form", mapOf("page" to "/order", "submit" to SEND))
+
+    @Test
+    fun `a site that saves an order without a name is a defect of the site`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", 201)
+                shown = "Order\nSaved #${++orders}\n$orders ${"$name ".trimStart()}waiting"
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            outcome.summary shouldContain "without 'Name'"
+            browser.actions.filter { it.startsWith("fillSelector #note") }.size shouldBe 2
+        }
+
+    @Test
+    fun `a site that checks the e-mail but forgets the name is told by leaving the name empty alone`() =
+        runTest {
+            val mail = FormField("#mail", "email", "E-mail", optional = false)
+            browser.forms[SEND] = listOf(name.copy(required = true), mail)
+            var address = ""
+            browser.onAction = { action ->
+                when {
+                    action.startsWith("navigate") -> opened()
+                    action.startsWith("fillSelector #mail=") -> address = action.substringAfter('=')
+                    action == "clickSelector $SEND" && address.isEmpty() -> browser.mutated("POST", "/orders", 422)
+                    action == "clickSelector $SEND" -> browser.mutated("POST", "/orders", 201).also { shown = "Order\nSaved" }
+                }
+            }
+
+            val outcome = run()
+
+            outcome.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            outcome.summary shouldContain "without 'Name' just"
+        }
+
+    @Test
+    fun `a refusal by status, by a text, by staying silent or by not sending passes`() =
+        runTest {
+            val refusals =
+                listOf<() -> Unit>(
+                    { browser.mutated("POST", "/orders", 422) },
+                    {
+                        browser.mutated("POST", "/orders", 200)
+                        shown = "Order\nWrite your name"
+                    },
+                    { browser.mutated("POST", "/orders", 200) },
+                    { },
+                )
+            for (refuse in refusals) {
+                site { name ->
+                    if (name.isEmpty()) {
+                        refuse()
+                    } else {
+                        browser.mutated("POST", "/orders", 200)
+                        shown = "Order\nSaved #${++orders}\n$name"
+                    }
+                }
+                run().status shouldBe ActionStatus.SUCCEEDED
+            }
+        }
+
+    @Test
+    fun `the words that turned the form down are the ones the summary quotes`() =
+        runTest {
+            site {
+                browser.mutated("POST", "/orders", 200)
+                shown = "Order\nYour basket\nError: write your name"
+            }
+
+            run().summary shouldContain "it says 'Error: write your name'"
+        }
+
+    @Test
+    fun `a plain text field that asks for an address or a phone gets one`() =
+        runTest {
+            site { browser.mutated("POST", "/orders", 422) }
+            browser.forms[SEND] = listOf(name.copy(required = true), FormField("#mail", "text", "E-poçt", optional = false))
+            run()
+
+            browser.actions shouldContain "fillSelector #mail=${fixture.identity.email}"
+        }
+
+    @Test
+    fun `without an accepted filled form nothing is judged, and it says so`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", if (name.isEmpty()) 200 else 400)
+                shown = "Order\nSaved"
+            }
+            run().let {
+                it.status shouldBe ActionStatus.SUCCEEDED
+                it.summary shouldContain "could not judge"
+            }
+
+            // Sent back to the same page both times with the same words: the site may have refused the filled form too.
+            site {
+                browser.mutated("POST", "/orders", 303)
+                shown = "Order\nPhone looks odd"
+            }
+            run().summary shouldContain "could not judge"
+            site {
+                browser.mutated("POST", "/orders", 200)
+                shown = "Order\nE-poçt düzgün deyil"
+            }
+            run().status shouldBe ActionStatus.SUCCEEDED
+
+            browser.forms[SEND] = listOf(note, size)
+            run().summary shouldContain "asks for no text"
+
+            browser.visibleSelectors.clear()
+            run().summary shouldContain "was not shown"
+            fixture.actions("empty_form") shouldContain "empty_form: open /order"
+        }
+
+    private companion object {
+        const val SEND = "#send"
+    }
+}

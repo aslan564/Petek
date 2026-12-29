@@ -14,6 +14,7 @@ package az.petek.orchestration.application
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
+import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
@@ -24,6 +25,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
@@ -224,6 +226,12 @@ internal class RestoringBrowserSession(
     ): Viewport? = guarded { it.resizeViewport(width, height) }
 
     override suspend fun pageFacts(): PageFacts? = guarded { it.pageFacts() }
+
+    override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
+
+    override suspend fun formFields(submitSelector: String): List<FormField>? = guarded { it.formFields(submitSelector) }
+
+    override suspend fun reload() = guarded { it.reload() }
 
     override suspend fun pageTiming(): PageTiming? = guarded { it.pageTiming() }
 

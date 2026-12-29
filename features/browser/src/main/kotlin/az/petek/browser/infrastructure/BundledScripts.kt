@@ -22,6 +22,12 @@ internal object BundledScripts {
     /** Page function returning what a visitor can check without acting ([az.petek.browser.domain.PageFacts]). */
     val pageFacts: String = load("page-facts.js")
 
+    /** Page function (text -> `{rows, alike, view, partial, links}`) finding a text in the page's lists ([az.petek.browser.domain.TextRows]). */
+    val textRows: String = load("text-rows.js")
+
+    /** Element function on a button returning the fields of its form ([az.petek.browser.domain.FormField]). */
+    val formFields: String = load("form-fields.js")
+
     /** Page function returning how fast the current page became usable ([az.petek.browser.domain.PageTiming]). */
     val pageTiming: String = load("page-timing.js")
 

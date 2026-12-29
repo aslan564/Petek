@@ -775,6 +775,69 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a thing saved twice is two rows of one list that say the same but for their numbers`() =
+        withSession { session ->
+            suspend fun rows(query: String) = checkNotNull(session.also { it.navigate("/saved?$query") }.rowsWith("Leyla-7"))
+
+            rows("rows=%2312 Leyla-7;%2313 Leyla-7;%2314 Rauf").let { listOf(it.rows, it.alike) } shouldBe listOf(2, 2)
+            rows("rows=%2312 Leyla-7 tea;%2313 Leyla-7 milk").let { listOf(it.rows, it.alike) } shouldBe listOf(2, 1)
+            rows("rows=Leyla-7;Rauf&link=/orders/12").links.map { it.substringAfterLast("/orders/") } shouldBe listOf("12")
+            // The same thing in two lists (the newest, and all) is one thing.
+            rows("rows=%2312 Leyla-7&other=%2312 Leyla-7").let { listOf(it.rows, it.alike) } shouldBe listOf(2, 1)
+            rows("other=%2312 Leyla-7;%2313 Leyla-7").let { listOf(it.rows, it.alike) } shouldBe listOf(2, 2)
+            rows("rows=Rauf").rows shouldBe 0
+        }
+
+    @Test
+    fun `a message is no row, and the view and the pager of a list are read`() =
+        withSession { session ->
+            session.navigate("/saved?toast=Leyla-7 saved&next")
+
+            val rows = checkNotNull(session.rowsWith("leyla-7"))
+
+            rows.rows shouldBe 0
+            rows.partial shouldBe true
+            rows.view shouldBe "orders (#)"
+        }
+
+    @Test
+    fun `reloading opens the same address again`() =
+        withSession { session ->
+            session.navigate("/saved?rows=Leyla")
+            session.reload()
+            session.currentUrl() shouldEndWith "/saved?rows=Leyla"
+            session.navigate("/saved?rows=Leyla#/orders")
+            session.reload()
+            session.waitForText("Leyla", 5.seconds).found shouldBe true
+        }
+
+    @Test
+    fun `the fields of a button's form are read with a selector each, and which may stay empty`() =
+        withSession { session ->
+            session.navigate("/order-form")
+
+            val fields = checkNotNull(session.formFields("#send"))
+            fields.map { Triple(it.type, it.label, it.optional) } shouldContainExactly
+                listOf(
+                    Triple("text", "Name", false),
+                    Triple("textarea", "Note (optional)", true),
+                    Triple("email", "E-mail", false),
+                    Triple("select", "Size", false),
+                )
+            fields.map { it.required } shouldContainExactly listOf(true, false, true, false)
+            fields.last().options shouldContainExactly listOf("s")
+            session.fillSelector(fields.first().selector, "Leyla")
+            session.formFields("#send")!!.size shouldBe 4
+
+            // Without a <form>: the fields nearest around the button; its only field is what it asks for.
+            session.formFields("[data-testid=\"post\"]")!!.single().let { it.label to it.optional } shouldBe ("Comment" to false)
+
+            // Field and button right on the page, with no part around both: the page's search and its other form are not theirs.
+            session.navigate("/bare-form")
+            session.formFields("#order")!!.map { it.label } shouldContainExactly listOf("Name")
+        }
+
+    @Test
     fun `what a visitor sees is read from the page, and the screen can be changed and put back`() =
         withSession { session ->
             session.navigate("/facts")

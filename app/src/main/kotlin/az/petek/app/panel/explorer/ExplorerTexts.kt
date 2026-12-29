@@ -186,7 +186,7 @@ internal object ExplorerTexts {
                 }
 
                 TestPattern.BOUNDARY -> {
-                    "boş və çox uzun daxiletmə rədd edilməlidir."
+                    "mətn sahələri boş göndərilən forma rədd edilməlidir."
                 }
 
                 TestPattern.IDEMPOTENCY -> {

@@ -149,6 +149,9 @@ sonrakıların hamısını sındırır.
   günü keçəndə yoxlama yenidən qırmızı olur. Yanında səhifənin açıldığını göstərən qeydsiz bir yoxlama saxlayın. Qeyd
   yalnız yoxlamaya yazılır, `do` və `run` işinə yox.
 - Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
+- Nəsə yaradan addımın yoxlamalarını `saved_once: {text: "... {pass}", within_s: 10}` ilə bitirin: şey iki dəfə
+  saxlanıbsa və ya görünüb səhifə yenilənəndə itirsə, addım keçmir. Hər forma üçün
+  `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı qəbul edəndə keçmir.
 
 ## 7. Sürəti və fərqi də ölçün
 

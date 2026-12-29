@@ -262,7 +262,7 @@ class DefaultCampaignValidator(
                     "oracle '${source.path}' (${source.field})".takeUnless { namesTester(source.path) }
                 }
 
-                is IdSource.UrlRegex, IdSource.AgentReport -> {
+                is IdSource.UrlRegex, is IdSource.RowLink, IdSource.AgentReport -> {
                     null
                 }
             }
@@ -509,7 +509,13 @@ class DefaultCampaignValidator(
         ) {
             when (source) {
                 is IdSource.UrlRegex -> {
-                    checkUrlRegex(source.regex, path, context, fallbackLine)
+                    checkIdRegex("url_regex", source.regex, path, context, fallbackLine)
+                }
+
+                is IdSource.RowLink -> {
+                    checkIdRegex("link regex", source.regex, path, context, fallbackLine)
+                    if (source.text.isBlank()) report(path, "$context: link text must not be blank", fallbackLine)
+                    checkTemplate(source.text, path, context, scope, fallbackLine)
                 }
 
                 is IdSource.OracleField -> {
@@ -532,7 +538,8 @@ class DefaultCampaignValidator(
             }
         }
 
-        private fun checkUrlRegex(
+        private fun checkIdRegex(
+            kind: String,
             regex: String,
             path: String,
             context: String,
@@ -542,10 +549,10 @@ class DefaultCampaignValidator(
                 try {
                     Pattern.compile(regex).matcher("").groupCount()
                 } catch (e: PatternSyntaxException) {
-                    report(path, "$context: url_regex '$regex' is not a valid regular expression (${e.description})", fallbackLine)
+                    report(path, "$context: $kind '$regex' is not a valid regular expression (${e.description})", fallbackLine)
                     return
                 }
-            if (groups < 1) report(path, "$context: url_regex '$regex' needs a capture group for the id", fallbackLine)
+            if (groups < 1) report(path, "$context: $kind '$regex' needs a capture group for the id", fallbackLine)
         }
 
         // ---- steps ----
@@ -774,6 +781,13 @@ class DefaultCampaignValidator(
                         )
                     }
 
+                    is AssertionSpec.SavedOnce -> {
+                        listOfNotNull(
+                            "text must not be blank".takeIf { assertion.text.isBlank() },
+                            durationProblem(assertion.within)?.let { "within_s $it" },
+                        )
+                    }
+
                     is AssertionSpec.NotVisible -> {
                         val given = listOfNotNull(assertion.text, assertion.selector).count { it.isNotBlank() }
                         listOfNotNull("needs exactly one of text or selector".takeIf { given != 1 })
@@ -878,6 +892,7 @@ class DefaultCampaignValidator(
         private fun assertionTemplates(assertion: AssertionSpec): List<String> =
             when (assertion) {
                 is AssertionSpec.VisibleText -> listOf(assertion.text)
+                is AssertionSpec.SavedOnce -> listOf(assertion.text)
                 is AssertionSpec.NotVisible -> listOfNotNull(assertion.text, assertion.selector)
                 is AssertionSpec.Oracle -> listOfNotNull(assertion.path, assertion.equals, assertion.contains)
                 is AssertionSpec.HttpStatus -> listOf(assertion.path)

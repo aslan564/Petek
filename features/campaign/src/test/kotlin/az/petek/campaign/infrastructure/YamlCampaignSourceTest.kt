@@ -399,6 +399,7 @@ class YamlCampaignSourceTest {
                             b: {oracle: {path: "/test/b/latest?by={self.email}", field: id}}
                             c: {dom: {selector: "li:first-child", attribute: data-id}}
                             d: {agent: true}
+                            e: {link: {text: "Mine {pass}", regex: "/e/(\\d+)"}}
                         steps: []
                         """,
                     ),
@@ -412,6 +413,7 @@ class YamlCampaignSourceTest {
                     "b" to IdSource.OracleField("/test/b/latest?by={self.email}", "id"),
                     "c" to IdSource.DomAttribute("li:first-child", "data-id"),
                     "d" to IdSource.AgentReport,
+                    "e" to IdSource.RowLink("Mine {pass}", "/e/(\\d+)"),
                 )
         }
 
@@ -652,7 +654,8 @@ class YamlCampaignSourceTest {
         fun `id sources need exactly one kind`() {
             fun source(text: String) = withSteps("target_profile:\n  id_sources:\n    e: $text\nsteps: []")
 
-            issue(source("{url_regex: a, agent: true}"), "needs exactly one of url_regex, oracle, dom, agent, found 2").line shouldBe 10
+            issue(source("{url_regex: a, agent: true}"), "needs exactly one of url_regex, link, oracle, dom, agent, found 2").line shouldBe
+                10
             issue(source("{}"), "found 0")
             issue(source("{agent: false}"), "can only be true")
             issue(source("{agent: ~}"), "'target_profile.id_sources.e.agent' needs the value true")

@@ -98,6 +98,9 @@ internal class TestSite : AutoCloseable {
                 get("/session-me") { call.respondText(SESSION_ME_PAGE, ContentType.Text.Html) }
                 get("/health") { call.respondText(HEALTH_PAGE, ContentType.Text.Html) }
                 get("/facts") { call.respondText(FACTS_PAGE, ContentType.Text.Html) }
+                get("/saved") { call.respondText(SAVED_PAGE, ContentType.Text.Html) }
+                get("/order-form") { call.respondText(ORDER_FORM_PAGE, ContentType.Text.Html) }
+                get("/bare-form") { call.respondText(BARE_FORM_PAGE, ContentType.Text.Html) }
                 get("/api/broken") { call.respondText("boom", status = HttpStatusCode.InternalServerError) }
                 get("/token-app") { call.respondText(TOKEN_APP_PAGE, ContentType.Text.Html) }
                 get("/api/token-me") {
@@ -517,6 +520,35 @@ internal class TestSite : AutoCloseable {
             </script>
             </body></html>
             """
+
+        /** `?rows=a;b` are the entries of one list, `?other=c` of a second one, `?toast=t` a message, `?next` a pager. */
+        const val SAVED_PAGE =
+            """<!doctype html><title>Saved</title><h1>Orders (3)</h1><ul id="one"></ul><div id="two"></div><div id="msg"></div><script>
+            const q = new URLSearchParams(location.search);
+            for (const t of (q.get('rows') || '').split(';').filter(Boolean)) {
+              const li = document.createElement('li'); li.innerHTML = '<b></b> <i>waiting</i>'; li.firstChild.textContent = t;
+              document.getElementById('one').append(li);
+            }
+            for (const t of (q.get('other') || '').split(';').filter(Boolean)) {
+              const d = document.createElement('div'); d.className = 'order-card'; d.textContent = t; document.getElementById('two').append(d);
+            }
+            if (q.get('toast')) document.getElementById('msg').innerHTML =
+              '<ol aria-live="polite"><li>' + q.get('toast') + '</li></ol>';
+            if (q.get('link')) document.querySelector('#one li').insertAdjacentHTML('beforeend', '<a href="' + q.get('link') + '">open</a>');
+            if (q.has('next')) document.body.insertAdjacentHTML('beforeend', '<button>Next</button>');
+            </script>"""
+
+        const val ORDER_FORM_PAGE =
+            """<!doctype html><title>Order</title><form id="f"><label>Name <input name="name"></label>
+            <label>Note (optional) <textarea name="note"></textarea></label><input type="hidden" name="t" value="1">
+            <label>E-mail <input type="email" name="mail" required></label>
+            <select name="size" aria-label="Size"><option value="">choose</option><option value="s">Small</option></select>
+            <button id="send">Send</button></form>
+            <div><div><input placeholder="Comment"></div><button data-testid="post">Post</button></div>"""
+
+        const val BARE_FORM_PAGE =
+            """<!doctype html><title>Cart</title><header><input placeholder="Find"></header><label>Name <input id="name"></label>
+            <button id="order">Order</button><form><input placeholder="Your e-mail"></form>"""
 
         /**
          * What a visitor checks by reading (page_checks): two main headings, a missing anchor, a broken image, one without
