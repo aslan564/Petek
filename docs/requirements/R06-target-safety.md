@@ -43,7 +43,7 @@ destroying a customer's data.
   (`HttpOpenTestingList`, fixed address, exact hosts, fails closed) says it is there for anyone to test. At most
   `OpenSiteRun.MAX_TESTERS` testers are live at once (a larger campaign is resized, with a warning), the owner's proxies
   are not used, and testers never use a page its `robots.txt` closes
-  or one outside the section the list opens (`RobotsFile`, `ClosedPathsBrowserSession`); a
+  or one outside the section the list opens or closed by its entry, and neither does the explorer's logged-in side (`RobotsFile`, `ClosedPathsBrowserSession`); a
   `robots.txt` that cannot be read stops the run. The production-host policy comes first, as everywhere.
 - **Teardown.** Every run ends with teardown (also when aborted or interrupted); `petek teardown --run` repeats it;
   `--keep-data` (or `PETEK_KEEP_DATA=true` in the owner's `.env`, for every run of the CLI and the panel) is explicit and

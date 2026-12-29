@@ -66,9 +66,10 @@ class FixedHostLocality(
     override suspend fun isLocal(host: String): Boolean = host in local
 }
 
-/** Open for testing exactly the hosts in [open]; records every target it was asked about. */
+/** Open for testing exactly the hosts in [open], without what is [closed] there; records every target it was asked about. */
 class FixedOpenTesting(
     private val open: Set<String>,
+    private val closed: List<String> = emptyList(),
 ) : OpenTestingProbe {
     val looks: MutableList<URI> = CopyOnWriteArrayList()
 
@@ -76,7 +77,9 @@ class FixedOpenTesting(
         looks += target
         val host = SiteHosts.of(target)
         if (host !in open) return OpenTestingLook.NotOpen(listOf("the list of sites open for testing: $host is not on it"))
-        return OpenTestingLook.Open(OpenTestingPermission(host, OpenTestingSource.LIST, URI("https://$host/about")))
+        return OpenTestingLook.Open(
+            OpenTestingPermission(host, OpenTestingSource.LIST, URI("https://$host/about"), closed = closed),
+        )
     }
 }
 
@@ -108,5 +111,6 @@ object OwnershipTestKit {
     fun openForTesting(
         clock: HarnessClock,
         vararg hosts: String,
-    ): SiteOwnership = siteOwnership(clock, ScriptedOwnershipProbe(found = null), openTesting = FixedOpenTesting(hosts.toSet()))
+        closed: List<String> = emptyList(),
+    ): SiteOwnership = siteOwnership(clock, ScriptedOwnershipProbe(found = null), openTesting = FixedOpenTesting(hosts.toSet(), closed))
 }

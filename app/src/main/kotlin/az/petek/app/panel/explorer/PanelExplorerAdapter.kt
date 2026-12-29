@@ -13,8 +13,10 @@ package az.petek.app.panel.explorer
 
 import az.petek.app.di.AppContainer
 import az.petek.app.panel.PanelTargets
+import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.Tenant
+import az.petek.core.error.PetekException
 import az.petek.core.ids.ArtifactId
 import az.petek.core.time.HarnessTimestamp
 import az.petek.dashboard.domain.ExplorationView
@@ -44,6 +46,7 @@ import az.petek.explorer.domain.ExplorationStatus
 import az.petek.explorer.domain.GateMaps
 import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.TestApiProbe
+import az.petek.orchestration.application.ClosedPathsBrowserSession
 import az.petek.ownership.domain.OwnershipStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -326,6 +329,17 @@ internal class PanelExplorerAdapter(
 
     // --- the exploration ------------------------------------------------------------------------------------------
 
+    /** [sessions] for the logged-in side, which writes: on a site open for testing it keeps off what is closed there, like a tester. */
+    private suspend fun keptOff(
+        ownership: OwnershipStatus,
+        target: URI,
+        sessions: BrowserSessionFactory,
+    ): BrowserSessionFactory {
+        if (ownership !is OwnershipStatus.OpenForTesting) return sessions
+        val closed = container.closedPaths(target, ownership.permission)
+        return BrowserSessionFactory { ClosedPathsBrowserSession(sessions.open(it), target, closed) }
+    }
+
     private suspend fun explore(run: Current) {
         val engine = container.explorerBrowserEngine
         var sessions: RoleSessions? = null
@@ -339,13 +353,21 @@ internal class PanelExplorerAdapter(
             // (Faza 25.1), e.g. a test company only where the site has a way to join one.
             val walk =
                 RoleWalkSource { seen ->
+                    val (kept, unknown) =
+                        try {
+                            keptOff(ownership, run.target, factory) to null
+                        } catch (e: PetekException) {
+                            factory to "Daxil olmuş gəzinti buraxıldı: ${e.message}"
+                        }
                     val opened =
                         if (ownership is OwnershipStatus.Unverified) {
                             RoleSessions.none(PanelTargets.readOnlyExploration(ownership))
+                        } else if (unknown != null) {
+                            RoleSessions.none(unknown)
                         } else {
                             roleSessions.open(
                                 RoleSessionRequest(run.target, request?.allowWrites == true, request?.departments.orEmpty(), seen),
-                                factory,
+                                kept,
                             ) { line -> note(run, ExplorationTracker.SESSIONS, line) }
                         }
                     sessions = opened

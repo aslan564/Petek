@@ -13,8 +13,8 @@ really do, and defects of a list and a double click are found.
 - **A site made for testing is tested in full without an ownership proof.** Pətək used to only read practice and demo
   sites, since nobody but their owner can publish the proof. It now runs everything there when the site carries
   `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or is on Pətək's reviewed list. At most 10
-  testers are there at once, `PETEK_PROXIES` is not used, and pages the site's `robots.txt` closes are not used. The
-  report names the site as not yours. Every other site needs the proof as before.
+  testers are there at once, `PETEK_PROXIES` is not used, and pages the site's `robots.txt` or the list closes are
+  not used. The report names the site as not yours. Every other site needs the proof as before.
 - **The report shows what the explorer saw.** `petek test` and the panel's one-button test add the section
   "Kəşfiyyatçının gördükləri": dead links, pages too wide for a phone and the like, one line per thing with its first
   pages. Nobody checked them a second time, so they count nowhere. The number of findings now also says how many are the

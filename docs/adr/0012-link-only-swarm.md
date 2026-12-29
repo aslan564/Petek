@@ -38,8 +38,9 @@ like independent users; thirty testers asking the AI how to sign up cost thirty 
   `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or Pətək's list, a JSON file in a
   repository of its own (this one names no real site, rule 13) that only its maintainers change by review. The list's
   address is fixed in the code: a setting for it would let anyone declare somebody else's site open. Hosts match
-  exactly, and an entry may open only a section of a host that also holds its owner's other pages; a list that cannot be
-  read opens nothing; the answer is never remembered in the ledger. Everything a run does
+  exactly, and an entry may open only a section of a host that also holds its owner's other pages, and may close pages
+  with which one tester would break a shared site for everybody (one that empties its database); a list that cannot be read
+  opens nothing; the answer is never remembered in the ledger. Everything a run does
   on the owner's own site it does there too. Three things stay: at most 10 testers live at once (`OpenSiteRun`; no such
   site invites a load test), no proxies, and no page the site's `robots.txt` closes (`ClosedPathsBrowserSession`). The
   run stores the page that shows the site to be open, and the report prints it.
