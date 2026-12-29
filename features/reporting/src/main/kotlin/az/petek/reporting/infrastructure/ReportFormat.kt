@@ -93,6 +93,9 @@ internal object ReportFormat {
             KnownIssueState.Outcome.FAILED -> "keçmədi: qeydin vaxtı bitib və ya yoxlama sayta baxa bilməyib"
         }
 
+    /** Said of a run on a site that is not its owner's; [statement] is the page that shows it. */
+    fun openTesting(statement: String): String = "Test üçün qurulmuş açıq sayt, sahibliyi təsdiqlənməyib (əsas: $statement)"
+
     /** The run's result as the report heads it: `keçdi, 1 bilinən fərqlə`. */
     fun runResult(model: ReportModel): String {
         val known = model.shownIssues.size

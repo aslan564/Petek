@@ -246,6 +246,11 @@ visiting testers as you choose, all at once, whose steps only read (the explorer
 sign-in); `petek run` refuses any other campaign there with exit code 2, the instructions and what keeps it from being a visitor run. Point Pətək at a pre-production or staging copy you own, use test accounts only, and never hand it a real
 user's account (ADR-0012). The code is made for the host exactly (lower case): `www.example.com` and `example.com`
 are two hosts, each with its own proof; the file must be served from that origin without a redirect to another host.
+**A site made for testing needs no proof.** Practice and demo sites exist to be tested by anyone. Pətək tests one in full
+when the site carries the file `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or when it is
+on Pətək's own reviewed list, which no setting replaces. At most 10 testers are there at once, without your proxies, and
+pages the site's `robots.txt` closes are not used; the report says the site is not yours and why it was tested.
+
 A proof is remembered for 30 days; `petek verify` checks it again. `petek verify` exits with 1 while the proof is
 missing, `petek run` with 2 when it refuses an unproved site.
 
@@ -503,7 +508,7 @@ Requirement-by-requirement architecture: [docs/requirements](docs/requirements).
 - Secrets (`PETEK_TEST_TOKEN`, API keys, test passwords) are `Secret` values: never logged, never sent to the AI; the
   agent types `{self.password}` and the harness substitutes it.
 - Writes need proved site ownership (`petek verify`: a `/.well-known` file or a DNS TXT record); an unproved site is
-  only read. Use a pre-production or staging site you own and test accounts only, never a real user's account.
+  only read, unless it is a site made for testing by anyone. Use a pre-production or staging site you own and test accounts only, never a real user's account.
 - Production hosts are refused unless explicitly allowed; oracle writes and teardown only touch `is_test` companies.
 - The AI runs with no tools, no MCP servers, no settings and no session persistence; processes are started without a
   shell; the environment is scrubbed.

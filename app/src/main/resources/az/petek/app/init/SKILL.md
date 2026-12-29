@@ -95,5 +95,5 @@ judged only by a model (`LLM_JUDGED`) needs its screenshot checked first. Propos
    (`petek verify`: a `/.well-known/petek-verification.txt` file or a `_petek-verification.<host>` DNS TXT record);
    on an unproved site `run_campaign`/`petek run` start only a visitor run (every tester a visitor that only reads,
    no sign-up, no writes; anything else is refused: pass the instructions to the owner and wait), and `explore_site`
-   still succeeds but only reads anonymously (its activity says so; roles and trial touch are skipped). Never hand Pətək a real user's
-   account, and never point it at a production site you were not told to test.
+   still succeeds but only reads anonymously (its activity says so; roles and trial touch are skipped). A site made for
+   testing by anyone (`petek verify` says `open-for-testing`) needs no proof. Never hand Pətək a real user's account, and never point it at a production site you were not told to test.

@@ -109,6 +109,10 @@ internal class PanelReadinessAdapter(
                 OwnershipView(VERIFIED, status.host, status.record.method.key, null, null, null, emptyList())
             }
 
+            is OwnershipStatus.OpenForTesting -> {
+                OwnershipView(OPEN, status.host, null, status.permission.statement.toString(), null, null, emptyList())
+            }
+
             is OwnershipStatus.Unverified -> {
                 val challenge = status.challenge
                 OwnershipView(
@@ -305,6 +309,7 @@ internal class PanelReadinessAdapter(
         const val EXEMPT = "EXEMPT"
         const val VERIFIED = "VERIFIED"
         const val UNVERIFIED = "UNVERIFIED"
+        const val OPEN = "OPEN"
         const val NANOS_PER_MILLI = 1_000_000L
     }
 }

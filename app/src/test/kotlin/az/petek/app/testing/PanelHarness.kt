@@ -30,6 +30,7 @@ import az.petek.dashboard.domain.PanelBudget
 import az.petek.dashboard.domain.PanelInstructions
 import az.petek.dashboard.domain.RegistrationSplit
 import az.petek.dashboard.domain.RoleSplit
+import az.petek.explorer.domain.RobotsRules
 import az.petek.llm.domain.LlmRequest
 import az.petek.llm.testing.ScriptedLlmClient
 import az.petek.ownership.application.SiteOwnership
@@ -108,6 +109,7 @@ internal class PanelHarness(
                             explorerBrowser = site,
                             reachability = reachability,
                             ownership = ownership,
+                            robots = { RobotsRules.NONE },
                             // No Chromium in the panel's tests: the "PDF" holds a PDF header and the page it came from.
                             pdfPrinter = { html, pdf -> Files.writeString(pdf, "%PDF-fake " + html.fileName) },
                             // The same machine the panel advises for, whatever machine the tests run on.

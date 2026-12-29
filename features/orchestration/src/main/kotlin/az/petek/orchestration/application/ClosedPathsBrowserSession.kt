@@ -1,0 +1,116 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.orchestration.application
+
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserSession
+import az.petek.orchestration.domain.ClosedPaths
+import java.net.URI
+import java.nio.file.Path
+
+/**
+ * Keeps a tester off the pages of [target] that are closed to it ([closed]), for `run` and `do` steps alike: such a page
+ * is not opened, nothing is typed or clicked on one, and a click that leads to one is answered by going back to the home
+ * page, or to [target]'s own page when the home page is closed. Each time the action fails with the reason, so the report never shows a closed page as checked.
+ */
+internal class ClosedPathsBrowserSession(
+    private val delegate: BrowserSession,
+    private val target: URI,
+    private val closed: ClosedPaths,
+) : BrowserSession by delegate {
+    override suspend fun navigate(pathOrUrl: String) {
+        closedPath(resolve(pathOrUrl))?.let { throw refusal(it) }
+        delegate.navigate(pathOrUrl)
+        leaveClosed()
+    }
+
+    override suspend fun click(ref: Int) = acting { delegate.click(ref) }
+
+    override suspend fun clickSelector(selector: String) = acting { delegate.clickSelector(selector) }
+
+    override suspend fun doubleClickSelector(selector: String) = acting { delegate.doubleClickSelector(selector) }
+
+    override suspend fun press(
+        ref: Int,
+        key: String,
+    ) = acting { delegate.press(ref, key) }
+
+    override suspend fun pressSelector(
+        selector: String,
+        key: String,
+    ) = acting { delegate.pressSelector(selector, key) }
+
+    override suspend fun fill(
+        ref: Int,
+        text: String,
+        submit: Boolean,
+    ) = acting { delegate.fill(ref, text, submit) }
+
+    override suspend fun fillSelector(
+        selector: String,
+        text: String,
+    ) = acting { delegate.fillSelector(selector, text) }
+
+    override suspend fun select(
+        ref: Int,
+        option: String,
+    ) = acting { delegate.select(ref, option) }
+
+    override suspend fun selectSelector(
+        selector: String,
+        option: String,
+    ) = acting { delegate.selectSelector(selector, option) }
+
+    override suspend fun upload(
+        ref: Int,
+        file: Path,
+    ) = acting { delegate.upload(ref, file) }
+
+    override suspend fun uploadSelector(
+        selector: String,
+        file: Path,
+    ) = acting { delegate.uploadSelector(selector, file) }
+
+    /** Looked at before too: a page built in the browser may change its address only after the last action returned. */
+    private suspend fun <T> acting(action: suspend () -> T): T {
+        leaveClosed()
+        return action().also { leaveClosed() }
+    }
+
+    private suspend fun leaveClosed() {
+        val path = closedPath(resolve(delegate.currentUrl())) ?: return
+        listOf(HOME, target.rawPath.orEmpty().ifEmpty { HOME }).firstOrNull { !closed.isClosed(it) }?.let { delegate.navigate(it) }
+        throw refusal(path)
+    }
+
+    private fun resolve(pathOrUrl: String): URI? =
+        try {
+            target.resolve(pathOrUrl).normalize()
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+
+    private fun closedPath(url: URI?): String? {
+        if (url == null || !url.host.equals(target.host, ignoreCase = true)) return null
+        val path = url.rawPath.orEmpty().ifEmpty { HOME }
+        return path.takeIf { closed.isClosed(path + url.rawQuery?.let { "?$it" }.orEmpty()) }
+    }
+
+    private fun refusal(path: String) =
+        BrowserActionException(
+            "$path is closed to testers (by the site's robots.txt, or it is not the part open for testing), so nothing is done there.",
+        )
+
+    private companion object {
+        const val HOME = "/"
+    }
+}

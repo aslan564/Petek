@@ -54,6 +54,12 @@ internal class ExplorerAccountTestCheck(
                 TestTargetVerdict.Confirmed("$account, on the local site ${status.host}")
             }
 
+            is OwnershipStatus.OpenForTesting -> {
+                TestTargetVerdict.Confirmed(
+                    "$account, on ${status.host}, a site that is there for anyone to test (${status.permission.statement})",
+                )
+            }
+
             is OwnershipStatus.Verified -> {
                 TestTargetVerdict.Confirmed("$account, on ${status.host}, whose owner proved it (${status.record.method.key})")
             }

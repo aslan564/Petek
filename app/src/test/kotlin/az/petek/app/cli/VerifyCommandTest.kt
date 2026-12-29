@@ -105,4 +105,20 @@ class VerifyCommandTest {
             cli.run("verify").statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
             probe.looks.size shouldBe 0
         }
+
+    @Test
+    fun `a site open for testing may be tested in full, with the page that shows it`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir, mapOf("PETEK_TARGET" to "https://practice.example"))
+            cli.ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "practice.example")
+
+            val text = cli.run("verify")
+            val document = Json.parseToJsonElement(cli.run("--json", "verify").stdout.trim()).jsonObject
+
+            text.statusCode shouldBe ExitCodes.OK
+            text.stdout shouldContain "not proved, but the site is there for anyone to test: https://practice.example/about"
+            document["status"]!!.jsonPrimitive.content shouldBe "open-for-testing"
+            document["allowsWrites"]!!.jsonPrimitive.boolean shouldBe true
+            document["statement"]!!.jsonPrimitive.content shouldBe "https://practice.example/about"
+        }
 }

@@ -57,6 +57,7 @@ class MarkdownReportWriter : ReportWriter {
             listOfNotNull(
                 listOf("Run", md(run.runId.value)),
                 listOf("Hədəf", md(run.target)),
+                run.openTesting?.let { listOf("Sayt", md(ReportFormat.openTesting(it))) },
                 listOf("Başladı", ReportFormat.instant(run.startedAt)),
                 listOf("Bitdi", ReportFormat.instant(run.endedAt)),
                 listOf("Nəticə", ReportFormat.runResult(model)),

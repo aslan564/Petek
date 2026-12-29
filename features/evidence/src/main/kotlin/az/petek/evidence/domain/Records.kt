@@ -50,6 +50,11 @@ data class RunRecord(
      * compared by it (the regression baseline, Faza 14). Null: not named.
      */
     val release: String? = null,
+    /**
+     * Set when the run wrote to a site that is not the caller's but open for testing: the address of the page
+     * that shows it. The report shows it. Null for every other run.
+     */
+    val openTesting: String? = null,
 )
 
 /** External objects a run created on the target (e.g. the test company) so teardown can remove them. */

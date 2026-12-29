@@ -38,6 +38,13 @@ destroying a customer's data.
   proves its own ownership like the target (`petek run` exits 2 with the proof to publish; the panel refuses under
   "Hədəf sayt"); oracle paths there are refused, the test API stays on the target. What the pages themselves send there is
   only watched (`SessionOptions.observedApi`, 2026-12-23): that opens no host, sends no credentials and needs no proof.
+- **Sites open for testing (ADR-0012, the owner's decision of 2026-12-29).** A practice site that is not the caller's is
+  tested in full without the ownership proof when the site's own file (`HttpOpenTestingFile`) or Pətək's reviewed list
+  (`HttpOpenTestingList`, fixed address, exact hosts, fails closed) says it is there for anyone to test. At most
+  `OpenSiteRun.MAX_TESTERS` testers are live at once (a larger campaign is resized, with a warning), the owner's proxies
+  are not used, and testers never use a page its `robots.txt` closes
+  or one outside the section the list opens (`RobotsFile`, `ClosedPathsBrowserSession`); a
+  `robots.txt` that cannot be read stops the run. The production-host policy comes first, as everywhere.
 - **Teardown.** Every run ends with teardown (also when aborted or interrupted); `petek teardown --run` repeats it;
   `--keep-data` (or `PETEK_KEEP_DATA=true` in the owner's `.env`, for every run of the CLI and the panel) is explicit and
   for debugging.
@@ -83,6 +90,9 @@ destroying a customer's data.
   proved → runs, local → exempt); `VisitorRunTest`; `PanelRunsTest` (a visitor run starts on an unproved site); `PanelRunsTest` and
   `PanelExplorerTest` on a public stage host (run refused with file and DNS instructions; explorer reads anonymously,
   role and trial phases skipped); `PanelTargetsTest` (`owned`, `proofHowTo` for a host and an IP); `VerifyCommandTest`.
+- sites open for testing: `OpenTestingProbesTest` (exact host, look-alikes, broken entries, an unreadable list, another
+  host's file), `SiteOwnershipTest`, `ClosedPathsBrowserSessionTest`, `RobotsFileTest`, `RunCommandTest` (full campaign,
+  no proxies, the tester limit, a closed page), `PanelRunsTest`, `PanelReadinessTest`.
 
 ## Open items
 

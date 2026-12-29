@@ -132,6 +132,7 @@ class HtmlReportWriter : ReportWriter {
             ul("meta") {
                 li { +"Run: ${run.runId.value}" }
                 li { +"Hədəf: ${run.target}" }
+                run.openTesting?.let { li { +ReportFormat.openTesting(it) } }
                 li { +"Başladı: ${ReportFormat.instant(run.startedAt)}" }
                 li { +"Bitdi: ${ReportFormat.instant(run.endedAt)}" }
                 li { +"Seed: ${run.seed}" }

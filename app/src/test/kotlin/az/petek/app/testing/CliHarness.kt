@@ -25,6 +25,7 @@ import az.petek.capacity.domain.HostResources
 import az.petek.core.sqlite.SqliteDatabase
 import az.petek.core.testing.FakeHarnessClock
 import az.petek.evidence.infrastructure.SqliteEvidenceStore
+import az.petek.explorer.domain.RobotsRules
 import az.petek.identity.infrastructure.SqliteIdentityRepository
 import az.petek.llm.domain.LlmClient
 import az.petek.orchestration.infrastructure.NoOpMonitorView
@@ -39,6 +40,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
@@ -59,6 +61,8 @@ class CliHarness(
     var reachability: TargetReachability = TargetReachability.ALWAYS,
     /** Every site counts as proved to be the tester's own unless a test says otherwise (ADR-0012). */
     var ownership: SiteOwnership = OwnershipTestKit.owned(FakeHarnessClock()),
+    /** No site closes a page to testers unless a test says otherwise. */
+    var robots: suspend (URI) -> RobotsRules = { RobotsRules.NONE },
     /** The explorer's browser of the panel-backed commands (`petek test`); null: [browser] plays it too. */
     var explorerBrowser: BrowserEngine? = null,
     /** A roomy machine unless a test says otherwise: capacity advice never warns by accident. */
@@ -98,6 +102,7 @@ class CliHarness(
                             browser = browser,
                             reachability = reachability,
                             ownership = ownership,
+                            robots = robots,
                             pdfPrinter = pdfPrinter,
                             hostResources = hostResources,
                         ),
@@ -114,6 +119,7 @@ class CliHarness(
                             explorerBrowser = explorerBrowser,
                             reachability = reachability,
                             ownership = ownership,
+                            robots = robots,
                             pdfPrinter = pdfPrinter,
                             hostResources = hostResources,
                         ),
