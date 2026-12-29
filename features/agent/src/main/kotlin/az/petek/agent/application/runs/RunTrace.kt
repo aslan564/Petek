@@ -23,6 +23,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.PageLook
@@ -189,12 +190,15 @@ internal class RunTrace(
         openUrl(path)
     }
 
-    /** [open] for a check of many pages: false, with a note, when the list has no such object now, so the others go on. */
+    /** [open] for a check of many pages: false, with a note, when the list has no such object now or the page is closed to testers. */
     suspend fun opens(pathRef: String): Boolean =
         try {
             open(pathRef)
             true
         } catch (e: RunFailure) {
+            note("open $pathRef", StepStatus.SKIPPED, e.message)
+            false
+        } catch (e: ClosedPageException) {
             note("open $pathRef", StepStatus.SKIPPED, e.message)
             false
         }

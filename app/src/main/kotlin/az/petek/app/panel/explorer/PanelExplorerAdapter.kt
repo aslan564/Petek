@@ -47,6 +47,7 @@ import az.petek.explorer.domain.GateMaps
 import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.TestApiProbe
 import az.petek.orchestration.application.ClosedPathsBrowserSession
+import az.petek.orchestration.domain.ClosedPaths
 import az.petek.ownership.domain.OwnershipStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -329,14 +330,33 @@ internal class PanelExplorerAdapter(
 
     // --- the exploration ------------------------------------------------------------------------------------------
 
+    private suspend fun closedPaths(
+        ownership: OwnershipStatus,
+        target: URI,
+    ): ClosedPaths? = (ownership as? OwnershipStatus.OpenForTesting)?.let { container.closedPaths(target, it.permission) }
+
+    /** What no tester may open is not learned either: the draft would send them there. Unknown when `robots.txt` did not answer. */
+    private suspend fun notLearned(
+        ownership: OwnershipStatus,
+        target: URI,
+    ): (String) -> Boolean {
+        val closed =
+            try {
+                closedPaths(ownership, target)
+            } catch (e: PetekException) {
+                logger.warn { "What is closed to testers on ${target.host} is not known: ${e.message}" }
+                null
+            }
+        return { path -> closed?.isClosed(path) == true }
+    }
+
     /** [sessions] for the logged-in side, which writes: on a site open for testing it keeps off what is closed there, like a tester. */
     private suspend fun keptOff(
         ownership: OwnershipStatus,
         target: URI,
         sessions: BrowserSessionFactory,
     ): BrowserSessionFactory {
-        if (ownership !is OwnershipStatus.OpenForTesting) return sessions
-        val closed = container.closedPaths(target, ownership.permission)
+        val closed = closedPaths(ownership, target) ?: return sessions
         return BrowserSessionFactory { ClosedPathsBrowserSession(sessions.open(it), target, closed) }
     }
 
@@ -398,6 +418,8 @@ internal class PanelExplorerAdapter(
                         if (run.seed == null) ExplorationPhase.entries.toSet() else CONTINUING_PHASES,
                         request?.allowWrites == true && writable,
                         run.seed,
+                        askAboutForms = writable && run.seed == null,
+                        closed = notLearned(ownership, run.target),
                     ),
                     walk,
                 ) { event -> onEvent(run, event) }

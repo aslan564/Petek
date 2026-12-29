@@ -894,6 +894,11 @@ open class BrowserActionException(
     cause: Throwable? = null,
 ) : PetekException(message, cause)
 
+/** The page is closed to testers (by the site's `robots.txt` or by who opened it for testing): nothing was done there. */
+class ClosedPageException(
+    message: String,
+) : BrowserActionException(message)
+
 /**
  * The browser context itself is gone (the page or browser crashed, or was closed under the session): no call on this
  * session can succeed any more. The runner answers it by restoring the tester in a new context with the same identity

@@ -18,6 +18,7 @@ import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.EventHeader
+import az.petek.explorer.domain.ExpectedChange
 import az.petek.explorer.domain.ExplorationBudget
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationFinding
@@ -29,6 +30,8 @@ import az.petek.explorer.domain.ExplorationSummary
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FindingKind
 import az.petek.explorer.domain.FormModel
+import az.petek.explorer.domain.FormTrial
+import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.ModelCounts
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Provenance
@@ -39,6 +42,7 @@ import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.SkippedIdea
 import az.petek.explorer.domain.TestIdea
 import az.petek.explorer.domain.TestPattern
+import az.petek.explorer.domain.TrialExpectation
 import az.petek.explorer.domain.TrialOutcome
 import az.petek.explorer.domain.TrialTouch
 import az.petek.explorer.domain.Unknown
@@ -115,6 +119,28 @@ internal data class FieldDto(
 )
 
 @Serializable
+internal data class ChangeDto(
+    val label: String,
+    val by: String,
+)
+
+@Serializable
+internal data class FormTrialDto(
+    val expectation: String,
+    val values: Map<String, String>,
+    val shows: List<String>,
+    val hides: List<String>,
+    val changes: List<ChangeDto>,
+    val rule: String?,
+)
+
+@Serializable
+internal data class FormTrialsDto(
+    val valid: Map<String, String>,
+    val trials: List<FormTrialDto>,
+)
+
+@Serializable
 internal data class FormDto(
     val purpose: String,
     val kind: String,
@@ -124,6 +150,7 @@ internal data class FormDto(
     val actionPath: String?,
     val provenance: String,
     val evidence: List<String>,
+    val trials: FormTrialsDto? = null,
 )
 
 @Serializable
@@ -470,6 +497,7 @@ internal object ExplorationJsonMapper {
             actionPath,
             provenance.name,
             evidence.ids(),
+            trials?.toDto(),
         )
 
     private fun FormDto.toDomain() =
@@ -482,6 +510,25 @@ internal object ExplorationJsonMapper {
             actionPath,
             enumValueOf<Provenance>(provenance),
             evidence.artifacts(),
+            trials?.toDomain(),
+        )
+
+    private fun FormTrials.toDto() =
+        FormTrialsDto(
+            valid,
+            trials.map { trial ->
+                val changes = trial.changes.map { ChangeDto(it.label, it.by) }
+                FormTrialDto(trial.expectation.name, trial.values, trial.shows, trial.hides, changes, trial.rule)
+            },
+        )
+
+    private fun FormTrialsDto.toDomain() =
+        FormTrials(
+            valid,
+            trials.map { trial ->
+                val changes = trial.changes.map { ExpectedChange(it.label, it.by) }
+                FormTrial(enumValueOf<TrialExpectation>(trial.expectation), trial.values, trial.shows, trial.hides, changes, trial.rule)
+            },
         )
 
     private fun PageModel.toDto() =

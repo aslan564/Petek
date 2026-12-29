@@ -178,6 +178,7 @@ class PanelTestFlowTest {
             // Only the pages it had not seen were asked about while it went on.
             panel.llm.explorerPrompts.count { "/help/faq" in it } shouldBe 1
             panel.llm.explorerPrompts.count { "URL: /join" in it } shouldBe 1
+            panel.llm.formPrompts.count { "URL: /join" in it } shouldBe 1
         }
 
     @Test

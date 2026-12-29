@@ -31,6 +31,7 @@ import az.petek.core.testing.FakeHarnessClock
 import az.petek.core.testing.SequentialIdGenerator
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.CardState
+import az.petek.explorer.domain.ExpectedChange
 import az.petek.explorer.domain.ExplorationBudget
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationId
@@ -40,12 +41,15 @@ import az.petek.explorer.domain.ExplorationRequest
 import az.petek.explorer.domain.ExplorationStatus
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormModel
+import az.petek.explorer.domain.FormTrial
+import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.GateMaps
 import az.petek.explorer.domain.SiteKind
 import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.SmallBugCard
 import az.petek.explorer.domain.SmallBugCatalog
 import az.petek.explorer.domain.TestPattern
+import az.petek.explorer.domain.TrialExpectation
 import az.petek.explorer.support.Models
 import az.petek.explorer.testing.InMemoryExplorationRepository
 import io.kotest.assertions.throwables.shouldThrow
@@ -91,6 +95,7 @@ class GenerateScenarioUseCaseTest {
             "double_click",
             "edit_form",
             "wrong_login",
+            "form_trials",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -387,6 +392,15 @@ class GenerateScenarioUseCaseTest {
         (approve.action as StepAction.Do).instruction shouldContain "/tickets/{event.tickets_created.id}"
         approve.assertions.last() shouldBe AssertionSpec.HttpStatus("/tickets/{event.tickets_created.id}/approve", "POST", 403)
         campaign.step("ticket-reject-permission").assertions shouldHaveSize 1
+    }
+
+    @Test
+    fun `the time of a run grows with its steps, up to an hour, and a small draft keeps the usual time`() {
+        val settings = ScenarioSettings()
+
+        listOf(3, 15, 35).map { settings.forSteps(it).budget.maxMinutes } shouldBe listOf(20, 30, 60)
+        val campaign = useCase().compose(Models.portal(), request(maxIdeas = 50)).campaign
+        campaign.settings.budget.maxMinutes shouldBe minOf((campaign.setup.size + campaign.steps.size) * 2, 60)
     }
 
     @Test
@@ -1161,6 +1175,56 @@ class GenerateScenarioUseCaseTest {
             .campaign
             .step("pay-empty-form")
             .action shouldBe StepAction.Run("empty_form", sent)
+    }
+
+    @Test
+    fun `what the page's rules ask of a form is one step of its own, in no run that only reads`() {
+        val trials =
+            FormTrials(
+                mapOf("#amount" to "100"),
+                listOf(
+                    FormTrial(TrialExpectation.REFUSED, mapOf("#amount" to "9"), rule = "Minimum 10"),
+                    FormTrial(
+                        TrialExpectation.ACCEPTED,
+                        mapOf("#amount" to "20"),
+                        shows = listOf("20.40"),
+                        changes = listOf(ExpectedChange("Balance", "-20.4")),
+                    ),
+                ),
+            )
+
+        fun site(page: String) =
+            Models.model(
+                listOf(
+                    Models.page(page, Models.form(ActionKind.SUBMIT, "pay", null, Models.field("amount", "number")).copy(trials = trials)),
+                ),
+                listOf(Models.action("pay", ActionKind.SUBMIT, page, allowed = setOf("anonymous"))),
+            )
+        val asked = request().copy(tenant = Tenant.NONE)
+
+        useCase()
+            .compose(site("/bills"), asked)
+            .campaign
+            .step("pay-rules")
+            .action shouldBe
+            StepAction.Run(
+                "form_trials",
+                mapOf(
+                    "page" to "/bills",
+                    "submit" to "[data-testid=\"pay\"]",
+                    "valid" to "#amount = 100",
+                    "trial_1" to "refused | #amount = 9 | rule: Minimum 10",
+                    "trial_2" to "accepted | #amount = 20 | shows: 20.40 | changes: Balance by -20.4",
+                ),
+            )
+        useCase()
+            .compose(site("/bills"), asked.copy(readOnly = true))
+            .campaign.steps
+            .map { it.id } shouldNotContain "pay-rules"
+        useCase()
+            .compose(site("/admin"), asked)
+            .campaign.steps
+            .map { it.id } shouldNotContain "pay-rules"
     }
 
     @Test

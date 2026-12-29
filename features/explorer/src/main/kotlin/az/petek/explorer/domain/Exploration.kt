@@ -101,6 +101,10 @@ data class ExplorationRequest(
      * are opened for their links but not asked about again, and the page budget counts only pages new to it.
      */
     val seed: SiteModel? = null,
+    /** Whether the LLM is asked what to try on each page's forms; pointless where no run may send one. */
+    val askAboutForms: Boolean = true,
+    /** Tells of a raw path, with its query if any, whether testers must keep off it; such pages are not learned. */
+    val closed: (String) -> Boolean = { false },
 ) {
     init {
         val scheme = target.scheme?.lowercase()

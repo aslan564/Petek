@@ -86,7 +86,7 @@ internal class ExplorationContext(
 ) {
     val origin: SiteOrigin = SiteOrigin.of(request.target)
     val keywords: Set<String> = Keywords.of(request.grounding)
-    var policy: LinkPolicy = LinkPolicy(origin)
+    var policy: LinkPolicy = LinkPolicy(origin, closed = request.closed)
     var robotsChecked = false
     val pagesVisitedByRole = LinkedHashMap<String, Int>()
     var pageBudgetReached = false
