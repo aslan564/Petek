@@ -75,6 +75,37 @@ class FormTrialsProtocolTest {
     }
 
     @Test
+    fun `the name of a field and a lone word are no rule of the page`() {
+        val named = page.copy(visibleText = page.visibleText + "\nAmount\nTransfer")
+        val answer =
+            listOf("Amount", "Transfer", "Minimum 10 AZN").joinToString {
+                """{"set": [{"field": 1, "value": "9"}], "expect": "REFUSED", "rule": "$it"}"""
+            }
+        val output = Json.parseToJsonElement("""{"forms": [{"form": 1, "valid": [], "trials": [$answer]}]}""").jsonObject
+
+        FormTrialsProtocol
+            .parse(output, named, listOf(transfer), mutableListOf())
+            .getValue(transfer)
+            .trials
+            .map { it.rule } shouldBe
+            listOf(null, null, "Minimum 10 AZN")
+    }
+
+    @Test
+    fun `a form that changes the tester's own account is told from one that only names somebody`() {
+        fun with(
+            name: String,
+            type: String = "text",
+        ) = transfer.copy(fields = listOf(FieldModel(name, name, type, true, null, "#x")))
+
+        FormTrialsProtocol.changesOwnAccount(with("username"), "/user/settings") shouldBe true
+        FormTrialsProtocol.changesOwnAccount(with("new", "password"), "/security") shouldBe true
+        FormTrialsProtocol.changesOwnAccount(with("email", "email"), "/contact") shouldBe false
+        FormTrialsProtocol.changesOwnAccount(with("title"), "/user/settings") shouldBe false
+        FormTrialsProtocol.changesOwnAccount(with("password", "password").copy(kind = ActionKind.REGISTER), "/register") shouldBe false
+    }
+
+    @Test
     fun `an unknown field, an option that is not offered, braces and a trial that compares nothing are dropped`() {
         val rejected = mutableListOf<String>()
 

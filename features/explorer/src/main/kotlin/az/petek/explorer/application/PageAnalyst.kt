@@ -124,7 +124,11 @@ internal class PageAnalyst(
         forms: List<FormModel>,
     ): List<FormModel> {
         // A form that stands on every page (a newsletter in the footer) is asked about once.
-        val asked = FormTrialsProtocol.asked(forms).filterNot { formOf(it) in askedForms }
+        val asked =
+            FormTrialsProtocol.asked(forms.filterNot { FormTrialsProtocol.changesOwnAccount(it, urlPattern) }).filterNot {
+                formOf(it) in
+                    askedForms
+            }
         if (disabledReason != null || asked.isEmpty() || formQuestions >= settings.maxFormQuestions) return forms
         askedForms += asked.map(::formOf)
         formQuestions++

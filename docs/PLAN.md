@@ -1347,7 +1347,8 @@ etmir, yanlış parol mesajda görünmür.
   qiymətlərini soruşur (`FormTrialsProtocol`, kod sahəni, seçimi və qaydanın sitatını yoxlayır), draft hər forma üçün bir
   `form_trials` addımı yazır, nəticəni kod tutuşdurur (`rule_broken`, `unexpected_result`). Bağlı səhifələr öyrənilmir
   (`SkipReason.CLOSED`). `FormTrialsProtocolTest`, `FormTrialsRunFunctionTest`, `GenerateScenarioUseCaseTest`, `LinkPolicyTest`.
-  Qalır: siyahı sətrindəki düymədən sonra açılan forma.
+  Düymədən sonra açılan forma da öyrənilir (`OpenedForms`): brauzer yazan sorğuları saxlaya-saxlaya (`HeldWrites`) düyməyə
+  basılır, run funksiyaları `page: "/bills press #pay"` götürür. `LookBehindTest`, `ExploreSiteUseCaseTest`.
 - [x] Canlı məşq saytlarında tapılanlar (2026-12-29): hamıya açıq idarəetmə səhifəsinin formalarına nə draft, nə sınaq
   toxunuşu toxunur (`LinkPolicy.isAdminPage`), sayt bazasını boşaldan düymələr heç yerdə basılmır; `/#/yol` ayrıca səhifədir
   (`UrlPatterns.routeOf`); sahibin hesabları qeydiyyatı olan saytda da işlədilir; AI-nin səhifədə gördüyü səhv sitatı kodla

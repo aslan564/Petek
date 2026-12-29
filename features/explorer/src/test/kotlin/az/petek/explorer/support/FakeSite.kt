@@ -61,6 +61,12 @@ class FakeSite(
     /** Selector of a submit button -> what submitting it creates: the page path it lands on, and whether others see it live. */
     val creates = HashMap<String, Pair<String, Boolean>>()
 
+    /** Selector of a button -> the page as it is once the button is pressed ([page] of that path). */
+    val opens = HashMap<String, String>()
+
+    /** Selectors of buttons that write to the site when they are pressed. */
+    val writes = HashSet<String>()
+
     /** Selectors of delete buttons: clicking one removes what this session created from its page. */
     val deletes = HashSet<String>()
 
@@ -170,7 +176,22 @@ class FakeSite(
 
         private fun pathOf(uri: URI): String = UrlPatterns.pathOf(uri)
 
-        private fun currentPage(): Page? = lookup(pages, pathOf(current), view)
+        private var behind: String? = null
+        private val stopped = mutableListOf<String>()
+
+        private fun currentPage(): Page? = lookup(pages, behind ?: pathOf(current), view)
+
+        override suspend fun lookBehind(selector: String) {
+            recorder.lookBehind(selector)
+            behind = opens[selector]
+            if (selector in writes) stopped += "POST ${pathOf(current)}"
+        }
+
+        override suspend fun endLookBehind(): List<String> {
+            behind = null
+            current = URI("about:blank")
+            return stopped.toList().also { stopped.clear() }
+        }
 
         override suspend fun snapshot(): PageSnapshot {
             laterRedirects[pathOf(current)]?.takeIf { current.host == base.host }?.let { current = resolve(it) }

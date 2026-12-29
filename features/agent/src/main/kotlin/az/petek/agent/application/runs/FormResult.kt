@@ -16,6 +16,9 @@ import az.petek.browser.domain.ObservedMutation
 import kotlin.time.Duration.Companion.seconds
 
 private const val INVALID_FIELD = "[aria-invalid=\"true\"]"
+
+/** A message the page itself marks as good news, in whatever language it is. */
+private const val PRAISE = ".success, .alert-success, .is-success, [class*=\"success-\"], [class*=\"-success\"], [class*=\"_success\"]"
 private val SUCCESS = 200..299
 private const val REFUSED_FROM = 400
 private const val MIN_TYPED = 3
@@ -37,7 +40,12 @@ internal suspend fun RunTrace.formOn(
     page: String,
     submit: String,
 ): List<FormField>? {
-    open(page)
+    // The button that shows the form may be gone once the form was sent often enough: every bill is paid.
+    if (RunTrace.PRESSED !in page) {
+        open(page)
+    } else if (!opens(page)) {
+        return null
+    }
     if (!waitFor(submit, FORM_WAIT)) return null
     return act("read the fields of the form") { runtime.session.formFields(submit) }
 }
@@ -52,6 +60,8 @@ internal class FormResult(
     val lines: Set<FormLine>,
     /** The page marks a field as wrong (`aria-invalid`). */
     val invalid: Boolean,
+    /** A message marked as a success came up. */
+    val praised: Boolean,
     /** The form led to an address with a question in it, as a form that only reads does. */
     val searched: Boolean,
 ) {
@@ -73,7 +83,7 @@ internal class FormResult(
     val confirmed get() = accepted && (lines.any { it.typed } || (moved && writes.isNotEmpty()) || writes.any { it.status in SUCCESS })
 
     /** Nothing was sent, and the page says that it is done. */
-    val done get() = shown && !refused && lines.any { SiteWords.DONE.containsMatchIn(it.text) }
+    val done get() = shown && !refused && (praised || lines.any { SiteWords.DONE.containsMatchIn(it.text) })
 
     fun describe(): String =
         listOfNotNull(
@@ -89,6 +99,8 @@ internal class FormResult(
     /** Whether this is what [filled], an accepted form, looks like too: neither said anything the other did not. */
     fun sameAs(filled: FormResult): Boolean {
         if (!accepted || address != filled.address || writes.map(::kindOf).toSet() != filled.writes.map(::kindOf).toSet()) return false
+        // Both say that it is done in the same words; what else changed on the page need not be alike.
+        if (lines.any { said -> SiteWords.DONE.containsMatchIn(said.text) && filled.lines.any { it.text == said.text } }) return true
         val own = lines.map { it.text }.toSet()
         val same = own.all { said -> filled.lines.any { it.text == said } }
         val complete = filled.lines.all { it.typed || it.text in own }
@@ -114,6 +126,7 @@ internal suspend fun RunTrace.sendForm(
 ): FormResult {
     FormValues.fill(this, fields, values)
     val before = visibleLines(runtime.session)
+    val praisedBefore = runtime.session.isSelectorVisible(PRAISE)
     val address = currentUrl()
     // Read once before the start, so answers to earlier requests are not taken for this one's.
     runtime.session.mutations(now())
@@ -136,6 +149,7 @@ internal suspend fun RunTrace.sendForm(
         landed.substringBefore('?'),
         lines,
         runtime.session.isSelectorVisible(INVALID_FIELD),
+        !praisedBefore && runtime.session.isSelectorVisible(PRAISE),
         landed != address && '?' in landed,
     )
 }

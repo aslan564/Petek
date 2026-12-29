@@ -89,6 +89,9 @@ object FormTrialsProtocol {
     private const val LABEL = "label"
     private const val BY = "by"
     private const val RULE = "rule"
+    private val OWN_ACCOUNT =
+        setOf("profile", "account", "settings", "preferences", "profil", "hesabım", "ayarlar", "профиль", "аккаунт", "настройки", "cont")
+    private val WHO = setOf("username", "login", "email", "mail", "istifadəçi", "логин", "почта", "utilizator")
     private val SPACES = Regex("\\s+")
 
     /** What separates the parts of a trial in a scenario, and braces, which it reads as placeholders. */
@@ -116,6 +119,7 @@ object FormTrialsProtocol {
         - changes: how much the number after a label on the page must move once the form is sent, e.g. a balance by -102.5.
         - rule: the exact text on the page that asks for this outcome. Leave it empty when nothing on the page says so.
         - Every form is opened afresh for every trial, but what a trial saved stays. Do not rely on an earlier trial.
+        - The value of a checkbox is checked or unchecked.
         - Write a date for a date field as today, today+3 or today-1, unless the page names one. Use made-up people only.
         - At most $MAX_TRIALS trials for the page, the most telling first, no two for the same mistake. A form that has no rule
           worth trying gets no trials. ${language.rule("every free text you type")}
@@ -153,6 +157,23 @@ object FormTrialsProtocol {
                 }
             }
         }
+
+    /**
+     * True for a form that changes who the tester is on the site: a new password, user name or e-mail address of the account in
+     * use would lock the run out of it, so such a form is not tried. A sign-up makes an account of its own.
+     */
+    fun changesOwnAccount(
+        form: FormModel,
+        urlPattern: String,
+    ): Boolean =
+        form.kind != ActionKind.REGISTER &&
+            (
+                form.fields.any { it.type == "password" } ||
+                    (
+                        Keywords.containsStem("$urlPattern ${form.purpose}", OWN_ACCOUNT) &&
+                            form.fields.any { it.type == "email" || Keywords.containsStem("${it.name} ${it.label}", WHO) }
+                    )
+            )
 
     /** The forms worth asking about: those with a button and fields that are neither a sign-in nor a deletion. */
     fun asked(forms: List<FormModel>): List<FormModel> =
@@ -250,7 +271,10 @@ object FormTrialsProtocol {
         val rule =
             text(
                 item[RULE],
-            )?.take(MAX_RULE)?.takeIf { shown.contains(plain(it), ignoreCase = true) && !RESERVED.containsMatchIn(it) }
+            )?.take(MAX_RULE)?.takeIf {
+                shown.contains(plain(it), ignoreCase = true) && !RESERVED.containsMatchIn(it) &&
+                    saysSomething(it, form)
+            }
         // What a refused form shows or moves is nobody's to foresee.
         val refused = expectation == TrialExpectation.REFUSED
         return FormTrial(
@@ -261,6 +285,16 @@ object FormTrialsProtocol {
             if (expectation == TrialExpectation.ACCEPTED) changes else emptyList(),
             rule,
         )
+    }
+
+    /** The name of a field, or one word without a number, is no rule. */
+    private fun saysSomething(
+        rule: String,
+        form: FormModel,
+    ): Boolean {
+        val words = plain(rule).trim(' ', ':', '*')
+        return form.fields.none { it.label.trim(' ', ':', '*').equals(words, ignoreCase = true) } &&
+            (' ' in words || words.any(Char::isDigit))
     }
 
     /** Values by selector; null when one names a field or an option the form does not have. */

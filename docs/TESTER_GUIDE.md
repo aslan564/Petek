@@ -136,6 +136,7 @@ petek run suite.yaml
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two.
   For a page with rules of its own (limits, fees, totals) write what must happen:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
+  For a form that shows only after a button is pressed write `page: "/bills press #pay"`.
   When a step like this cannot tell what the site did, it is skipped, and the report names it among what was not checked.
 - `page: "/>/events/*"` opens the first event `/` links to, when you do not know its address.
 - A step about an object (`{event.order_created.id}`) is skipped as `creator_failed` when the step that creates the object

@@ -136,6 +136,114 @@ class FormTrialsRunFunctionTest {
         }
 
     @Test
+    fun `a message the page marks as a success is one, in a language nobody listed`() =
+        runTest {
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) {
+                    browser.visibleSelectors.removeIf { "success" in it }
+                    said = ""
+                }
+                if (action == "clickSelector $SEND") {
+                    fixture.clock.advance(1.seconds)
+                    browser.visibleSelectors += PRAISED
+                    said = "Avattu: tili 12"
+                }
+            }
+
+            val outcome = run("refused | [id=\"amount\"] = 9 | rule: Minimum 10 AZN")
+
+            outcome.failureReason shouldBe FailureReason.RULE_BROKEN
+        }
+
+    @Test
+    fun `a filter whose usual values change nothing is still tried with others`() =
+        runTest {
+            var rows = "Rent\nSalary"
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #amount=")) amount = action.substringAfter('=')
+                if (action.startsWith("navigate")) said = rows
+                if (action == "clickSelector $SEND") {
+                    fixture.clock.advance(1.seconds)
+                    said = if (amount == "7") "Rent" else rows
+                }
+            }
+            run("accepted | [id=\"amount\"] = 7 | shows: Rent | hides: Salary").summary shouldContain "as 1 trials"
+
+            val outcome = run("accepted | [id=\"amount\"] = 8 | hides: Salary")
+            outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+            outcome.summary shouldContain "it still shows 'Salary'"
+        }
+
+    @Test
+    fun `a form behind a button is opened with it for every trial, and is not judged once the button is gone`() =
+        runTest {
+            site(takes = { true })
+            browser.visibleSelectors += "#pay"
+            val args =
+                mapOf(
+                    "page" to "/transfer press #pay",
+                    "submit" to SEND,
+                    valid,
+                    "trial_1" to "refused | [id=\"amount\"] = 9 | rule: Minimum 10 AZN",
+                )
+
+            val outcome = fixture.run("form_trials", args)
+            outcome.failureReason shouldBe FailureReason.RULE_BROKEN
+            outcome.summary shouldContain "the form on /transfer:"
+            browser.actions.count { it == "clickSelector #pay" } shouldBe 3
+
+            browser.visibleSelectors -= "#pay"
+            fixture.run("form_trials", args).summary shouldContain "could not judge"
+        }
+
+    @Test
+    fun `a box a trial leaves unchecked is not ticked, and a site that asks for it passes`() =
+        runTest {
+            browser.forms[SEND] =
+                listOf(
+                    FormField("#amount", "text", "Amount", optional = false),
+                    FormField("#terms", "checkbox", "I agree", optional = false),
+                )
+            var ticked = false
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) {
+                    ticked = false
+                    said = ""
+                }
+                if (action == "clickSelector #terms") ticked = !ticked
+                browser.attributes.remove("#terms" to "checked")
+                if (ticked) browser.attributes["#terms" to "checked"] = ""
+                if (action == "clickSelector $SEND") {
+                    fixture.clock.advance(1.seconds)
+                    if (ticked) browser.mutated("POST", "/transfers", 201)
+                    said = if (ticked) "Money sent" else "Accept the terms first: required"
+                }
+            }
+            val args = mapOf("page" to "/transfer", "submit" to SEND, "valid" to "#amount = 100 | #terms = checked")
+
+            val outcome = fixture.run("form_trials", args + ("trial_1" to "refused | #terms = unchecked"))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "as 1 trials"
+        }
+
+    @Test
+    fun `the same words that it is done are an acceptance, whatever else changed on the page`() =
+        runTest {
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #amount=")) amount = action.substringAfter('=')
+                if (action.startsWith("navigate")) said = "Rent due"
+                if (action == "clickSelector $SEND") {
+                    fixture.clock.advance(1.seconds)
+                    browser.mutated("POST", "/transfers", 201)
+                    said = if (amount == "900") "Rent paid\nPayment received" else "Rent partly paid\nPayment received"
+                }
+            }
+
+            run("refused | [id=\"amount\"] = 900 | rule: Minimum 10 AZN").failureReason shouldBe FailureReason.RULE_BROKEN
+        }
+
+    @Test
     fun `a trial that says nothing this function knows is refused before the site is opened`() =
         runTest {
             run("maybe | [id=\"amount\"] = 10").failureReason shouldBe FailureReason.MISSING_PREREQUISITE
@@ -160,5 +268,7 @@ class FormTrialsRunFunctionTest {
 
     private companion object {
         const val SEND = "#send"
+        const val PRAISED =
+            ".success, .alert-success, .is-success, [class*=\"success-\"], [class*=\"-success\"], [class*=\"_success\"]"
     }
 }

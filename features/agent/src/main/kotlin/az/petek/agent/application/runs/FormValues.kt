@@ -19,6 +19,8 @@ import java.time.ZoneOffset
 
 /** Harmless values for the fields of a form that code fills in (`empty_form`, `double_click`). */
 internal object FormValues {
+    /** How a scenario or a trial says that a box is not ticked. */
+    private val OFF = setOf("unchecked", "off", "false", "no", "0", "")
     private const val MONTH_CHARS = 7
     private val MAIL = Regex("e-?mail|e-?poçt|почт", RegexOption.IGNORE_CASE)
     private val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
@@ -173,11 +175,21 @@ internal object FormValues {
             val value = values[field.selector] ?: continue
             when (field.type) {
                 "select" -> trace.select(field.selector, value)
-                "checkbox", "radio" -> if (trace.attribute(field.selector, "checked") == null) trace.click(field.selector)
+                "checkbox", "radio" -> tick(trace, field, on = value.trim().lowercase() !in OFF)
                 "password" -> trace.fillMasked(field.selector, value)
                 else -> trace.fill(field.selector, value)
             }
         }
+    }
+
+    /** Leaves the box [field] ticked or not; what is chosen among radio buttons can only be changed by another one. */
+    private suspend fun tick(
+        trace: RunTrace,
+        field: FormField,
+        on: Boolean,
+    ) {
+        if (!on && field.type == "radio") return
+        if ((trace.attribute(field.selector, "checked") != null) != on) trace.click(field.selector)
     }
 
     /**

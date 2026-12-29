@@ -88,6 +88,9 @@ internal class ExplorationContext(
     val keywords: Set<String> = Keywords.of(request.grounding)
     var policy: LinkPolicy = LinkPolicy(origin, closed = request.closed)
     var robotsChecked = false
+
+    /** How often a button was pressed to see what it opens, by its selector ([OpenedForms]). */
+    val lookedBehind = LinkedHashMap<String, Int>()
     val pagesVisitedByRole = LinkedHashMap<String, Int>()
     var pageBudgetReached = false
     var timedOut = false

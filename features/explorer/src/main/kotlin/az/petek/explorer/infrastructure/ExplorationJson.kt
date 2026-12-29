@@ -151,6 +151,7 @@ internal data class FormDto(
     val provenance: String,
     val evidence: List<String>,
     val trials: FormTrialsDto? = null,
+    val opener: String? = null,
 )
 
 @Serializable
@@ -498,6 +499,7 @@ internal object ExplorationJsonMapper {
             provenance.name,
             evidence.ids(),
             trials?.toDto(),
+            opener,
         )
 
     private fun FormDto.toDomain() =
@@ -511,6 +513,7 @@ internal object ExplorationJsonMapper {
             enumValueOf<Provenance>(provenance),
             evidence.artifacts(),
             trials?.toDomain(),
+            opener,
         )
 
     private fun FormTrials.toDto() =

@@ -121,10 +121,16 @@ internal class FormTrialsRunFunction(
         val filled = if (sends) attempt(form, emptyMap(), send = true)?.result else null
         val takes = filled != null && (filled.confirmed || filled.done)
         for (trial in trials) {
-            if (trial.expected != Expected.TYPED && !takes) continue
+            // A filter sent as it stands changes nothing; what the page shows for other values can be compared all the same.
+            val looked = trial.expected == Expected.ACCEPTED && filled?.refused == false && (trial.shows + trial.hides).isNotEmpty()
+            if (trial.expected != Expected.TYPED && !takes && !looked) continue
             val seen = attempt(form, trial.values, trial.expected != Expected.TYPED, trial.changes) ?: continue
             judged++
-            val found = wrong(form, trial, seen, filled)
+            if (!takes && seen.result != null && (seen.result.refused || !runtime.session.isSelectorVisible(form.submit) || heldBack())) {
+                judged--
+                continue
+            }
+            val found = wrong(form, trial, seen, filled.takeIf { takes })
             if (found.isNotEmpty()) captureScreenshot()
             broken += found
         }
@@ -153,6 +159,9 @@ internal class FormTrialsRunFunction(
         val words = broken.sortedByDescending { it.ruled }.joinToString("; ") { it.words }
         return failed(reason, "${broken.size} problem(s) with the form on $where: $words.$rest")
     }
+
+    /** The browser itself kept the form back, for a field it calls wrong. */
+    private suspend fun RunTrace.heldBack(): Boolean = runtime.session.isSelectorVisible(WRONG_FIELD)
 
     private suspend fun RunTrace.wrong(
         form: Form,
@@ -187,7 +196,7 @@ internal class FormTrialsRunFunction(
             trial.shows.filterNot { shows(all, it) }.map { Broken(false, "after ${seen.typed} it does not show '$it'$because") }
         val left = trial.hides.filter { contains(seen.text, it) }.map { Broken(false, "after ${seen.typed} it still shows '$it'$because") }
         val moved =
-            trial.changes.zip(seen.moves).mapNotNull { (change, move) ->
+            trial.changes.zip(seen.moves).filter { result == null || filled != null }.mapNotNull { (change, move) ->
                 val (before, after) = move
                 if (before == null || after == null || SiteNumbers.apart(before, after, change.by)) return@mapNotNull null
                 val by = change.by.toPlainString()
@@ -386,6 +395,7 @@ internal class FormTrialsRunFunction(
         val SPACES = Regex("\\s+")
         val CHOSEN = setOf("select", "checkbox", "radio", "range")
         const val MARK_RADIX = 36
+        const val WRONG_FIELD = "input:invalid, select:invalid, textarea:invalid"
         const val MAX_VALUE = 60
     }
 }
