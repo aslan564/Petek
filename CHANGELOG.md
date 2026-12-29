@@ -28,6 +28,19 @@ really do, and defects of a list and a double click are found.
   skipped, because no step could create the event. The draft now opens the first one of the list, written as the page
   `/>/events/*` ("on `/`, the first link to `/events/...`"); your own `run:` steps can use it too. Up to three such pages are
   also looked at by `site_health` and `page_checks`.
+- **A run without a scenario tries the sign-in, sign-up and payment forms.** On a site that is yours (or local) the draft
+  sends the sign-in form empty and with a wrong password (`wrong_login`), and the sign-up form empty, with a wrong address
+  and with two different passwords (`empty_form`). It opens about ten test accounts with addresses of the test mail domain
+  and types one wrong password for a given account. A site whose owner has not proved it is theirs still gets a run that
+  only reads. Forms sent wrongly by code no longer take places among the draft's ten ideas, and a form with a text of the
+  user's own is pressed twice whatever its button says ("Pay").
+- **Several forms on one page without `<form>` are told apart.** A payment and a card limit on one page used to be read as
+  one form with the last button. Each button now sends the fields of the part of the page it stands in.
+- **New run function `wrong_login`.** `run: {function: wrong_login, args: {page: /login, submit: "#in"}}` fails with
+  `wrong_login_accepted` when the site lets somebody in with nothing typed or with a wrong password.
+- **`empty_form` knows more forms.** Another password in "repeat the password" is `password_mismatch_accepted`. One more
+  than a number field takes, and more money than the balance the page shows, are `wrong_number_accepted`. A form of numbers
+  alone and a page that answers without a server are judged too.
 - **`empty_form` sends wrong numbers.** In a field that counts something it sends `-2`, and one more than the page says is
   left ("Free seats: 30"); a site that takes either fails with `wrong_number_accepted`. When what is left stays the same
   after the form took one, it is `left_unchanged`. It leaves up to four more test objects on the site per such form.

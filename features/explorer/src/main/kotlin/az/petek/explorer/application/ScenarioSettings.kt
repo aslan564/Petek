@@ -37,6 +37,8 @@ data class SetupFunctions(
     val searchForm: String = "search_form",
     val doubleClick: String = "double_click",
     val editForm: String = "edit_form",
+    /** The sign-in form with nothing and with a wrong password (2026-12-29). */
+    val wrongLogin: String = "wrong_login",
 )
 
 /**
@@ -199,6 +201,11 @@ data class ScenarioRequest(
     val tenant: Tenant = Tenant.COMPANY,
     /** How many testers the draft has (the owner's choice); null keeps the frame's own team. */
     val testers: Int? = null,
+    /**
+     * The site's owner has not proved it is theirs (ADR-0012), so only a visitor run may start there: the draft does not
+     * send the site's sign-in and sign-up forms, which would make a draft that only reads one that writes.
+     */
+    val readOnly: Boolean = false,
 ) {
     init {
         require(maxIdeas in 1..MAX_IDEAS) { "maxIdeas must be in 1..$MAX_IDEAS, was $maxIdeas" }

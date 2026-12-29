@@ -282,6 +282,9 @@ internal class PanelExplorerAdapter(
     /** Whether drafts for [target] may use the target's test API (ids and oracle checks). */
     fun testApi(target: URI): Boolean = container.oracle.isAvailable && PanelTargets.sameSite(target, container.config.target)
 
+    /** Whether only a visitor run may start on [target]: its owner has not proved it is theirs (ADR-0012). */
+    suspend fun readOnly(target: URI): Boolean = !container.ownership.check(target).allowsWrites
+
     /**
      * Whether drafts for [target] are for a site with companies (Faza 25.1): its profile's `tenant`, else companies only
      * when the explorer saw the site's own way into one in [model] and the test API can seed it ([GateMaps.tenantFor]).
@@ -431,6 +434,7 @@ internal class PanelExplorerAdapter(
                                 testApi = testApi(run.target),
                                 tenant = tenant(run.target, it),
                                 testers = run.instructions?.testers?.takeIf { count -> count in 1..ScenarioRequest.MAX_TESTERS },
+                                readOnly = readOnly(run.target),
                             ),
                         ).yaml
                 } catch (e: Exception) {

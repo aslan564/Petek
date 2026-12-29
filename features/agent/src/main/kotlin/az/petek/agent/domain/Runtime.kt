@@ -220,6 +220,12 @@ enum class FailureReason(
     /** `empty_form`: the number of places or things the page says are left stayed the same after one was taken. */
     LEFT_UNCHANGED("left_unchanged"),
 
+    /** `wrong_login`: the site signed somebody in with nothing typed or with a wrong password. */
+    WRONG_LOGIN_ACCEPTED("wrong_login_accepted"),
+
+    /** `empty_form`: the site opened an account although the repeated password was another one. */
+    PASSWORD_MISMATCH_ACCEPTED("password_mismatch_accepted"),
+
     /** `search_form`: the page showed the same list whichever filter was chosen. */
     FILTER_IGNORED("filter_ignored"),
 
@@ -261,6 +267,8 @@ enum class FailureReason(
                 SEARCH_IGNORED,
                 WRONG_NUMBER_ACCEPTED,
                 LEFT_UNCHANGED,
+                WRONG_LOGIN_ACCEPTED,
+                PASSWORD_MISMATCH_ACCEPTED,
                 FILTER_IGNORED,
                 WRONG_SORTING,
                 EDIT_LOST,

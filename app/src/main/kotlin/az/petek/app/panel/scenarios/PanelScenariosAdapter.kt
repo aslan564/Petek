@@ -110,6 +110,7 @@ internal class PanelScenariosAdapter(
                             testApi = explorer.testApi(source.target),
                             tenant = explorer.tenant(source.target, model),
                             testers = source.testers?.takeIf { it in 1..ScenarioRequest.MAX_TESTERS },
+                            readOnly = explorer.readOnly(source.target),
                         ),
                         explorer.observerFor(source.explorationId),
                     )
