@@ -892,6 +892,11 @@ internal class PlaywrightBrowserSession private constructor(
         perform("clear cookies") { handles.context.clearCookies() }
     }
 
+    override suspend fun forgetSignIn() {
+        clearCookies()
+        perform("clear storage") { page.evaluate(CLEAR_STORAGE) }
+    }
+
     override suspend fun horizontalOverflow(
         width: Int,
         height: Int,
@@ -1229,6 +1234,9 @@ internal class PlaywrightBrowserSession private constructor(
 
         /** Between the presses of a double click, and how long the site's answer takes meanwhile. */
         private const val DOUBLE_CLICK_GAP_MS = 120.0
+
+        /** A page without a site of its own (`about:blank`, a `data:` address) has no storage and refuses to be asked. */
+        private const val CLEAR_STORAGE = "() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) { /* none */ } }"
         private const val SLOW_ANSWER_MS = 500.0
         private const val HOLD_STEP_MS = 20.0
         private val READING_METHODS = setOf("GET", "HEAD", "OPTIONS")

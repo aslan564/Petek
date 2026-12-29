@@ -1329,6 +1329,11 @@ etmir, yanlış parol mesajda görünmür.
   `page_checks` növbəti səhifəni, siyahı ilə obyekt səhifəsinin qiymət və tarixini, `site_health` telefonda örtülmüş
   düyməni. Ləğv etmə (silmə) xətaları qalır: draftlar heç vaxt silmir. `PageDrawnTest`, `PageReadingTest`,
   `EditFormRunFunctionTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
+- [x] Giriş, qeydiyyat və ödəniş formaları ssenarisiz (2026-12-29): `<form>` olmayan səhifədə hər düymə öz hissəsinin
+  sahələrini göndərir (`LooseForms`); yeni `wrong_login` boş giriş və səhv şifrəni (`wrong_login_accepted`), `empty_form`
+  fərqli təkrar şifrəni (`password_mismatch_accepted`), sahənin `max`-ından və balansdan böyük ədədi yoxlayır. Kodun
+  göndərdiyi formalar AI ideyalarının on yerini tutmur; sahibliyi sübut olunmayan saytda draft yalnız oxuyur.
+  `LooseFormsTest`, `WrongLoginRunFunctionTest`, `EmptyFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

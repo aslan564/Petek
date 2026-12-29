@@ -387,6 +387,8 @@ class ThreeSourceJudge(
                 FailureKeys.SEARCH_IGNORED to FindingClass.SITE_CHECK,
                 FailureKeys.WRONG_NUMBER_ACCEPTED to FindingClass.SITE_CHECK,
                 FailureKeys.LEFT_UNCHANGED to FindingClass.SITE_CHECK,
+                FailureKeys.WRONG_LOGIN_ACCEPTED to FindingClass.SITE_CHECK,
+                FailureKeys.PASSWORD_MISMATCH_ACCEPTED to FindingClass.SITE_CHECK,
                 FailureKeys.FILTER_IGNORED to FindingClass.SITE_CHECK,
                 FailureKeys.WRONG_SORTING to FindingClass.SITE_CHECK,
                 FailureKeys.EDIT_LOST to FindingClass.SITE_CHECK,

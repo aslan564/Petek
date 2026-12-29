@@ -300,6 +300,34 @@ class PageHeuristicsTest {
     }
 
     @Test
+    fun `a form without a form element is found beside a real one, with the page's own selectors`() {
+        val html =
+            """<form action="/find" method="get"><input name="q" data-petek-ref="1"><button data-petek-ref="2">Axtar</button></form>
+            <div><input id="to" data-petek-ref="3"><input id="sum" type="number" data-petek-ref="4"><input id="hidden-one">
+            <button id="pay" data-petek-ref="5">Ödə</button></div>"""
+        val elements =
+            listOf(
+                PageElement(1, "textbox", "Axtarış", "input", null, "", true),
+                PageElement(2, "button", "Axtar", "button", null, null, true),
+                PageElement(3, "textbox", "Kimə", "input", null, "", true),
+                PageElement(4, "spinbutton", "Məbləğ", "input", null, "", true),
+                PageElement(5, "button", "Ödə", "button", null, null, true),
+            )
+        val facts =
+            PageHeuristics.inspect(
+                PageSnapshot("https://site.test/", "App", elements, ""),
+                HtmlScanner.scan(html),
+                URI("https://site.test/"),
+            )
+
+        facts.forms shouldHaveSize 2
+        val payment = facts.forms.last()
+        payment.kind shouldBe ActionKind.SUBMIT
+        payment.fields.map { it.selector } shouldContainExactly listOf("[id=\"to\"]", "[id=\"sum\"]")
+        payment.submitSelector shouldBe "[id=\"pay\"]"
+    }
+
+    @Test
     fun `buttons outside forms become actions only when their words say what they do`() {
         val html =
             """<button data-testid="ticket-approve" data-petek-ref="1">Təsdiqlə</button><button data-petek-ref="2">Göstər</button>"""

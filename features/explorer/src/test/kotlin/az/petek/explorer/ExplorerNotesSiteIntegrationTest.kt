@@ -152,6 +152,8 @@ class ExplorerNotesSiteIntegrationTest {
                             "direct_url",
                             "empty_form",
                             "search_form",
+                            "double_click",
+                            "wrong_login",
                         ),
                         repository,
                         clock,

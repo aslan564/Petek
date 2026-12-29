@@ -23,6 +23,7 @@ import az.petek.campaign.domain.StepPhase
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.domain.Tenant
 import az.petek.campaign.domain.WaitForSpec
+import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
@@ -50,12 +51,13 @@ import az.petek.explorer.domain.UrlPatterns
  * | REALTIME | receivers open the page before the creation and `wait_for` it right after; `visible_text` of the marker and `latency_max` |
  * | PERMISSION | a role that was not offered the action tries it; `not_visible` of its element, `http_status` 403 on its form's path |
  * | RACE | two testers of an allowed role, `parallel`, on the created object; `only_one_succeeds` |
- * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1, or `double_click` when no item has a test id |
+ * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1, or `double_click` when no item has a test id (always for SUBMIT) |
+ * | BOUNDARY of LOGIN | `wrong_login`: nothing typed and a wrong password must not get in |
  * | BOUNDARY | `empty_form`: the form with its text fields empty, a wrong e-mail or a wrong number, must not be taken like the filled one; `search_form` for a search, a filter or a sorting, which must change its list |
  *
  * Ideas it cannot express are skipped with the reason: no campaign role (admin, manager, employee) was seen using the
  * action, no observed action creates the object an action needs (or a page needs more than one object), no list
- * selector, a form without a text field, sign-up and sign-in (the setup run functions do those), deletions
+ * selector, a form without a text field, the normal use of sign-up and sign-in (the setup run functions do those), deletions
  * (never generated from an exploration), selectors with braces. Texts taken from the site never become template
  * placeholders: braces are replaced in texts, and a selector with braces is never written, so every draft validates.
  *
@@ -70,6 +72,7 @@ internal class ScenarioComposer(
     private val testApi: Boolean,
     private val templates: TemplateRenderer,
     private val actors: ActorExpressionParser,
+    private val readOnly: Boolean = false,
 ) {
     private sealed interface Outcome {
         data class Covered(
@@ -108,7 +111,13 @@ internal class ScenarioComposer(
     /** Checks of the pages anyone may see, done in setup before anyone signs in (see [siteChecks]). */
     private val beforeSignIn = mutableListOf<ScenarioStep>()
 
-    val mainSteps: List<ScenarioStep> get() = steps.toList()
+    /** The sign-in and sign-up forms sent wrongly before anyone signs in; they write, so the pages are looked at first. */
+    private val gateChecks = mutableListOf<ScenarioStep>()
+
+    /** Steps that sign their tester out on the way: they come after everything else. */
+    private val last = mutableListOf<ScenarioStep>()
+
+    val mainSteps: List<ScenarioStep> get() = steps + last
 
     /**
      * The main steps of [ideas]: first the steps of each action idea, in the ideas' order, then the site-wide checks of
@@ -134,8 +143,8 @@ internal class ScenarioComposer(
         return covered to skipped
     }
 
-    /** The setup: the checks done before signing in ([compose] makes them), then every tester passes its gate. */
-    fun setupSteps(): List<ScenarioStep> = beforeSignIn + gateSteps()
+    /** The setup: the checks done before signing in and the wrong sign-ins ([compose] makes them), then every tester passes its gate. */
+    fun setupSteps(): List<ScenarioStep> = beforeSignIn + gateChecks + gateSteps()
 
     private fun gateSteps(): List<ScenarioStep> {
         val functions = settings.setup
@@ -511,6 +520,9 @@ internal class ScenarioComposer(
         action: ActionModel,
         page: PageModel,
     ): Outcome {
+        if (action.kind == ActionKind.SUBMIT) {
+            return actorRole(action)?.let { doubleClick(action, page, it) } ?: noRole(action)
+        }
         if (action.kind != ActionKind.CREATE) {
             return Outcome.Skipped("deleting steps are never generated from an exploration; add them to the draft by hand if wanted")
         }
@@ -567,14 +579,12 @@ internal class ScenarioComposer(
         action: ActionModel,
         page: PageModel,
     ): Outcome {
-        if (action.kind == ActionKind.LOGIN || action.kind == ActionKind.REGISTER) {
-            return Outcome.Skipped("sign-up and sign-in are done by the setup run functions of every generated campaign")
-        }
+        if (action.kind == ActionKind.LOGIN || action.kind == ActionKind.REGISTER) return gateForm(action, page)
         val role = actorRole(action) ?: return noRole(action)
         val form = page.forms.firstOrNull { it.submitSelector == action.selector }
         // A form of nothing but choices filters or sorts what the page lists.
         val chooses = form != null && page.lists.isNotEmpty() && form.fields.isNotEmpty() && form.fields.all { it.type == "select" }
-        if (form == null || (!chooses && form.fields.none { it.type in TEXT_FIELDS })) {
+        if (form == null || (!chooses && form.fields.none { it.type in TEXT_FIELDS || it.type == "number" })) {
             return Outcome.Skipped("no form with a text field was seen for '${site(action.name)}', so nothing can be left empty")
         }
         if (!literal(action.selector)) return braces(action.selector)
@@ -590,6 +600,36 @@ internal class ScenarioComposer(
                 action = StepAction.Run(function, mapOf("page" to open, "submit" to action.selector)),
             )
         return Outcome.Covered(prerequisites + id)
+    }
+
+    /**
+     * The sign-in form sent empty and with a wrong password (`wrong_login`), and the sign-up form sent empty, with a wrong
+     * address and with two different passwords (`empty_form`), by one tester before anyone signs in. Where testers
+     * open their own accounts, a wrong password says more when the address is a known one: that sign-in is tried at the very
+     * end, by a tester who has an account by then and signs in again after it.
+     */
+    private fun gateForm(
+        action: ActionModel,
+        page: PageModel,
+    ): Outcome {
+        if (readOnly) return Outcome.Skipped("the site's owner has not proved it is theirs, so its sign-in and sign-up forms are not sent")
+        val form = page.forms.firstOrNull { it.submitSelector == action.selector }
+        if (form == null || form.fields.none { it.type == "password" }) {
+            return Outcome.Skipped("no form with a password was seen for '${site(action.name)}'")
+        }
+        if (!literal(action.selector)) return braces(action.selector)
+        if (UrlPatterns.ID in page.urlPattern || !literal(page.urlPattern)) return noCreator(action, page)
+        val signsIn = action.kind == ActionKind.LOGIN
+        val id = stepId(action, if (signsIn) "wrong-login" else "empty-form")
+        val function = if (signsIn) settings.setup.wrongLogin else settings.setup.emptyForm
+        val run = StepAction.Run(function, mapOf("page" to page.urlPattern, "submit" to action.selector))
+        val owner = settings.team.roles.firstOrNull { settings.tenant == Tenant.COMPANY || settings.gateOf(it) == RegistrationMode.SELF }
+        if (signsIn && owner != null) {
+            last += step(id, StepPhase.MAIN, single(owner), run)
+        } else {
+            gateChecks += step(id, StepPhase.SETUP, single(settings.team.roles.first()), run)
+        }
+        return Outcome.Covered(listOf(id))
     }
 
     /**

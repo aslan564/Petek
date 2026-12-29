@@ -39,8 +39,9 @@ data class PageFacts(
  * Extracts forms, fields, buttons, accessibility problems and leaked-error text from a page by code: the DOM scan
  * gives structure (which field belongs to which form, types, names, `required`), the snapshot's numbered element list
  * gives visibility and accessible names (the snapshot writes `data-petek-ref` into the DOM, so both are joined by ref).
- * When the page has no `<form>` elements at all, fields and the button after them in the element list are taken as one
- * form, which is how many single-page apps are built.
+ * Fields outside any `<form>` are put together with the button that sends them by where they stand ([LooseForms]), which
+ * is how many single-page apps are built. When neither gives a form, the fields and the button after them in the element
+ * list are taken as one.
  */
 object PageHeuristics {
     private val FIELD_ROLES = setOf("textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch")
@@ -66,8 +67,10 @@ object PageHeuristics {
     ): PageFacts {
         val elements = snapshot.elements.associateBy { it.ref }
         val page = Page(pageUrl, document.hasRefs, elements)
+        val loose =
+            LooseForms.of(document.looseFields.filter { page.isShown(it.ref) }, document.looseButtons.filter { page.isShown(it.ref) })
         val forms =
-            document.forms.filter(page::isShown).map { page.form(it) }.ifEmpty {
+            (document.forms.filter(page::isShown) + loose).map { page.form(it) }.ifEmpty {
                 listOfNotNull(page.elementListForm(snapshot.elements))
             }
         val formActions = forms.mapNotNull(::actionOf)

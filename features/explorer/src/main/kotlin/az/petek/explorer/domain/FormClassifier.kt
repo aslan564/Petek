@@ -76,7 +76,13 @@ object FormClassifier {
     private val VERIFY = setOf("verify", "verification", "code", "otp", "confirm", "təsdiq")
     private val SEARCH = setOf("search", "find", "filter", "query", "axtar", "axtarış")
     private val CODE_FIELDS = setOf("code", "otp", "token", "pin")
+
+    /** A search reads; a form a script sends names no method. */
+    private val SEARCH_METHODS = setOf("GET", "")
     private val SEARCH_FIELDS = setOf("q", "search", "query", "s")
+
+    /** How the purpose of a form begins that saves nothing of the user's own: a search, a code from an e-mail, signing out. */
+    val READING_FORMS = listOf("search form", "verification form", "logout form")
 
     /** A kind and a short human purpose, e.g. `LOGIN` and `login form 'Daxil ol'`. */
     data class Classification(
@@ -217,6 +223,6 @@ object FormClassifier {
             (
                 editable.single().type == "search" ||
                     editable.single().name?.lowercase() in SEARCH_FIELDS ||
-                    (form.method == "GET" && Keywords.containsStem(words, SEARCH))
+                    (form.method in SEARCH_METHODS && Keywords.containsStem(words, SEARCH))
             )
 }

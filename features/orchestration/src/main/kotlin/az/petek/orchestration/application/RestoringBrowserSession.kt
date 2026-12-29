@@ -219,6 +219,8 @@ internal class RestoringBrowserSession(
 
     override suspend fun clearCookies() = guarded { it.clearCookies() }
 
+    override suspend fun forgetSignIn() = guarded { it.forgetSignIn() }
+
     override suspend fun horizontalOverflow(
         width: Int,
         height: Int,

@@ -20,6 +20,7 @@ import az.petek.campaign.domain.RequestPattern
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.Tenant
+import az.petek.campaign.domain.VisitorRun
 import az.petek.campaign.infrastructure.YamlCampaignSource
 import az.petek.core.model.Role
 import az.petek.core.testing.FakeHarnessClock
@@ -33,6 +34,7 @@ import az.petek.explorer.domain.ExplorationPhase
 import az.petek.explorer.domain.ExplorationRecord
 import az.petek.explorer.domain.ExplorationRequest
 import az.petek.explorer.domain.ExplorationStatus
+import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.GateMaps
 import az.petek.explorer.domain.SiteKind
 import az.petek.explorer.domain.SiteModel
@@ -82,6 +84,7 @@ class GenerateScenarioUseCaseTest {
             "search_form",
             "double_click",
             "edit_form",
+            "wrong_login",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -115,7 +118,11 @@ class GenerateScenarioUseCaseTest {
         campaign.settings.departments.shouldBeEmpty()
         // People sign in here: every tester looks at and checks the pages a visitor sees before the gates.
         campaign.setup.map { (it.action as StepAction.Run).function } shouldContainExactly
-            listOf("site_health", "site_health", "page_checks", "register_and_login")
+            listOf("site_health", "site_health", "page_checks", "wrong_login", "register_and_login")
+        // The owner's accounts are known from the start, so the wrong password is tried before anyone signs in.
+        campaign.setup
+            .single { it.id == "login-submit-wrong-login" }
+            .actors.raw shouldBe "admin[n=1]"
         campaign.allSteps.none { (it.action as? StepAction.Run)?.function in setOf("register_owner", "seed_company") } shouldBe true
         // The portal model shows a sign-in but no sign-up form: its testers take the owner's accounts.
         campaign.settings.registration.login shouldBe campaign.settings.testers
@@ -164,7 +171,8 @@ class GenerateScenarioUseCaseTest {
         val roleChecks = campaign.steps.filter { it.id.endsWith("-pages") || it.id.endsWith("-content") }
         roleChecks.map { it.id }.first() shouldBe "admin-pages"
         (roleChecks.first().action as StepAction.Run).args["checks"] shouldContain "session"
-        campaign.steps.takeLast(roleChecks.size) shouldBe roleChecks
+        // Last of all comes the wrong password, which signs its tester out on the way.
+        campaign.steps.takeLast(roleChecks.size + 1) shouldBe roleChecks + campaign.step("login-submit-wrong-login")
     }
 
     @Test
@@ -273,8 +281,12 @@ class GenerateScenarioUseCaseTest {
                 "ticket-approve-race",
                 // An idea that could not be written gave its place to the next one.
                 "announcement-submit-idempotency",
+                // Forms sent wrongly by code cost no AI and take none of the eight places.
+                "announcement-submit-empty-form",
+                "ticket-submit-empty-form",
+                "login-submit-wrong-login",
             )
-        composed.covered.filterNot { it.idea.pattern.siteWide } shouldHaveSize 8
+        composed.covered.filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY } shouldHaveSize 8
         // What the limit of 8 cut is named too, apart from what could not be written.
         val (cut, skipped) = composed.skipped.filterNot { it.idea.pattern.siteWide }.partition { "most important ideas" in it.reason }
         val (gate, unwritable) = skipped.partition { it.idea.actionId == "login-submit" }
@@ -413,7 +425,9 @@ class GenerateScenarioUseCaseTest {
         skipped.keys shouldNotContain ("ticket-submit" to TestPattern.BOUNDARY)
         composed.campaign.step("ticket-submit-empty-form").action shouldBe
             StepAction.Run("empty_form", mapOf("page" to "/tickets", "submit" to "[data-testid=\"ticket-submit\"]"))
-        skipped.getValue("login-submit" to TestPattern.BOUNDARY) shouldContain "setup run functions"
+        skipped.getValue("login-submit" to TestPattern.HAPPY_PATH) shouldContain "setup run functions"
+        composed.campaign.step("login-submit-wrong-login").action shouldBe
+            StepAction.Run("wrong_login", mapOf("page" to "/login", "submit" to "[data-testid=\"login-submit\"]"))
         composed.covered.flatMap { it.stepIds }.toSet() shouldBe
             (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content")).toSet()
         validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
@@ -653,7 +667,7 @@ class GenerateScenarioUseCaseTest {
         composed.covered.filterNot { it.idea.pattern.siteWide }.forEach { seen shouldContain it.idea.actionId }
         // Setup is the visitor checks and the ways in the explorer found; the checks open only pages it visited.
         campaign.setup.map { (it.action as StepAction.Run).function }.toSet().forEach {
-            setOf("site_health", "page_checks", "register_and_login", "login") shouldContain it
+            setOf("site_health", "page_checks", "empty_form", "register_and_login", "login") shouldContain it
         }
         val pages = recipes.pages.map { it.urlPattern }.toSet()
         campaign.allSteps
@@ -828,7 +842,8 @@ class GenerateScenarioUseCaseTest {
     fun `sign-up and sign-in ideas take no place among the ideas a draft writes`() {
         val few = useCase().compose(Models.portal(), request(maxIdeas = 2))
 
-        few.covered.count { !it.idea.pattern.siteWide } shouldBe 2
+        few.covered.count { !it.idea.pattern.siteWide && it.idea.pattern != TestPattern.BOUNDARY } shouldBe 2
+        few.covered.single { it.idea.actionId == "login-submit" }.stepIds shouldBe listOf("login-submit-wrong-login")
         few.skipped.filter { "most important ideas" in it.reason }.none { it.idea.actionId == "login-submit" } shouldBe true
         few.skipped.first { it.idea.actionId == "login-submit" }.reason shouldContain "setup run functions"
         reload(few.yaml).coverage shouldBe few.campaign.coverage
@@ -977,11 +992,83 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a sign-up form is sent wrongly before anyone signs in, unless the site's owner has not proved it is theirs`() {
+        val site =
+            Models.model(
+                listOf(
+                    Models.page(
+                        "/register",
+                        Models.form(
+                            ActionKind.REGISTER,
+                            "register-submit",
+                            null,
+                            Models.field("email", "email"),
+                            Models.field("password", "password"),
+                        ),
+                    ),
+                    Models.page("/login", Models.form(ActionKind.LOGIN, "login-submit", null, Models.field("password", "password"))),
+                ),
+                listOf(
+                    Models.action("register-submit", ActionKind.REGISTER, "/register", allowed = setOf("anonymous")),
+                    Models.action("login-submit", ActionKind.LOGIN, "/login", allowed = setOf("anonymous")),
+                ),
+            )
+        val asked = request().copy(tenant = Tenant.NONE)
+
+        val visitors = useCase().compose(site, asked).campaign
+
+        visitors.setup.map { it.id } shouldContainExactly
+            listOf("site-look", "login-submit-wrong-login", "register-submit-empty-form", "gates")
+        val reads = useCase().compose(site, asked.copy(readOnly = true))
+        VisitorRun.problems(reads.campaign).shouldBeEmpty()
+        reads.skipped.single { it.idea.actionId == "login-submit" && it.idea.pattern == TestPattern.BOUNDARY }.reason shouldContain
+            "has not proved"
+    }
+
+    @Test
+    fun `a form that sends the user's own text is pressed twice whatever its button says, a search or an amount alone is not`() {
+        fun site(form: FormModel) =
+            Models.model(
+                listOf(Models.page("/bills", form)),
+                listOf(Models.action("pay", ActionKind.SUBMIT, "/bills", allowed = setOf("anonymous"))),
+            )
+        val asked = request().copy(tenant = Tenant.NONE)
+        val payment = Models.form(ActionKind.SUBMIT, "pay", null, Models.field("payee"), Models.field("amount", "number"))
+        val sent = mapOf("page" to "/bills", "submit" to "[data-testid=\"pay\"]")
+
+        val paid = useCase().compose(site(payment), asked).campaign
+        paid.step("pay-double-click").action shouldBe StepAction.Run("double_click", sent)
+        paid.step("pay-empty-form").action shouldBe StepAction.Run("empty_form", sent)
+        useCase()
+            .compose(site(payment.copy(purpose = "search form 'Go'")), asked)
+            .campaign.steps
+            .map { it.id } shouldNotContain
+            "pay-double-click"
+        val limit = useCase().compose(site(payment.copy(fields = payment.fields.drop(1))), asked).campaign
+        limit.steps.map { it.id } shouldNotContain "pay-double-click"
+        limit.step("pay-empty-form").action shouldBe StepAction.Run("empty_form", sent)
+        val setting =
+            site(payment.copy(fields = payment.fields.drop(1))).let {
+                it.copy(
+                    actions =
+                        it.actions.map { a ->
+                            a.copy(kind = ActionKind.UPDATE)
+                        },
+                )
+            }
+        useCase()
+            .compose(setting, asked)
+            .campaign
+            .step("pay-empty-form")
+            .action shouldBe StepAction.Run("empty_form", sent)
+    }
+
+    @Test
     fun `instructions choose which ideas make the draft`() {
         val composed = useCase().compose(Models.portal(), request(maxIdeas = 1, instructions = "müraciət göndər"))
 
         composed.covered
-            .filterNot { it.idea.pattern.siteWide }
+            .filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY }
             .single()
             .idea.actionId shouldBe "ticket-submit"
     }
@@ -1209,7 +1296,7 @@ class GenerateScenarioUseCaseTest {
             draft.id shouldBe "drf_1"
             draft.modelVersion shouldBe 1
             draft.covered
-                .filterNot { it.idea.pattern.siteWide }
+                .filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY }
                 .single()
                 .idea.actionId shouldBe "ticket-submit"
             repository.drafts(ExplorationId("exp_1")) shouldContainExactly listOf(draft)

@@ -104,8 +104,8 @@ data class TestIdea(
  * | CREATE | HAPPY_PATH, BOUNDARY, IDEMPOTENCY, DIRECT_URL; REALTIME when the trial touch saw the result arrive live |
  * | APPROVE, REJECT | RACE, PERMISSION |
  * | DELETE | PERMISSION, IDEMPOTENCY |
- * | UPDATE, ASSIGN | HAPPY_PATH, PERMISSION |
- * | REGISTER, LOGIN, SUBMIT | HAPPY_PATH, BOUNDARY |
+ * | UPDATE, ASSIGN | HAPPY_PATH, PERMISSION; BOUNDARY for an UPDATE form of numbers alone |
+ * | REGISTER, LOGIN, SUBMIT | HAPPY_PATH, BOUNDARY; IDEMPOTENCY for a SUBMIT form with a text field that is no search |
  * | NAVIGATE, OTHER | none |
  *
  * Every site also gets the site-wide blind checks ([TestPattern.siteWide], action id [SITE]), even with an empty model.
@@ -161,6 +161,10 @@ class TestPatternLibrary {
         val patterns = LinkedHashSet(PATTERNS_BY_KIND[action.kind].orEmpty())
         if (action.kind == ActionKind.CREATE && action.triggersRealtime == true) patterns += TestPattern.REALTIME
         if (action.kind == ActionKind.CREATE) patterns += TestPattern.DIRECT_URL
+        // A payment or a request is sent by a button that says neither "create" nor "add"; twice is wrong for it all the same.
+        if (action.kind == ActionKind.SUBMIT && page?.let { sendsText(action, it) } == true) patterns += TestPattern.IDEMPOTENCY
+        // A setting that is a number (a card's limit) has limits of its own; what may be left empty of a text setting nobody knows.
+        if (action.kind == ActionKind.UPDATE && page?.let { asksNumbers(action, it) } == true) patterns += TestPattern.BOUNDARY
         val loggedInDifference = action.forbiddenRoles.isNotEmpty()
         if (loggedInDifference && action.kind !in NO_IDEAS) patterns += TestPattern.PERMISSION
         val boost =
@@ -180,6 +184,25 @@ class TestPatternLibrary {
             )
         }
     }
+
+    /** Whether [action] sends a form of numbers alone. */
+    private fun asksNumbers(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean =
+        page.forms.any { form ->
+            form.submitSelector == action.selector && form.fields.isNotEmpty() && form.fields.all { it.type == "number" }
+        }
+
+    /** Whether [action] sends a form with a text of the user's own, not a search or a code from an e-mail. */
+    private fun sendsText(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean =
+        page.forms.any { form ->
+            form.submitSelector == action.selector && FormClassifier.READING_FORMS.none { form.purpose.startsWith(it) } &&
+                form.fields.any { it.type == "text" || it.type == "textarea" }
+        }
 
     private fun rationale(
         pattern: TestPattern,
