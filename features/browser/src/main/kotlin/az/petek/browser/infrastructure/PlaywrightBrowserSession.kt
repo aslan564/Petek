@@ -36,7 +36,9 @@ import az.petek.browser.domain.WaitOutcome
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.microsoft.playwright.BrowserContext
+import com.microsoft.playwright.CDPSession
 import com.microsoft.playwright.Download
 import com.microsoft.playwright.Locator
 import com.microsoft.playwright.Page
@@ -241,6 +243,10 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun clickSelector(selector: String) {
         performAction("click $selector") { clickElement(firstVisible(selector)) }
+    }
+
+    override suspend fun doubleClickSelector(selector: String) {
+        performAction("double-click $selector") { doubleClickElement(firstVisible(selector)) }
     }
 
     override suspend fun press(
@@ -988,6 +994,50 @@ internal class PlaywrightBrowserSession private constructor(
         started?.let { downloadNote = rememberDownload(it) }
     }
 
+    /**
+     * Two presses [DOUBLE_CLICK_GAP_MS] apart while the site's answer to the first one is held back for [SLOW_ANSWER_MS], as
+     * an impatient visitor on a phone makes them: a test server that answers at once would take the page away before the
+     * second press. The page presses the second time itself, because the browser holds the next mouse press back until the
+     * first one's page is there. It is left out when the button is gone, disabled or covered by then: it must never land on
+     * anything else.
+     */
+    private fun doubleClickElement(element: Locator) {
+        element.click(Locator.ClickOptions().setTrial(true))
+        val button = element.elementHandle()
+        val box = button.boundingBox() ?: throw PlaywrightException("the element is not visible")
+        val x = box.x + box.width / 2
+        val y = box.y + box.height / 2
+        val devtools = page.context().newCDPSession(page)
+        try {
+            val answers = ArrayDeque<JsonObject>()
+            devtools.on("Fetch.requestPaused") { answers += it }
+            devtools.send("Fetch.enable", RESPONSES)
+            button.evaluate(PRESS_AGAIN, listOf(x, y, DOUBLE_CLICK_GAP_MS))
+            page.mouse().click(x, y)
+            val held = mutableListOf<JsonObject>()
+            repeat((SLOW_ANSWER_MS / HOLD_STEP_MS).toInt()) {
+                while (answers.isNotEmpty()) {
+                    val answer = answers.removeFirst()
+                    val reads = answer.getAsJsonObject("request")["method"].asString in READING_METHODS
+                    if (reads) devtools.letThrough(answer) else held += answer
+                }
+                page.waitForTimeout(HOLD_STEP_MS)
+            }
+            (held + answers).forEach { devtools.letThrough(it) }
+        } finally {
+            // Whatever is still held goes on when the session ends.
+            runCatching { devtools.send("Fetch.disable") }
+            runCatching { devtools.detach() }
+        }
+    }
+
+    /** The answer to a press that the next one replaced is gone already, which is no failure. */
+    private fun CDPSession.letThrough(answer: JsonObject) {
+        val request = JsonObject()
+        request.add("requestId", answer["requestId"])
+        runCatching { send("Fetch.continueRequest", request) }
+    }
+
     /** Waits until [arrived], at most [DOWNLOAD_NOTICE_MS]: a navigation is also aborted without a file (an empty answer). */
     private fun awaitDownload(arrived: () -> Boolean) {
         try {
@@ -1147,6 +1197,18 @@ internal class PlaywrightBrowserSession private constructor(
 
         /** How long a trial click waits to learn that another element covers the target. */
         private const val COVER_TRIAL_MS = 1_000.0
+
+        /** Between the presses of a double click, and how long the site's answer takes meanwhile. */
+        private const val DOUBLE_CLICK_GAP_MS = 120.0
+        private const val SLOW_ANSWER_MS = 500.0
+        private const val HOLD_STEP_MS = 20.0
+        private val READING_METHODS = setOf("GET", "HEAD", "OPTIONS")
+        private val RESPONSES: JsonObject =
+            JsonParser.parseString("""{"patterns": [{"urlPattern": "*", "requestStage": "Response"}]}""").asJsonObject
+        private const val PRESS_AGAIN =
+            "(el, [x, y, gap]) => addEventListener('click', () => setTimeout(() => { " +
+                "if (el.isConnected && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && " +
+                "el.contains(document.elementFromPoint(x, y))) el.click() }, gap), {once: true, capture: true})"
 
         /** How long the file of an aborted navigation may take to be announced; it comes within milliseconds. */
         private const val DOWNLOAD_NOTICE_MS = 1_000.0

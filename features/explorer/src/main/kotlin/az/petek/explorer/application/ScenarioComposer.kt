@@ -50,7 +50,7 @@ import az.petek.explorer.domain.UrlPatterns
  * | REALTIME | receivers open the page before the creation and `wait_for` it right after; `visible_text` of the marker and `latency_max` |
  * | PERMISSION | a role that was not offered the action tries it; `not_visible` of its element, `http_status` 403 on its form's path |
  * | RACE | two testers of an allowed role, `parallel`, on the created object; `only_one_succeeds` |
- * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1 |
+ * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1, or `double_click` when no item has a test id |
  * | BOUNDARY | `empty_form`: the form with its text fields empty, or a wrong e-mail, must not be taken like the filled one; `search_form` for a search, which must change its list |
  *
  * Ideas it cannot express are skipped with the reason: no campaign role (admin, manager, employee) was seen using the
@@ -202,11 +202,11 @@ internal class ScenarioComposer(
                 .filter { it != SESSION }
                 .flatMap { if (it == SLOW) listOf(it, PERF) else listOf(it) }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
-        // Totals and leaked words are read with whatever else is read on the page; they need no idea of their own.
+        // Totals, leaked words and what the page says about its list are read with whatever else is read on the page; they need no idea of their own.
         val content =
             patterns
                 .mapNotNull { PAGE_CHECKS[it] }
-                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS }
+                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS + LIST_CHECKS }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
@@ -487,10 +487,7 @@ internal class ScenarioComposer(
         // What the form creates, not what the page shows: a comment form on a post's page makes comments.
         val resource = Resources.created(action, page)
         val item =
-            itemOf(page, resource)
-                ?: return Outcome.Skipped(
-                    "no list item ('<name>-item' test id) was observed on ${page.urlPattern} to count the created objects",
-                )
+            itemOf(page, resource) ?: return doubleClick(action, page, role)
         if (!literal(item)) return braces(Selectors.testId(item))
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         // `{pass}`: every wave and the account swap submit their own text, so each count sees only its own pass.
@@ -507,6 +504,26 @@ internal class ScenarioComposer(
                     ),
                 assertions = listOf(AssertionSpec.Count("${Selectors.testId(item)}:has-text(\"$marker\")", 1)),
             )
+        return Outcome.Covered(prerequisites + id)
+    }
+
+    /** Without a test id to count by, code double-clicks the button itself and reads the list (`double_click`). */
+    private fun doubleClick(
+        action: ActionModel,
+        page: PageModel,
+        role: Role,
+    ): Outcome {
+        val form = page.forms.firstOrNull { it.submitSelector == action.selector }
+        if (form == null || form.fields.none { it.type in TEXT_FIELDS }) {
+            return Outcome.Skipped(
+                "no form with a text field was seen for '${site(action.name)}', so a double click cannot be told in a list",
+            )
+        }
+        if (!literal(action.selector)) return braces(action.selector)
+        val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
+        val id = stepId(action, "double-click")
+        val args = mapOf("page" to open, "submit" to action.selector)
+        steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.doubleClick, args))
         return Outcome.Covered(prerequisites + id)
     }
 
@@ -832,6 +849,7 @@ internal class ScenarioComposer(
 
         const val TOTALS = "totals"
         const val LEAKS = "leaks"
+        val LIST_CHECKS = listOf("counts", "order", "objects")
 
         /** How the explorer names a form that searches ([FormClassifier]). */
         const val SEARCH_FORM = "search form"
@@ -865,6 +883,9 @@ internal class ScenarioComposer(
                 "meta",
                 LEAKS,
                 TOTALS,
+                "counts",
+                "order",
+                "objects",
                 "outbound",
                 "mirrors",
                 LISTS,

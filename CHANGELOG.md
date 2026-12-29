@@ -3,6 +3,25 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+Defects of a list that no check found so far, a double click that saves twice, and one defect that was told twice.
+
+### Changes you will notice
+
+- **`page_checks` compares a list with what the page says about it.** Three new checks, on unless you name your own
+  `checks`, and only on the desktop. `counts`: "6 requests in total" above a list of five. `order`: "newest first" above a
+  list that starts with the oldest. `objects`: an entry whose link opens another entry's page. Each speaks only when the
+  page itself makes the claim and the whole list is shown; a list in pages or shown in part is not judged. A run that was
+  green can turn red here.
+- **Drafted scenarios double-click the button that creates something.** The new run function
+  `run: {function: double_click, args: {page: /orders, submit: "#send"}}` fills the form in, presses its button twice as an
+  impatient visitor does while the answer is on its way, and reports `saved_twice` when the list then has the same thing
+  twice. A button that is disabled by the first press passes. The explorer writes it where it had no way to count the
+  objects before. It leaves another test object on the site per form.
+- **One defect is one line in the report.** When a check of a step failed and the tester reported the failure of the same
+  step too, the report had two findings. Now the check's finding carries the tester's words in its note.
+
 ## 0.11.0 (2026-12-29)
 
 Defects that no check found so far: one click that saves two orders, an order that is shown but not kept, a form that is

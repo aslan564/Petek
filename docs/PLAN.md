@@ -1315,6 +1315,12 @@ etmir, yanlış parol mesajda görünmür.
   göndərir (`wrong_email_accepted`), yeni `search_form` axtarışı yoxlayır (`search_ignored`); `BOUNDARY` naxışı axtarış
   formasına onu yazır. Obyekti yaradan addım yıxılanda onun obyektindən asılı addım ikinci dəfə yıxılmır, buraxılır
   (`creator_failed`). `LeakedTextTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `RunnerEventsTest`.
+- [x] Müqayisə sınağında qalan xətalar kodla (2026-12-29): `page_checks`-in `counts` (səhifənin dediyi say siyahıdakı
+  saydan fərqlidir), `order` ("ən yenisi yuxarıda" deyilir, köhnəsi yuxarıdadır) və `objects` (sətir başqa obyektin
+  səhifəsini açır) yoxlamaları, yeni `double_click` (düyməyə iki dəfə basanda iki obyekt yaranır, `saved_twice`);
+  `IDEMPOTENCY` naxışı siyahı elementinin test id-si olmayanda onu yazır. Eyni addımın keçməyən yoxlaması və testerin öz
+  xəbəri bir tapıntıdır. `ShownListTest`, `PageChecksRunFunctionTest`, `DoubleClickRunFunctionTest`, `DoubleClickTest`,
+  `ThreeSourceJudgeTest`.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

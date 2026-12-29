@@ -108,6 +108,8 @@ class FakeBrowserSession(
 
     override suspend fun clickSelector(selector: String) = record("clickSelector $selector")
 
+    override suspend fun doubleClickSelector(selector: String) = record("doubleClickSelector $selector")
+
     override suspend fun upload(
         ref: Int,
         file: Path,

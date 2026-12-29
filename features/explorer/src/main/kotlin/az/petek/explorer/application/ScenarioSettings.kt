@@ -35,6 +35,7 @@ data class SetupFunctions(
     /** A form sent with its text fields empty, compared with the filled one (2026-12-29). */
     val emptyForm: String = "empty_form",
     val searchForm: String = "search_form",
+    val doubleClick: String = "double_click",
 )
 
 /**

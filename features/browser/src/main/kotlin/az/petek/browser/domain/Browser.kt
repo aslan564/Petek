@@ -578,6 +578,10 @@ interface BrowserSession {
     // Deterministic `run` functions address elements by selector.
     suspend fun clickSelector(selector: String)
 
+    /** Two clicks on [selector] at once, as an impatient visitor makes them. Adapters that cannot keep the default. */
+    suspend fun doubleClickSelector(selector: String): Unit =
+        throw BrowserActionException("a double click is not implemented for this session")
+
     /** Presses [key] on the element [selector] names. Adapters that cannot press keep the default. */
     suspend fun pressSelector(
         selector: String,
