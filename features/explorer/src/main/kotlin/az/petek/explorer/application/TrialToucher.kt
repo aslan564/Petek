@@ -13,6 +13,7 @@ package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.awaitDrawn
 import az.petek.core.time.HarnessClock
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
@@ -146,6 +147,7 @@ internal class TrialToucher(
             val session = writers.getValue(item.role)
             try {
                 session.navigate(item.url.toString())
+                session.awaitDrawn()
                 if (!session.isTextVisible(item.marker)) {
                     context.notes += "Trial touch did not delete $pattern: the page no longer shows '${item.marker}'"
                     continue
@@ -231,6 +233,7 @@ internal class TrialToucher(
         val session = writers.getValue(role)
         val marker = "Pətək sınaq ${context.id.value.takeLast(MARKER_ID_CHARS)}-${++touched}"
         session.navigate(url.toString())
+        session.awaitDrawn()
         val landed = addressOf(session)
         if (landed == null || !context.origin.contains(landed) || UrlPatterns.of(landed) != page.urlPattern) {
             val where = landed?.let { if (context.origin.contains(it)) UrlPatterns.of(it) else "another site" } ?: "an unknown address"

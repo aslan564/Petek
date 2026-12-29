@@ -214,6 +214,21 @@ enum class FailureReason(
     /** `search_form`: the page showed the same list whatever was searched for. */
     SEARCH_IGNORED("search_ignored"),
 
+    /** `empty_form`: the site took a number that makes no sense (below zero, more than is left) just like a real one. */
+    WRONG_NUMBER_ACCEPTED("wrong_number_accepted"),
+
+    /** `empty_form`: the number of places or things the page says are left stayed the same after one was taken. */
+    LEFT_UNCHANGED("left_unchanged"),
+
+    /** `search_form`: the page showed the same list whichever filter was chosen. */
+    FILTER_IGNORED("filter_ignored"),
+
+    /** `search_form`: a list sorted by price is not in the order of its prices. */
+    WRONG_SORTING("wrong_sorting"),
+
+    /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
+    EDIT_LOST("edit_lost"),
+
     /** `double_click`: one double click on a form's button left the same thing in the list more than once. */
     SAVED_TWICE("saved_twice"),
 
@@ -244,6 +259,11 @@ enum class FailureReason(
                 EMPTY_FORM_ACCEPTED,
                 WRONG_EMAIL_ACCEPTED,
                 SEARCH_IGNORED,
+                WRONG_NUMBER_ACCEPTED,
+                LEFT_UNCHANGED,
+                FILTER_IGNORED,
+                WRONG_SORTING,
+                EDIT_LOST,
                 SAVED_TWICE,
             ).map { it.key }.toSet()
     }

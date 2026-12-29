@@ -20,21 +20,27 @@ import az.petek.agent.application.withNote
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.AgentRuntime
+import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.awaitDrawn
 import az.petek.core.ids.StepId
+import az.petek.core.model.PathSegments
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.LOOK_ACTION
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+
+private val logger = KotlinLogging.logger {}
 
 /**
  * One execution of a run function: the browser primitives it may use, each recorded as a RUN step
@@ -148,13 +154,45 @@ internal class RunTrace(
         return kept
     }
 
-    /** Opens a page by path key (`login`) or path (`/login`). */
+    /**
+     * Opens a page by path key (`login`), by path (`/login`), or as the first object a list links to: `/>/events/` and an
+     * asterisk is the page of the first event listed on `/`, for a page whose address no draft can know.
+     */
     suspend fun open(pathRef: String) {
-        val path = target.resolvePath(pathRef)
-        act("open $path") { session.navigate(path) }
+        if (LISTED !in pathRef) return openUrl(target.resolvePath(pathRef))
+        val list = pathRef.substringBefore(LISTED).trim()
+        val objects = PathSegments.generalize(pathRef.substringAfter(LISTED).trim(), "*")
+        openUrl(target.resolvePath(list))
+        val links = act("read the list of $list") { session.pageFacts() }?.links.orEmpty()
+        val path =
+            links.map { ShownList.pathOf(it.url) }.firstOrNull { PathSegments.generalize(it, "*") == objects }
+                ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$list links to no $objects")
+        openUrl(path)
     }
 
-    suspend fun openUrl(url: String) = act("open $url") { session.navigate(url) }
+    /** [open] for a check of many pages: false, with a note, when the list has no such object now, so the others go on. */
+    suspend fun opens(pathRef: String): Boolean =
+        try {
+            open(pathRef)
+            true
+        } catch (e: RunFailure) {
+            note("open $pathRef", StepStatus.SKIPPED, e.message)
+            false
+        }
+
+    /** The address [pathRef] stands for, as findings name it: of an object reached through its list, the object's. */
+    fun addressOf(pathRef: String): String = target.resolvePath(pathRef.substringAfter(LISTED).trim())
+
+    /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
+    suspend fun openUrl(url: String) {
+        act("open $url") { session.navigate(url) }
+        try {
+            session.awaitDrawn()
+        } catch (e: BrowserActionException) {
+            // The page can not be read now; what is done with it next says so in its own words.
+            logger.debug { "Could not wait for $url: ${e.message}" }
+        }
+    }
 
     suspend fun fill(
         ref: String,
@@ -317,6 +355,9 @@ internal class RunTrace(
     )
 
     companion object {
+        /** Between a list and the kind of object to open from it ([open]). */
+        const val LISTED = '>'
+
         /** Why the session gave no look: it cannot take one, or the page went elsewhere or answered otherwise meanwhile. */
         const val NO_LOOK =
             "this session cannot take looks, or the page did not stay the same during the look (another address or answer)"

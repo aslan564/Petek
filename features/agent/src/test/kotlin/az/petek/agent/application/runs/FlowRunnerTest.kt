@@ -16,6 +16,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.SharedRunState
 import az.petek.agent.domain.UploadFiles
 import az.petek.agent.testing.AgentTestData
+import az.petek.agent.testing.OPENED_EMPTY_MS
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.agent.testing.ScriptedSite
 import az.petek.browser.domain.NetworkObservation
@@ -238,7 +239,7 @@ class FlowRunnerTest {
             fixture.run("login").summary shouldBe
                 "Login as ${employee.email} failed: session.user_name did not appear within 20s (/login)"
 
-            currentTime shouldBe 20_000L
+            currentTime shouldBe 20_000L + OPENED_EMPTY_MS
         }
 
     @Test
@@ -300,7 +301,7 @@ class FlowRunnerTest {
 
             outcome.failureReason shouldBe FailureReason.REGISTRATION_FAILED
             outcome.summary shouldBe "Stuck on /login as Cəmil"
-            currentTime shouldBe 3_000
+            currentTime shouldBe 3_000L + OPENED_EMPTY_MS
         }
 
     @Test
@@ -802,7 +803,7 @@ class FlowRunnerTest {
             outcome.summary shouldBe "Ran create_ticket."
             fixture.browser.actions shouldContain "fillSelector $TICKET_TITLE=Printer (${FlowTemplates.firstName(employee.displayName)})"
             fixture.actions("create_ticket") shouldContain "create_ticket: pause 3s"
-            currentTime shouldBe 3_000L
+            currentTime shouldBe 3_000L + OPENED_EMPTY_MS
         }
 
     @Test

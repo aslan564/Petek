@@ -587,7 +587,7 @@ class ExploreSiteUseCaseTest {
             publicSite()
             lateinit var job: Job
             var navigations = 0
-            site.onNavigate = { if (++navigations == 2) job.cancel() }
+            site.onNavigate = { if (++navigations == 3) job.cancel() }
 
             job = launch { useCase().execute(request(), observer = observer) }
             job.join()

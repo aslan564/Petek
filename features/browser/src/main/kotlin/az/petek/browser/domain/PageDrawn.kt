@@ -1,0 +1,68 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.browser.domain
+
+import kotlinx.coroutines.delay
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private const val QUIET_LOOKS = 2
+private val STILL = 1.seconds
+
+/**
+ * Waits until a page that was just opened has drawn itself, and tells whether it shows anything. A page built in the
+ * browser answers `load` with an empty shell or a bare menu, asks its API and draws the rest afterwards; read at once it
+ * has no heading, no list and no form (2026-12-29). The page is ready when none of its own calls is open twice in a row,
+ * [poll] apart, and it shows an element or text. A page that keeps a call open for good (a long poll) is ready once it has
+ * not changed for a second. A page that shows nothing is waited for at most [empty], any page at most [timeout].
+ * [changed] is called when the page last became ready to read, so a caller can time the page without this wait.
+ */
+suspend fun BrowserSession.awaitDrawn(
+    timeout: Duration = 4.seconds,
+    poll: Duration = 100.milliseconds,
+    empty: Duration = 1.seconds,
+    changed: () -> Unit = {},
+): Boolean {
+    var waited = Duration.ZERO
+    var quiet = 0
+    var last: PageSnapshot? = null
+    var still = Duration.ZERO
+    while (true) {
+        val calling = networkObservation().pendingCalls > 0
+        quiet = if (calling) 0 else quiet + 1
+        if (quiet == 1) changed()
+        if (calling || quiet >= QUIET_LOOKS) {
+            val now = snapshot()
+            if (now.showsSomething && !calling) {
+                if (last != null && !last.showsSomething) changed()
+                return true
+            }
+            if (last != null && now.looksLike(last)) {
+                still += poll
+            } else {
+                still = Duration.ZERO
+                changed()
+            }
+            last = now
+            if (now.showsSomething && still >= STILL) return true
+            if (!now.showsSomething && !calling && waited >= empty) return false
+        }
+        if (waited >= timeout) return last?.showsSomething == true
+        delay(poll)
+        waited += poll
+    }
+}
+
+private val PageSnapshot.showsSomething: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
+
+private fun PageSnapshot.looksLike(other: PageSnapshot): Boolean = visibleText == other.visibleText && elements.size == other.elements.size

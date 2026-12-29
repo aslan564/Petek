@@ -151,6 +151,11 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_EMAIL_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.SEARCH_IGNORED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.SAVED_TWICE) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.WRONG_NUMBER_ACCEPTED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.LEFT_UNCHANGED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.FILTER_IGNORED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.WRONG_SORTING) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.EDIT_LOST) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.FORBIDDEN_ACCEPTED) shouldBe true
         // The site's fault too, but the tester waiting for the e-mail did not finish.
         FailureKeys.isSiteCheckKey(FailureKeys.MAIL_TIMEOUT) shouldBe false

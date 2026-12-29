@@ -21,11 +21,26 @@ internal object FormValues {
     private const val MONTH_CHARS = 7
     private val MAIL = Regex("e-?mail|e-?poçt|почт", RegexOption.IGNORE_CASE)
     private val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
+
+    /** How many of something are taken: people, places, pieces. */
+    private val QUANTITY =
+        Regex(
+            "quantity|\\bqty\\b|how many|number of|people|persons|guests|seats|tickets|miqdar|\\bsay[ıi]?\\b|neçə|nəfər|ədəd|adam|количеств|сколько|человек",
+            RegexOption.IGNORE_CASE,
+        )
     private val COUNT =
         Regex(
             "quantity|amount|price|\\bage\\b|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|количеств|сумма|цена|возраст",
             RegexOption.IGNORE_CASE,
         )
+
+    /** The field that says how many are taken, when the form has exactly one of them. */
+    fun quantity(fields: List<FormField>): FormField? =
+        fields.singleOrNull { (it.type == "number" || it.type == "text") && QUANTITY.containsMatchIn(it.label) }
+
+    /** A field whose number is never below zero: a quantity, a price, an age. */
+    fun counted(fields: List<FormField>): FormField? =
+        quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && COUNT.containsMatchIn(it.label) }
 
     /** Values by selector, [text] for every plain text; a field that cannot be filled safely is left as it is. */
     fun of(

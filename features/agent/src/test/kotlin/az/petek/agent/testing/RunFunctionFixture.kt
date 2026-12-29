@@ -34,6 +34,9 @@ import io.kotest.matchers.string.shouldNotContain
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
+/** What opening a page of a simulated site takes on the test clock: its snapshots show nothing, so it is waited for. */
+const val OPENED_EMPTY_MS = 1_000L
+
 /**
  * One agent, the simulated site and every collaborator of the standard run functions. With [contractSite] the agent's
  * browser is [SimulatedPortal] (docs/TARGET_CONTRACT.md); without it the plain [browser], which a test scripts itself

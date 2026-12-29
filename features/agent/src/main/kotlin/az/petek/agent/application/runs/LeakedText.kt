@@ -23,6 +23,9 @@ internal object LeakedText {
     /** Nothing, a new cell, a number, a sign or a unit after it; never the next word of a sentence. */
     private val VALUE = Regex("(?<![\\p{L}\\p{N}_.'\"`])(undefined|NaN)(?![\\p{L}\\p{N}_('\"`])(?!\\s+\\p{Ll})")
     private val MARKUP = Regex("\\[object [A-Z]\\w*]|\\{\\{\\s*[A-Za-z_][\\w.]*\\s*}}")
+
+    /** A sign written twice for the page: `Tea &amp; sugar` where a visitor should read `Tea & sugar`. */
+    private val ESCAPED = Regex("&(?:amp|lt|gt|quot|apos|nbsp|#\\d{2,5});")
     private val PROGRAMMING =
         Regex(
             "javascript|typescript|\\bfunction\\b|\\btypeof\\b|\\bvariable|\\bnull\\b|\\bconst\\b|\\bAPI\\b|\\bJSON\\b|" +
@@ -32,9 +35,15 @@ internal object LeakedText {
 
     /** The lines of [visibleText] that show a program's word instead of a value; null when none does. */
     fun problem(visibleText: String): String? {
-        val lines = visibleText.lines().map { it.trim() }.filter { VALUE.containsMatchIn(it) || MARKUP.containsMatchIn(it) }
-        if (lines.isEmpty() || PROGRAMMING.containsMatchIn(visibleText)) return null
-        val shown = lines.distinct().take(MAX_SHOWN).joinToString("; ") { "\"${it.take(MAX_LINE)}\"" }
-        return "shows a program's word instead of a value: $shown"
+        val lines = visibleText.lines().map { it.trim() }
+        val words = lines.filter { VALUE.containsMatchIn(it) || MARKUP.containsMatchIn(it) }
+        val signs = lines.filter(ESCAPED::containsMatchIn)
+        if ((words.isEmpty() && signs.isEmpty()) || PROGRAMMING.containsMatchIn(visibleText)) return null
+        return listOfNotNull(
+            "shows a program's word instead of a value: ${shown(words)}".takeIf { words.isNotEmpty() },
+            "shows the code of a sign instead of the sign: ${shown(signs)}".takeIf { signs.isNotEmpty() },
+        ).joinToString("; ")
     }
+
+    private fun shown(lines: List<String>): String = lines.distinct().take(MAX_SHOWN).joinToString("; ") { "\"${it.take(MAX_LINE)}\"" }
 }

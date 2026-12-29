@@ -79,6 +79,21 @@ object FailureKeys {
     /** `search_form` found the same list whatever was searched for. */
     const val SEARCH_IGNORED = "search_ignored"
 
+    /** `empty_form`: the site took a number that makes no sense (below zero, more than is left) just like a real one. */
+    const val WRONG_NUMBER_ACCEPTED = "wrong_number_accepted"
+
+    /** `empty_form`: the number of places or things the page says are left stayed the same after one was taken. */
+    const val LEFT_UNCHANGED = "left_unchanged"
+
+    /** `search_form`: the page showed the same list whichever filter was chosen. */
+    const val FILTER_IGNORED = "filter_ignored"
+
+    /** `search_form`: a list sorted by price is not in the order of its prices. */
+    const val WRONG_SORTING = "wrong_sorting"
+
+    /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
+    const val EDIT_LOST = "edit_lost"
+
     /** The browser could not do what was asked: a button that is gone or covered, a page that crashed. */
     const val BROWSER_ERROR = "browser_error"
 
@@ -125,6 +140,11 @@ object FailureKeys {
             EMPTY_FORM_ACCEPTED,
             WRONG_EMAIL_ACCEPTED,
             SEARCH_IGNORED,
+            WRONG_NUMBER_ACCEPTED,
+            LEFT_UNCHANGED,
+            FILTER_IGNORED,
+            WRONG_SORTING,
+            EDIT_LOST,
             SAVED_TWICE,
             FORBIDDEN_ACCEPTED,
             "off_site",
@@ -143,6 +163,11 @@ object FailureKeys {
             EMPTY_FORM_ACCEPTED,
             WRONG_EMAIL_ACCEPTED,
             SEARCH_IGNORED,
+            WRONG_NUMBER_ACCEPTED,
+            LEFT_UNCHANGED,
+            FILTER_IGNORED,
+            WRONG_SORTING,
+            EDIT_LOST,
             SAVED_TWICE,
             FORBIDDEN_ACCEPTED,
             MAIL_TIMEOUT,
@@ -176,6 +201,11 @@ object FailureKeys {
             EMPTY_FORM_ACCEPTED,
             WRONG_EMAIL_ACCEPTED,
             SEARCH_IGNORED,
+            WRONG_NUMBER_ACCEPTED,
+            LEFT_UNCHANGED,
+            FILTER_IGNORED,
+            WRONG_SORTING,
+            EDIT_LOST,
             SAVED_TWICE,
             FORBIDDEN_ACCEPTED,
         )

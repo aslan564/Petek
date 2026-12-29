@@ -3,12 +3,35 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
-## Unreleased
+## 0.12.0 (2026-12-29)
 
-Defects of a list that no check found so far, a double click that saves twice, and one defect that was told twice.
+Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list
+really do, and defects of a list and a double click are found.
 
 ### Changes you will notice
 
+- **A page built in the browser is read when it has drawn itself.** Checks used to read some of these pages while they
+  were still empty and reported "no main heading" or a shared title on a healthy site, and the explorer missed what the
+  page would show. Pətək now waits until the page's own calls are answered and it shows something, for at most 4 s; a
+  page that is ready at once costs no more than a fifth of a second. False alarms of this kind disappear from your report.
+- **A run without a scenario tries forms on objects your site lists.** Signing up for an event or commenting on a post was
+  skipped, because no step could create the event. The draft now opens the first one of the list, written as the page
+  `/>/events/*` ("on `/`, the first link to `/events/...`"); your own `run:` steps can use it too. Up to three such pages are
+  also looked at by `site_health` and `page_checks`.
+- **`empty_form` sends wrong numbers.** In a field that counts something it sends `-2`, and one more than the page says is
+  left ("Free seats: 30"); a site that takes either fails with `wrong_number_accepted`. When what is left stays the same
+  after the form took one, it is `left_unchanged`. It leaves up to four more test objects on the site per such form.
+- **`search_form` tries filters and sorting by price.** `filter_ignored`: the same list after choosing a filter that some
+  entries do not fit. `wrong_sorting`: "cheapest first" over prices in another order. Both speak only when every entry of
+  the list says enough to tell.
+- **New run function `edit_form`.** `run: {function: edit_form, args: {page: /orders, submit: "#save"}}` changes one field,
+  saves, opens the page again and fails with `edit_lost` when the change is gone; otherwise it changes the field back.
+  Drafts write it for every button that saves a change.
+- **`page_checks` reads more.** `next`: the next page of a list shows the same entries again. `objects` also compares the
+  entry's price and date with the object's own page. `totals` judges each of several orders on one page. `leaks` finds
+  `&amp;` where a visitor should read `&`. A run that was green can turn red here.
+- **`site_health` finds a button nobody can press.** The check `mobile` now also reports a button that lies under
+  something fixed to the phone's screen wherever the page is scrolled. Dialogs and consent bars are not told.
 - **`page_checks` compares a list with what the page says about it.** Three new checks, on unless you name your own
   `checks`, and only on the desktop. `counts`: "6 requests in total" above a list of five. `order`: "newest first" above a
   list that starts with the oldest. `objects`: an entry whose link opens another entry's page. Each speaks only when the

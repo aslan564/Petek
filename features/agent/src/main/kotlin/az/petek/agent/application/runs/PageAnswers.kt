@@ -17,7 +17,7 @@ import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
-private val NUMBERS = Regex("\\d+")
+private val NUMBERS = Regex("(?<![\\p{L}\\d])[-−]?\\d+|\\d+")
 private val SPACES = Regex("\\s+")
 private val LOOK_GAP = 250.milliseconds
 private const val CALM_LOOKS = 3

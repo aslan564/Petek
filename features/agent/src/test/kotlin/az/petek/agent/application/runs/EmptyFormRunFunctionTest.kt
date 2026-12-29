@@ -232,6 +232,70 @@ class EmptyFormRunFunctionTest {
             fixture.actions("empty_form") shouldContain "empty_form: open /order"
         }
 
+    /** A page that says how many places are left and takes a number of people. */
+    private class Places(
+        var left: Int = 10,
+        val takesBelowZero: Boolean = false,
+        val takesTooMany: Boolean = false,
+        val counts: Boolean = true,
+    )
+
+    private suspend fun signUp(places: Places): ActionOutcome {
+        val people = FormField("#people", "number", "How many people", optional = false)
+        browser.forms[SEND] = listOf(name, people)
+        browser.onAction = { action ->
+            when {
+                action.startsWith("navigate") -> {
+                    opened()
+                    shown = "Order\nFree seats: ${places.left}"
+                }
+
+                action.startsWith("fillSelector ") -> {
+                    typed[action.substringAfter('#').substringBefore('=')] = action.substringAfter('=')
+                }
+
+                action == "clickSelector $SEND" -> {
+                    val asked = typed.getValue("people").toInt()
+                    val fine = (asked > 0 || places.takesBelowZero) && (asked <= places.left || places.takesTooMany)
+                    if (typed["name"].isNullOrEmpty() || !fine) {
+                        browser.mutated("POST", "/orders", 422)
+                    } else {
+                        browser.mutated("POST", "/orders", 201)
+                        if (places.counts) places.left -= asked
+                        shown = "Order\nFree seats: ${places.left}\nSigned up: ${typed["name"]}"
+                    }
+                }
+            }
+        }
+        return run()
+    }
+
+    @Test
+    fun `a number below zero or above what is left, taken like a real one, is a defect of the site`() =
+        runTest {
+            signUp(Places(takesBelowZero = true)).let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "/order accepted -2 in 'How many people'"
+            }
+            signUp(Places(takesTooMany = true)).let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "/order accepted 9 in 'How many people' although it said 'Free seats: 8'"
+            }
+        }
+
+    @Test
+    fun `places that stay the same after one was taken are told, and a site that counts passes`() =
+        runTest {
+            signUp(Places(counts = false)).let {
+                it.failureReason shouldBe FailureReason.LEFT_UNCHANGED
+                it.summary shouldContain "/order still says 'Free seats: 10' after its form took 1"
+            }
+            signUp(Places()).let {
+                it.status shouldBe ActionStatus.SUCCEEDED
+                it.summary shouldContain "nor with a wrong number in 'How many people'"
+            }
+        }
+
     private companion object {
         const val SEND = "#send"
     }
