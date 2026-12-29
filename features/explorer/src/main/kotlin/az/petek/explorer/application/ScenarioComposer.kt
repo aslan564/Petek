@@ -31,6 +31,7 @@ import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormClassifier
+import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
@@ -188,6 +189,15 @@ internal class ScenarioComposer(
             forms.firstNotNullOfOrNull { NotOurs.reason(it, page.urlPattern) }?.let {
                 return Outcome.Skipped("'${site(action.name)}' is sent by no step of a draft: $it; write the step by hand if it may")
             }
+            if (forms.ifEmpty { listOf(null) }.any { rewritesText(action.kind, it, page) }) {
+                return if (idea.pattern == TestPattern.HAPPY_PATH) {
+                    numbersOnly(action, page)
+                } else {
+                    Outcome.Skipped(
+                        "'${site(action.name)}' may write over a text that was there before the run; write the step by hand if it may",
+                    )
+                }
+            }
         }
         return when (idea.pattern) {
             TestPattern.HAPPY_PATH -> happyPath(action, page)
@@ -211,7 +221,7 @@ internal class ScenarioComposer(
             .filterNot(::openAdminPage)
             .flatMap { page ->
                 page.forms.filter { it.trials != null || it.opener != null }.map { page to it }
-            }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null }
+            }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null || rewritesText(form.kind, form, page) }
             .take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
@@ -502,6 +512,33 @@ internal class ScenarioComposer(
         model.pages.map { it.urlPattern }.firstOrNull { pattern ->
             pattern.split('/').count { it == UrlPatterns.ID } == 1 && Resources.objectOf(pattern) == resource
         }
+
+    /**
+     * Whether a change may be typed over a text of an object this draft did not create. That no text was seen in [form] proves
+     * nothing: a page may fill its fields after it was read, and a button may save fields that belong to no form ([form] null).
+     */
+    private fun rewritesText(
+        kind: ActionKind,
+        form: FormModel?,
+        page: PageModel,
+    ): Boolean =
+        kind == ActionKind.UPDATE &&
+            (form == null || form.fields.any { it.type in WRITTEN }) &&
+            !(UrlPatterns.ID in page.urlPattern && objectPage(page) != null)
+
+    /** The one step for a form that [rewritesText]: a number goes up by one and is put back; a text is never touched. */
+    private fun numbersOnly(
+        action: ActionModel,
+        page: PageModel,
+    ): Outcome {
+        val role = actorRole(action) ?: return noRole(action)
+        val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
+        if (!literal(action.selector)) return braces(action.selector)
+        val id = stepId(action, "edit")
+        val args = mapOf("page" to open, "submit" to action.selector, "fields" to "numbers")
+        steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.editForm, args))
+        return Outcome.Covered(prerequisites + id)
+    }
 
     private fun happyPath(
         action: ActionModel,
@@ -1023,6 +1060,7 @@ internal class ScenarioComposer(
 
     private companion object {
         /** Forms whose empty and wrong values are tried although no idea names them. */
+        val WRITTEN = setOf("text", "textarea")
         val SENT_EMPTY = setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT)
 
         /** Whether a role is refused is asked of deleting buttons too: nothing happens on a site that refuses. */

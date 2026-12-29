@@ -141,8 +141,9 @@ really do, and defects of a list and a double click are found.
   entries do not fit. `wrong_sorting`: "cheapest first" over prices in another order. Both speak only when every entry of
   the list says enough to tell.
 - **New run function `edit_form`.** `run: {function: edit_form, args: {page: /orders, submit: "#save"}}` changes one field,
-  saves, opens the page again and fails with `edit_lost` when the change is gone; otherwise it changes the field back.
-  Drafts write it for every button that saves a change.
+  saves, opens the page again and fails with `edit_lost` when the change is gone; otherwise it changes the field back, reads
+  it again and says so when the old value could not be put back. Drafts write it for every button that saves a change, and
+  with `fields: numbers` where the object is not their own: a text that was there before the run is never typed over.
 - **`page_checks` reads more.** `next`: the next page of a list shows the same entries again. `objects` also compares the
   entry's price and date with the object's own page. `totals` judges each of several orders on one page. `leaks` finds
   `&amp;` where a visitor should read `&`. A run that was green can turn red here.

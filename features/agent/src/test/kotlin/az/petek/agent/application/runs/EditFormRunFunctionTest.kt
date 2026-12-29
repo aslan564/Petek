@@ -29,6 +29,9 @@ class EditFormRunFunctionTest {
     private val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
     private val browser = fixture.browser
     private var stored = "2"
+
+    /** How many times the page is opened without its fields being filled. */
+    private var hidden = 0
     private var typed = ""
     private var shown = ""
 
@@ -52,7 +55,7 @@ class EditFormRunFunctionTest {
             when {
                 action.startsWith("navigate") -> {
                     fixture.clock.advance(1.seconds)
-                    page(stored)
+                    if (hidden-- > 0) browser.forms[SAVE] = emptyList() else page(stored)
                 }
 
                 action.startsWith("fillSelector #n=") -> {
@@ -95,6 +98,43 @@ class EditFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "could not judge the change: the site did not take '3'"
+        }
+
+    @Test
+    fun `a value that cannot be put back is told, not passed over`() =
+        runTest {
+            val outcome = edit { if (it == "3") stored = it }
+
+            outcome.summary shouldContain "could not judge the change: 'Pieces' on /orders was '2' and got '3'"
+            outcome.summary shouldContain "please look at it by hand"
+        }
+
+    @Test
+    fun `a change that shows late is put back all the same`() =
+        runTest {
+            var saves = 0
+            // The page opened right after the change does not show its fields yet.
+            val outcome =
+                edit {
+                    stored = it
+                    saves++
+                    if (saves == 1) hidden = 1
+                }
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            stored shouldBe "2"
+        }
+
+    @Test
+    fun `with numbers only a text is never touched`() =
+        runTest {
+            browser.visibleSelectors += SAVE
+            browser.forms[SAVE] = listOf(FormField("#name", "text", "Name", optional = false, value = "Oak"))
+
+            val outcome = fixture.run("edit_form", mapOf("page" to "/brands/oak", "submit" to SAVE, "fields" to "numbers"))
+
+            outcome.summary shouldContain "shows no field with a number beside"
+            browser.actions.none { it.startsWith("fill") } shouldBe true
         }
 
     private companion object {

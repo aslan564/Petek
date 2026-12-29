@@ -425,6 +425,27 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a text field that looked empty while exploring is not typed into either, only a number is changed and put back`() {
+        val trials = FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.TYPED, mapOf("#name" to "Other"))))
+        val form = Models.form(ActionKind.UPDATE, "save", "/brands", Models.field("name")).copy(trials = trials)
+        val action = Models.action("save", ActionKind.UPDATE, "/brands/wood", allowed = setOf("manager"), httpPath = "/brands")
+        val page = Models.page("/brands/wood", form, reachableBy = setOf("manager"))
+
+        val steps =
+            useCase()
+                .compose(Models.model(pages = listOf(Models.page("/"), page), actions = listOf(action)), request(maxIdeas = 50))
+                .campaign.steps
+
+        steps.map { it.action }.filter { "save" in "$it" } shouldContainExactly
+            listOf(
+                StepAction.Run(
+                    "edit_form",
+                    mapOf("page" to "/brands/wood", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"),
+                ),
+            )
+    }
+
+    @Test
     fun `a form with trials gets its step however many forms without any come before it`() {
         val portal = Models.portal()
         val plain = (1..12).map { Models.form(ActionKind.SUBMIT, "plain-$it", null, Models.field("note")) }
@@ -1548,7 +1569,8 @@ class GenerateScenarioUseCaseTest {
         campaign.step("show-search").action shouldBe
             StepAction.Run("search_form", mapOf("page" to "/", "submit" to "[data-testid=\"show\"]"))
         campaign.step("save-edit").action shouldBe
-            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]"))
+            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"))
+        campaign.steps.none { it.id == "save-happy" } shouldBe true
         (campaign.step("site-content").action as StepAction.Run).args["pages"] shouldBe "/,/bookings,/>/events/*"
         validator.validate(campaign, runFunctions).shouldBeEmpty()
     }
