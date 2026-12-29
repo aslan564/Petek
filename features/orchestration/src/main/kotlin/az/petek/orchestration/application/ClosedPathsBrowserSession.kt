@@ -40,6 +40,8 @@ class ClosedPathsBrowserSession(
 
     override suspend fun doubleClickSelector(selector: String) = acting { delegate.doubleClickSelector(selector) }
 
+    override suspend fun lookBehind(selector: String) = acting { delegate.lookBehind(selector) }
+
     override suspend fun press(
         ref: Int,
         key: String,

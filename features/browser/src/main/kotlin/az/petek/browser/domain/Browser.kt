@@ -636,6 +636,17 @@ interface BrowserSession {
     suspend fun doubleClickSelector(selector: String): Unit =
         throw BrowserActionException("a double click is not implemented for this session")
 
+    /**
+     * Presses [selector] to see what it opens while nothing the page writes leaves the browser: until [endLookBehind] every
+     * request that could change something is stopped. Refused on a page that could write past that (a WebSocket, a service
+     * worker). Adapters that cannot keep the default.
+     */
+    suspend fun lookBehind(selector: String): Unit =
+        throw BrowserActionException("looking behind a button is not implemented for this session")
+
+    /** Leaves the page [lookBehind] was used on for an empty one, lets requests through again and tells which were stopped. */
+    suspend fun endLookBehind(): List<String> = emptyList()
+
     /** Presses [key] on the element [selector] names. Adapters that cannot press keep the default. */
     suspend fun pressSelector(
         selector: String,

@@ -75,6 +75,23 @@ class FormTrialsProtocolTest {
     }
 
     @Test
+    fun `the name of a field and a lone word are no rule of the page`() {
+        val named = page.copy(visibleText = page.visibleText + "\nAmount\nTransfer")
+        val answer =
+            listOf("Amount", "Transfer", "Minimum 10 AZN").joinToString {
+                """{"set": [{"field": 1, "value": "9"}], "expect": "REFUSED", "rule": "$it"}"""
+            }
+        val output = Json.parseToJsonElement("""{"forms": [{"form": 1, "valid": [], "trials": [$answer]}]}""").jsonObject
+
+        FormTrialsProtocol
+            .parse(output, named, listOf(transfer), mutableListOf())
+            .getValue(transfer)
+            .trials
+            .map { it.rule } shouldBe
+            listOf(null, null, "Minimum 10 AZN")
+    }
+
+    @Test
     fun `an unknown field, an option that is not offered, braces and a trial that compares nothing are dropped`() {
         val rejected = mutableListOf<String>()
 

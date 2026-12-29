@@ -30,9 +30,11 @@ import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
+import az.petek.explorer.domain.FormClassifier
 import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
 import az.petek.explorer.domain.Selectors
@@ -179,6 +181,14 @@ internal class ScenarioComposer(
                 "${page.urlPattern} is an administration page open to everybody; its forms change the site for all, so they are only looked at",
             )
         }
+        if (idea.pattern !in REFUSED_PATTERNS) {
+            // An action whose form was not told apart may send any form of its page.
+            val forms =
+                page.forms.filter { it.submitSelector == action.selector }.ifEmpty { page.forms }
+            forms.firstNotNullOfOrNull { NotOurs.reason(it, page.urlPattern) }?.let {
+                return Outcome.Skipped("'${site(action.name)}' is sent by no step of a draft: $it; write the step by hand if it may")
+            }
+        }
         return when (idea.pattern) {
             TestPattern.HAPPY_PATH -> happyPath(action, page)
             TestPattern.REALTIME -> realtime(action, page)
@@ -200,12 +210,14 @@ internal class ScenarioComposer(
         model.pages
             .filterNot(::openAdminPage)
             .flatMap { page ->
-                page.forms.map { page to it }
-            }.take(MAX_TRIED_FORMS)
+                page.forms.filter { it.trials != null || it.opener != null }.map { page to it }
+            }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null }
+            .take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
-                val args = trialArgs(form.trials ?: return@forEach)
-                if (args.size < 2) return@forEach
+                val args = form.trials?.let(::trialArgs).orEmpty()
+                val opener = form.opener
+                if ((args.size < 2 && opener == null) || (opener != null && !literal(opener))) return@forEach
                 val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
                 if (action != null && irreversible(action, page)) return@forEach
                 val signsUp = form.kind == ActionKind.REGISTER
@@ -216,8 +228,16 @@ internal class ScenarioComposer(
                         action?.let(::actorRole) ?: campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
                             ?: return@forEach
                     }
-                val (open, _) = formPage(page) ?: return@forEach
-                val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-rules") { it !in stepIds }
+                val (address, _) = formPage(page) ?: return@forEach
+                val open = if (opener == null) address else "$address press $opener"
+                val name = Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }
+                // No idea was written for a form behind a button: what every form must refuse is tried here.
+                if (opener != null && form.kind in SENT_EMPTY && FormClassifier.READING_FORMS.none { form.purpose.startsWith(it) }) {
+                    val empty = StepAction.Run(settings.setup.emptyForm, mapOf("page" to open, "submit" to submit))
+                    steps += step(Slugs.firstFree("$name-empty-form") { it !in stepIds }, StepPhase.MAIN, single(role), empty)
+                }
+                if (args.size < 2) return@forEach
+                val id = Slugs.firstFree("$name-rules") { it !in stepIds }
                 val run = StepAction.Run(settings.setup.formTrials, mapOf("page" to open, "submit" to submit) + args)
                 if (signsUp) {
                     gateChecks += step(id, StepPhase.SETUP, single(role), run)
@@ -1002,6 +1022,9 @@ internal class ScenarioComposer(
     }
 
     private companion object {
+        /** Forms whose empty and wrong values are tried although no idea names them. */
+        val SENT_EMPTY = setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT)
+
         /** Whether a role is refused is asked of deleting buttons too: nothing happens on a site that refuses. */
         val REFUSED_PATTERNS = setOf(TestPattern.PERMISSION, TestPattern.RACE)
 

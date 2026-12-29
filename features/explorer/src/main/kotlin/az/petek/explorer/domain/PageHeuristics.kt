@@ -44,6 +44,7 @@ data class PageFacts(
  * list are taken as one.
  */
 object PageHeuristics {
+    private val WRITTEN_IN = setOf("textbox", "searchbox")
     private val FIELD_ROLES = setOf("textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch")
     private val NAMED_ROLES = setOf("button", "link", "menuitem", "tab")
     private const val MAX_ANOMALIES = 5
@@ -122,7 +123,11 @@ object PageHeuristics {
             val actionPattern = (destination as? Destination.SameSite)?.pattern
             val classification = FormClassifier.classify(sent, actionPattern, offSite = destination == Destination.OtherSite)
             val scopedByAction = actionPattern?.takeIf { !UrlPatterns.hasId(it) && form.action == action }?.let { form.action }
-            val fields = form.fields.filter { isShown(it.ref) }.map { field(it, scopedByAction) }
+            val fields =
+                form.fields
+                    .filter { isShown(it.ref) }
+                    .map { field(it, scopedByAction) to it }
+                    .let(::toldApart)
             val model =
                 FormModel(
                     purpose = classification.purpose,
@@ -211,7 +216,24 @@ object PageHeuristics {
                 testId = field.testId,
                 selector = fieldSelector(field, scopeAction, accessibleName),
                 options = field.options.take(MAX_OPTIONS),
+                prefilled = field.ref?.let(elements::get)?.let(::holdsWords) == true,
             )
+        }
+
+        /** Boxes of one list share a name; those are told apart by what stands beside them. */
+        private fun toldApart(fields: List<Pair<FieldModel, ScannedField>>): List<FieldModel> {
+            val shared =
+                fields
+                    .groupingBy { it.first.selector }
+                    .eachCount()
+                    .filterValues { it > 1 }
+                    .keys
+            return fields.map { (field, scanned) ->
+                val element = scanned.ref?.let(elements::get)
+                val name = elementName(scanned.ref)
+                if (field.selector !in shared || element == null || name == null) return@map field
+                field.copy(selector = Selectors.role(element.role, name))
+            }
         }
 
         private fun fieldSelector(
@@ -276,7 +298,10 @@ object PageHeuristics {
             required = false,
             testId = element.testId,
             selector = elementSelector(element),
+            prefilled = holdsWords(element),
         )
+
+    private fun holdsWords(element: PageElement): Boolean = element.role in WRITTEN_IN && element.value.orEmpty().any(Char::isLetter)
 
     private fun elementSelector(element: PageElement): String =
         element.testId?.let(Selectors::testId)

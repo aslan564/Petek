@@ -65,6 +65,24 @@ class PageHeuristicsTest {
     }
 
     @Test
+    fun `boxes that share a name are told apart by their labels, and a field with words in it is marked`() {
+        val fields =
+            inspect("https://site.test/tools") {
+                form("/tools") {
+                    field("Hammer", "kind", type = "checkbox")
+                    field("Saw", "kind", type = "checkbox")
+                    field("Title", "title", value = "Handbook")
+                    field("Price", "price", value = "12")
+                    submit("Save")
+                }
+            }.forms.single().fields
+
+        fields.map { it.selector }.distinct() shouldHaveSize 4
+        fields[1].selector shouldBe "role=checkbox[name=\"Saw\"]"
+        fields.filter { it.prefilled }.map { it.name } shouldContainExactly listOf("title")
+    }
+
+    @Test
     fun `sign-up forms with a password are registrations`() {
         val register =
             inspect("https://site.test/register") {

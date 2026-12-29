@@ -43,12 +43,21 @@ really do, and defects of a list and a double click are found.
 - **`saved_once` does not ask a page to keep what it has no place for.** A calculator that shows its answer and keeps
   nothing failed with "gone after a reload". Forms without a free text field get no such check in a draft.
 - **A run without a scenario tries the page's own rules.** The AI is now asked once more about each page with a form (at most
-  six pages): what does the page say must hold, and which values would show a mistake? "Minimum 10", "fee 2 %" or "balance: 1000"
+  ten pages): what does the page say must hold, and which values would show a mistake? "Minimum 10", "fee 2 %" or "balance: 1000"
   become the arguments of the new run function `form_trials`: a step that sends 9 and expects a refusal, sends 10 and expects it to
   be taken, or types 300 and looks for 306. The AI never sees the result: code types, sends and compares. A form that
   breaks words found on the page is the site's defect (`rule_broken`); a number the AI calculated, or a rule only it
   thought of, is something a person should look at (`unexpected_result`). You can write such steps by hand too. It
   costs one more AI call per page with a form; nothing is asked where only reading is allowed.
+- **Forms behind a button are found.** "Pay" in a row of bills or "New ticket" opens a form no test had seen. The explorer presses
+  such buttons (at most four a page, sixteen a site) while the browser lets nothing out that could change the site, learns the form
+  and tries it through its button; the run functions take `page: "/bills press #pay"`. Buttons that delete, decide or sign out are
+  never pressed, nor is any on a page with a WebSocket or a service worker, where writing could not be stopped.
+- **A draft writes over nothing that was there before the run.** The normal use of an edit form renamed a page somebody had
+  written and saved the settings of a whole site. Forms that open with somebody's text in them, forms of a site-wide settings page
+  and forms that change the password, user name or e-mail address of the account in use are sent by no step of a draft now; the
+  draft says which and why, and the owner may write such a step by hand.
+- **A late answer is waited for.** A form that answers after a second or two, silently or with "Processing…", was read too early.
 - **A page closed to testers does not stop the test.** On a site open for testing the explorer learned closed pages as well,
   and the first step that went there stopped its tester. They are left out now, and a check of many pages goes on
   with the next one.

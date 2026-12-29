@@ -1255,6 +1255,42 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a form behind a button is learned with its button, one that wants to write or delete is not pressed for it`() =
+        runTest {
+            fun FakeSite.PageBuilder.bills() {
+                text("Su: 20 AZN")
+                button("Ödə", "pay")
+                button("Ödə", "pay")
+                clickable("Plătește")
+                clickable("Azərsu, iyul")
+                button("Yenilə", "refresh")
+                button("Sil", "remove")
+            }
+            site.page("/", "Hesablar") { bills() }
+            site.page("/paying", "Hesablar") {
+                bills()
+                form("/pay") {
+                    field("sum", "number", "Məbləğ")
+                    submit("Təsdiq et", "confirm")
+                }
+            }
+            site.opens += mapOf("[data-testid=\"pay\"]" to "/paying", "[data-testid=\"refresh\"]" to "/paying")
+            site.writes += "[data-testid=\"refresh\"]"
+
+            val home =
+                useCase()
+                    .execute(request())
+                    .model.pages
+                    .first { it.urlPattern == "/" }
+
+            home.forms.single().opener shouldBe "[data-testid=\"pay\"]"
+            home.forms.single().submitSelector shouldBe "[data-testid=\"confirm\"]"
+            site.sessions.flatMap { it.actions }.filter { it.startsWith("lookBehind") } shouldContainExactlyInAnyOrder
+                listOf("[data-testid=\"pay\"]", "[data-testid=\"refresh\"]", ":text-is(\"Plătește\")").map { "lookBehind $it" }
+            site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true
+        }
+
+    @Test
     fun `everything the AI sees wrong on a page is kept, and what every page repeats is told once`() =
         runTest {
             site.page("/", "Mağaza") {

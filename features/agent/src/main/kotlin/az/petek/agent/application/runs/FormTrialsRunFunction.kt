@@ -121,10 +121,16 @@ internal class FormTrialsRunFunction(
         val filled = if (sends) attempt(form, emptyMap(), send = true)?.result else null
         val takes = filled != null && (filled.confirmed || filled.done)
         for (trial in trials) {
-            if (trial.expected != Expected.TYPED && !takes) continue
+            // A filter sent as it stands changes nothing; what the page shows for other values can be compared all the same.
+            val looked = trial.expected == Expected.ACCEPTED && filled?.refused == false && (trial.shows + trial.hides).isNotEmpty()
+            if (trial.expected != Expected.TYPED && !takes && !looked) continue
             val seen = attempt(form, trial.values, trial.expected != Expected.TYPED, trial.changes) ?: continue
             judged++
-            val found = wrong(form, trial, seen, filled)
+            if (!takes && seen.result != null && (seen.result.refused || !runtime.session.isSelectorVisible(form.submit) || heldBack())) {
+                judged--
+                continue
+            }
+            val found = wrong(form, trial, seen, filled.takeIf { takes })
             if (found.isNotEmpty()) captureScreenshot()
             broken += found
         }
@@ -133,7 +139,7 @@ internal class FormTrialsRunFunction(
             if (untried == 0) {
                 ""
             } else {
-                " $untried of ${trials.size} trials said nothing: the valid form was not clearly accepted" +
+                " $untried of ${trials.size} trials said nothing: a field was not found, or the valid form was not clearly accepted" +
                     filled?.let { " (${it.describe()})" }.orEmpty() + "."
             }
         val where = addressOf(form.page)
@@ -153,6 +159,9 @@ internal class FormTrialsRunFunction(
         val words = broken.sortedByDescending { it.ruled }.joinToString("; ") { it.words }
         return failed(reason, "${broken.size} problem(s) with the form on $where: $words.$rest")
     }
+
+    /** The browser itself kept the form back, for a field it calls wrong. */
+    private suspend fun RunTrace.heldBack(): Boolean = runtime.session.isSelectorVisible(WRONG_FIELD)
 
     private suspend fun RunTrace.wrong(
         form: Form,
@@ -187,7 +196,7 @@ internal class FormTrialsRunFunction(
             trial.shows.filterNot { shows(all, it) }.map { Broken(false, "after ${seen.typed} it does not show '$it'$because") }
         val left = trial.hides.filter { contains(seen.text, it) }.map { Broken(false, "after ${seen.typed} it still shows '$it'$because") }
         val moved =
-            trial.changes.zip(seen.moves).mapNotNull { (change, move) ->
+            trial.changes.zip(seen.moves).filter { result == null || filled != null }.mapNotNull { (change, move) ->
                 val (before, after) = move
                 if (before == null || after == null || SiteNumbers.apart(before, after, change.by)) return@mapNotNull null
                 val by = change.by.toPlainString()
@@ -215,6 +224,8 @@ internal class FormTrialsRunFunction(
         val required = FormValues.of(fields.filter { it.required && it.value.isEmpty() }, runtime.identity, now(), "Pətək", form.signsUp)
         val given = inForm(fields, form.valid)
         val changed = inForm(fields, instead)
+        // Without the field a trial is about, the form sent would be the valid one, or another box of the same name.
+        if (changed.size < instead.size) return null
         val values = required + given + account.filterKeys { it in required || it in given } + changed
         val before = changes.map { numberAfter(it.label) }
         val typed = named(fields, changed.ifEmpty { given })
@@ -279,14 +290,17 @@ internal class FormTrialsRunFunction(
         return SiteNumbers.of(behind).firstOrNull() ?: lines.getOrNull(at + 1)?.let { SiteNumbers.of(it).firstOrNull() }
     }
 
-    /** [values] by the selectors the page's own form is read with; a field that is not in the form is left out. */
+    /** [values] by the selectors the page's own form is read with; a field that is not in the form, or not told from others, is left out. */
     private fun RunTrace.inForm(
         fields: List<FormField>,
         values: Map<String, String>,
     ): Map<String, String> =
         values
             .mapNotNull { (selector, value) ->
-                val field = fields.firstOrNull { same(it, selector) } ?: return@mapNotNull null
+                val field =
+                    fields.firstOrNull { it.selector == selector } ?: fields.filter { same(it, selector) }.let { called ->
+                        called.singleOrNull() ?: called.singleOrNull { it.label == NAME.find(selector)?.groupValues?.get(1) }
+                    } ?: return@mapNotNull null
                 field.selector to dated(value)
             }.toMap()
 
@@ -297,6 +311,8 @@ internal class FormTrialsRunFunction(
         if (field.selector == selector) return true
         val id = ID.find(selector)?.groupValues?.get(1)
         if (id != null) return field.selector == "#$id"
+        // A field without a name, an id or a label is only known by its kind.
+        KIND.find(selector)?.let { return field.type == it.groupValues[1] }
         val name = NAME.find(selector)?.groupValues?.get(1) ?: return false
         return field.label == name || field.names == name || field.names.startsWith("$name ")
     }
@@ -381,11 +397,13 @@ internal class FormTrialsRunFunction(
         const val BY = " by "
         val WORDS = listOf("shows", "hides", "changes", "rule")
         val ID = Regex("^\\[id=\"(.*)\"]$")
+        val KIND = Regex("^[a-z]+\\[type=\"([^\"]*)\"]$")
         val NAME = Regex("\\[name=\"([^\"]*)\"]$")
         val TODAY = Regex("today([+-]\\d{1,4})?")
         val SPACES = Regex("\\s+")
         val CHOSEN = setOf("select", "checkbox", "radio", "range")
         const val MARK_RADIX = 36
+        const val WRONG_FIELD = "input:invalid, select:invalid, textarea:invalid"
         const val MAX_VALUE = 60
     }
 }

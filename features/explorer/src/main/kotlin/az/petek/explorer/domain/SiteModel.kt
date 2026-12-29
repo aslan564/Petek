@@ -106,9 +106,11 @@ data class FormModel(
     val evidence: List<ArtifactId>,
     /** What to try on the form, written by the LLM from the page's own rules; null when it was not asked or found nothing. */
     val trials: FormTrials? = null,
+    /** Selector of the button that shows the form, when the page shows it only then. */
+    val opener: String? = null,
 ) {
     /** Identity of the form within its page across versions: its submit button, else its purpose. */
-    val key: String get() = submitSelector ?: purpose
+    val key: String get() = listOfNotNull(opener, submitSelector ?: purpose).joinToString(" ")
 }
 
 /** A user-editable field of a form, always observed in the DOM. [selector] addresses it for deterministic steps. */
@@ -120,6 +122,8 @@ data class FieldModel(
     val testId: String?,
     val selector: String,
     val options: List<String> = emptyList(),
+    /** Words stood in the field when the page was opened: somebody's text, or the site's own suggestion. */
+    val prefilled: Boolean = false,
 ) {
     /** Identity of the field within its form across versions. */
     val key: String get() = name.ifBlank { testId ?: label }

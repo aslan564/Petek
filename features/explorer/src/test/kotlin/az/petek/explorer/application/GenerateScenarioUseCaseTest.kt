@@ -395,6 +395,50 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a form behind a button is sent empty through its button`() {
+        val portal = Models.portal()
+        val form = Models.form(ActionKind.SUBMIT, "confirm", null, Models.field("amount", "number")).copy(opener = "[data-testid=\"pay\"]")
+        val pages = portal.pages.map { if (it.urlPattern == "/tickets") it.copy(forms = it.forms + form) else it }
+
+        val steps = useCase().compose(portal.copy(pages = pages), request(maxIdeas = 50)).campaign.steps
+
+        steps.mapNotNull { it.action as? StepAction.Run }.single { "press" in it.args["page"].orEmpty() }.let {
+            it.function shouldBe "empty_form"
+            it.args shouldBe mapOf("page" to "/tickets press [data-testid=\"pay\"]", "submit" to "[data-testid=\"confirm\"]")
+        }
+    }
+
+    @Test
+    fun `a form that would write over somebody's text is sent by no step, and the draft says why`() {
+        val field = Models.field("name").copy(prefilled = true)
+        val action = Models.action("save", ActionKind.UPDATE, "/docs/edit", allowed = setOf("manager"), httpPath = "/docs")
+        val page = Models.page("/docs/edit", Models.form(ActionKind.UPDATE, "save", "/docs", field), reachableBy = setOf("manager"))
+
+        val draft =
+            useCase().compose(
+                Models.model(pages = listOf(Models.page("/"), page), actions = listOf(action)),
+                request(maxIdeas = 50),
+            )
+
+        draft.yaml shouldNotContain "data-testid=\"save"
+        draft.skipped.any { "before the run" in it.reason } shouldBe true
+    }
+
+    @Test
+    fun `a form with trials gets its step however many forms without any come before it`() {
+        val portal = Models.portal()
+        val plain = (1..12).map { Models.form(ActionKind.SUBMIT, "plain-$it", null, Models.field("note")) }
+        val trials = FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.REFUSED, mapOf("#amount" to "0"))))
+        val tried = Models.form(ActionKind.SUBMIT, "last", null, Models.field("amount", "number")).copy(trials = trials)
+        val pages = portal.pages.map { if (it.urlPattern == "/tickets") it.copy(forms = it.forms + plain + tried) else it }
+
+        val steps = useCase().compose(portal.copy(pages = pages), request(maxIdeas = 50)).campaign.steps
+
+        steps.mapNotNull { it.action as? StepAction.Run }.single { it.function == "form_trials" }.args["submit"] shouldBe
+            "[data-testid=\"last\"]"
+    }
+
+    @Test
     fun `the time of a run grows with its steps, up to an hour, and a small draft keeps the usual time`() {
         val settings = ScenarioSettings()
 

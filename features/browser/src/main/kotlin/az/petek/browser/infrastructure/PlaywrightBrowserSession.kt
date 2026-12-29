@@ -27,6 +27,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.RealtimeTransport
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TargetPaths
 import az.petek.browser.domain.TextRows
@@ -151,6 +152,9 @@ internal class PlaywrightBrowserSession private constructor(
     /** What is masked in everything read back: typed secrets and the page's own credentials. Session thread only. */
     private fun masked(): Set<String> = typedSecrets + credentials.secrets()
 
+    /** Set while a page is looked at behind a button ([lookBehind]). Session thread only. */
+    private var held: HeldWrites? = null
+
     /** Where each running text watch began, to turn the page's times into harness times. Session thread only. */
     private val watchOrigins = HashMap<String, WatchOrigin>()
 
@@ -251,6 +255,29 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun doubleClickSelector(selector: String) {
         performAction("double-click $selector") { doubleClickElement(firstVisible(selector)) }
     }
+
+    override suspend fun lookBehind(selector: String) {
+        performAction("look behind $selector") {
+            val past =
+                when {
+                    RealtimeTransport.WEBSOCKET in traffic.observation().transports -> "a WebSocket"
+                    page.evaluate(SERVED_BY_WORKER) == true -> "a service worker"
+                    else -> null
+                }
+            if (past != null) throw BrowserActionException("nothing is pressed only for a look on a page that could write through $past")
+            if (held == null) held = HeldWrites(page.context()).also { it.hold() }
+            firstVisible(selector).click()
+        }
+    }
+
+    override suspend fun endLookBehind(): List<String> =
+        perform("end the look") {
+            val writes = held ?: return@perform emptyList()
+            // The page goes first: what it would still send must not get through after all.
+            page.navigate("about:blank")
+            held = null
+            writes.release()
+        }
 
     override suspend fun press(
         ref: Int,
@@ -1272,6 +1299,8 @@ internal class PlaywrightBrowserSession private constructor(
 
         /** How long the file of an aborted navigation may take to be announced; it comes within milliseconds. */
         private const val DOWNLOAD_NOTICE_MS = 1_000.0
+
+        private const val SERVED_BY_WORKER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"
 
         /** Chromium's reason for a navigation that did not open a page: the answer was a file, or empty. */
         private const val NAVIGATION_ABORTED = "net::ERR_ABORTED"

@@ -116,6 +116,7 @@ internal data class FieldDto(
     val testId: String?,
     val selector: String,
     val options: List<String>,
+    val prefilled: Boolean = false,
 )
 
 @Serializable
@@ -151,6 +152,7 @@ internal data class FormDto(
     val provenance: String,
     val evidence: List<String>,
     val trials: FormTrialsDto? = null,
+    val opener: String? = null,
 )
 
 @Serializable
@@ -481,9 +483,9 @@ internal object ExplorationJsonMapper {
 
     private fun List<String>.artifacts() = map(::ArtifactId)
 
-    private fun FieldModel.toDto() = FieldDto(label, name, type, required, testId, selector, options)
+    private fun FieldModel.toDto() = FieldDto(label, name, type, required, testId, selector, options, prefilled)
 
-    private fun FieldDto.toDomain() = FieldModel(label, name, type, required, testId, selector, options)
+    private fun FieldDto.toDomain() = FieldModel(label, name, type, required, testId, selector, options, prefilled)
 
     private fun FormModel.toDto() =
         FormDto(
@@ -498,6 +500,7 @@ internal object ExplorationJsonMapper {
             provenance.name,
             evidence.ids(),
             trials?.toDto(),
+            opener,
         )
 
     private fun FormDto.toDomain() =
@@ -511,6 +514,7 @@ internal object ExplorationJsonMapper {
             enumValueOf<Provenance>(provenance),
             evidence.artifacts(),
             trials?.toDomain(),
+            opener,
         )
 
     private fun FormTrials.toDto() =

@@ -176,9 +176,19 @@ internal class RunTrace(
 
     /**
      * Opens a page by path key (`login`), by path (`/login`), or as the first object a list links to: `/>/events/` and an
-     * asterisk is the page of the first event listed on `/`, for a page whose address no draft can know.
+     * asterisk is the page of the first event listed on `/`, for a page whose address no draft can know. `/bills press #pay`
+     * presses a button once the page is open, for a form that shows only then.
      */
     suspend fun open(pathRef: String) {
+        if (PRESSED in pathRef) {
+            open(pathRef.substringBefore(PRESSED))
+            val button = pathRef.substringAfter(PRESSED).trim()
+            if (!waitFor(button, OPENER_WAIT)) {
+                throw RunFailure(FailureReason.MISSING_PREREQUISITE, "${addressOf(pathRef)} has no button ${describe(button)} now")
+            }
+            click(button)
+            return
+        }
         if (LISTED !in pathRef) return openUrl(target.resolvePath(pathRef))
         val list = pathRef.substringBefore(LISTED).trim()
         val objects = PathSegments.generalize(pathRef.substringAfter(LISTED).trim(), "*")
@@ -204,7 +214,7 @@ internal class RunTrace(
         }
 
     /** The address [pathRef] stands for, as findings name it: of an object reached through its list, the object's. */
-    fun addressOf(pathRef: String): String = target.resolvePath(pathRef.substringAfter(LISTED).trim())
+    fun addressOf(pathRef: String): String = target.resolvePath(pathRef.substringBefore(PRESSED).substringAfter(LISTED).trim())
 
     /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
     suspend fun openUrl(url: String) {
@@ -404,6 +414,10 @@ internal class RunTrace(
     companion object {
         /** Between a list and the kind of object to open from it ([open]). */
         const val LISTED = '>'
+
+        /** Between a page and the button that shows a form on it ([open]). */
+        const val PRESSED = " press "
+        private val OPENER_WAIT = 10.seconds
 
         /** Why the session gave no look: it cannot take one, or the page went elsewhere or answered otherwise meanwhile. */
         const val NO_LOOK =

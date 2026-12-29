@@ -116,6 +116,7 @@ object FormTrialsProtocol {
         - changes: how much the number after a label on the page must move once the form is sent, e.g. a balance by -102.5.
         - rule: the exact text on the page that asks for this outcome. Leave it empty when nothing on the page says so.
         - Every form is opened afresh for every trial, but what a trial saved stays. Do not rely on an earlier trial.
+        - The value of a checkbox is checked or unchecked.
         - Write a date for a date field as today, today+3 or today-1, unless the page names one. Use made-up people only.
         - At most $MAX_TRIALS trials for the page, the most telling first, no two for the same mistake. A form that has no rule
           worth trying gets no trials. ${language.rule("every free text you type")}
@@ -250,7 +251,10 @@ object FormTrialsProtocol {
         val rule =
             text(
                 item[RULE],
-            )?.take(MAX_RULE)?.takeIf { shown.contains(plain(it), ignoreCase = true) && !RESERVED.containsMatchIn(it) }
+            )?.take(MAX_RULE)?.takeIf {
+                shown.contains(plain(it), ignoreCase = true) && !RESERVED.containsMatchIn(it) &&
+                    saysSomething(it, form)
+            }
         // What a refused form shows or moves is nobody's to foresee.
         val refused = expectation == TrialExpectation.REFUSED
         return FormTrial(
@@ -261,6 +265,16 @@ object FormTrialsProtocol {
             if (expectation == TrialExpectation.ACCEPTED) changes else emptyList(),
             rule,
         )
+    }
+
+    /** The name of a field, or one word without a number, is no rule. */
+    private fun saysSomething(
+        rule: String,
+        form: FormModel,
+    ): Boolean {
+        val words = plain(rule).trim(' ', ':', '*')
+        return form.fields.none { it.label.trim(' ', ':', '*').equals(words, ignoreCase = true) } &&
+            (' ' in words || words.any(Char::isDigit))
     }
 
     /** Values by selector; null when one names a field or an option the form does not have. */

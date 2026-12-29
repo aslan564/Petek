@@ -14,6 +14,7 @@ package az.petek.explorer.application
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.ids.ArtifactId
@@ -22,6 +23,7 @@ import az.petek.explorer.domain.ActionCandidate
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.FindingKind
+import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.LinkVerdict
@@ -96,6 +98,7 @@ internal class CrawlPass(
     private var visited = 0
     private var order = 0L
     private val budget = context.request.budget
+    private val openedForms = OpenedForms(context, session, role)
     private val viewer = if (anonymous) "an anonymous visitor (not logged in)" else "a logged-in user with the role '$role'"
 
     suspend fun run() {
@@ -359,8 +362,31 @@ internal class CrawlPass(
         recordBrowserHealth(url, since, evidence)
         observeRealtime(pageId, evidence)
         followLinks(url, pattern, depth, facts, evidence)
+        if (asks) lookBehindButtons(url, pattern, pageId, captured, facts.forms)
         context.modelUpdated()
     }
+
+    /** Learns the forms that show up only behind a button of the page; the page itself is left for it. */
+    private suspend fun lookBehindButtons(
+        url: URI,
+        pattern: String,
+        pageId: String,
+        page: CapturedPage,
+        known: List<FormModel>,
+    ) {
+        val opened =
+            openedForms.of(url, page, known) { button, on ->
+                candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
+            }
+        opened.forEach {
+            val asked = context.analyst.withTrials(it.page.snapshot, pattern, context.request.grounding, it.forms)
+            context.accumulator.recordForms(pageId, asked)
+        }
+    }
+
+    /** A clickable text without a role, an id or a test id is only told by its words. */
+    private fun byText(element: PageElement): String? =
+        element.name.takeIf { it.length <= MAX_WORDS && it.none { char -> char in "\"\\\n" } }?.let { ":text-is(\"$it\")" }
 
     private suspend fun recordActions(
         pageId: String,
@@ -718,6 +744,9 @@ internal class CrawlPass(
 
         /** How many script errors or failed requests one finding lists before it only counts the rest. */
         const val MAX_LISTED = 5
+
+        /** A clickable text longer than this is a card, not a button. */
+        const val MAX_WORDS = 40
 
         /** The fewest objects a page shows for them to count as a list ([PageModel.lists]). */
         const val MIN_LIST = 2
