@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.AgentVariableKeys
 import az.petek.agent.domain.FailureReason
+import az.petek.agent.domain.PageErrors
 import az.petek.agent.domain.SaidError
 import az.petek.agent.domain.SharedRunState
 import az.petek.agent.domain.UploadFiles
@@ -189,8 +190,8 @@ internal class FlowRunner(
                 is FlowStep.Press -> trace.press(ref(step.selector), templates.render(step.chord))
                 is FlowStep.Call -> callFlow(step, calling)
                 is FlowStep.ClickIfVisible -> clickIfVisible(ref(step.selector))
-                is FlowStep.WaitFor -> waitFor(step)
-                is FlowStep.ExpectUrl -> expectUrl(step)
+                is FlowStep.WaitFor -> waitFor(step).also { noteErrorsBeside() }
+                is FlowStep.ExpectUrl -> expectUrl(step).also { noteErrorsBeside() }
                 is FlowStep.EmailLink -> emailLink(step)
                 is FlowStep.EmailCode -> emailCode(ref(step.selector), step.submit?.let { ref(it) })
                 is FlowStep.PhoneCode -> phoneCode(ref(step.selector), step.submit?.let { ref(it) })
@@ -203,6 +204,21 @@ internal class FlowRunner(
                 is FlowStep.Journey -> Journey(step, calling).run()
                 is FlowStep.Pause -> pause(step)
                 is FlowStep.Upload -> upload(step)
+            }
+        }
+
+        /**
+         * The error texts the page shows at the moment an awaited sign came: the flow's next click may leave the page,
+         * and with it the only trace of "Error: payment failed" under "Order taken".
+         */
+        private suspend fun noteErrorsBeside() {
+            val noted = progress.pageErrors ?: return
+            val expected = "${runtime.target.flow(flowName)} $args"
+            if (PageErrors.speaksOfErrors(expected)) return
+            try {
+                noted += PageErrors.shown(runtime.session.snapshot().visibleText, expected)
+            } catch (_: BrowserActionException) {
+                // The page moved on by itself; the flow goes on with it.
             }
         }
 
@@ -682,7 +698,10 @@ internal class FlowRunner(
 }
 
 /** What flows achieved for one run function execution, updated step by step (see [FlowRunner]). */
-internal class FlowProgress {
+internal class FlowProgress(
+    /** Collects the error texts shown beside an awaited sign; null when the caller does not report them. */
+    val pageErrors: MutableSet<String>? = null,
+) {
     /** The site accepted a registration (`account_created`): a retry signs in instead of registering again. */
     var accountCreated: Boolean = false
 

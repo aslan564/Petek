@@ -236,6 +236,8 @@ data class ActionOutcome(
     val failureReason: FailureReason? = null,
     /** Number of LLM decisions (do) or sub-actions (run) performed. */
     val stepsTaken: Int = 0,
+    /** Error texts the page showed beside a success the action waited for ([PageErrors.shown]); they fail nothing. */
+    val pageErrors: List<String> = emptyList(),
 ) {
     val succeeded: Boolean get() = status == ActionStatus.SUCCEEDED
 }

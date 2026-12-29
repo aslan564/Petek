@@ -9,10 +9,10 @@
  * See the License for the specific language governing permissions and limitations under the License.
  */
 
-package az.petek.orchestration.application
+package az.petek.agent.domain
 
 /** What a page reports about itself while a tester's action on it completes. */
-internal object PageErrors {
+object PageErrors {
     private const val UNCAUGHT = "uncaught: "
     private const val MAX_ERRORS = 3
     private const val MAX_CHARS = 200
@@ -32,12 +32,15 @@ internal object PageErrors {
             .distinct()
             .take(MAX_ERRORS)
 
+    /** Whether a scenario's own words [text] speak of an error, so one on the page may be what it asks for. */
+    fun speaksOfErrors(text: String): Boolean = WORD.containsMatchIn(text)
+
     /** The error messages [visibleText] shows; none when the scenario's own words ([expected]) speak of an error. */
     fun shown(
         visibleText: String,
         expected: String,
     ): List<String> {
-        if (WORD.containsMatchIn(expected)) return emptyList()
+        if (speaksOfErrors(expected)) return emptyList()
         return visibleText
             .lines()
             .map { it.trim() }

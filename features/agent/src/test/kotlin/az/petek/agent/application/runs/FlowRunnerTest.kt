@@ -806,6 +806,25 @@ class FlowRunnerTest {
         }
 
     @Test
+    fun `an error text beside the sign a brick waited for is told although the brick leaves the page and passes`() =
+        runTest {
+            val brick = Flow(listOf(Goto("/tickets/new"), WaitFor(listOf(TICKET_SAVE), null, 2.seconds), Goto("/tickets")))
+            val (fixture, site) = fixture(employee, "open_ticket" to brick)
+            site.page("/tickets/new", TICKET_SAVE)
+            site.page("/tickets", TICKET_TITLE)
+            val shown = fixture.browser.snapshotProvider
+            fixture.browser.snapshotProvider = {
+                val text = if (fixture.browser.url.endsWith("/new")) "Order taken\nError: payment failed" else "Orders"
+                shown().copy(visibleText = text)
+            }
+
+            val outcome = fixture.run("open_ticket")
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.pageErrors shouldBe listOf("the page shows \"Error: payment failed\"")
+        }
+
+    @Test
     fun `a brick whose element never shows fails as flow_failed, and a built-in flow name is no brick`() =
         runTest {
             val brick = Flow(listOf(Goto("/tickets/new"), WaitFor(listOf(TICKET_SAVE), null, 2.seconds)))

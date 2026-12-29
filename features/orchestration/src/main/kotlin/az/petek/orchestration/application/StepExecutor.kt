@@ -16,6 +16,7 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.ActorShare
 import az.petek.agent.domain.FailureReason
+import az.petek.agent.domain.PageErrors
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
@@ -642,8 +643,13 @@ internal class StepExecutor(
         val seen =
             try {
                 val thrown = PageErrors.uncaught(actor.session.health(performed.startedAt, Duration.INFINITE).consoleErrors)
-                val shown = if (flow == null) emptyList() else PageErrors.shown(actor.session.snapshot().visibleText, expected)
-                thrown + shown
+                val shown =
+                    if (flow == null || PageErrors.speaksOfErrors(expected)) {
+                        emptyList()
+                    } else {
+                        performed.outcome.pageErrors + PageErrors.shown(actor.session.snapshot().visibleText, expected)
+                    }
+                (thrown + shown).distinct()
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${actor.agentId}: the page's own errors could not be read (${e.message})" }

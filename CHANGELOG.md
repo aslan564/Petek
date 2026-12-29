@@ -24,7 +24,7 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   pressed. The error's first line now joins the step's detail and the AI's next question, once per error and step; the
   AI names it in its summary and reports a problem when the page does not show what the action should have done.
 - **A step that passed can still bring a finding: what the page itself reported.** After a `do` step or one of your
-  flows, an uncaught error of the page's code is kept, and after a flow also an error text beside the success it waited
+  flows, an uncaught error of the page's code is kept, and in a flow also an error text beside the success it waited
   for ("Order taken" with "Error: payment failed" under it), unless the scenario itself speaks of an error. Both become a
   finding to look into (`page_errors`); the step and the run stay passed.
 - **`page_checks` adds up totals.** The new check `totals`, on by default and in drafted scenarios, reports a total that is
