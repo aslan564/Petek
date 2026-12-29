@@ -142,7 +142,9 @@ cp ../petek-0.9.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (
 ../petek-0.9.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
-Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır.
+Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır. Arxivi `tar` ilə açın: o, faylların vaxtını
+saxlayır. Pətəkin tez açılması üçün olan `lib/petek.aot` keşi (Linux və macOS) yalnız fayllar dəyişməyəndə işlənir; onsuz da
+Pətək eyni işləyir, sadəcə bir az gec açılır.
 
 **Node.js ilə (`npx`).** `@aslanovaslan/petek` npm paketi yalnız başladıcıdır: yuxarıdakı bundle-ı bir dəfə
 `~/.petek/versions/<versiya>`-ya endirir, yoxlama cəmini yoxlayır və işə salır; başqa heç nə qurulmur.

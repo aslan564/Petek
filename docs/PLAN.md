@@ -680,8 +680,9 @@ Məqsəd: real saytda kəşfiyyat işləsin; sonradan dəyişməsi baha olan biz
   push və teq onu başlatmır). README-də "Öz saytınızda istifadə"
   bölməsi: sidecar, kitabxana deyil; müştərinin öz AI login-i.
 - [x] Platform bundle-ları (Faza 12a, R15): `:app:bundle` → `petek-<versiya>-<platform>.tar.gz` (Windows-da `.zip`),
-  içində `bin/petek` (sh) / `bin/petek.cmd`, `lib/` (Playwright driver-bundle jar-ı yalnız o platformun Node-u ilə
-  yenidən paketlənir: ~200 MB → ~35 MB), `runtime/` (jlink: jdeps-in tapdığı modullar + `jdk.localedata`,
+  içində `bin/petek` (sh) / `bin/petek.cmd`, `lib/` (jar-lar və siniflərin hazır keşi `petek.aot`,
+  Windows-dan başqa), `driver/` (Playwright driver-i yalnız o platformun Node-u ilə, açılmış halda: hər başlanğıcda
+  yenidən açılmır), `runtime/` (jlink: jdeps-in tapdığı modullar + `jdk.localedata`,
   `jdk.crypto.ec`, `jdk.charsets`, `jdk.zipfs`; JDK lazım deyil), sənədlər. Platform `-Ppetek.platform=` ilə
   (linux-x64, linux-arm64, mac-x64, mac-arm64, win-x64; default host). `release.yml` matrisi (ubuntu, ubuntu-arm,
   macos, windows) hər bundle-ı öz platformunda qurur, `bin/petek --help`-i JDK-sız işlədir, `SHA256SUMS` ilə birlikdə

@@ -143,7 +143,9 @@ cp ../petek-0.9.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PE
 ../petek-0.9.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
-On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
+On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`. Extract the archive with
+`tar`, which keeps the files' times: `lib/petek.aot`, the cache that makes Pətək start faster (Linux and macOS), is only
+used while they are unchanged. Without it Pətək works the same and starts a little slower.
 
 **With Node.js (`npx`).** The `@aslanovaslan/petek` npm package is a launcher only: it downloads the bundle above once into
 `~/.petek/versions/<version>`, checks its checksum and runs it, so nothing else is installed.

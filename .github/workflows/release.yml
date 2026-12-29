@@ -140,6 +140,8 @@ jobs:
         run: |
           tar xzf app/build/distributions/petek-*-${{ matrix.platform }}.tar.gz -C "$RUNNER_TEMP"
           env -u JAVA_HOME PATH=/usr/bin:/bin "$RUNNER_TEMP"/petek-*-${{ matrix.platform }}/bin/petek --help
+          # Java refuses to start here when the archive's class cache does not fit; users' starts would only be slow.
+          env -u JAVA_HOME PATH=/usr/bin:/bin PETEK_OPTS=-XX:AOTMode=on "$RUNNER_TEMP"/petek-*-${{ matrix.platform }}/bin/petek --version
 
       - name: Start the bundle's launcher (no JDK on PATH)
         if: runner.os == 'Windows'

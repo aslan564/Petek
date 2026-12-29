@@ -32,6 +32,9 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   delivery fee, a discount or a price without its quantity, is not judged. A scenario that names its `checks` runs as before.
 - **The explorer says which button is gone.** A button the exploration before this one saw, on a page both opened as the
   same visitor or role, is a finding when it is missing now. The first exploration of a site has nothing to compare with.
+- **The release bundles start faster.** The Playwright driver is shipped unpacked in `driver/` instead of being unpacked at
+  every start, and on Linux and macOS `lib/petek.aot` holds the classes ready to use. On a 4-core machine `petek --help`
+  took 0.27 s instead of 0.64 s, and a short run of three steps 5.1 s instead of 7.0 s. The archive is about 14 MB larger.
 
 ### Fixed
 
