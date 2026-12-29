@@ -350,6 +350,27 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a button the exploration before saw and this one does not is a finding, once, and none while it is there`() =
+        runTest {
+            fun cart(button: Boolean) =
+                site.page("/", "Səbət") {
+                    formless {
+                        field("Ad", "name")
+                        if (button) submit("Sifariş ver", id = "order")
+                    }
+                }
+
+            suspend fun gone() = useCase().execute(request()).findings.filter { it.kind == FindingKind.CONTROL_GONE }
+
+            cart(button = true)
+            gone().shouldBeEmpty()
+            gone().shouldBeEmpty()
+            cart(button = false)
+            gone().single().detail shouldContain "'Sifariş ver' was on / in the exploration before this one (model v2)"
+            gone().shouldBeEmpty()
+        }
+
+    @Test
     fun `one button found by code and named by the model is one action, of the kind the model saw`() =
         runTest {
             site.page("/", "Səbət") {

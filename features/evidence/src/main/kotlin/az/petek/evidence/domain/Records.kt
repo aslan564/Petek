@@ -85,6 +85,13 @@ const val NOT_COVERED = "not_covered"
 const val WAVE_COVERAGE_ACTION = "coverage"
 
 /**
+ * The action of the harness step (SKIPPED: neutral, it fails no run) for what the page itself reported while a tester's
+ * action completed: an uncaught error of its code, or an error text beside the success a flow waited for. The action
+ * passed, so nothing else would say it; the judge makes a finding of it for a person to look at.
+ */
+const val PAGE_ERRORS_ACTION = "page_errors"
+
+/**
  * The action of the runner's harness step (SKIPPED) for someone a step began without: a tester out since an earlier
  * failure (its agent id, detail [SkipDetail.failedEarlier]), or every actor when nobody active matched (agent id null,
  * detail [SkipDetail.noActor]).

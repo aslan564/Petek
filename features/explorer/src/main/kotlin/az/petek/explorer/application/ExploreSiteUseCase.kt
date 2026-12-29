@@ -20,6 +20,7 @@ import az.petek.core.security.TargetPolicy
 import az.petek.core.security.TargetVerdict
 import az.petek.core.time.HarnessClock
 import az.petek.evidence.domain.ArtifactStore
+import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationId
 import az.petek.explorer.domain.ExplorationObserver
@@ -29,6 +30,9 @@ import az.petek.explorer.domain.ExplorationRepository
 import az.petek.explorer.domain.ExplorationRequest
 import az.petek.explorer.domain.ExplorationResult
 import az.petek.explorer.domain.ExplorationStatus
+import az.petek.explorer.domain.FindingKind
+import az.petek.explorer.domain.Provenance
+import az.petek.explorer.domain.Severity
 import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.TestApiProbe
@@ -169,7 +173,9 @@ class ExploreSiteUseCase(
         status: ExplorationStatus,
         failure: Exception?,
     ): ExplorationResult {
+        val before = context.takeIf { it.request.seed == null }?.let { repository.latestModel(it.request.target) }
         val model = saveModel(context, partial = status != ExplorationStatus.COMPLETED || context.pageBudgetReached)
+        if (before != null) controlsGone(context, before, model)
         val summary = context.summary(status)
         val endedAt = clock.now().wall
         repository.finish(context.id, status, endedAt, summary, model.version)
@@ -182,6 +188,36 @@ class ExploreSiteUseCase(
         logger.info { "Exploration ${context.id} ended $status: ${summary.counts}, model v${model.version}" }
         val record = ExplorationRecord(context.id, context.request, status, context.startedAt.wall, endedAt, summary, model.version)
         return ExplorationResult(record, model, context.findings.all)
+    }
+
+    /**
+     * The buttons that did something in the model [before] and are missing in [now], on pages both explorations opened as
+     * the same visitor or role. A page alone cannot say that its button is missing; the time before can. Links and
+     * controls of no known kind are left out: a site's content changes them every day.
+     */
+    private suspend fun controlsGone(
+        context: ExplorationContext,
+        before: SiteModel,
+        now: SiteModel,
+    ) {
+        val pages = now.pages.associateBy { it.urlPattern }
+        for (action in before.actions) {
+            if (action.kind in CHANGING_KINDS || action.provenance != Provenance.OBSERVED) continue
+            val page = before.pages.firstOrNull { it.id == action.pageId }?.let { pages[it.urlPattern] } ?: continue
+            val role = action.allowedRoles.firstOrNull { it in page.reachableBy } ?: continue
+            if (now.actions.any { it.pageId == page.id && (it.id == action.id || it.selector == action.selector) }) continue
+            context.findings.record(
+                FindingKind.CONTROL_GONE,
+                Severity.MEDIUM,
+                context.request.target
+                    .resolve(page.urlPattern.substringBefore('{'))
+                    .toString(),
+                "'${action.name}' was on ${page.urlPattern} in the exploration before this one (model v${before.version}) and is not there now.",
+                role,
+                page.evidence,
+                key = "${FindingKind.CONTROL_GONE}|${action.id}",
+            )
+        }
     }
 
     /** Saves the model as the next version of its target; retried when another exploration took that version meanwhile. */
@@ -319,6 +355,7 @@ class ExploreSiteUseCase(
 
     private companion object {
         val ROLE_NAME = Regex("[a-z][a-z0-9_-]{0,39}")
+        val CHANGING_KINDS = setOf(ActionKind.NAVIGATE, ActionKind.OTHER)
         const val SAVE_ATTEMPTS = 3
 
         /** The version of the model the logged-in side is shown mid-exploration; the saved model gets the real one. */

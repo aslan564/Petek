@@ -144,7 +144,7 @@ class GenerateScenarioUseCaseTest {
         // The pages are timed on their first visit, in the setup look step, before the look leaves them cached.
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
-        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe "anchors,images,alt,meta,outbound,mirrors"
+        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe "anchors,images,alt,meta,totals,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 

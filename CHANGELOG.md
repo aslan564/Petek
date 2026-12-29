@@ -23,6 +23,15 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **An error of the page's own code after an action is told.** A button whose script fails looks like one that was not
   pressed. The error's first line now joins the step's detail and the AI's next question, once per error and step; the
   AI names it in its summary and reports a problem when the page does not show what the action should have done.
+- **A step that passed can still bring a finding: what the page itself reported.** After a `do` step or one of your
+  flows, an uncaught error of the page's code is kept, and after a flow also an error text beside the success it waited
+  for ("Order taken" with "Error: payment failed" under it), unless the scenario itself speaks of an error. Both become a
+  finding to look into (`page_errors`); the step and the run stay passed.
+- **`page_checks` adds up totals.** The new check `totals`, on by default and in drafted scenarios, reports a total that is
+  not the sum of its lines (`2 x 3 AZN`, `1 x 4 AZN`, `Total: 11 AZN`). A page with any other amount on it, such as a
+  delivery fee, a discount or a price without its quantity, is not judged. A scenario that names its `checks` runs as before.
+- **The explorer says which button is gone.** A button the exploration before this one saw, on a page both opened as the
+  same visitor or role, is a finding when it is missing now. The first exploration of a site has nothing to compare with.
 
 ### Fixed
 

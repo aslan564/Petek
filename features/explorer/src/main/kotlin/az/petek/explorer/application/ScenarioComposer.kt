@@ -201,7 +201,12 @@ internal class ScenarioComposer(
                 .filter { it != SESSION }
                 .flatMap { if (it == SLOW) listOf(it, PERF) else listOf(it) }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
-        val content = patterns.mapNotNull { PAGE_CHECKS[it] }.sortedBy { CHECK_ORDER.indexOf(it) }
+        // A total is read with whatever else is read on the page; it needs no idea of its own.
+        val content =
+            patterns
+                .mapNotNull { PAGE_CHECKS[it] }
+                .let { if (it.isEmpty()) it else it + TOTALS }
+                .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
 
@@ -792,6 +797,8 @@ internal class ScenarioComposer(
                 TestPattern.SESSION_EXPIRY to SESSION,
             )
 
+        const val TOTALS = "totals"
+
         /** The `page_checks` check of each site-wide pattern (Faza 19). */
         val PAGE_CHECKS: Map<TestPattern, String> =
             mapOf(
@@ -819,6 +826,7 @@ internal class ScenarioComposer(
                 "images",
                 "alt",
                 "meta",
+                TOTALS,
                 "outbound",
                 "mirrors",
                 LISTS,
