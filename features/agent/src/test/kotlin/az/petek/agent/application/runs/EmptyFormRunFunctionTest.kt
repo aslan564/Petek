@@ -145,6 +145,62 @@ class EmptyFormRunFunctionTest {
         }
 
     @Test
+    fun `a site that takes a text that is no address as an e-mail is a defect of the site`() =
+        runTest {
+            var address = ""
+            browser.forms[SEND] = listOf(FormField("#mail", "text", "E-poçt", optional = false))
+            browser.onAction = { action ->
+                when {
+                    action.startsWith("navigate") -> opened()
+                    action.startsWith("fillSelector #mail=") -> address = action.substringAfter('=')
+                    action == "clickSelector $SEND" && address.isEmpty() -> browser.mutated("POST", "/orders", 422)
+                    action == "clickSelector $SEND" -> browser.mutated("POST", "/orders", 201).also { shown = "Order\nSaved" }
+                }
+            }
+
+            val outcome = run()
+
+            outcome.failureReason shouldBe FailureReason.WRONG_EMAIL_ACCEPTED
+            outcome.summary shouldContain "'wrong-address'"
+        }
+
+    @Test
+    fun `an empty form and a wrong address both taken are told in one failure`() =
+        runTest {
+            browser.forms[SEND] = listOf(FormField("#mail", "text", "E-mail", optional = false))
+            browser.onAction = { action ->
+                when {
+                    action.startsWith("navigate") -> opened()
+                    action == "clickSelector $SEND" -> browser.mutated("POST", "/orders", 201).also { shown = "Order\nSaved" }
+                }
+            }
+
+            val outcome = run()
+
+            outcome.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            outcome.summary shouldContain "Also: /order accepted 'wrong-address' as an e-mail address"
+        }
+
+    @Test
+    fun `a site that refuses the wrong address passes, and a subject is no address`() =
+        runTest {
+            var address = ""
+            for (label in listOf("E-mail", "E-mail subject")) {
+                browser.forms[SEND] = listOf(FormField("#mail", "text", label, optional = false))
+                browser.onAction = { action ->
+                    when {
+                        action.startsWith("navigate") -> opened()
+                        action.startsWith("fillSelector #mail=") -> address = action.substringAfter('=')
+                        action == "clickSelector $SEND" && '@' !in address -> browser.mutated("POST", "/orders", 422)
+                        action == "clickSelector $SEND" -> browser.mutated("POST", "/orders", 201).also { shown = "Order\nSaved" }
+                    }
+                }
+                run().status shouldBe ActionStatus.SUCCEEDED
+            }
+            browser.actions.count { it == "fillSelector #mail=wrong-address" } shouldBe 1
+        }
+
+    @Test
     fun `without an accepted filled form nothing is judged, and it says so`() =
         runTest {
             site { name ->

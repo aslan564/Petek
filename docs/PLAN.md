@@ -1310,6 +1310,11 @@ etmir, yanlış parol mesajda görünmür.
   (`core` `PathSegments`). Vitrinin üç naxışı beləcə tamdır: ölü link (`BROKEN_LINKS`, `OUTBOUND_LINKS`), dil
   güzgüləri (`LANGUAGE_MIRRORS`), boş siyahı (`EMPTY_LISTS`); "ölü düymə" isə hələ yox: klik etmədən düymənin heç nə
   etmədiyini kod bilə bilmir.
+- [x] Müqayisə sınağının qaçırdıqları kodla (2026-12-29): `page_checks`-in `leaks` yoxlaması (dəyər yerinə `undefined`,
+  `NaN`, `[object X]`, `{{ad}}`; proqramlaşdırmadan danışan səhifə qiymətləndirilmir), `empty_form` səhv e-poçtu da
+  göndərir (`wrong_email_accepted`), yeni `search_form` axtarışı yoxlayır (`search_ignored`); `BOUNDARY` naxışı axtarış
+  formasına onu yazır. Obyekti yaradan addım yıxılanda onun obyektindən asılı addım ikinci dəfə yıxılmır, buraxılır
+  (`creator_failed`). `LeakedTextTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `RunnerEventsTest`.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

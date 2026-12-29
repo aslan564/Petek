@@ -18,10 +18,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.ObservedMutation
-import az.petek.core.time.HarnessTimestamp
-import kotlinx.coroutines.delay
 import java.time.ZoneOffset
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -32,6 +29,9 @@ import kotlin.time.Duration.Companion.seconds
  * something else to the empty form. After that, up to three fields the page needs (`required`, a star, a name or a title) are left
  * empty one at a time, since a site may check the e-mail and forget the name. Without a filled form that was accepted there
  * is nothing to compare with, and the summary says so.
+ *
+ * An e-mail field is then sent with a text that is no address, everything else filled in; a site that takes it like the
+ * real one fails with `wrong_email_accepted` (or is told beside the empty field that was taken first).
  *
  * Fields the page calls optional (and coupons or remarks beside other fields) are filled in both times; so is
  * everything that is not text. Both sends write to the site, so this never runs in a visitor run.
@@ -62,7 +62,8 @@ internal class EmptyFormRunFunction(
             val empty = send(submit, fields, values, texts.toSet())
             // One field left empty is told apart from all of them: a site may check the e-mail and forget the name.
             val alone = if (texts.size > 1) texts.filter { it.required }.take(MAX_ALONE) else emptyList()
-            if (empty.turnedDown && alone.isEmpty()) {
+            val mail = fields.firstOrNull { it.type == "email" || (it.type == "text" && ADDRESS.matches(it.label)) }
+            if (empty.turnedDown && alone.isEmpty() && mail == null) {
                 return@execute succeeded("$page did not accept its form without ${named(texts)} (${empty.describe()}).")
             }
             captureScreenshot()
@@ -71,24 +72,39 @@ internal class EmptyFormRunFunction(
             if (!filled.confirmed) {
                 return@execute notJudged("the filled form was not clearly accepted either (${filled.describe()})")
             }
-            if (empty.sameAs(filled)) return@execute accepted(page, texts, empty)
-            for (field in alone) {
+            var taken: Pair<List<FormField>, Result>? = if (empty.sameAs(filled)) texts to empty else null
+            for (field in if (taken == null) alone else emptyList()) {
                 val without = again(page, submit, values, setOf(field.selector)) ?: continue
                 if (without.sameAs(filled)) {
                     captureScreenshot()
-                    return@execute accepted(page, listOf(field), without)
+                    taken = listOf(field) to without
+                    break
                 }
             }
-            succeeded("$page did not take its form without ${named(texts)} like the filled one (${empty.describe()}).")
+            val wrongMail =
+                mail
+                    ?.let { again(page, submit, values + (it.selector to NO_ADDRESS), emptySet()) }
+                    ?.takeIf { it.sameAs(filled) }
+            val addressTaken =
+                wrongMail?.let {
+                    captureScreenshot()
+                    "$page accepted '$NO_ADDRESS' as an e-mail address in ${named(listOf(mail))} just like a real one (${it.describe()})."
+                }
+            taken?.let { (without, result) -> return@execute accepted(page, without, result, addressTaken) }
+            addressTaken?.let { return@execute failed(FailureReason.WRONG_EMAIL_ACCEPTED, it) }
+            val refused = if (mail == null) "" else ", nor with '$NO_ADDRESS' as the e-mail address"
+            succeeded("$page did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).")
         }
 
     private fun accepted(
         page: String,
         without: List<FormField>,
         result: Result,
+        also: String?,
     ) = failed(
         FailureReason.EMPTY_FORM_ACCEPTED,
-        "$page accepted its form without ${named(without)} just like the filled one (${result.describe()}).",
+        "$page accepted its form without ${named(without)} just like the filled one (${result.describe()})." +
+            also?.let { " Also: $it" }.orEmpty(),
     )
 
     private fun named(fields: List<FormField>): String = fields.joinToString { "'${it.label.ifEmpty { it.type }}'" }
@@ -182,13 +198,13 @@ internal class EmptyFormRunFunction(
                 else -> fill(field.selector, value)
             }
         }
-        val before = lines()
+        val before = visibleLines(runtime.session)
         val address = currentUrl()
         // Read once before the start, so answers to earlier requests are not taken for this one's.
         runtime.session.mutations(now())
         val since = now()
         click(submit)
-        val (writes, shown) = settle(since, before)
+        val (writes, shown) = settle(runtime.session, since, before)
         val typed = values.values.filter { it.length >= MIN_TYPED }.sortedByDescending { it.length }
         val lines =
             shown
@@ -204,35 +220,6 @@ internal class EmptyFormRunFunction(
             runtime.session.isSelectorVisible(INVALID_FIELD),
         )
     }
-
-    /** Waits until the page has its answers and stops changing; a message that shows only for a moment is kept too. */
-    private suspend fun RunTrace.settle(
-        since: HarnessTimestamp,
-        before: Set<String>,
-    ): Pair<List<ObservedMutation>, Set<String>> {
-        val shown = LinkedHashSet<String>()
-        var last: Set<String>? = null
-        var calm = 0
-        repeat(MAX_LOOKS) {
-            delay(LOOK_GAP)
-            val now = lines()
-            shown += now - before
-            val waiting = runtime.session.networkObservation().pendingCalls > 0
-            calm = if (now == last && !waiting) calm + 1 else 0
-            last = now
-            if (calm >= CALM_LOOKS) return runtime.session.mutations(since) to shown
-        }
-        return runtime.session.mutations(since) to shown
-    }
-
-    private suspend fun RunTrace.lines(): Set<String> =
-        runtime.session
-            .snapshot()
-            .visibleText
-            .lines()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
 
     /** Harmless values by selector; a field that cannot be filled safely is left as it is. */
     private fun RunTrace.values(
@@ -275,12 +262,22 @@ internal class EmptyFormRunFunction(
 
     private companion object {
         val MAIL = Regex("e-?mail|e-?poçt|почт", RegexOption.IGNORE_CASE)
+
+        /** A label that asks for nothing but an address: "E-mail subject" takes any text. */
+        val ADDRESS =
+            Regex(
+                "((your|work|contact|sizin) )?(e-?mail|e-?poçt|(электронная )?почта)( address| ünvanı(nız)?)?[\\s*:]*",
+                RegexOption.IGNORE_CASE,
+            )
         val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
         val COUNT =
             Regex(
                 "quantity|amount|price|\\bage\\b|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|количеств|сумма|цена|возраст",
                 RegexOption.IGNORE_CASE,
             )
+
+        /** What a tester types where an e-mail address belongs: no site can send anything to it. */
+        const val NO_ADDRESS = "wrong-address"
         const val INVALID_FIELD = "[aria-invalid=\"true\"]"
         val SUCCESS = 200..299
 
@@ -294,19 +291,10 @@ internal class EmptyFormRunFunction(
             )
         val TEXT_TYPES = setOf("text", "textarea", "email", "tel", "url")
         val FORM_WAIT = 10.seconds
-        val LOOK_GAP = 250.milliseconds
         const val MAX_ALONE = 3
-        const val CALM_LOOKS = 3
-        const val MAX_LOOKS = 40
         const val REFUSED_FROM = 400
         const val MIN_TYPED = 3
         const val MONTH_CHARS = 7
         const val MAX_LINE = 80
     }
 }
-
-private val NUMBERS = Regex("\\d+")
-
-private val SPACES = Regex("\\s+")
-
-private fun String.withoutNumbers(): String = replace(NUMBERS, "#").replace(SPACES, " ").trim(' ', ':', '-', '–', '—', ',', '·', '|')

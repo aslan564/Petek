@@ -32,6 +32,8 @@ import java.net.URI
  * - `alt`: every image has an `alt` text (an empty one marks a decorative image and counts);
  * - `meta`: the page has a title, one main heading (`h1`), a description and a language, and no two pages share a
  *   title;
+ * - `leaks`: no word of a program stands where a value belongs (`undefined`, `NaN`, `[object Object]`, `{{name}}`); a
+ *   page that speaks of programming is not judged ([LeakedText]);
  * - `totals`: a total is the sum of the lines above it (`2 x 3 AZN`); a page with any other amount on it, such as a
  *   delivery fee or a discount, is not judged ([PageTotals]);
  * - `outbound`: the links to other sites answer; up to `max_outbound` (default 40) distinct addresses are asked once,
@@ -135,10 +137,11 @@ internal class PageChecksRunFunction(
                             }
                         }
                     }
-                    if ("totals" in checks) {
-                        val text = act("read the amounts of $path") { runtime.session.snapshot().visibleText }
+                    if ("leaks" in checks || "totals" in checks) {
+                        val text = act("read the texts of $path") { runtime.session.snapshot().visibleText }
+                        if ("leaks" in checks) LeakedText.problem(text)?.let { problems.add(0, "$where $it") }
                         // First of all: the outcome names ten problems, and wrong money must not hide behind missing titles.
-                        PageTotals.problem(text)?.let { problems.add(0, "$where $it") }
+                        if ("totals" in checks) PageTotals.problem(text)?.let { problems.add(0, "$where $it") }
                     }
                     if ("mirrors" in checks && job.asksLinks) {
                         val here = runtime.session.currentUrl()
@@ -335,7 +338,7 @@ internal class PageChecksRunFunction(
 
     companion object {
         const val LISTS = "lists"
-        val ALL_CHECKS: List<String> = listOf("anchors", "images", "alt", "meta", "totals", "outbound", "mirrors", LISTS)
+        val ALL_CHECKS: List<String> = listOf("anchors", "images", "alt", "meta", "leaks", "totals", "outbound", "mirrors", LISTS)
         private const val LIST_PARTS = 3
         const val DEFAULT_MAX_OUTBOUND = 40
         const val DEFAULT_MAX_MIRRORS = 30

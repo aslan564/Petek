@@ -116,7 +116,21 @@ internal class RunState(
         val base = stepId.removeSuffix(DefaultCampaignRunner.SWAP_SUFFIX)
         stepStarts[base] = bus.latestAny()?.sequence ?: 0L
         emptySteps -= base
+        failedSteps -= base
     }
+
+    /**
+     * Steps whose latest execution failed, by id without the swap suffix. Kept when a wave ends: a setup step runs once
+     * for all of them.
+     */
+    private val failedSteps: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    fun stepFailed(stepId: String) {
+        failedSteps += stepId.removeSuffix(DefaultCampaignRunner.SWAP_SUFFIX)
+    }
+
+    /** The step that emits [event] when its latest execution failed; null when it passed, or never ran. */
+    fun failedEmitter(event: String): String? = emitters[event]?.takeIf { it in failedSteps }
 
     /** Steps that had no tester to run them on this bus (a wave without their testers), by id without the swap suffix. */
     private val emptySteps: MutableSet<String> = ConcurrentHashMap.newKeySet()

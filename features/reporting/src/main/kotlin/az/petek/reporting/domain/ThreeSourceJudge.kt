@@ -353,6 +353,8 @@ class ThreeSourceJudge(
                 FailureKeys.UNHEALTHY_PAGE to FindingClass.SITE_CHECK,
                 FailureKeys.ACCESS_NOT_REFUSED to FindingClass.SITE_CHECK,
                 FailureKeys.EMPTY_FORM_ACCEPTED to FindingClass.SITE_CHECK,
+                FailureKeys.WRONG_EMAIL_ACCEPTED to FindingClass.SITE_CHECK,
+                FailureKeys.SEARCH_IGNORED to FindingClass.SITE_CHECK,
                 FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
             )
         const val SITE_DEFECT_NOTE = "The site failed a check that code made on what the browser saw"

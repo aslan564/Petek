@@ -151,7 +151,11 @@ sonrakıların hamısını sındırır.
 - Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
 - Nəsə yaradan addımın yoxlamalarını `saved_once: {text: "... {pass}", within_s: 10}` ilə bitirin: şey iki dəfə
   saxlanıbsa və ya görünüb səhifə yenilənəndə itirsə, addım keçmir. Hər forma üçün
-  `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı qəbul edəndə keçmir.
+  `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı və ya
+  səhv e-poçt ünvanını qəbul edəndə keçmir. Axtarış üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
+  yazın: nə axtarılsa da siyahı eyni qalanda keçmir.
+- Bir obyekt haqqında addım (`{event.order_created.id}`), həmin obyekti yaradan addım keçməyibsə, `creator_failed` səbəbi
+  ilə buraxılır: baxmalı olduğunuz xəta yaradan addımdakı tək xətadır.
 
 ## 7. Sürəti və fərqi də ölçün
 
