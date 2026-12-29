@@ -61,6 +61,18 @@ class ClosedPathsBrowserSessionTest {
         }
 
     @Test
+    fun `no request goes to a closed path, and the page's links to one are not told`() =
+        runTest {
+            page.pageLinks[page.url] = listOf("/products", "/auth/login")
+
+            session.links() shouldContainExactly listOf("/products")
+            shouldThrow<BrowserActionException> { session.request("POST", "/auth/reset") }
+            session.request("GET", "/products")
+
+            page.actions shouldContainExactly listOf("request GET /products")
+        }
+
+    @Test
     fun `where only a part of the host is open, a tester that leaves it is brought back to that part`() =
         runTest {
             val part =

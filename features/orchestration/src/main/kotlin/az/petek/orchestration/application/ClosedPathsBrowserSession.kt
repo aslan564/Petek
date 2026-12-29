@@ -13,6 +13,7 @@ package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.HttpProbeResult
 import az.petek.orchestration.domain.ClosedPaths
 import java.net.URI
 import java.nio.file.Path
@@ -22,7 +23,7 @@ import java.nio.file.Path
  * is not opened, nothing is typed or clicked on one, and a click that leads to one is answered by going back to the home
  * page, or to [target]'s own page when the home page is closed. Each time the action fails with the reason, so the report never shows a closed page as checked.
  */
-internal class ClosedPathsBrowserSession(
+class ClosedPathsBrowserSession(
     private val delegate: BrowserSession,
     private val target: URI,
     private val closed: ClosedPaths,
@@ -80,6 +81,19 @@ internal class ClosedPathsBrowserSession(
         file: Path,
     ) = acting { delegate.uploadSelector(selector, file) }
 
+    /** A request without the page (a scripted check, a link asked for its status) keeps off closed paths too. */
+    override suspend fun request(
+        method: String,
+        path: String,
+        body: String?,
+    ): HttpProbeResult {
+        closedPath(resolve(path))?.let { throw refusal(it) }
+        return delegate.request(method, path, body)
+    }
+
+    /** Without those to closed pages: checks of a page's links ask each of them. */
+    override suspend fun links(): List<String> = delegate.links().filter { closedPath(resolve(it)) == null }
+
     /** Looked at before too: a page built in the browser may change its address only after the last action returned. */
     private suspend fun <T> acting(action: suspend () -> T): T {
         leaveClosed()
@@ -107,7 +121,7 @@ internal class ClosedPathsBrowserSession(
 
     private fun refusal(path: String) =
         BrowserActionException(
-            "$path is closed to testers (by the site's robots.txt, or it is not the part open for testing), so nothing is done there.",
+            "$path is closed to testers (by the site's robots.txt, or it is not open for testing), so nothing is done there.",
         )
 
     private companion object {
