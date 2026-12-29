@@ -22,6 +22,7 @@ import az.petek.core.model.PathSegments
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -103,7 +104,7 @@ internal class PageChecksRunFunction(
                     val where = job.where(path)
                     val before = problems.size
                     if (!opens(ref)) continue
-                    val facts = act("read what a visitor sees on $path") { runtime.session.pageFacts() }
+                    val facts = factsOf(path)
                     if (facts == null) {
                         note("page facts of $where", StepStatus.SKIPPED, "the browser could not read the page")
                         continue
@@ -297,7 +298,7 @@ internal class PageChecksRunFunction(
             }.groupBy({ it.first }, { it.second })
 
     /** The path of [url] (absolute or not), or null when it is not an address. */
-    private fun linkPath(url: String): String? = runCatching { URI(withoutFragment(url)).rawPath }.getOrNull()?.takeIf { it.isNotEmpty() }
+    private fun linkPath(url: String): String? = ShownList.pathOf(url).takeIf { it != "/" }
 
     /** A language version named by the page [page] (at [from]) as its [language] version. */
     private data class Mirror(
@@ -402,6 +403,17 @@ internal class PageChecksRunFunction(
     private fun hostOf(url: String): String? = runCatching { URI(url).host?.lowercase() }.getOrNull()
 
     /**
+     * What a visitor sees on the page. One without a heading may still be putting itself together behind its menu, with
+     * nothing asked of the site that could be waited for: it is read once more a moment later.
+     */
+    private suspend fun RunTrace.factsOf(path: String): PageFacts? {
+        val facts = act("read what a visitor sees on $path") { runtime.session.pageFacts() } ?: return null
+        if (facts.headings.isNotEmpty()) return facts
+        delay(HEADING_WAIT)
+        return act("read what a visitor sees on $path once more") { runtime.session.pageFacts() } ?: facts
+    }
+
+    /**
      * The images that show nothing. One whose address answers well when asked for may only have been slow or cut off: the
      * page is opened once more, and it counts when it shows nothing then too.
      */
@@ -466,6 +478,7 @@ internal class PageChecksRunFunction(
                 RegexOption.IGNORE_CASE,
             )
         private val LIST_WAIT = 1.seconds
+        private val HEADING_WAIT = 600.milliseconds
         private val ROWS = listOf("tbody tr", "main li", "li", "article", "[role=listitem]", "[role=row]")
 
         /** A link to another part of a list. */
