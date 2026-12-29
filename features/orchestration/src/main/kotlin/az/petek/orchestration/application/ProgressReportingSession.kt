@@ -88,6 +88,8 @@ internal class ProgressReportingSession(
 
     override suspend fun readText(selector: String): String? = tracked { delegate.readText(selector) }
 
+    override suspend fun fieldValue(selector: String): String? = tracked { delegate.fieldValue(selector) }
+
     override suspend fun readAttribute(
         selector: String,
         attribute: String,

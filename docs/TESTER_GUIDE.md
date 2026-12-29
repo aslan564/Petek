@@ -131,6 +131,7 @@ petek run suite.yaml
   For a search, a filter or a sorting add `run: {function: search_form, args: {page: /orders, submit: "#find"}}`:
   it fails when the list stays the same whatever is asked, or prices are in the wrong order. For a form that creates something add
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two.
+  When a step like this cannot tell what the site did, it passes, and the report names it among what was not checked.
 - `page: "/>/events/*"` opens the first event `/` links to, when you do not know its address.
 - A step about an object (`{event.order_created.id}`) is skipped as `creator_failed` when the step that creates the object
   failed: that one failure is the defect to look at.

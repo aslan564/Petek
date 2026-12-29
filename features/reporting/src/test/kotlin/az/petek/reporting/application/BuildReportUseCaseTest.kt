@@ -536,6 +536,18 @@ class BuildReportUseCaseTest {
         }
 
     @Test
+    fun `a step that could not judge what it sent is named as unchecked, once for all testers`() =
+        runTest {
+            evidence.create(run())
+            val said = "could not judge the double click: no list shows what was sent."
+            evidence.step(step("twice", "a01", kind = StepKind.RUN, detail = said))
+            evidence.step(step("twice", "a02", kind = StepKind.RUN, detail = said))
+            evidence.step(step("empty", "a01", kind = StepKind.RUN, detail = "/orders did not take its form."))
+
+            useCase.build(RUN_ID).coverage shouldContainExactly listOf("twice: $said")
+        }
+
+    @Test
     fun `the pages' own timing comes back per page and screen as the median over the testers that timed it`() =
         runTest {
             evidence.create(run())

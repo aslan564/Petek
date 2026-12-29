@@ -17,6 +17,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
+import az.petek.evidence.domain.NOT_JUDGED
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -103,7 +104,7 @@ internal class EditFormRunFunction(
 
     private fun label(field: FormField): String = field.label.ifEmpty { field.type }
 
-    private fun notJudged(why: String) = succeeded("could not judge the change: $why.")
+    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the change: $why.")
 
     private companion object {
         val TEXT_TYPES = setOf("text", "textarea")

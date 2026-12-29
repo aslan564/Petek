@@ -32,6 +32,15 @@ really do, and defects of a list and a double click are found.
   `&amp;` where a visitor should read `&`. A run that was green can turn red here.
 - **`site_health` finds a button nobody can press.** The check `mobile` now also reports a button that lies under
   something fixed to the phone's screen wherever the page is scrolled. Dialogs and consent bars are not told.
+- **A step that could not judge is named in the report.** `double_click`, `empty_form`, `edit_form` and `search_form` pass
+  when they cannot tell what the site did with the form. The report now lists these steps, with the reason, among what
+  the run did not check.
+- **Forms with amounts are filled in properly.** Fields the page means for a number (its keyboard, its pattern, or a number
+  that stands in it) got a text and the site refused the form. They now keep the number that stands there, or get the
+  least the field takes. A slider is left alone; it used to end `empty_form` with "Malformed value".
+- **A flow's `read` takes what stands in a field now.** It used to read the value the page was sent with, so a typed or
+  worked-out amount was missed. For a choice it reads the words of what is chosen. `check` also sees a box the page itself
+  ticked.
 - **`page_checks` compares a list with what the page says about it.** Three new checks, on unless you name your own
   `checks`, and only on the desktop. `counts`: "6 requests in total" above a list of five. `order`: "newest first" above a
   list that starts with the oldest. `objects`: an entry whose link opens another entry's page. Each speaks only when the

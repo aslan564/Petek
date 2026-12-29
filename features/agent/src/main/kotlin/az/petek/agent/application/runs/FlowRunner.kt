@@ -463,14 +463,12 @@ internal class FlowRunner(
             val element = trace.selector(selector)
             val text =
                 trace.lookup("read ${trace.describe(selector)}") {
-                    runtime.session
-                        .readText(element)
-                        ?.trim()
-                        ?.takeIf { it.isNotEmpty() }
-                        ?: runtime.session
-                            .readAttribute(element, "value")
-                            ?.trim()
-                            ?.takeIf { it.isNotEmpty() }
+                    // A field first: its text is what the page was sent with, not what was typed or worked out since.
+                    val shown =
+                        runtime.session.fieldValue(element)
+                            ?: runtime.session.readText(element)?.takeIf { it.isNotBlank() }
+                            ?: runtime.session.readAttribute(element, "value")
+                    shown?.trim()?.takeIf { it.isNotEmpty() }
                 } ?: throw RunFailure(defaultReason, "${trace.describe(selector)} shows nothing to read (${trace.currentUrl()}).")
             val value =
                 step.regex?.let { regex ->

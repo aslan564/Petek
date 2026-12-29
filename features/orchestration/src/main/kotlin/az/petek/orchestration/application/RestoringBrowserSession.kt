@@ -148,6 +148,8 @@ internal class RestoringBrowserSession(
 
     override suspend fun readText(selector: String): String? = guarded { it.readText(selector) }
 
+    override suspend fun fieldValue(selector: String): String? = guarded { it.fieldValue(selector) }
+
     override suspend fun readAttribute(
         selector: String,
         attribute: String,

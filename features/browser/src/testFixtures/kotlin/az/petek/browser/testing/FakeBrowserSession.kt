@@ -137,6 +137,11 @@ class FakeBrowserSession(
 
     override suspend fun readText(selector: String): String? = selectorTexts[selector]
 
+    /** What stands in a field, by selector. */
+    val fieldValues = ConcurrentHashMap<String, String>()
+
+    override suspend fun fieldValue(selector: String): String? = fieldValues[selector]
+
     override suspend fun readAttribute(
         selector: String,
         attribute: String,

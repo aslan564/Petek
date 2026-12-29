@@ -18,6 +18,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.core.model.PathSegments
+import az.petek.evidence.domain.NOT_JUDGED
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.seconds
 
@@ -195,7 +196,7 @@ internal class SearchFormRunFunction(
         val asked: Boolean = false,
     )
 
-    private fun notJudged(why: String) = succeeded("could not judge the search: $why.")
+    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the search: $why.")
 
     private suspend fun RunTrace.search(
         page: String,

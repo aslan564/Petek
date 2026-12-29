@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.browser.domain.FormField
 import az.petek.core.time.HarnessTimestamp
 import az.petek.identity.domain.Identity
+import java.math.BigDecimal
 import java.time.ZoneOffset
 
 /** Harmless values for the fields of a form that code fills in (`empty_form`, `double_click`). */
@@ -30,7 +31,7 @@ internal object FormValues {
         )
     private val COUNT =
         Regex(
-            "quantity|amount|price|\\bage\\b|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|количеств|сумма|цена|возраст",
+            "quantity|amount|price|\\bage\\b|\\bsuma?\\b|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|количеств|сумма|цена|возраст",
             RegexOption.IGNORE_CASE,
         )
 
@@ -42,7 +43,7 @@ internal object FormValues {
     fun counted(fields: List<FormField>): FormField? =
         quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && COUNT.containsMatchIn(it.label) }
 
-    /** Values by selector, [text] for every plain text; a field that cannot be filled safely is left as it is. */
+    /** Values by selector, [text] for every plain text; a field that cannot be filled safely (a slider, a file) is left as it is. */
     fun of(
         fields: List<FormField>,
         identity: Identity,
@@ -58,7 +59,7 @@ internal object FormValues {
                         "email" -> identity.email
                         "tel" -> identity.phone
                         "url" -> "https://example.com"
-                        "number", "range" -> "1"
+                        "number" -> number(field)
                         "date" -> today.plusDays(1).toString()
                         "datetime-local" -> "${today.plusDays(1)}T10:00"
                         "time" -> "10:00"
@@ -70,6 +71,20 @@ internal object FormValues {
                     }
                 value?.let { field.selector to it }
             }.toMap()
+    }
+
+    /** What already stands there when that is a number the field takes, else the least it takes, 1 at the lowest. */
+    private fun number(field: FormField): String {
+        val min = field.min.toBigDecimalOrNull()
+        val max = field.max.toBigDecimalOrNull()
+        val now = field.value.toBigDecimalOrNull()
+        val fits = now != null && now.signum() > 0 && (min == null || now >= min) && (max == null || now <= max)
+        return when {
+            fits || (field.numeric && now == null && field.value.any { it in '1'..'9' }) -> field.value
+            min != null && min > BigDecimal.ONE -> field.min
+            max != null && max < BigDecimal.ONE -> field.max
+            else -> "1"
+        }
     }
 
     /** Types [values] into [fields]; a field without a value is left as it is. */
@@ -95,7 +110,7 @@ internal object FormValues {
             field.type != "text" -> field.type
             MAIL.containsMatchIn(field.label) -> "email"
             PHONE.containsMatchIn(field.label) -> "tel"
-            COUNT.containsMatchIn(field.label) -> "number"
+            field.numeric || COUNT.containsMatchIn(field.label) -> "number"
             else -> field.type
         }
 }

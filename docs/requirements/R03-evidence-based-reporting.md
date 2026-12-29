@@ -46,7 +46,8 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   UI/network evidence, a finding about the site told in the check's own words, never a tool gap; so is a race several
   racers won by the site's own answers (`several_winners`, 2026-09-30), while a race nobody contested is
   `INCONCLUSIVE` (`uncontested`); the summary also names what the run's scenario left unchecked (its `coverage:` lines,
-  recorded at the run's start: roles the explorer never saw, ideas it could not write and why; 2026-09-30), so a passed
+  recorded at the run's start: roles the explorer never saw, ideas it could not write and why; 2026-09-30) and the `run`
+  steps that could not judge what they sent (2026-12-29), so a passed
   run is never read as "everything was checked"; the report prints as a PDF when asked for (`report.pdf`: the
   panel's PDF button and `index.html`'s "PDF yüklə", `petek report --pdf`), from `share.html` by Chromium's own print
   (`ExportReportPdfUseCase`, `PlaywrightPdfPrinter`; 2026-09-30); a run is compared with an earlier run or release of

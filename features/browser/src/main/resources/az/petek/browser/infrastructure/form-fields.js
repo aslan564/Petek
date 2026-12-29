@@ -66,6 +66,11 @@
     '^(имя|фио|название|заголовок|тема)$', 'i');
   // An empty search is a search for everything, also in a form of its own.
   const SEARCH = /search|axtar|поиск|filter|süzgəc|фильтр/i;
+  // "0,00", "1 000", "250": a number stands in the field, or shows how to write one. A date or a phone number does not match.
+  const NUMBER = /^(\d{1,3}([ .,]\d{3})+|\d+)([.,]\d{1,2})?$/;
+  const numeric = (el) => el.type === 'text' && !/^(cc-|one-time-code|tel)/.test(el.autocomplete || '') &&
+    (/^(numeric|decimal)$/.test(el.inputMode || '') || /^\^?(\\d|\[0-9\])/.test(el.pattern || '') ||
+      NUMBER.test((el.value || el.placeholder || '').trim()));
   const chosen = new Set();
   return fields.filter((el) => {
     if (el.type !== 'radio') return true;
@@ -89,6 +94,9 @@
       options: options.map((o) => o.value),
       optionLabels: options.map((o) => text(o.text)),
       value: el.type === 'password' ? '' : text(el.value),
+      numeric: numeric(el),
+      min: el.min || '',
+      max: el.max || '',
     };
   });
 }

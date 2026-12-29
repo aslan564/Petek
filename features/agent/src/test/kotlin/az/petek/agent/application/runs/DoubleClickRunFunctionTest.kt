@@ -19,6 +19,7 @@ import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.TextRows
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
@@ -98,6 +99,31 @@ class DoubleClickRunFunctionTest {
 
             run().summary shouldContain "no text field to tell its objects by"
             browser.actions.none { it.startsWith("doubleClick") } shouldBe true
+        }
+
+    @Test
+    fun `an amount gets a number the field takes, and a slider is left alone`() =
+        runTest {
+            site(TextRows(rows = 2, alike = 2, view = ""))
+            browser.forms[SEND] =
+                listOf(
+                    FormField("#title", "text", "Title", optional = false),
+                    FormField("#rate", "text", "Rata", optional = false, numeric = true),
+                    FormField("#sum", "text", "Suma", optional = false, value = "1 000,00", numeric = true),
+                    FormField("#loan", "number", "Loan", optional = false, min = "500", max = "9000"),
+                    FormField("#part", "number", "Part", optional = false, max = "0.5"),
+                    FormField("#slider", "range", "Loan", optional = false, value = "700", min = "500", max = "9000"),
+                )
+
+            run().failureReason shouldBe FailureReason.SAVED_TWICE
+
+            browser.actions.filter { it.startsWith("fillSelector #") && "#title" !in it } shouldContainExactly
+                listOf(
+                    "fillSelector #rate=1",
+                    "fillSelector #sum=1 000,00",
+                    "fillSelector #loan=500",
+                    "fillSelector #part=0.5",
+                )
         }
 
     private companion object {

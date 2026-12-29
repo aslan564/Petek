@@ -150,7 +150,8 @@ sequenceDiagram
 7. **Finalize.** The judge turns assertion records into findings. The report (Markdown + HTML) is written to
    `evidence/<run_id>/report/`; its PDF (`report.pdf`) is printed only when asked for (`ExportReportPdfUseCase` over the
    `ReportPdfPrinter` port; the app gives `PlaywrightPdfPrinter`, Chromium's own print of `share.html`). Its summary also names what the scenario left unchecked: the campaign's `coverage:`
-   lines, recorded as a `SYSTEM` step (`coverage`) when the run starts.
+   lines, recorded as a `SYSTEM` step (`coverage`) when the run starts, and every `run` step whose summary begins with
+   `NOT_JUDGED` ("could not judge"): it passed, but told nothing.
 
 The live console board fits the terminal whatever the number of agents: a headline counts the agents per state, the
 rows show the agents that need attention first (working, blocked, failed, waiting) and one line counts the rest.
