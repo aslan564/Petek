@@ -602,6 +602,9 @@ interface BrowserSession {
     // Deterministic `run` functions address elements by selector.
     suspend fun clickSelector(selector: String)
 
+    /** Puts the pointer on [selector], so what the page shows only then can be used next. Adapters that cannot keep the default. */
+    suspend fun hoverSelector(selector: String): Unit = throw BrowserActionException("hover is not implemented for this session")
+
     /** Two clicks on [selector] at once, as an impatient visitor makes them. Adapters that cannot keep the default. */
     suspend fun doubleClickSelector(selector: String): Unit =
         throw BrowserActionException("a double click is not implemented for this session")

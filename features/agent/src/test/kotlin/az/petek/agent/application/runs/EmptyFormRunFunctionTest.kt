@@ -63,6 +63,29 @@ class EmptyFormRunFunctionTest {
     private suspend fun run(): ActionOutcome = fixture.run("empty_form", mapOf("page" to "/order", "submit" to SEND))
 
     @Test
+    fun `a button held back until the name is there refuses the empty form`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", 201)
+                shown = "Order\nSaved #${++orders}\n$orders $name"
+            }
+            val sends = browser.onAction
+            browser.onAction = { action ->
+                sends(action)
+                if (action.startsWith("navigate")) browser.attributes[SEND to "disabled"] = ""
+                if (action.startsWith("fillSelector #name=") && action.length > "fillSelector #name=".length) {
+                    browser.attributes.remove(SEND to "disabled")
+                }
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "did not"
+            browser.actions.count { it == "clickSelector $SEND" } shouldBe 0
+        }
+
+    @Test
     fun `a site that saves an order without a name is a defect of the site`() =
         runTest {
             site { name ->

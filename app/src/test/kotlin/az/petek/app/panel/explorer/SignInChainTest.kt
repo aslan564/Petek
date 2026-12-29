@@ -131,7 +131,15 @@ class SignInChainTest {
                 SignInChain(
                     panel.panel.container,
                     SignInMethod.entries.associateWith { method ->
-                        RoleSessionSource { _, _, _ -> RoleSessions.none("${method.key} yox") }
+                        RoleSessionSource { _, _, _ ->
+                            RoleSessions.none(
+                                "${method.key} yox",
+                                "admin".takeIf {
+                                    method ==
+                                        SignInMethod.OWN_ACCOUNTS
+                                },
+                            )
+                        }
                     },
                 )
 
@@ -141,6 +149,7 @@ class SignInChainTest {
             val note = checkNotNull(opened.note)
             note shouldContain "Kəşfiyyat anonim davam edir"
             note shouldContain "özü qeydiyyat: self_register yox"
+            opened.refusedAccounts shouldBe "admin"
         }
 
     @Test
@@ -299,6 +308,9 @@ class SignInChainTest {
             empty.sessions.keys.shouldBeEmpty()
             empty.note.orEmpty() shouldContain "1 məcburi sahə boş və ya yanlış qaldı (məsələn `company_code`)"
             empty.note.orEmpty() shouldContain "targets/site.yaml"
+            // Accounts that were given and refused are told apart from accounts nobody gave.
+            refused.refusedAccounts shouldBe refused.note
+            RoleSessions.none("hesab verilməyib").refusedAccounts shouldBe null
             refused.note shouldBe "admin: sayt girişi qəbul etmədi: Şifrə yanlışdır"
             stays.all { it.closed } shouldBe true
         }

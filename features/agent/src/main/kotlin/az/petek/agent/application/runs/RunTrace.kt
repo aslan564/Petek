@@ -205,11 +205,15 @@ internal class RunTrace(
     /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
     suspend fun openUrl(url: String) {
         paced("open $url") { session.navigate(url) }
+        waitUntilDrawn(url)
+    }
+
+    private suspend fun waitUntilDrawn(what: String) {
         try {
             session.awaitDrawn()
         } catch (e: BrowserActionException) {
             // The page can not be read now; what is done with it next says so in its own words.
-            logger.debug { "Could not wait for $url: ${e.message}" }
+            logger.debug { "Could not wait for $what: ${e.message}" }
         }
     }
 
@@ -228,6 +232,17 @@ internal class RunTrace(
 
     suspend fun click(ref: String) =
         paced("click ${describe(ref)}", { session.takeDownloadNote() }) { session.clickSelector(selector(ref)) }
+
+    suspend fun hover(ref: String) = act("hover ${describe(ref)}") { session.hoverSelector(selector(ref)) }
+
+    /** The browser's back button; the page it leads to is waited for like any other. */
+    suspend fun back() {
+        if (!paced("go back") { session.goBack() }) throw RunFailure(FailureReason.BROWSER_ERROR, "there is no page to go back to")
+        waitUntilDrawn("the page before")
+    }
+
+    /** Whether the page holds the button [ref] back: many forms do until they are filled in, or changed. */
+    suspend fun isHeldBack(ref: String): Boolean = session.readAttribute(selector(ref), "disabled") != null
 
     suspend fun press(
         ref: String,

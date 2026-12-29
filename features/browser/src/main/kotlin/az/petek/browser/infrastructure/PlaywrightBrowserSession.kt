@@ -246,6 +246,10 @@ internal class PlaywrightBrowserSession private constructor(
         performAction("click $selector") { clickElement(firstVisible(selector)) }
     }
 
+    override suspend fun hoverSelector(selector: String) {
+        performAction("hover $selector") { firstVisible(selector).hover() }
+    }
+
     override suspend fun doubleClickSelector(selector: String) {
         performAction("double-click $selector") { doubleClickElement(firstVisible(selector)) }
     }

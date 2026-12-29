@@ -272,7 +272,7 @@ Every page a run function opens is read only after it has drawn itself (`awaitDr
 
 The defaults (`TargetProfile.DEFAULT_FLOWS`) are the contract flows, written against the profile's selector keys, so the
 fake target needs no flows and a campaign that overrides a selector changes them too. A flow is a list of steps
-(`goto`, `fill`, `select`, `check`, `click`, `press`, `flow`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
+(`goto`, `fill`, `select`, `check`, `click`, `press`, `hover`, `back`, `flow`, `click_if_visible`, `wait_for`, `expect_url`, `email_link`, `email_code`,
 `phone_code`, `read`, `set_shared`, `if_visible`, `save_session`, `account_created`, `assert_identity` and `journey`, a
 small state machine for sites whose next page depends on the account: e-mail code, phone code, login page; and `pause`,
 a plain wait of at most 60 s; and `upload`, a file of `PETEK_UPLOADS_DIR` attached to a file field or the button that

@@ -21,16 +21,17 @@ import kotlin.time.Duration
 internal object FlowYaml {
     fun step(step: FlowStep): String =
         when (step) {
-            FlowStep.SaveSession, FlowStep.AccountCreated -> step.key
+            FlowStep.SaveSession, FlowStep.AccountCreated, FlowStep.Back -> step.key
             else -> "${step.key}: ${arguments(step)}"
         }
 
     private fun arguments(step: FlowStep): String =
         when (step) {
-            FlowStep.SaveSession, FlowStep.AccountCreated -> "true"
+            FlowStep.SaveSession, FlowStep.AccountCreated, FlowStep.Back -> "true"
             is FlowStep.Goto -> quote(step.path)
             is FlowStep.Check -> quote(step.selector)
             is FlowStep.Click -> quote(step.selector)
+            is FlowStep.Hover -> quote(step.selector)
             is FlowStep.Call -> quote(step.name)
             is FlowStep.ClickIfVisible -> quote(step.selector)
             is FlowStep.AssertIdentity -> quote(step.selector)

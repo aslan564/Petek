@@ -15,7 +15,9 @@ import az.petek.agent.application.StepEvidence
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.core.testing.SequentialIdGenerator
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
@@ -48,6 +50,20 @@ class RunTracePacingTest {
     fun `the page and the two clicks are the gap apart, the typing between them is not held back`() {
         sentWith(3.seconds) shouldContainExactly listOf(0L, DRAWN, 3_000L, 6_000L)
     }
+
+    @Test
+    fun `the back button leads to the page before, and fails when there is none`() =
+        runTest {
+            val evidence = StepEvidence(fixture.evidence, fixture.artifacts, fixture.clock, SequentialIdGenerator())
+            val trace = RunTrace(evidence, fixture.runtime, AgentTestData.step(), "brick", testTimeSource)
+            trace.openUrl("/list")
+            shouldThrow<RunFailure> { trace.back() }
+            trace.openUrl("/item")
+
+            trace.back()
+
+            fixture.browser.currentUrl() shouldBe "/list"
+        }
 
     @Test
     fun `without a gap nothing waits`() {

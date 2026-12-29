@@ -29,6 +29,8 @@ class HealthRecorderTest {
             at,
             "https://ads.example:8443/pixel.gif?uid=secret",
         )
+        // Refused by the tester's own proxy: not the site's to mend.
+        recorder.consoleError("Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED", at, "https://stats.example/x.js")
         recorder.consoleError("TypeError: x is undefined", at, "https://shop.test/app.js")
         recorder.consoleError("Failed to load resource: the server responded with a status of 404 ()", at, null)
 

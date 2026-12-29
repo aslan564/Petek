@@ -35,13 +35,14 @@ private val logger = KotlinLogging.logger {}
 internal class ExplorerNotes(
     private val container: AppContainer,
 ) {
-    /** Writes the notes of [exploration] into [run]'s evidence once the run is stored; a failure costs the notes alone. */
+    /** Writes [first] and the notes of [exploration] into [run]'s evidence once the run is stored; a failure costs the notes alone. */
     suspend fun keep(
         exploration: ExplorationId,
         run: RunId,
+        first: List<String> = emptyList(),
     ) {
         try {
-            val lines = lines(container.explorations.findings(exploration))
+            val lines = first + lines(container.explorations.findings(exploration))
             if (lines.isEmpty()) return
             repeat(LOOKS) {
                 if (container.runs.find(run) != null) return record(run, lines)

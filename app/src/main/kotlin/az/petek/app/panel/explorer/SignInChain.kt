@@ -56,6 +56,7 @@ internal class SignInChain(
                 ?.spec
                 ?.signIn ?: SignInMethod.DEFAULT_CHAIN
         val reasons = mutableListOf<String>()
+        var refused: String? = null
         for (method in order) {
             if (method == SignInMethod.ANONYMOUS) break
             val source = methods[method] ?: continue
@@ -66,12 +67,13 @@ internal class SignInChain(
                 return opened
             }
             opened.close()
+            refused = refused ?: opened.refusedAccounts
             val why = opened.note ?: "sessiya alınmadı"
             reasons += "${label(method)}: $why"
             progress("${label(method)} alınmadı: $why")
         }
         val summary = reasons.joinToString(" · ").ifEmpty { "hədəf profili yalnız anonim girişə icazə verir" }
-        return RoleSessions.none("Kəşfiyyat anonim davam edir. $summary")
+        return RoleSessions.none("Kəşfiyyat anonim davam edir. $summary", refused)
     }
 
     private fun label(method: SignInMethod): String =
@@ -141,7 +143,7 @@ internal class OwnAccountRoleSessions(
                 failures += "${account.role}: ${e::class.simpleName}"
             }
         }
-        if (opened.isEmpty()) return RoleSessions.none(failures.joinToString("; "))
+        if (opened.isEmpty()) return failures.joinToString("; ").let { RoleSessions.none(it, refusedAccounts = it) }
         if (failures.isNotEmpty()) progress("Bəzi hesablar daxil ola bilmədi: ${failures.joinToString("; ")}")
         return RoleSessions(
             sessions = opened,

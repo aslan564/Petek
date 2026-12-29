@@ -95,6 +95,8 @@ class FlowYamlReadingTest {
                 - check: {selector: "role=radio[name='Hibrid']"}
                 - click: {selector: login.submit}
                 - press: {selector: "#q", key: Enter}
+                - hover: {selector: "#row"}
+                - back
                 - flow: login
                 - click_if_visible: {selector: "#skip"}
                 - wait_for:
@@ -122,6 +124,8 @@ class FlowYamlReadingTest {
                 FlowStep.Check("role=radio[name='Hibrid']"),
                 FlowStep.Click("login.submit"),
                 FlowStep.Press("#q", "Enter"),
+                FlowStep.Hover("#row"),
+                FlowStep.Back,
                 FlowStep.Call("login"),
                 FlowStep.ClickIfVisible("#skip"),
                 FlowStep.WaitFor(

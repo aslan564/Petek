@@ -97,7 +97,11 @@ internal class PanelExplorerAdapter(
         val tracker: ExplorationTracker,
         /** The model this exploration goes on from (Faza 18), or null for a fresh one. */
         val seed: SiteModel? = null,
-    )
+    ) {
+        /** Why none of the owner's accounts could sign in, once that was tried ([RoleSessions.refusedAccounts]). */
+        @Volatile
+        var refusedAccounts: String? = null
+    }
 
     /** What a scenario draft is generated from: the latest exploration with a stored site model. */
     data class DraftSource(
@@ -131,8 +135,12 @@ internal class PanelExplorerAdapter(
      */
     class StartedExploration internal constructor(
         val job: Job,
+        private val refused: () -> String? = { null },
         private val read: () -> ExplorationView,
     ) {
+        /** Why the explorer saw the site only as a visitor although the owner gave accounts; null otherwise. */
+        val refusedAccounts: String? get() = refused()
+
         fun view(): ExplorationView = read()
     }
 
@@ -176,7 +184,7 @@ internal class PanelExplorerAdapter(
             publish()
             val launched = scope.launch { explore(started) }
             job = launched
-            StartedExploration(launched) { synchronized(lock) { tracker.view(now()) } }
+            StartedExploration(launched, { started.refusedAccounts }) { synchronized(lock) { tracker.view(now()) } }
         }
     }
 
@@ -332,6 +340,7 @@ internal class PanelExplorerAdapter(
                             ) { line -> note(run, ExplorationTracker.SESSIONS, line) }
                         }
                     sessions = opened
+                    run.refusedAccounts = opened.refusedAccounts
                     opened.note?.let { note(run, ExplorationTracker.SESSIONS, it) }
                     RoleWalk(opened.sessions, opened.accounts, opened.testCheck)
                 }

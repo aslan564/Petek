@@ -140,6 +140,17 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a button shown only under the pointer can be pressed after a hover`() =
+        opened("/hover") { session ->
+            session.isSelectorVisible("#read") shouldBe false
+
+            session.hoverSelector("#row")
+            session.clickSelector("#read")
+
+            session.waitForText("Marked", 2.seconds).found shouldBe true
+        }
+
+    @Test
     fun `a page that takes the phone's width by script a moment later is not told as too wide`() =
         opened("/settles") { session ->
             session.horizontalOverflow(375, 812) shouldBe 0
@@ -163,6 +174,9 @@ class PageReadingTest {
     private companion object {
         val PAGES =
             mapOf(
+                "/hover" to
+                    "<style>#read{display:none}#row:hover #read{display:inline}</style>" +
+                    "<div id=row>Message <button id=read onclick=\"document.body.append('Marked')\">Mark as read</button></div>",
                 "/settles" to
                     "<div id=menu style='width:900px'>menu</div><script>addEventListener('resize', () => " +
                     "setTimeout(() => { menu.style.width = innerWidth < 800 ? '100%' : '900px' }, 200))</script>",

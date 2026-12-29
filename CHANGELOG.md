@@ -42,6 +42,14 @@ really do, and defects of a list and a double click are found.
   or webhook form with a secret field is no longer taken for a sign-up.
 - **`saved_once` does not ask a page to keep what it has no place for.** A calculator that shows its answer and keeps
   nothing failed with "gone after a reload". Forms without a free text field get no such check in a draft.
+- **A flow can go back and point.** Two new flow steps: `back` is the browser's back button, `hover: "#row"` puts the pointer
+  on an element, for buttons shown only then.
+- **An account that cannot sign in is said first.** When none of the accounts you gave got in, `petek test` used to end like a
+  whole test of a small site. Its result and the report now start with that fact.
+- **`double_click` judges forms without a free text field.** They are told by the address, phone number or name typed into them.
+  A button the page keeps disabled until the form is right counts as a refusal and is not waited for.
+- **Addresses your own proxy blocks are not the site's errors.** `ERR_TUNNEL_CONNECTION_FAILED` is left out of the console
+  errors.
 - **New setting `PETEK_BROWSER_LOCALE`.** The testers' browsers ask the site for this language (`en-US`); the default stays
   `az-AZ`.
 - **`pacing.action_gap_ms` holds for `run` steps too.** It only kept the AI's actions apart, so a site with request limits

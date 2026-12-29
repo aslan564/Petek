@@ -187,6 +187,8 @@ internal class FlowRunner(
                 is FlowStep.Select -> trace.select(ref(step.selector), templates.render(step.option))
                 is FlowStep.Check -> check(ref(step.selector))
                 is FlowStep.Click -> trace.click(ref(step.selector))
+                is FlowStep.Hover -> trace.hover(ref(step.selector))
+                FlowStep.Back -> trace.back()
                 is FlowStep.Press -> trace.press(ref(step.selector), templates.render(step.chord))
                 is FlowStep.Call -> callFlow(step, calling)
                 is FlowStep.ClickIfVisible -> clickIfVisible(ref(step.selector))

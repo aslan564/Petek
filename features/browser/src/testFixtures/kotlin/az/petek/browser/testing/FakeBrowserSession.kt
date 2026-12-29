@@ -120,6 +120,8 @@ class FakeBrowserSession(
         file: Path,
     ) = record("uploadSelector $selector ${file.fileName}")
 
+    override suspend fun hoverSelector(selector: String) = record("hoverSelector $selector")
+
     override suspend fun pressSelector(
         selector: String,
         key: String,

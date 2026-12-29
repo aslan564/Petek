@@ -410,7 +410,8 @@ internal class EmptyFormRunFunction(
         // Read once before the start, so answers to earlier requests are not taken for this one's.
         runtime.session.mutations(now())
         val since = now()
-        click(form.submit)
+        // A button the page holds back until the form is right refuses it without a word.
+        if (!isHeldBack(form.submit)) click(form.submit)
         val (writes, shown) = settle(runtime.session, since, before)
         // A number is told like every other one: "limit: 5001" and "limit: 1" say the same.
         val typed = values.values.filter { it.length >= MIN_TYPED && it.any(Char::isLetter) }.sortedByDescending { it.length }
