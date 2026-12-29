@@ -18,8 +18,9 @@ it, while keeping control over what is merged and released.
   carries a Developer Certificate of Origin sign-off (`git commit -s`); no separate contributor agreement.
 - **Trademark:** "Pətək" and its logo stay Kodcraft's; the licence grants no right to them (section 6).
 - **Who merges:** `develop` is the default branch. Anyone may open a pull request; only the owner merges it,
-  into `develop` and into `main`. One repository ruleset covers both: nobody but the admin updates them, and the admin
-  only through a pull request, so nobody pushes directly, the owner included; no force push, no deletion. (Until
+  into `develop` and into `main`. Two repository rulesets cover both: one lets nobody but the admin update them, the
+  other, without any bypass, asks everyone for a pull request, so nobody pushes directly, the owner included; no force
+  push, no deletion. (One ruleset with a pull-request-only bypass left the owner unable to merge on the site.) (Until
   2026-12-29 maintainers could merge into `develop` and the owner could push directly.)
 
 ## Consequences
