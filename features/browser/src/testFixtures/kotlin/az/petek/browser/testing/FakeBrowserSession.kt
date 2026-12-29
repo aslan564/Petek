@@ -330,6 +330,8 @@ class FakeBrowserSession(
 
     override suspend fun clearCookies() = record("clearCookies")
 
+    override suspend fun forgetSignIn() = record("forgetSignIn")
+
     /** The viewport [resizeViewport] set last; starts as a desktop browser's. */
     @Volatile
     var viewport: Viewport = Viewport(1280, 720)

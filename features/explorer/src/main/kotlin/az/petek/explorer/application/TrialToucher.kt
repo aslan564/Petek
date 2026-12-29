@@ -323,7 +323,7 @@ internal class TrialToucher(
         return when (field.type) {
             "email" -> "explorer+$touched@example.com"
             "tel" -> "+994500000000"
-            "number", "range" -> "1"
+            "number" -> "1"
             "url" -> "https://example.com"
             "date" -> today.toString()
             "datetime-local" -> "${today}T10:00"
@@ -368,7 +368,7 @@ internal class TrialToucher(
         val POLL = 200.milliseconds
         val NEVER_FILLED = setOf("password", "file")
         val NEVER_SENT = setOf("DELETE", "PUT", "PATCH")
-        val SKIPPED_TYPES = setOf("checkbox", "radio", "hidden", "submit", "button", "reset", "image", "week")
+        val SKIPPED_TYPES = setOf("checkbox", "radio", "hidden", "submit", "button", "reset", "image", "week", "range")
         val ERROR_WORDS =
             setOf(
                 "error",

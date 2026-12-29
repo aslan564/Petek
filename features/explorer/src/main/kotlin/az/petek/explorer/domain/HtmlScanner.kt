@@ -67,6 +67,16 @@ data class ScannedField(
     /** Labels of the selectable options of a `select` (options without a value, i.e. placeholders, are left out). */
     val options: List<String>,
     val autocomplete: String?,
+    val place: DomPlace? = null,
+)
+
+/**
+ * Where a field or button outside any `<form>` stands: [order] among the page's elements and the elements [around] it,
+ * outermost first. [LooseForms] tells by it which button sends which fields.
+ */
+data class DomPlace(
+    val order: Int,
+    val around: List<Int>,
 )
 
 /**
@@ -83,6 +93,7 @@ data class ScannedButton(
     val ref: Int?,
     val formAction: String? = null,
     val formMethod: String? = null,
+    val place: DomPlace? = null,
 )
 
 /**
@@ -99,6 +110,7 @@ object HtmlScanner {
         Regex("""<!--[\s\S]*?-->|<![^>]*>|<(/?)([A-Za-z][A-Za-z0-9:_-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>""")
     private val ATTRIBUTE = Regex("""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
     private val RAW_TEXT = setOf("script", "style", "template", "noscript")
+    private val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr")
     private val BUTTON_INPUTS = setOf("submit", "button", "reset", "image")
     private val ENTITY = Regex("&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z]+);")
     private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
@@ -162,6 +174,7 @@ object HtmlScanner {
         val attributes: Map<String, String>,
     ) {
         var label: String? = null
+        var place: DomPlace? = null
         val options = mutableListOf<String>()
 
         fun build(labelsFor: Map<String, String>): ScannedField {
@@ -179,6 +192,7 @@ object HtmlScanner {
                 ref = attributes[REF_ATTRIBUTE]?.toIntOrNull(),
                 options = options.toList(),
                 autocomplete = attributes["autocomplete"]?.takeIf { it.isNotBlank() },
+                place = place,
             )
         }
     }
@@ -200,6 +214,10 @@ object HtmlScanner {
         private val labelsFor = mutableMapOf<String, String>()
         private var imagesWithoutAlt = 0
         private var hasRefs = false
+
+        /** The open elements, outermost first, each with the number it got when it was opened. */
+        private val around = ArrayDeque<Pair<String, Int>>()
+        private var elements = 0
 
         private var form: FormBuilder? = null
         private var anchor: Pair<Map<String, String>, StringBuilder>? = null
@@ -224,6 +242,8 @@ object HtmlScanner {
         ) {
             attributes["data-testid"]?.takeIf { it.isNotBlank() }?.let(testIds::add)
             if (REF_ATTRIBUTE in attributes) hasRefs = true
+            elements++
+            if (name !in VOID) around.addLast(name to elements)
             when (name) {
                 "form" -> {
                     closeForm()
@@ -278,6 +298,8 @@ object HtmlScanner {
                 "option" -> closeOption()
                 "button" -> closeButton()
             }
+            val at = around.indexOfLast { it.first == name }
+            if (at >= 0) while (around.size > at) around.removeLast()
         }
 
         private fun input(attributes: Map<String, String>) {
@@ -308,12 +330,14 @@ object HtmlScanner {
 
         private fun addField(field: FieldBuilder) {
             label?.third?.add(field)
-            form?.fields?.add(field) ?: looseFields.add(field)
+            form?.fields?.add(field) ?: looseFields.add(field.also { it.place = place() })
         }
 
         private fun addButton(scanned: ScannedButton) {
-            form?.buttons?.add(scanned) ?: looseButtons.add(scanned)
+            form?.buttons?.add(scanned) ?: looseButtons.add(scanned.copy(place = place()))
         }
+
+        private fun place() = DomPlace(elements, around.map { it.second })
 
         private fun button(
             tag: String,

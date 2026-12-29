@@ -152,7 +152,9 @@ sonrakıların hamısını sındırır.
 - Nəsə yaradan addımın yoxlamalarını `saved_once: {text: "... {pass}", within_s: 10}` ilə bitirin: şey iki dəfə
   saxlanıbsa və ya görünüb səhifə yenilənəndə itirsə, addım keçmir. Hər forma üçün
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı və ya
-  səhv e-poçt ünvanını və ya səhv ədədi qəbul edəndə keçmir. Dəyişikliyi saxlayan düymə üçün
+  səhv e-poçt ünvanını və ya səhv ədədi, qeydiyyat isə iki fərqli şifrəni qəbul edəndə keçmir (bir neçə sınaq hesabı
+  açır). Giriş üçün `run: {function: wrong_login, args: {page: /login, submit: "#in"}}` yazın: heç nə yazmadan və ya səhv
+  şifrə ilə girmək olanda keçmir. Dəyişikliyi saxlayan düymə üçün
   `run: {function: edit_form, args: {page: /orders, submit: "#save"}}` yazın: səhifə yeniləndikdən sonra dəyişiklik
   itirsə, keçmir. Axtarış, süzgəc və ya sıralama üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
   yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir. Nəsə yaradan forma üçün

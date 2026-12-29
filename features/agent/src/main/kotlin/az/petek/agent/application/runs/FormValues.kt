@@ -35,6 +35,41 @@ internal object FormValues {
             RegexOption.IGNORE_CASE,
         )
 
+    private val MONEY = Regex("amount|\\bsuma?\\b|məbləğ|сумма", RegexOption.IGNORE_CASE)
+    private val ACCOUNT = Regex("user ?(name|id)|\\blogin\\b|nickname|istifadəçi|логин|пользовател", RegexOption.IGNORE_CASE)
+
+    /** The first field that asks how much money goes out; a count of things is not one. */
+    fun money(fields: List<FormField>): FormField? =
+        fields.firstOrNull {
+            (it.type == "number" || it.type == "text") && MONEY.containsMatchIn(it.label) &&
+                !QUANTITY.containsMatchIn(it.label)
+        }
+
+    /** The first number field that says the most it takes. */
+    fun limited(fields: List<FormField>): FormField? =
+        fields.firstOrNull { (it.type == "number" || it.numeric) && it.max.toBigDecimalOrNull() != null }
+
+    /** Whether the form opens an account: it asks for a password and for an address or a name to sign in with. */
+    fun signsUp(fields: List<FormField>): Boolean = fields.any { it.type == "password" } && fields.any(::namesAccount)
+
+    /**
+     * A new address or user name for every field that names an account, so a site that takes each only once can be sent
+     * its form again. [mark] is new each time. The address stays in the tester's own mail domain; the owner's account
+     * ([Identity.ownAccount]) has no such domain, so its form gets one that nobody receives (`example.com`, RFC 2606).
+     */
+    fun newAccount(
+        fields: List<FormField>,
+        identity: Identity,
+        mark: String,
+    ): Map<String, String> {
+        val address =
+            if (identity.ownAccount) "petek-$mark@example.com" else identity.email.replaceFirst("@", "-$mark@")
+        return fields.filter(::namesAccount).associate { it.selector to if (kindOf(it) == "email") address else "petek$mark" }
+    }
+
+    private fun namesAccount(field: FormField): Boolean =
+        kindOf(field) == "email" || (field.type == "text" && ACCOUNT.containsMatchIn(field.label))
+
     /** The field that says how many are taken, when the form has exactly one of them. */
     fun quantity(fields: List<FormField>): FormField? =
         fields.singleOrNull { (it.type == "number" || it.type == "text") && QUANTITY.containsMatchIn(it.label) }

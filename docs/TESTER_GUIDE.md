@@ -126,7 +126,9 @@ petek run suite.yaml
 - After a step that creates something, end its checks with `saved_once: {text: "... {pass}", within_s: 10}`: it fails when
   the thing was saved twice, or shown and gone after a reload. For each form add
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}`: it fails when the site takes the form empty
-  or with a wrong e-mail address or number. For a button that saves a change add
+  or with a wrong e-mail address or number, or a sign-up with two different passwords (it opens a few test accounts).
+  For a sign-in add `run: {function: wrong_login, args: {page: /login, submit: "#in"}}`: it fails when somebody gets in
+  with nothing typed or with a wrong password. For a button that saves a change add
   `run: {function: edit_form, args: {page: /orders, submit: "#save"}}`: it fails when the change is gone after a reload.
   For a search, a filter or a sorting add `run: {function: search_form, args: {page: /orders, submit: "#find"}}`:
   it fails when the list stays the same whatever is asked, or prices are in the wrong order. For a form that creates something add

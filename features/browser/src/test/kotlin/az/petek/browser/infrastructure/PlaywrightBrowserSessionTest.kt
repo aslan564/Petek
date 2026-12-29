@@ -874,6 +874,20 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `forgetting the sign-in clears the cookies and what the site stored in the browser`() =
+        withSession { session ->
+            login(session, "leyla")
+            session.navigate("/me")
+            session.readText("#local") shouldBe "local=leyla"
+
+            session.forgetSignIn()
+
+            session.request("GET", "/api/me").status shouldBe 401
+            session.navigate("/me")
+            session.readText("#local") shouldBe "local=-"
+        }
+
+    @Test
     fun `request carries the session cookies and does not follow redirects`() =
         withSession { session ->
             session.request("GET", "/api/me").status shouldBe 401

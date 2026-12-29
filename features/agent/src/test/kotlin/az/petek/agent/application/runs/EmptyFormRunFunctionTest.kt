@@ -23,6 +23,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
 /** `empty_form`: a form taken without its texts just like the filled one, which no other check found (2026-12-29). */
@@ -79,7 +80,6 @@ class EmptyFormRunFunctionTest {
     @Test
     fun `a site that checks the e-mail but forgets the name is told by leaving the name empty alone`() =
         runTest {
-            val mail = FormField("#mail", "email", "E-mail", optional = false)
             browser.forms[SEND] = listOf(name.copy(required = true), mail)
             var address = ""
             browser.onAction = { action ->
@@ -294,6 +294,131 @@ class EmptyFormRunFunctionTest {
                 it.status shouldBe ActionStatus.SUCCEEDED
                 it.summary shouldContain "nor with a wrong number in 'How many people'"
             }
+        }
+
+    /** Fields typed so far by name, a page that starts as [start] says, and what the site does when the form is sent. */
+    private suspend fun page(
+        vararg fields: FormField,
+        start: () -> String = { "Order" },
+        answer: (Map<String, String>) -> Unit,
+    ): ActionOutcome {
+        browser.forms[SEND] = fields.toList()
+        typed.clear()
+        browser.onAction = { action ->
+            when {
+                action.startsWith("navigate") -> {
+                    opened()
+                    shown = start()
+                }
+
+                action.startsWith("fillSelector ") -> {
+                    typed[action.substringAfter('#').substringBefore('=')] = action.substringAfter('=')
+                }
+
+                action == "clickSelector $SEND" -> {
+                    answer(typed)
+                }
+            }
+        }
+        return run()
+    }
+
+    private val mail = FormField("#mail", "email", "E-mail", optional = false)
+    private val password = FormField("#password", "password", "Password", optional = false)
+    private val repeated = FormField("#repeated", "password", "Repeat the password", optional = false)
+
+    /** A sign-up that takes each address once; [checks] says what else it asks of the form. */
+    private suspend fun account(checks: (Map<String, String>) -> Boolean): ActionOutcome {
+        val taken = mutableSetOf<String>()
+        return page(mail, password, repeated) { typed ->
+            if (checks(typed) && taken.add(typed.getValue("mail"))) {
+                browser.mutated("POST", "/register", 201)
+                shown = "Your account is open"
+            } else {
+                browser.mutated("POST", "/register", 422)
+            }
+        }
+    }
+
+    private fun Map<String, String>.addressed() = "@" in getValue("mail")
+
+    private fun Map<String, String>.repeats() = getValue("password") == getValue("repeated")
+
+    @Test
+    fun `an account opened with two different passwords is a defect, each try with a new address and signed out`() =
+        runTest {
+            val outcome = account { it.addressed() && it.getValue("password").isNotEmpty() }
+
+            outcome.failureReason shouldBe FailureReason.PASSWORD_MISMATCH_ACCEPTED
+            outcome.summary shouldContain "although 'Repeat the password' was another password"
+            val addresses = browser.actions.filter { it.startsWith("fillSelector #mail=") && "@" in it }
+            addresses.toSet().size shouldBe addresses.size
+            browser.actions.count { it == "forgetSignIn" } shouldBe browser.actions.count { it.startsWith("navigate") }
+            fixture.assertPasswordNotRecorded()
+        }
+
+    @Test
+    fun `an account without a password or with a wrong address is a defect, and a site that asks for all of it passes`() =
+        runTest {
+            account { it.addressed() && it.repeats() }.summary shouldContain "without 'Password', 'Repeat the password'"
+            account { it.getValue("mail").isNotEmpty() && it.repeats() && it.getValue("password").isNotEmpty() }
+                .failureReason shouldBe FailureReason.WRONG_EMAIL_ACCEPTED
+            account { it.addressed() && it.repeats() && it.getValue("password").isNotEmpty() }.let {
+                it.status shouldBe ActionStatus.SUCCEEDED
+                it.summary shouldContain "nor with another password in 'Repeat the password'"
+            }
+        }
+
+    private suspend fun pay(allows: (Int, Int) -> Boolean): ActionOutcome {
+        var money = 1250
+        return page(
+            FormField("#to", "text", "Pay to", optional = false),
+            FormField("#amount", "text", "Amount", optional = false),
+            start = { "Balance\n${"%,d".format(Locale.ROOT, money)}.50 AZN" },
+        ) { typed ->
+            val amount = typed.getValue("amount").toIntOrNull() ?: 0
+            if (typed["to"].isNullOrEmpty() || amount <= 0 || !allows(amount, money)) {
+                shown += "\nPlease enter another amount"
+            } else {
+                money -= amount
+                browser.mutated("POST", "/bills", 201)
+                shown = "Paid to ${typed["to"]}"
+            }
+        }
+    }
+
+    @Test
+    fun `a payment above the balance is a defect when the balance falls by what is paid`() =
+        runTest {
+            pay { _, _ -> true }.let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "in 'Amount' although the balance was"
+            }
+            pay { amount, money -> amount <= money }.status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `more than the field itself takes is a defect, also in a form of numbers alone that no server answers`() =
+        runTest {
+            val limit = FormField("#limit", "number", "Daily limit", optional = false, max = "5000")
+
+            page(limit) { typed -> shown = if (typed["limit"].isNullOrEmpty()) "Order\nLimit is required" else "Order\nNew limit: 100" }
+                .summary shouldContain "not clearly accepted"
+            val named = FormField("#card", "text", "Card", optional = false)
+            page(named, limit) { typed ->
+                shown =
+                    if (typed["card"].isNullOrEmpty()) "Order\nCard is required" else "Order\nLimit of ${typed["card"]}: ${typed["limit"]}"
+            }.let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "accepted 5001 in 'Daily limit' although the field takes 5000 at most"
+            }
+        }
+
+    @Test
+    fun `a site without a server that shows the typed text took the form, and an empty one shown alike is a defect`() =
+        runTest {
+            page(name) { typed -> shown = "Order\nHello ${typed["name"].orEmpty()}" }
+                .failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
         }
 
     private companion object {

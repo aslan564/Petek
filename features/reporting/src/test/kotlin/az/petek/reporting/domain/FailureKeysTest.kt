@@ -153,6 +153,8 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.SAVED_TWICE) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_NUMBER_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.LEFT_UNCHANGED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.WRONG_LOGIN_ACCEPTED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.PASSWORD_MISMATCH_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.FILTER_IGNORED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_SORTING) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.EDIT_LOST) shouldBe true

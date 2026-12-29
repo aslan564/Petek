@@ -759,6 +759,9 @@ interface BrowserSession {
     /** Forgets the session's cookies, as an expired session would; sessions that cannot keep the default no-op. */
     suspend fun clearCookies() = Unit
 
+    /** Signs the browser out without the site's help: forgets its cookies and what the open page's site stored in it. */
+    suspend fun forgetSignIn() = clearCookies()
+
     /**
      * Shows the current page at [width] × [height] (a phone), measures how many pixels it is wider than the screen
      * and restores the session's own viewport; null when the session cannot measure.

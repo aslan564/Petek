@@ -46,6 +46,7 @@ import az.petek.explorer.domain.SkippedIdea
 import az.petek.explorer.domain.Slugs
 import az.petek.explorer.domain.SmallBugCatalog
 import az.petek.explorer.domain.TestIdea
+import az.petek.explorer.domain.TestPattern
 import az.petek.explorer.domain.TestPatternLibrary
 import az.petek.explorer.domain.UrlPatterns
 import java.security.MessageDigest
@@ -119,8 +120,8 @@ class GenerateScenarioUseCase(
     ): ComposedScenario {
         val all = patterns.ideas(model, request.instructions)
         // The site-wide checks are done together by every tester; they never take an action idea's place.
-        // Sign-up and sign-in are done by the setup of every draft, so their ideas take no place among the ones written;
-        // they go on to the composer, which says so for each.
+        // Sign-up and sign-in are done by the setup of every draft and their forms are checked by code, so their ideas take
+        // no place among the ones written; they go on to the composer.
         val (gates, actionIdeas) = all.filterNot { it.pattern.siteWide }.partition { model.action(it.actionId)?.kind in SET_UP_KINDS }
         val settings = frameFor(model, request)
         val others = gates + all.filter { it.pattern.siteWide }
@@ -185,11 +186,17 @@ class GenerateScenarioUseCase(
         actionIdeas: List<TestIdea>,
         others: List<TestIdea>,
     ): Attempt {
-        val chosen = IdeaSelection.pick(actionIdeas, model, request.maxIdeas)
-        val composer = ScenarioComposer(model, settings, request.testApi, templates, actorParser)
+        // The limit bounds the steps an AI does; a form sent wrongly by code costs no AI, so such ideas have places of their own.
+        val (byCode, byAi) = actionIdeas.partition { it.byCode(model) }
+        val taken = (IdeaSelection.pick(byAi, model, request.maxIdeas) + IdeaSelection.pick(byCode, model, request.maxIdeas)).toSet()
+        val chosen = actionIdeas.filter { it in taken }
+        val composer = ScenarioComposer(model, settings, request.testApi, templates, actorParser, request.readOnly)
         val (covered, unwritten) = composer.compose(chosen + others)
         return Attempt(chosen, composer, covered, unwritten)
     }
+
+    private fun TestIdea.byCode(model: SiteModel): Boolean =
+        pattern == TestPattern.BOUNDARY || (pattern == TestPattern.IDEMPOTENCY && model.action(actionId)?.kind == ActionKind.SUBMIT)
 
     /**
      * What the draft leaves unchecked, as the run's report will name it (the owner's decision of 2026-09-30): the team's
