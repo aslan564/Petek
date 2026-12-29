@@ -106,6 +106,37 @@ class PageReadingTest {
             secret.value shouldBe ""
         }
 
+    @Test
+    fun `a field is read as it stands now, not as the page was sent`() =
+        opened("/live") { session ->
+            session.fillSelector("#amount", "250,00")
+            session.fillSelector("#note", "typed")
+            session.fillSelector("#secret", "hidden-pass")
+
+            session.fieldValue("#amount") shouldBe "250,00"
+            session.fieldValue("#note") shouldBe "typed"
+            session.fieldValue("#total") shouldBe "worked out"
+            session.fieldValue("#kind") shouldBe "Wood"
+            session.fieldValue("#secret") shouldBe null
+            session.fieldValue("h1") shouldBe null
+            session.fieldValue("#none") shouldBe null
+
+            session.readAttribute("#box", "checked") shouldBe null
+            session.clickSelector("#box")
+            session.readAttribute("#box", "checked") shouldBe ""
+            session.clickSelector("#box")
+            session.readAttribute("#box", "checked") shouldBe null
+        }
+
+    @Test
+    fun `a text field that means a number is told apart from a name, a date and a card number`() =
+        opened("/numbers") { session ->
+            val fields = session.formFields("#send")!!
+
+            fields.filter { it.numeric }.map { it.label } shouldBe listOf("Suma", "Rate", "Months", "Pin")
+            fields.single { it.label == "Loan" }.let { it.min to it.max } shouldBe ("500" to "9000")
+        }
+
     private companion object {
         val PAGES =
             mapOf(
@@ -116,6 +147,17 @@ class PageReadingTest {
                     "<div style='position:fixed;bottom:0;left:0;right:0;height:90px;background:red'></div>",
                 "/dialog" to
                     "<button>Buy</button><div role=dialog style='position:fixed;top:0;left:0;right:0;height:60%;background:red'>Hi</div>",
+                "/live" to
+                    "<h1>Live</h1><input id=amount value='100,00'><textarea id=note>sent</textarea><input id=total>" +
+                    "<select id=kind><option>Light<option selected>Wood</select><input id=secret type=password value=sent>" +
+                    "<input id=box type=checkbox><script>total.value = 'worked out'</script>",
+                "/numbers" to
+                    "<form><input aria-label=Suma value='1 000,00'><input aria-label=Rate placeholder='0,00'>" +
+                    "<input aria-label=Months inputmode=numeric><input aria-label=Pin pattern='[0-9]{4}'>" +
+                    "<input aria-label=Name placeholder='Your name'><input aria-label=Day value='12.05.2027'>" +
+                    "<input aria-label=Card inputmode=numeric autocomplete=cc-number>" +
+                    "<input aria-label=Mobile placeholder='050 123 45 67'>" +
+                    "<input aria-label=Loan type=number min=500 max=9000><button id=send>Send</button></form>",
                 "/fields" to
                     "<form><label>Kind <select name=k><option value=''>All" +
                     "<option value=l>Light<option value=w selected>Wood</select></label>" +

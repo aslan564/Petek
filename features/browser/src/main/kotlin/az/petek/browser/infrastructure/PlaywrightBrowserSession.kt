@@ -309,13 +309,27 @@ internal class PlaywrightBrowserSession private constructor(
             if (matches.count() == 0) null else SecretRedactor.redactText(matches.first().innerText().trim(), masked())
         }
 
+    override suspend fun fieldValue(selector: String): String? =
+        perform("read the field $selector") {
+            val matches = page.locator(selector)
+            if (matches.count() == 0) {
+                null
+            } else {
+                (matches.first().evaluate(FIELD_VALUE) as? String)?.let { SecretRedactor.redactText(it.trim(), masked()) }
+            }
+        }
+
     override suspend fun readAttribute(
         selector: String,
         attribute: String,
     ): String? =
         perform("read $attribute of $selector") {
             val matches = page.locator(selector)
-            if (matches.count() == 0) null else matches.first().getAttribute(attribute)
+            when {
+                matches.count() == 0 -> null
+                attribute == "checked" -> matches.first().evaluate(CHECKED) as? String
+                else -> matches.first().getAttribute(attribute)
+            }
         }
 
     override suspend fun waitForText(
@@ -583,6 +597,9 @@ internal class PlaywrightBrowserSession private constructor(
                             options = (raw["options"] as? List<*>).orEmpty().filterIsInstance<String>(),
                             optionLabels = (raw["optionLabels"] as? List<*>).orEmpty().filterIsInstance<String>(),
                             value = SecretRedactor.redactText(raw["value"] as? String ?: "", masked()),
+                            numeric = raw["numeric"] as? Boolean ?: false,
+                            min = raw["min"] as? String ?: "",
+                            max = raw["max"] as? String ?: "",
                         )
                     }
             }
@@ -1196,6 +1213,16 @@ internal class PlaywrightBrowserSession private constructor(
 
         /** Attribute the snapshot writes on every numbered element. */
         const val REF_ATTRIBUTE = "data-petek-ref"
+
+        /** Whether a box is ticked now; the attribute itself stays as the page was sent. */
+        private const val CHECKED =
+            "el => el.checked === undefined ? el.getAttribute('checked') : (el.checked ? '' : null)"
+
+        /** What stands in a field now, a choice by its words; null for anything else, and for a password. */
+        private const val FIELD_VALUE =
+            "el => el.tagName === 'SELECT' ? Array.from(el.selectedOptions, o => o.text.trim()).join(', ') : " +
+                "el.tagName === 'TEXTAREA' || " +
+                "(el.tagName === 'INPUT' && !['password', 'checkbox', 'radio', 'file'].includes(el.type)) ? el.value : null"
 
         /** How long a trial click waits to learn that another element covers the target. */
         private const val COVER_TRIAL_MS = 1_000.0

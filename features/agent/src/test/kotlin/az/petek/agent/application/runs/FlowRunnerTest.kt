@@ -595,6 +595,23 @@ class FlowRunnerTest {
         }
 
     @Test
+    fun `a read of a field takes what stands in it now, not what the page was sent with`() =
+        runTest {
+            val (fixture, site) =
+                fixture(employee, FlowNames.LOGIN to Flow(listOf(Goto("/login"), Read("#sum", ValueTarget.vars("sum")))))
+            site.page("/login", "#sum")
+            fixture.browser.attributes["#sum" to "value"] = "100"
+            fixture.browser.fieldValues["#sum"] = "250"
+
+            fixture.run("login").status shouldBe ActionStatus.SUCCEEDED
+
+            fixture.runtime.variables["sum"] shouldBe "250"
+
+            fixture.browser.fieldValues["#sum"] = ""
+            fixture.run("login").summary shouldBe "#sum shows nothing to read (/login)."
+        }
+
+    @Test
     fun `a read that shows nothing or does not match fails the flow`() =
         runTest {
             val (empty, emptySite) =

@@ -70,6 +70,12 @@ enum class StepKind { DO, RUN, WAIT, EMIT, ASSERT, SYSTEM }
 const val COVERAGE_ACTION = "scenario_coverage"
 
 /**
+ * How the summary of a `run` step begins that sent a form but could not tell what the site did with it. The step passed,
+ * since the site did nothing wrong, but nothing was checked, so the report names it beside what the scenario left out.
+ */
+const val NOT_JUDGED = "could not judge"
+
+/**
  * The leading key (`not_covered: ...`) of a check no tester of the run could make: the FAILED [WAVE_COVERAGE_ACTION]
  * record and the [UNCOVERED_ACTION] record. The reports file it under the run's surroundings, never under the site or a
  * tester.

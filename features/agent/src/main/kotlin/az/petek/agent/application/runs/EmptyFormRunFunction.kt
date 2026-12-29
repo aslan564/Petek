@@ -18,6 +18,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.ObservedMutation
+import az.petek.evidence.domain.NOT_JUDGED
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -196,7 +197,7 @@ internal class EmptyFormRunFunction(
         return send(submit, fields, values, fields.filter { it.selector in emptied }.toSet())
     }
 
-    private fun notJudged(why: String) = succeeded("could not judge the empty form: $why.")
+    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the empty form: $why.")
 
     private suspend fun RunTrace.formOn(
         page: String,

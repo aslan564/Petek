@@ -536,6 +536,11 @@ data class FormField(
     val optionLabels: List<String> = emptyList(),
     /** What stands in the field now; empty for a password. */
     val value: String = "",
+    /** A text field the page itself means for a number: its keyboard, its pattern, or the number that stands in it. */
+    val numeric: Boolean = false,
+    /** The least and the most the field says it takes; empty when it does not say. */
+    val min: String = "",
+    val max: String = "",
 )
 
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */
@@ -626,6 +631,13 @@ interface BrowserSession {
 
     suspend fun readText(selector: String): String?
 
+    /**
+     * What stands in the field [selector] names at this moment, typed or set by the page; for a choice, the words of
+     * what is chosen. Null when it is no field, or a password, which is never read back.
+     */
+    suspend fun fieldValue(selector: String): String? = null
+
+    /** The attribute as the page wrote it; `checked` tells whether the box is ticked at this moment. */
     suspend fun readAttribute(
         selector: String,
         attribute: String,

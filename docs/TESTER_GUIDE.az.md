@@ -157,7 +157,8 @@ sonrakıların hamısını sındırır.
   itirsə, keçmir. Axtarış, süzgəc və ya sıralama üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
   yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir. Nəsə yaradan forma üçün
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
-  şey saxlanırsa, keçmir.
+  şey saxlanırsa, keçmir. Belə addım saytın nə etdiyini ayırd edə bilməyəndə keçir, hesabat isə onu yoxlanmayanların
+  arasında adı ilə göstərir.
 - Ünvanını bilmədiyiniz obyekt üçün `page: "/>/events/*"` yazın: `/` səhifəsindəki siyahının birinci tədbiri açılır.
 - Bir obyekt haqqında addım (`{event.order_created.id}`), həmin obyekti yaradan addım keçməyibsə, `creator_failed` səbəbi
   ilə buraxılır: baxmalı olduğunuz xəta yaradan addımdakı tək xətadır.
