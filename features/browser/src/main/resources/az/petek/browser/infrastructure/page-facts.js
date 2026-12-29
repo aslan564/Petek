@@ -35,6 +35,8 @@
     let id = a.getAttribute('href').slice(1);
     try { id = decodeURIComponent(id); } catch (e) { /* kept as written */ }
     if (!id || id === 'top') continue;
+    // `#/orders` and `#!/orders` are addresses of a single-page application's own screens, not parts of this page.
+    if (/^!?\//.test(id)) continue;
     if (!document.getElementById(id) && document.getElementsByName(id).length === 0) missing.add('#' + id);
   }
   return {

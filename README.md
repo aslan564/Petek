@@ -292,6 +292,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_BROWSER_HEADLESS` | `true` | `--headful` on `run` overrides it |
 | `PETEK_BROWSER_TOPOLOGY` | `shared-server` | or `per-session` |
 | `PETEK_BROWSER_IGNORE_TLS_ERRORS` | `false` | accept untrusted certificates (self-signed staging, re-signing proxy); `doctor` shows when it is on |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | - | the machine's own proxy (a company network); the browser and its direct link checks both use it, a tester's `PETEK_PROXIES` address wins over it |
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testers send `X-Petek-Correlation-Id` (CORS must allow it); the site's log lines with a finding's id join its bundle (`petek findings`, MCP `get_finding_bundle`) |
 | `PETEK_TELEMETRY` | `off` | `local`: counters only (AI calls, tokens, runs by provider and tester bucket) into `evidence/telemetry/usage.jsonl`; never content, nothing is sent |
 | `PETEK_KEEP_DATA` | `false` | `true` keeps the test company after every run (`petek run` and the panel), as `--keep-data` does; `petek teardown --run` removes it later |

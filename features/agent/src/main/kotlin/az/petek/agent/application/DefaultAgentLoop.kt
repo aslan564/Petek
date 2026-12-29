@@ -198,6 +198,12 @@ class DefaultAgentLoop(
         /** The page's unanswered calls before this decision's first action; null while it has none. */
         private var openBefore: Int? = null
 
+        /** When this decision's first action on the page began; null while it has none. */
+        private var actedAt: HarnessTimestamp? = null
+
+        /** The page's own script errors the model was already told about in this step. */
+        private val toldScriptErrors = mutableSetOf<String>()
+
         /** How many looks in a row must find the actions answered; 0 when there is nothing to wait for. */
         private var quietChecks = 0
 
@@ -236,6 +242,7 @@ class DefaultAgentLoop(
                 turnStartedAt = evidence.now()
                 val turn = nextTurn()
                 awaitAnswers()
+                noteScriptErrors(turn)
                 conclude(turn, turnStartedAt)?.let { return it }
             }
             return finishWithoutTurn("step limit", failed(FailureReason.STEP_LIMIT, "Task not finished within ${step.maxSteps} decisions."))
@@ -306,6 +313,41 @@ class DefaultAgentLoop(
                     delay(ANSWER_POLL)
                 }
             }
+        }
+
+        /**
+         * An uncaught error of the page's own code after an action is invisible on the page: a button that does nothing
+         * looks like one that was not pressed. It joins the action's observation, so the step's evidence and the model's
+         * next question both have it. The same error is told once a step; what it means for the task stays the model's
+         * decision, since many pages throw errors nobody notices.
+         */
+        private suspend fun noteScriptErrors(turn: Turn) {
+            val since = actedAt ?: return
+            actedAt = null
+            val errors =
+                try {
+                    runtime.session.health(since, Duration.INFINITE).consoleErrors
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return
+                }
+            val news =
+                errors
+                    .filter { it.startsWith(UNCAUGHT) }
+                    .map {
+                        it
+                            .removePrefix(UNCAUGHT)
+                            .lineSequence()
+                            .first()
+                            .trim()
+                            .clip(MAX_SCRIPT_ERROR_CHARS)
+                    }.filter { it.isNotEmpty() && toldScriptErrors.add(it) }
+                    .take(MAX_SCRIPT_ERRORS)
+            if (news.isEmpty()) return
+            turn.observation +=
+                " The page's own code failed after this: ${news.joinToString(" | ")}. Name this error in your summary; if the page " +
+                "does not show what the action should have done, call report_problem."
         }
 
         /** The page's calls without an answer yet, or null when the browser cannot say. */
@@ -764,6 +806,7 @@ class DefaultAgentLoop(
             val sends = sendsRequest(action)
             if (sends) keepActionGap()
             if (browser && openBefore == null) openBefore = pendingCalls()
+            if (browser && actedAt == null) actedAt = evidence.now()
             val result = browserAction(action, typedText)
             if (sends) lastSend = timeSource.markNow()
             if (browser) quietChecks = maxOf(quietChecks, if (sends) ANSWER_CHECKS else 1)
@@ -1213,7 +1256,8 @@ class DefaultAgentLoop(
     private class Turn(
         val action: String,
         val status: StepStatus,
-        val observation: String,
+        /** What the model reads and the step records; [noteScriptErrors] may add to it before either. */
+        var observation: String,
         val reason: String? = null,
         /** true: a valid decision; false: an invalid one; null: no decision was made. */
         val validDecision: Boolean? = null,
@@ -1315,5 +1359,10 @@ class DefaultAgentLoop(
         private const val RATE_LIMITED_NOTE = "The site answered 429 Too Many Requests;"
         private const val MAX_READ_CHARS = 500
         private const val MAX_ERROR_CHARS = 500
+
+        /** How [az.petek.browser.domain.PageHealth.consoleErrors] marks an uncaught error of the page's code. */
+        private const val UNCAUGHT = "uncaught: "
+        private const val MAX_SCRIPT_ERRORS = 2
+        private const val MAX_SCRIPT_ERROR_CHARS = 200
     }
 }

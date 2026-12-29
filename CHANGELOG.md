@@ -20,6 +20,9 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   wait less. A `.env` that says `PETEK_LLM_CONCURRENCY=6` (the old example did) stays at 6: empty it to get this.
 - **A rate limit of the AI provider slows the run down instead of being hit again and again.** The calls allowed at once
   are halved, never below 1, and come back one by one while the provider answers; a number you set is the upper bound.
+- **An error of the page's own code after an action is told.** A button whose script fails looks like one that was not
+  pressed. The error's first line now joins the step's detail and the AI's next question, once per error and step; the
+  AI names it in its summary and reports a problem when the page does not show what the action should have done.
 
 ### Fixed
 
@@ -32,6 +35,15 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **A drafted "create" step checks the record where it is listed.** When the form's page was not seen listing what it
   creates, the tester is told to open the list and look there; the step used to pass although nothing was kept, or fail on
   a healthy site.
+- **An owner account signs in without a written profile.** The explorer signed in only through the contract's own form.
+  When nobody wrote a login, it now uses the form its visitor walk found, also one on the site's first page.
+- **A tester does not wait for a call of the page it left.** A visitor counter sent while a page closes gets no answer the
+  browser tells about; it counted as unanswered on the next page and cost every action there the full 2 seconds.
+- **`site_health` and `page_checks` work behind a company proxy.** The pages opened through `HTTPS_PROXY`, the direct
+  checks of their links did not and failed with an unknown host. `NO_PROXY` holds for both, and a tester's own proxy
+  (`PETEK_PROXIES`) wins over it.
+- **`page_checks` takes `#/orders` and `#!/orders` for what they are,** addresses inside a single-page application, not
+  anchors missing from the page.
 
 ## 0.9.0 (2026-12-28)
 

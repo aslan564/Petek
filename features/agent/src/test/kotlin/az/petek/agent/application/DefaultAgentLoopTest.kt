@@ -327,6 +327,33 @@ class DefaultAgentLoopTest {
         }
 
     @Test
+    fun `an uncaught error of the page's code after an action is told to the AI and kept in the step, once`() =
+        runTest {
+            val broken =
+                PageHealth(
+                    listOf("Failed to load resource", "uncaught: TypeError: x is undefined\n    at a.js:1"),
+                    emptyList(),
+                    emptyList(),
+                )
+            browser.onAction = { if (it.startsWith("click 3")) browser.pageHealth = broken }
+            val llm =
+                scripted(
+                    decision("click", """"ref": 2"""),
+                    decision("click", """"ref": 3"""),
+                    decision("click", """"ref": 3"""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            val told = "The page's own code failed after this: TypeError: x is undefined."
+            llm.userTurn(1) shouldNotContain "own code failed"
+            llm.userTurn(2) shouldContain told
+            llm.userTurn(3).split(told).size shouldBe 2
+            evidence.stepList.map { it.detail.orEmpty().contains(told) } shouldBe listOf(false, true, false, false)
+        }
+
+    @Test
     fun `the answer to a form is in the very next question`() =
         runTest {
             answersLate("click 3", 700.milliseconds)
