@@ -3,7 +3,7 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
-## Unreleased
+## 0.12.0 (2026-12-29)
 
 Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list
 really do, and defects of a list and a double click are found.
