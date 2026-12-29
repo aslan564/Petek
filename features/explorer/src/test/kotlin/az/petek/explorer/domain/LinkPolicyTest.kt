@@ -89,6 +89,8 @@ class LinkPolicyTest {
         val robots = RobotsRules.parse("User-agent: *\nDisallow: /admin\n")
         val guarded = LinkPolicy(SiteOrigin.of(URI("https://site.test")), robots)
         guarded.verdict(URI("https://site.test/admin/users")) shouldBe LinkVerdict.Skip(SkipReason.ROBOTS)
+        LinkPolicy(SiteOrigin.of(URI("https://site.test")), closed = { it.startsWith("/db") })
+            .verdict(URI("https://site.test/db.htm")) shouldBe LinkVerdict.Skip(SkipReason.CLOSED)
         guarded.verdict(URI("https://site.test/tickets")) shouldBe LinkVerdict.Follow
     }
 }

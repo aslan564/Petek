@@ -1253,4 +1253,26 @@ class ExploreSiteUseCaseTest {
             hint.detail shouldBe "'Contakt': Hərf səhvi: Contact"
             hint.severity shouldBe Severity.LOW
         }
+
+    @Test
+    fun `everything the AI sees wrong on a page is kept, and what every page repeats is told once`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                text("Contakt us. Oppen daily.")
+                link("Haqqımızda", "/about")
+            }
+            site.page("/about", "Haqqımızda") { text("Contakt us.") }
+            val everywhere = """{"quote": "Contakt", "problem": "Contact"}"""
+            val here = """{"quote": "Oppen", "problem": "Open"}"""
+            val llm =
+                ScriptedLlmClient { request ->
+                    val problems = if ("Oppen" in request.messages.single().content) "[$everywhere, $here]" else "[$everywhere]"
+                    JsonObject(purposeOnly(request) + ("problems" to Json.parseToJsonElement(problems)))
+                }
+
+            val result = useCase(llm).execute(request())
+
+            result.findings.filter { it.kind == FindingKind.AI_NOTICED }.map { it.detail } shouldContainExactlyInAnyOrder
+                listOf("'Contakt': Contact", "'Oppen': Open")
+        }
 }

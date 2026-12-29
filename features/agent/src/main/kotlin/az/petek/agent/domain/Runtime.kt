@@ -242,6 +242,12 @@ enum class FailureReason(
     /** `search_form`: a list sorted by price is not in the order of its prices. */
     WRONG_SORTING("wrong_sorting"),
 
+    /** `form_trials`: the site took what its own page says it must not take, or turned down what the page allows. */
+    RULE_BROKEN("rule_broken"),
+
+    /** `form_trials`: a number, a text or an answer is not what the trial expected; a person should look. */
+    UNEXPECTED_RESULT("unexpected_result"),
+
     /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
     EDIT_LOST("edit_lost"),
 
@@ -278,6 +284,8 @@ enum class FailureReason(
                 WRONG_NUMBER_ACCEPTED,
                 LEFT_UNCHANGED,
                 WRONG_LOGIN_ACCEPTED,
+                RULE_BROKEN,
+                UNEXPECTED_RESULT,
                 PASSWORD_MISMATCH_ACCEPTED,
                 FILTER_IGNORED,
                 WRONG_SORTING,

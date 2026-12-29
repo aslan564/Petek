@@ -104,6 +104,8 @@ data class FormModel(
     val actionPath: String?,
     val provenance: Provenance,
     val evidence: List<ArtifactId>,
+    /** What to try on the form, written by the LLM from the page's own rules; null when it was not asked or found nothing. */
+    val trials: FormTrials? = null,
 ) {
     /** Identity of the form within its page across versions: its submit button, else its purpose. */
     val key: String get() = submitSelector ?: purpose

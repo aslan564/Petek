@@ -42,6 +42,21 @@ really do, and defects of a list and a double click are found.
   or webhook form with a secret field is no longer taken for a sign-up.
 - **`saved_once` does not ask a page to keep what it has no place for.** A calculator that shows its answer and keeps
   nothing failed with "gone after a reload". Forms without a free text field get no such check in a draft.
+- **A run without a scenario tries the page's own rules.** The AI is now asked once more about each page with a form (at most
+  six pages): what does the page say must hold, and which values would show a mistake? "Minimum 10", "fee 2 %" or "balance: 1000"
+  become the arguments of the new run function `form_trials`: a step that sends 9 and expects a refusal, sends 10 and expects it to
+  be taken, or types 300 and looks for 306. The AI never sees the result: code types, sends and compares. A form that
+  breaks words found on the page is the site's defect (`rule_broken`); a number the AI calculated, or a rule only it
+  thought of, is something a person should look at (`unexpected_result`). You can write such steps by hand too. It
+  costs one more AI call per page with a form; nothing is asked where only reading is allowed.
+- **A page closed to testers does not stop the test.** On a site open for testing the explorer learned closed pages as well,
+  and the first step that went there stopped its tester. They are left out now, and a check of many pages goes on
+  with the next one.
+- **A drafted run gets time by its size.** Every draft had 20 minutes, so a big site's run was cut off in the middle; now it is
+  two minutes a step, from 20 up to 60.
+- **A request the browser called off is no failure.** Opening another page cancels what the last one was still asking for
+  (`net::ERR_ABORTED`); it was reported as a failed request of the site.
+- **Every problem the AI notices is kept.** Only the first one of a page was; the same mistake in a menu is told once.
 - **An administration page open to everybody is only looked at.** On a shared site the draft had listed the forms of
   `/admin` ("Initialize", the site's settings) for testing. When a page of that kind opens without signing in, no step and
   no trial touch sends its forms, and buttons such as "Clean", "Shutdown" or "Reset database" are pressed nowhere.

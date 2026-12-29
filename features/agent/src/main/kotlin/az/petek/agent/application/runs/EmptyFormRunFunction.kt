@@ -130,7 +130,7 @@ internal class EmptyFormRunFunction(
         if (!filled.confirmed && !told) {
             return notJudged("the filled form was not clearly accepted either (${filled.describe()})")
         }
-        var taken: Pair<List<FormField>, Result>? = if (empty.sameAs(filled)) texts to empty else null
+        var taken: Pair<List<FormField>, FormResult>? = if (empty.sameAs(filled)) texts to empty else null
         for (field in if (taken == null) alone else emptyList()) {
             val without = again(form, field.emptied()) ?: continue
             if (without.sameAs(filled)) {
@@ -184,7 +184,7 @@ internal class EmptyFormRunFunction(
     /** What is wrong with the numbers the site takes for [counted], and with what it says is left. */
     private suspend fun RunTrace.numbers(
         form: Form,
-        filled: Result,
+        filled: FormResult,
         quantity: String?,
         counted: FormField,
     ): List<Pair<FailureReason, String>> {
@@ -219,7 +219,7 @@ internal class EmptyFormRunFunction(
     /** One more than [field] itself says it takes; a browser holds such a form back only when it is a real `<form>`. */
     private suspend fun RunTrace.overLimit(
         form: Form,
-        filled: Result,
+        filled: FormResult,
         field: FormField,
     ): Pair<FailureReason, String>? {
         val over = (field.max.toBigDecimalOrNull() ?: return null).add(BigDecimal.ONE).toPlainString()
@@ -234,7 +234,7 @@ internal class EmptyFormRunFunction(
     /** More money than the page says there is, on a page whose balance falls by what its form sends. */
     private suspend fun RunTrace.overBalance(
         form: Form,
-        filled: Result,
+        filled: FormResult,
         field: FormField,
     ): Pair<FailureReason, String>? {
         val before = balance(form) ?: return null
@@ -299,7 +299,7 @@ internal class EmptyFormRunFunction(
     private fun RunTrace.accepted(
         page: String,
         without: List<FormField>,
-        result: Result,
+        result: FormResult,
         also: String?,
     ) = failed(
         FailureReason.EMPTY_FORM_ACCEPTED,
@@ -315,7 +315,7 @@ internal class EmptyFormRunFunction(
     private suspend fun RunTrace.again(
         form: Form,
         instead: Map<String, String> = emptyMap(),
-    ): Result? {
+    ): FormResult? {
         if (form.signsUp) act("forget the sign-in") { runtime.session.forgetSignIn() }
         val fields = formOn(form.page, form.submit) ?: return null
         return send(form, fields, instead)
@@ -323,113 +323,15 @@ internal class EmptyFormRunFunction(
 
     private fun notJudged(why: String) = succeeded("$NOT_JUDGED the empty form: $why.")
 
-    private suspend fun RunTrace.formOn(
-        page: String,
-        submit: String,
-    ): List<FormField>? {
-        open(page)
-        if (!waitFor(submit, FORM_WAIT)) return null
-        return act("read the fields of the form") { runtime.session.formFields(submit) }
-    }
-
-    /** What the site did with the form: its answers to the page's own requests, the address, and the new texts. */
-    private class Result(
-        val writes: List<ObservedMutation>,
-        val moved: Boolean,
-        val address: String,
-        val landed: String,
-        /** New lines of the page without numbers and typed values; [typed] when a line showed a typed value. */
-        val lines: Set<Line>,
-        /** The page marks a field as wrong (`aria-invalid`). */
-        val invalid: Boolean,
-        /** The form led to an address with a question in it, as a form that only reads does. */
-        val searched: Boolean,
-    ) {
-        /** What was sent is to be confirmed first, so nothing is taken yet. */
-        val waits get() = lines.any { PENDING.containsMatchIn(it.text) }
-        val refused get() = invalid || writes.any { it.status >= REFUSED_FROM } || lines.any { it.refuses }
-
-        /** A refusal, or nothing at all: the browser itself or the page kept the form back. */
-        val turnedDown get() = refused || (writes.isEmpty() && !moved && lines.isEmpty())
-        val accepted get() = !refused && (writes.isNotEmpty() || shown)
-
-        /** Nothing was sent, but the page shows it did something; a search in the address (`?q=`) did nothing but read. */
-        private val shown get() = writes.isEmpty() && !searched && (moved || lines.isNotEmpty())
-
-        /**
-         * Accepted beyond doubt: a site that sends the browser back to the same page without a word of what was typed
-         * may as well have refused in words nobody listed here.
-         */
-        val confirmed get() = accepted && (lines.any { it.typed } || (moved && writes.isNotEmpty()) || writes.any { it.status in SUCCESS })
-
-        /** Nothing was sent, and the page says that it is done. */
-        val done get() = shown && !refused && lines.any { SiteWords.DONE.containsMatchIn(it.text) }
-
-        fun describe(): String =
-            listOfNotNull(
-                writes.joinToString { it.describe() }.ifEmpty { "nothing was sent" },
-                "now on $landed".takeIf { moved },
-                (lines.firstOrNull { it.refuses } ?: lines.firstOrNull { it.text.isNotEmpty() })?.let {
-                    "it says '${it.text.take(
-                        MAX_LINE,
-                    )}'"
-                },
-            ).joinToString("; ")
-
-        /** Whether this is what [filled], an accepted form, looks like too: neither said anything the other did not. */
-        fun sameAs(filled: Result): Boolean {
-            if (!accepted || address != filled.address || writes.map(::kindOf).toSet() != filled.writes.map(::kindOf).toSet()) return false
-            val own = lines.map { it.text }.toSet()
-            val same = own.all { said -> filled.lines.any { it.text == said } }
-            val complete = filled.lines.all { it.typed || it.text in own }
-            // A filled form that showed something, and an empty one that showed nothing, may be a refusal without a word.
-            return same && complete && (moved || lines.isNotEmpty())
-        }
-
-        private fun kindOf(write: ObservedMutation) = "${write.method} ${write.origin} ${write.path.withoutNumbers()} ${write.status}"
-    }
-
-    private data class Line(
-        val text: String,
-        val typed: Boolean,
-    ) {
-        val refuses get() = REFUSAL.containsMatchIn(text)
-    }
-
     private suspend fun RunTrace.send(
         form: Form,
         fields: List<FormField>,
         instead: Map<String, String>,
-    ): Result {
+    ): FormResult {
         val mark = now().wall.toEpochMilli().toString(MARK_RADIX) + form.sent++
         val account = if (form.signsUp) FormValues.newAccount(fields, runtime.identity, mark) else emptyMap()
         val values = form.values + account + instead
-        FormValues.fill(this, fields, values)
-        val before = visibleLines(runtime.session)
-        val address = currentUrl()
-        // Read once before the start, so answers to earlier requests are not taken for this one's.
-        runtime.session.mutations(now())
-        val since = now()
-        // A button the page holds back until the form is right refuses it without a word.
-        if (!isHeldBack(form.submit)) click(form.submit)
-        val (writes, shown) = settle(runtime.session, since, before)
-        // A number is told like every other one: "limit: 5001" and "limit: 1" say the same.
-        val typed = values.values.filter { it.length >= MIN_TYPED && it.any(Char::isLetter) }.sortedByDescending { it.length }
-        val lines =
-            shown
-                .map { line ->
-                    Line(typed.fold(line) { text, value -> text.replace(value, "") }.withoutNumbers(), typed.any { it in line })
-                }.toSet()
-        val landed = currentUrl()
-        return Result(
-            writes,
-            landed != address,
-            landed.substringBefore('?').withoutNumbers(),
-            landed.substringBefore('?'),
-            lines,
-            runtime.session.isSelectorVisible(INVALID_FIELD),
-            landed != address && '?' in landed,
-        )
+        return sendForm(form.submit, fields, values)
     }
 
     private companion object {
@@ -442,17 +344,7 @@ internal class EmptyFormRunFunction(
 
         /** What a tester types where an e-mail address belongs: no site can send anything to it. */
         const val NO_ADDRESS = "wrong-address"
-        const val INVALID_FIELD = "[aria-invalid=\"true\"]"
-        val SUCCESS = 200..299
 
-        /** How sites in the languages under test turn a form down without a status that says so. */
-        val REFUSAL =
-            Regex(
-                "error|invalid|required|must |cannot|can't|can not|not valid|missing|failed|please (enter|fill|provide|type|select)|" +
-                    "xəta|səhv|düzgün deyil|yanlış|yazın|yazmalı|doldur|daxil edin|daxil olunmalı|vacib|mütləq|məcburi|boş ola|boş qal|" +
-                    "ошибк|неверн|некоррект|обязат|заполните|введите|укажите|не может быть|" + SiteWords.OTHER_REFUSALS,
-                RegexOption.IGNORE_CASE,
-            )
         const val BELOW_ZERO = "-2"
         private const val FEW = "(\\d{1,6})(?![\\d.,%])"
         val LEFT =
@@ -475,12 +367,7 @@ internal class EmptyFormRunFunction(
             )
         val CENTS = Regex("[.,](\\d{1,2})$")
         const val MARK_RADIX = 36
-        val PENDING = Regex("pending|approv|confirm your|will be confirmed|təsdiq|gözləyir|ожида|подтвержд", RegexOption.IGNORE_CASE)
         val TEXT_TYPES = setOf("text", "textarea", "email", "tel", "url")
-        val FORM_WAIT = 10.seconds
         const val MAX_ALONE = 3
-        const val REFUSED_FROM = 400
-        const val MIN_TYPED = 3
-        const val MAX_LINE = 80
     }
 }

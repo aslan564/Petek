@@ -40,6 +40,8 @@ data class SetupFunctions(
     val editForm: String = "edit_form",
     /** The sign-in form with nothing and with a wrong password (2026-12-29). */
     val wrongLogin: String = "wrong_login",
+    /** A form filled in as the page's own rules suggest, each time with what must follow (2026-12-29). */
+    val formTrials: String = "form_trials",
 )
 
 /**
@@ -77,6 +79,12 @@ data class ScenarioSettings(
         } else {
             require(team.total > 0) { "a generated campaign needs at least one tester" }
         }
+    }
+
+    /** The time a run may take grows with its [steps], so a big site's draft is not cut off in the middle; never less than [budget]. */
+    fun forSteps(steps: Int): ScenarioSettings {
+        val needed = minOf(steps * MINUTES_PER_STEP, MOST_MINUTES)
+        return if (needed <= budget.maxMinutes) this else copy(budget = budget.copy(maxMinutes = needed))
     }
 
     /**
@@ -195,6 +203,10 @@ data class ScenarioSettings(
 
     companion object {
         const val PER_ROLE = 2
+
+        /** What [forSteps] gives a step, and the most it gives a run. */
+        private const val MINUTES_PER_STEP = 2
+        private const val MOST_MINUTES = 60
 
         /** Employees of a company draft by default: enough for a message to reach several at once. */
         const val FAN_OUT = 3

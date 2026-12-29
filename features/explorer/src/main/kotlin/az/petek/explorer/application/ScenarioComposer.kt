@@ -30,6 +30,7 @@ import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
+import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.PageModel
@@ -137,6 +138,7 @@ internal class ScenarioComposer(
                 idea to
                     if (action == null) Outcome.Skipped("the action is not in site model v${model.version}") else ideaSteps(idea, action)
             } + siteChecks(siteWide)
+        formTrials()
         outcomes.forEach { (idea, outcome) ->
             when (outcome) {
                 is Outcome.Covered -> covered += CoveredIdea(idea, outcome.stepIds)
@@ -187,6 +189,58 @@ internal class ScenarioComposer(
             TestPattern.DIRECT_URL -> directUrl(action, page)
             else -> Outcome.Skipped("${idea.pattern.name.lowercase()} is a site-wide check")
         }
+    }
+
+    /**
+     * One `form_trials` step per form the explorer wrote trials for, whatever the ideas: they need none of their own, as
+     * the page itself says what must hold. A visitor's sign-up form is tried before anyone signs in.
+     */
+    private fun formTrials() {
+        if (readOnly) return
+        model.pages
+            .filterNot(::openAdminPage)
+            .flatMap { page ->
+                page.forms.map { page to it }
+            }.take(MAX_TRIED_FORMS)
+            .forEach { (page, form) ->
+                val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
+                val args = trialArgs(form.trials ?: return@forEach)
+                if (args.size < 2) return@forEach
+                val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
+                if (action != null && irreversible(action, page)) return@forEach
+                val signsUp = form.kind == ActionKind.REGISTER
+                val role =
+                    if (signsUp) {
+                        settings.team.roles.first()
+                    } else {
+                        action?.let(::actorRole) ?: campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
+                            ?: return@forEach
+                    }
+                val (open, _) = formPage(page) ?: return@forEach
+                val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-rules") { it !in stepIds }
+                val run = StepAction.Run(settings.setup.formTrials, mapOf("page" to open, "submit" to submit) + args)
+                if (signsUp) {
+                    gateChecks += step(id, StepPhase.SETUP, single(role), run)
+                } else {
+                    steps += step(id, StepPhase.MAIN, single(role), run)
+                }
+            }
+    }
+
+    /** `valid` and `trial_1`, … as the run function reads them; a trial with braces is left out ([literal]). */
+    private fun trialArgs(trials: FormTrials): Map<String, String> {
+        fun values(values: Map<String, String>) = values.map { (selector, value) -> "$selector = $value" }
+        val valid = values(trials.valid).joinToString(TRIAL_PARTS)
+        if (!literal(valid)) return emptyMap()
+        val written =
+            trials.trials
+                .map { trial ->
+                    val said =
+                        trial.shows.map { "shows: $it" } + trial.hides.map { "hides: $it" } +
+                            trial.changes.map { "changes: ${it.label} by ${it.by}" } + listOfNotNull(trial.rule?.let { "rule: $it" })
+                    (listOf(trial.expectation.name.lowercase()) + values(trial.values) + said).joinToString(TRIAL_PARTS)
+                }.filter(::literal)
+        return mapOf("valid" to valid) + written.mapIndexed { index, trial -> "trial_${index + 1}" to trial }
     }
 
     private fun openAdminPage(page: PageModel): Boolean =
@@ -1005,6 +1059,9 @@ internal class ScenarioComposer(
                 TestPattern.SESSION_EXPIRY to SESSION,
             )
 
+        /** What stands between the parts of a trial, as `form_trials` reads them. */
+        const val TRIAL_PARTS = " | "
+        const val MAX_TRIED_FORMS = 8
         const val TOTALS = "totals"
         const val LEAKS = "leaks"
         val LIST_CHECKS = listOf("counts", "order", "objects", "next")

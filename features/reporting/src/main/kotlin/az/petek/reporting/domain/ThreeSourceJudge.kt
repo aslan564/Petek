@@ -393,6 +393,8 @@ class ThreeSourceJudge(
                 FailureKeys.WRONG_SORTING to FindingClass.SITE_CHECK,
                 FailureKeys.EDIT_LOST to FindingClass.SITE_CHECK,
                 FailureKeys.SAVED_TWICE to FindingClass.SITE_CHECK,
+                FailureKeys.RULE_BROKEN to FindingClass.SITE_CHECK,
+                FailureKeys.UNEXPECTED_RESULT to FindingClass.INVESTIGATE,
                 FailureKeys.WRONG_TEXT to FindingClass.INVESTIGATE,
                 FailureKeys.ERROR_PAGE to FindingClass.SITE_CHECK,
                 FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,

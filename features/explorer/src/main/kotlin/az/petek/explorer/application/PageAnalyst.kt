@@ -14,6 +14,7 @@ package az.petek.explorer.application
 import az.petek.browser.domain.PageSnapshot
 import az.petek.explorer.domain.ExplorationId
 import az.petek.explorer.domain.FormModel
+import az.petek.explorer.domain.FormTrialsProtocol
 import az.petek.explorer.domain.PageAnalysis
 import az.petek.explorer.domain.PageAnalysisProtocol
 import az.petek.explorer.domain.PromptRedaction
@@ -39,6 +40,8 @@ internal class PageAnalyst(
     private val explorationId: ExplorationId,
 ) {
     private val cache = HashMap<String, PageAnalysis>()
+    private val askedForms = HashSet<String>()
+    private var formQuestions = 0
     private var consecutiveFailures = 0
 
     var calls = 0
@@ -109,6 +112,54 @@ internal class PageAnalyst(
         cache[key] = analysis
         return analysis
     }
+
+    /**
+     * [forms] with the trials the LLM wrote for them ([FormTrialsProtocol]). Asked once per form, on at most
+     * [ExplorerSettings.maxFormQuestions] pages; a form it says nothing about comes back as it was.
+     */
+    suspend fun withTrials(
+        snapshot: PageSnapshot,
+        urlPattern: String,
+        instructions: String?,
+        forms: List<FormModel>,
+    ): List<FormModel> {
+        // A form that stands on every page (a newsletter in the footer) is asked about once.
+        val asked = FormTrialsProtocol.asked(forms).filterNot { formOf(it) in askedForms }
+        if (disabledReason != null || asked.isEmpty() || formQuestions >= settings.maxFormQuestions) return forms
+        askedForms += asked.map(::formOf)
+        formQuestions++
+        val shown = PromptRedaction.snapshot(snapshot, urlPattern)
+        val message =
+            FormTrialsProtocol.userMessage(shown, instructions, asked, settings.promptMaxElements, settings.formQuestionMaxTextChars)
+        val request =
+            LlmRequest(
+                system = FormTrialsProtocol.system(settings.language),
+                messages = listOf(LlmMessage(LlmRole.USER, message)),
+                responseSchema = FormTrialsProtocol.schema,
+                maxOutputTokens = settings.formQuestionMaxOutputTokens,
+                label = "explorer/$explorationId$urlPattern#forms",
+            )
+        calls++
+        val response =
+            try {
+                llm.complete(request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed("the forms of $urlPattern", e)
+                return forms
+            }
+        consecutiveFailures = 0
+        val rejected = mutableListOf<String>()
+        val trials = FormTrialsProtocol.parse(response.output, shown, asked, rejected)
+        if (rejected.isNotEmpty()) {
+            answersRejected++
+            logger.info { "LLM answer for the forms of $urlPattern partly rejected: ${rejected.joinToString("; ")}" }
+        }
+        return forms.map { form -> trials[form]?.let { form.copy(trials = it) } ?: form }
+    }
+
+    private fun formOf(form: FormModel): String = form.submitSelector + form.fields.joinToString { it.selector }
 
     private fun failed(
         urlPattern: String,
