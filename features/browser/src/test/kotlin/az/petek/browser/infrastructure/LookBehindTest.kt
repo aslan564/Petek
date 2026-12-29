@@ -112,4 +112,12 @@ class LookBehindTest {
             </script>
             """.trimIndent()
     }
+
+    @Test
+    fun `a very long GraphQL request is read like a short one`() {
+        val fields = "field\\n".repeat(50_000)
+
+        HeldWrites.isGraphQlQuery("""{"query": "query All { $fields }"}""") shouldBe true
+        HeldWrites.isGraphQlQuery("""{"query": "mutation Add { $fields }"}""") shouldBe false
+    }
 }

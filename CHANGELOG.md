@@ -53,6 +53,7 @@ really do, and defects of a list and a double click are found.
   such buttons (at most four a page, sixteen a site) while the browser lets nothing out that could change the site, learns the form
   and tries it through its button; the run functions take `page: "/bills press #pay"`. Buttons that delete, decide or sign out are
   never pressed, nor is any on a page with a WebSocket or a service worker, where writing could not be stopped.
+  A page that sends very long GraphQL queries, or has a tag of thousands of characters, is read like any other.
 - **A draft writes over nothing that was there before the run.** The normal use of an edit form renamed a page somebody had
   written and saved the settings of a whole site. Forms that open with somebody's text in them, forms of a site-wide settings page
   and forms that change the password, user name or e-mail address of the account in use are sent by no step of a draft now; the

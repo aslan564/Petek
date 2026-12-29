@@ -62,13 +62,12 @@ internal class HeldWrites(
         private const val NO_CONTENT = 204
         private const val BLOCKED_BY_CLIENT = "blockedbyclient"
         private val READING = setOf("GET", "HEAD", "OPTIONS")
-        private val QUERY = Regex("\"query\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+
+        // Only the start: a pattern over the whole text runs out of stack on a long query.
+        private val QUERY = Regex("\"query\"\\s*:\\s*\"")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
 
         /** Whether [body] asks a GraphQL service for data and nothing in it could change any. */
-        fun isGraphQlQuery(body: String): Boolean {
-            val queries = QUERY.findAll(body).map { it.groupValues[1] }.toList()
-            return queries.isNotEmpty() && !WRITES.containsMatchIn(body)
-        }
+        fun isGraphQlQuery(body: String): Boolean = QUERY.containsMatchIn(body) && !WRITES.containsMatchIn(body)
     }
 }
