@@ -18,7 +18,8 @@ başlığı daşıyır — `spotlessApply` qoyur, `spotlessCheck` (build-in içi
 `petek-mvp-o6tpsw` MVP tarixçəsidir, dəyişdirilmir. **GitHub Actions heç bir push-da işləmir** (sahibin qərarı:
 dəqiqə limiti, hər şey bitməmiş deploy yoxdur): `build.yml`, `release.yml` və `npm-publish.yml` yalnız əl ilə
 (`workflow_dispatch`) başlayır; hər commit-in qapısı lokal `./gradlew spotlessApply build`-dir. Buraxılış: `gradle.properties` və
-`launcher/package.json`-da `version`-ı qaldır, `develop`-u `main`-ə fast-forward et, Actions → Release → Run
+`launcher/package.json`-da `version`-ı qaldır, `develop`-dan `main`-ə pull request aç, sahib birləşdirsin (`develop` və `main`-ə
+birbaşa push heç kimə, sahibə də açıq deyil), Actions → Release → Run
 workflow (branch `main`, versiya) — GitHub Release-ə `petek-X.Y.Z-<platform>.tar.gz|zip` (`:app:bundle`, jlink
 runtime, JDK lazım deyil), `petek-X.Y.Z-any-jdk25.zip`, `SHA256SUMS` və GHCR image gedir; mövcud teq rədd edilir.
 Sonra Release `npm-publish.yml`-i işə salıb nəticəsini gözləyir, o da npm paketini trusted publishing (OIDC, tokensiz)

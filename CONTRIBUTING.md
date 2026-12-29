@@ -19,7 +19,7 @@ welcome under the terms below; the same rules apply to people and to AI coding a
    `develop`. GitHub Actions never runs on a push (the owner's decision: the minute budget, and nothing is deployed
    before everything is finished): `build.yml` and `release.yml` start only by hand from the Actions tab. The gate on
    every commit is the local `./gradlew spotlessApply build`. A release is: bump `version` in `gradle.properties` and
-   `launcher/package.json`, fast-forward `main` to `develop`, run the Release workflow on `main` with that version.
+   `launcher/package.json`, merge `develop` into `main` through a pull request, run the Release workflow on `main` with that version.
    `petek-mvp` and `petek-mvp-o6tpsw` are frozen history.
 2. Read the relevant part of `docs/PLAN.md` (the phase you touch), `docs/ARCHITECTURE.md` and the requirement
    document in `docs/requirements/` before writing code. If your change alters architecture, write or amend an ADR in
@@ -29,8 +29,8 @@ welcome under the terms below; the same rules apply to people and to AI coding a
    to end in real Chromium, the e2e module, the 30-session isolation proof) when you touch the browser, the agent
    loop, flows or the panel.
 4. Open a pull request against `develop` (the default branch) using the template. Anyone may open one; only the
-   maintainers the owner adds can merge into `develop`, and only the owner updates `main` when releasing. Both branches
-   are protected: no direct pushes from others, no force pushes, no deletion, open review conversations block a merge.
+   owner merges, into `develop` and into `main`. Both branches are protected: no direct pushes from anyone, the owner
+   included, no force pushes, no deletion, open review conversations block a merge.
    Actions run only by hand, so the local `./gradlew spotlessApply build` is the gate a maintainer re-runs before merging.
 
 ## Rules the build enforces
