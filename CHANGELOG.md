@@ -3,7 +3,9 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
-## Unreleased
+## 0.10.0 (2026-12-29)
+
+Faster runs, and more of what is wrong on a site found, with a scenario and without one.
 
 ### Changes you will notice
 
