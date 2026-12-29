@@ -135,8 +135,9 @@ data class PageSnapshot(
             upTo: Int = max,
         ) = wanted.forEach { if (chosen.size < upTo) chosen += it.ref }
         val end = max / END_SHARE
-        add(elements.filter { it.inDialog })
+        // What was asked for by name comes first: a dialog of more elements than fit must not push it off.
         sought?.let { add(matching(it)) }
+        add(elements.filter { it.inDialog })
         // A long table of clickable rows must not push the page's own buttons and fields off the list.
         val (rows, controls) = elements.partition { it.role == CLICKABLE }
         add(controls.filter { it.inView }, upTo = max - end)
@@ -400,11 +401,36 @@ data class PageHealth(
      * a site whose API was not declared refused somebody or broke.
      */
     val errorsElsewhere: List<ErrorElsewhere> = emptyList(),
+    /** What the site answered the last page load with (an address, a link, a form); null when no page was loaded. */
+    val lastPage: PageAnswer? = null,
 ) {
     val isHealthy: Boolean get() = consoleErrors.isEmpty() && failedRequests.isEmpty() && slowResponses.isEmpty()
 
     companion object {
         val NONE: PageHealth = PageHealth(emptyList(), emptyList(), emptyList())
+    }
+}
+
+/** The site's answer to a page the browser loaded: `POST /password` with [status]; redirects on the way are left out. */
+data class PageAnswer(
+    val method: String,
+    /** The path, or the API's full address; no query string. */
+    val address: String,
+    val status: Int,
+    /** The session opened the address itself ([BrowserSession.navigate]), so a 404 may be the address, not the site. */
+    val byAddress: Boolean,
+) {
+    val failed: Boolean get() = status >= FIRST_ERROR
+
+    /** The site itself broke (status 500 or more). */
+    val broken: Boolean get() = status >= FIRST_SERVER_ERROR
+
+    /** `POST /password answered 403`. */
+    fun describe(): String = "$method $address answered $status"
+
+    private companion object {
+        const val FIRST_ERROR = 400
+        const val FIRST_SERVER_ERROR = 500
     }
 }
 
@@ -594,10 +620,11 @@ interface BrowserSession {
         submit: Boolean = false,
     )
 
+    /** Chooses [option] in the list [ref] and answers the name of the option chosen, which may be longer than what was asked. */
     suspend fun select(
         ref: Int,
         option: String,
-    )
+    ): String
 
     // Deterministic `run` functions address elements by selector.
     suspend fun clickSelector(selector: String)
@@ -620,10 +647,11 @@ interface BrowserSession {
         text: String,
     )
 
+    /** [select] by selector. */
     suspend fun selectSelector(
         selector: String,
         option: String,
-    )
+    ): String
 
     /**
      * Attaches [file] to the file field [ref], or to the button [ref] that opens the file chooser. Sessions that

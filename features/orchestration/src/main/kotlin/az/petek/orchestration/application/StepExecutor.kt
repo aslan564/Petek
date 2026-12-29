@@ -15,12 +15,14 @@ import az.petek.agent.application.TesterAgent
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.ActorShare
+import az.petek.agent.domain.FailedRequests
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.PageErrors
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.TextWatch
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
@@ -596,7 +598,7 @@ internal class StepExecutor(
         tasks.update(actor.step.id, actor.agentId, TaskState.RUNNING, description)
         val started = clock.now()
         val outcome = if (action is StepAction.None) NOTHING_TO_DO else execute(actor, action, templates)
-        val checked = refusalBreached(actor, rateLimited(actor, outcome, started), forbidden, watchStart)
+        val checked = refusalBreached(actor, siteAnswers(actor, rateLimited(actor, outcome, started), started), forbidden, watchStart)
         return Performed(action, description, started, clock.now(), judgeRefusal(actor.step, checked))
     }
 
@@ -629,6 +631,64 @@ internal class StepExecutor(
             failureReason = FailureReason.RATE_LIMITED,
             summary = "The site answered 429 Too Many Requests: $addresses. ${outcome.summary}",
         )
+    }
+
+    /**
+     * What the site answered during an action that failed joins its summary, so nobody has to look for a `500` in the
+     * server's own log: the requests the site broke on, turned down or never answered ([FailedRequests.explaining]). When
+     * the action stopped on a page the site answered with an error, that is the reason, not the agent that found nothing to
+     * do there ([stoppedByErrorPage]). A check of the site names its requests itself.
+     */
+    private suspend fun siteAnswers(
+        actor: ActorContext,
+        outcome: ActionOutcome,
+        since: HarnessTimestamp,
+    ): ActionOutcome {
+        if (outcome.succeeded || outcome.failureReason?.key in FailureReason.SITE_DEFECT_KEYS) return outcome
+        val health =
+            try {
+                actor.session.health(since, Duration.INFINITE)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return outcome
+            }
+        val errorPage = health.lastPage?.takeIf { it.failed && stoppedByErrorPage(actor, outcome, it) }
+        val requests =
+            FailedRequests
+                .explaining(health.failedRequests)
+                .filterNot { errorPage != null && it.startsWith("${errorPage.method} ${errorPage.address} -> ") }
+        val before = errorPage?.let { "The page ${it.describe()}. " }.orEmpty()
+        // The page itself is told already, also when the tester recorded it as blank.
+        val pages = outcome.pageErrors.filterNot { errorPage != null && errorPage.describe() in it }
+        val met = (pages + requests).distinct()
+        val after = if (met.isEmpty()) "" else " Meanwhile: ${met.joinToString("; ")}"
+        return outcome.copy(
+            failureReason = if (errorPage != null) FailureReason.ERROR_PAGE else outcome.failureReason,
+            summary = "$before${outcome.summary}$after",
+        )
+    }
+
+    /**
+     * Whether [page], the last one the browser loaded, is why the tester could not go on: the site broke on it, or a link or
+     * a form led to an empty page with an error status. A refusal the page explains in words, and an address the tester
+     * opened itself, stay the tester's to judge; so does a step that expects to be refused.
+     */
+    private suspend fun stoppedByErrorPage(
+        actor: ActorContext,
+        outcome: ActionOutcome,
+        page: PageAnswer,
+    ): Boolean {
+        if (actor.step.expectsRefusal || outcome.failureReason in NOT_ABOUT_THE_PAGE) return false
+        if (page.broken) return true
+        if (page.byAddress || isRefusal(outcome)) return false
+        return try {
+            actor.session.snapshot().let { it.elements.isEmpty() && it.visibleText.isBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
@@ -681,7 +741,8 @@ internal class StepExecutor(
     /**
      * What the page reported while the action completed ([PAGE_ERRORS_ACTION]). A flow only waits for what it was told
      * to, so "Order taken" with "Error: payment failed" beside it passes; the error text is read there. A `do` step's
-     * agent read the page itself. An error the scenario names (a refusal it tests) is none.
+     * agent read the page itself. A request the site broke on (status 500 or more) is kept for both, since the page may
+     * not show it at all. An error the scenario names (a refusal it tests) is none.
      */
     private suspend fun notePageErrors(
         actor: ActorContext,
@@ -694,14 +755,16 @@ internal class StepExecutor(
         val expected = "$action $flow ${actor.step.assertions}"
         val seen =
             try {
-                val thrown = PageErrors.uncaught(actor.session.health(performed.startedAt, Duration.INFINITE).consoleErrors)
+                val health = actor.session.health(performed.startedAt, Duration.INFINITE)
+                val thrown = PageErrors.uncaught(health.consoleErrors)
+                val broken = FailedRequests.serverErrors(health.failedRequests).map { "the site answered $it" }
                 val shown =
-                    if (flow == null || PageErrors.speaksOfErrors(expected)) {
-                        emptyList()
-                    } else {
-                        performed.outcome.pageErrors + PageErrors.shown(actor.session.snapshot().visibleText, expected)
+                    when {
+                        flow == null -> performed.outcome.pageErrors
+                        PageErrors.speaksOfErrors(expected) -> emptyList()
+                        else -> performed.outcome.pageErrors + PageErrors.shown(actor.session.snapshot().visibleText, expected)
                     }
-                (thrown + shown).distinct()
+                (thrown + broken + shown).distinct()
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${actor.agentId}: the page's own errors could not be read (${e.message})" }
@@ -1677,6 +1740,19 @@ internal class StepExecutor(
                 is StepAction.Run -> StepKind.RUN
                 StepAction.None -> StepKind.SYSTEM
             }
+
+        /** Failures with a reason of their own, whatever page was open meanwhile. */
+        val NOT_ABOUT_THE_PAGE: Set<FailureReason?> =
+            setOf(
+                FailureReason.RATE_LIMITED,
+                FailureReason.LLM_UNAVAILABLE,
+                FailureReason.COST_LIMIT,
+                FailureReason.MAIL_TIMEOUT,
+                FailureReason.MAIL_UNAVAILABLE,
+                FailureReason.OFF_SITE,
+                FailureReason.WRONG_TEXT,
+                FailureReason.MISSING_PREREQUISITE,
+            )
 
         fun statusOf(outcome: ActionOutcome): StepStatus =
             when (outcome.status) {

@@ -106,6 +106,9 @@ object FailureKeys {
     /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
     const val EDIT_LOST = "edit_lost"
 
+    /** The action stopped on a page the site answered with an error: a server error, or an empty page after a link or a form. */
+    const val ERROR_PAGE = "error_page"
+
     /** A brick read a text of the page that is not what the scenario says it must be. */
     const val WRONG_TEXT = "wrong_text"
 
@@ -166,6 +169,7 @@ object FailureKeys {
             EDIT_LOST,
             SAVED_TWICE,
             WRONG_TEXT,
+            ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
             "off_site",
             NOT_COVERED,
@@ -194,6 +198,7 @@ object FailureKeys {
             EDIT_LOST,
             SAVED_TWICE,
             WRONG_TEXT,
+            ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
             MAIL_TIMEOUT,
             REQUEST_FAILED,
@@ -337,14 +342,15 @@ data class CauseTally(
 
 /**
  * Counts a single run's failed steps by [FailureCause]. A lost race and an expected refusal are not failures.
- * A blocked step with no key of its own counts as [FailureKeys.BLOCKED].
+ * A blocked step with no key of its own counts as [FailureKeys.BLOCKED]. An action counts once: the calls the agent made
+ * inside it ([StepRow.partOfAction]) failed with it, or it went on without them.
  */
 fun causeTally(steps: List<StepRow>): CauseTally {
     var site = 0
     var agent = 0
     var environment = 0
     steps.forEach { row ->
-        if (row.lostRace || row.refused) return@forEach
+        if (row.lostRace || row.refused || row.partOfAction) return@forEach
         if (row.status !in FAILING) return@forEach
         val key = FailureKeys.find(row.detail) ?: FailureKeys.BLOCKED.takeIf { row.status == "BLOCKED" }
         when (FailureKeys.causeOf(key)) {

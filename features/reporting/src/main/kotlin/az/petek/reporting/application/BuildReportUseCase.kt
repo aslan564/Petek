@@ -242,6 +242,7 @@ class BuildReportUseCase(
                 screenshot = screenshots.lastFor(step)?.artifactId?.value,
                 lostRace = expected.showsLostRace(step),
                 refused = expected.showsRefusal(step),
+                partOfAction = expected.isPartOfAction(step),
             )
         }
     }

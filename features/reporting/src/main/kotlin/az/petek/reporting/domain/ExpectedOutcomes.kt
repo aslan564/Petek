@@ -41,8 +41,13 @@ class ExpectedOutcomes(
 ) {
     private val lostRaces: Set<CorrelationId> = steps.filter(FailureKeys::isLostRace).mapTo(HashSet()) { it.correlationId }
     private val refusals: Set<CorrelationId> = steps.filter(FailureKeys::isExpectedRefusal).mapTo(HashSet()) { it.correlationId }
+    private val whole: List<StepRecord> = steps.filter(::isWholeAction)
+    private val recorded: Set<CorrelationId> = whole.mapTo(HashSet()) { it.correlationId }
     private val completed: Set<CorrelationId> =
-        steps.filter { isWholeAction(it) && it.status == StepStatus.PASSED }.mapTo(HashSet()) { it.correlationId }
+        whole.filter { it.status == StepStatus.PASSED }.mapTo(HashSet()) { it.correlationId }
+
+    /** [step] is one turn of an action whose own record, with its outcome, is in the run too. */
+    fun isPartOfAction(step: StepRecord): Boolean = step.kind in ACTION_KINDS && !isWholeAction(step) && step.correlationId in recorded
 
     /**
      * [step] is one turn of an action that went on to complete: a tool call the agent recovered from, or a retried

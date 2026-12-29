@@ -169,7 +169,7 @@ internal class PlaywrightBrowserSession private constructor(
         val bound = TargetPaths.bind(options.baseUrl, pathOrUrl)
         performAction("navigate to $bound") {
             restoreSessionStorage(bound)
-            page.navigate(bound)
+            health.openedByAddress { page.navigate(bound) }
         }
     }
 
@@ -238,9 +238,7 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun select(
         ref: Int,
         option: String,
-    ) {
-        performAction("select \"$option\" in [$ref]") { selectOption(elementByRef(ref), option) }
-    }
+    ): String = performAction("select \"$option\" in [$ref]") { selectOption(elementByRef(ref), option) }
 
     override suspend fun clickSelector(selector: String) {
         performAction("click $selector") { clickElement(firstVisible(selector)) }
@@ -278,9 +276,7 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun selectSelector(
         selector: String,
         option: String,
-    ) {
-        performAction("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
-    }
+    ): String = performAction("select \"$option\" in $selector") { selectOption(firstVisible(selector), option) }
 
     override suspend fun upload(
         ref: Int,
@@ -1125,10 +1121,11 @@ internal class PlaywrightBrowserSession private constructor(
         element.fill(text)
     }
 
+    /** Chooses [option] and answers the chosen option's own label. */
     private fun selectOption(
         element: Locator,
         option: String,
-    ) {
+    ): String {
         val resolution = element.evaluate(BundledScripts.resolveOption, option) as? Map<*, *> ?: emptyMap<String, Any>()
         val index = (resolution["index"] as? Number)?.toInt()
         if (index == null) {
@@ -1138,6 +1135,7 @@ internal class PlaywrightBrowserSession private constructor(
             throw BrowserActionException("option \"$option\" not found; available options, those containing it first: $available")
         }
         element.selectOption(SelectOption().setIndex(index))
+        return SecretRedactor.redactText(resolution["label"] as? String ?: option, masked())
     }
 
     private fun textProbe(

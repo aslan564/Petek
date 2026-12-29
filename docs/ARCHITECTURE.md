@@ -216,8 +216,8 @@ views may ignore them; the methods have no-op defaults):
 `page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
 those in a dialog and those in the browser window. Interactive is what the page marks as such (links, buttons, fields, ARIA
 roles, `onclick`) and, as `clickable`, the outermost element with a hand cursor: a row or card whose click only a script
-handles. Those come after real controls whenever not everything fits. `PageSnapshot.render` lists at most 150 of them: the open dialog
-first, under its own heading with its text, then the ones `find_element` looked for, those in the window, the end of the
+handles. Those come after real controls whenever not everything fits. `PageSnapshot.render` lists at most 150 of them: the ones
+`find_element` looked for have the first right to a place, then the open dialog's (shown first, under its own heading with its text), those in the window, the end of the
 page and its start, with every gap counted and named by the headings it is under (`… 9 elements omitted here (under
 "Leave")`, from the last `h1`–`h6`, `legend` or `role=heading` before each element); text longer than
 4000 characters is shown in parts that overlap by 100, says how much is shown and names `read_page`, which moves the next
@@ -235,6 +235,20 @@ release. Every user turn names its version (`Page format: 4`, `PageSnapshot.FORM
 changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6; 3 brought accname names, descriptions
 and named gaps; 4 the true length of a cut text, `read_page` and script-made clickable rows), and CHANGELOG.md says what changed.
 A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
+
+## When the site itself fails under a tester
+
+`PageHealth.lastPage` (`PageAnswer`) is the site's answer to the tab's last own page load: method, address, status and
+whether an address was opened or the page led there; redirects are skipped. When a `do` or flow step fails while that
+answer is a `5xx`, or a `4xx` on an empty page the tester did not open by address, `StepExecutor.siteAnswers` changes its
+reason to `error_page`, a site defect. Reasons that are not about the page (AI, budget, rate limit) and steps that expect
+a refusal keep theirs. `FailedRequests` adds the failed requests of the step to its reason, and a passed step with a `5xx`
+leaves a `page_errors` record. The agent loop tells the model the same after each action and records a page without text
+and elements as `blank_page`.
+
+`resolve-option.js` picks a list's option by label or value, letter case and accents aside, by the name before a bracket,
+or without the label's first letter; it never takes an option that only contains the words. `BrowserSession.select`
+returns the label it chose.
 
 ## How fast the pages a tester opens are
 

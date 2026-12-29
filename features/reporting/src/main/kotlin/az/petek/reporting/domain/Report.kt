@@ -84,6 +84,8 @@ data class StepRow(
     val lostRace: Boolean = false,
     /** The row belongs to an action the target refused as the step expected (see [ExpectedOutcomes.showsRefusal]). */
     val refused: Boolean = false,
+    /** One call the agent made inside an action that has a row of its own (see [ExpectedOutcomes.isPartOfAction]). */
+    val partOfAction: Boolean = false,
 )
 
 data class LatencyStats(
