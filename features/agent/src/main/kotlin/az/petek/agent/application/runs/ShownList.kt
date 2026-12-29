@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.LinkFact
 import az.petek.core.model.PathSegments
+import java.math.BigDecimal
 import java.net.URI
 import kotlin.math.abs
 
@@ -28,6 +29,8 @@ internal class ShownList private constructor(
     data class Entry(
         val path: String,
         val title: String,
+        /** What the list says about the object: the text of its entry. */
+        val row: String = "",
     )
 
     val addresses: Set<String> = entries.map { it.path }.toSet()
@@ -95,9 +98,67 @@ internal class ShownList private constructor(
         return "'${entry.title.take(MAX_TITLE)}' in its list opens '${other.title.take(MAX_TITLE)}' (${entry.path})"
     }
 
+    /** The only price of each entry, in page order; null when an entry has none or several, or there are too few. */
+    fun prices(): List<BigDecimal>? {
+        val rows = entries.groupBy { it.path }.values.map { same -> same.maxBy { it.row.length }.row }
+        if (rows.size < MIN_ORDERED) return null
+        return rows.map { row -> PageTotals.amounts(row).singleOrNull() ?: return null }
+    }
+
+    /** Whether some entries say [label] and others do not: a filter by it has something to leave out. */
+    fun tellsApart(label: String): Boolean {
+        val words = label.trim()
+        if (words.length < MIN_LABEL) return false
+        val said = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(words)}(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+        val rows = entries.groupBy { it.path }.values.map { same -> same.joinToString("\n") { it.row } }
+        return rows.all { it.isNotEmpty() } && rows.any(said::containsMatchIn) && !rows.all(said::containsMatchIn)
+    }
+
+    /**
+     * The price or the date [entry] has in the list when the page behind it names another one and that one nowhere. An
+     * entry with two of them (an old price, a period), a price "from" something, or a page that names none is not judged.
+     */
+    fun wrongDetail(
+        entry: Entry,
+        visibleText: String,
+    ): String? {
+        val name = "'${entry.title.take(MAX_TITLE)}' (${entry.path})"
+        val price = PageTotals.amounts(entry.row).distinctBy { it.stripTrailingZeros() }.singleOrNull()
+        val shown = PageTotals.amounts(visibleText)
+        if (price != null && shown.isNotEmpty() && !FROM.containsMatchIn(entry.row)) {
+            val written = NUMERIC.findAll(visibleText).mapNotNull { it.value.replace(',', '.').toBigDecimalOrNull() }
+            if ((shown + written).none { it.compareTo(price) == 0 }) {
+                return "$name costs ${PageTotals.plain(price)} in its list, but ${PageTotals.plain(shown.first())} on its own page"
+            }
+        }
+        val date =
+            DATE
+                .findAll(entry.row)
+                .map { it.value }
+                .distinct()
+                .toList()
+                .singleOrNull() ?: return null
+        val lines = visibleText.lines().filterNot(CHANGED::containsMatchIn)
+        val own = lines.flatMap { line -> DATE.findAll(line).map { it.value } }.distinct().singleOrNull() ?: return null
+        if (own == date || own.map(::shape) != date.map(::shape) || date in visibleText) return null
+        return "$name is on $date in its list, but on $own on its own page"
+    }
+
+    /** Digits alike, so only dates written the same way are compared. */
+    private fun shape(sign: Char): Char = if (sign.isDigit()) '0' else sign
+
     companion object {
+        private val FROM =
+            Regex(
+                "\\bfrom\\b|\\bot\\b|(?<!\\p{L})от(?!\\p{L})|[\\d\\p{L}₼][-'’](?:dan|dən)|\\d ?(?:dan|dən)(?!\\p{L})|başlayaraq",
+                RegexOption.IGNORE_CASE,
+            )
+        private val NUMERIC = Regex("(?<![\\d.,])\\d+(?:[.,]\\d{1,2})?(?![\\d])")
+        private val DATE = Regex("(?<![\\d.])(?:\\d{2}\\.\\d{2}\\.\\d{4}|\\d{4}-\\d{2}-\\d{2}|\\d{2}/\\d{2}/\\d{4})(?!\\d)")
+        private val CHANGED = Regex("updat|modif|chang|yenilə|dəyişdiril|обновл|измен", RegexOption.IGNORE_CASE)
         private const val MIN_ENTRIES = 2
         private const val MIN_ORDERED = 3
+        private const val MIN_LABEL = 3
         private const val MIN_TITLE = 4
         private const val MAX_TITLE = 60
         private const val STEM = 4
@@ -126,7 +187,7 @@ internal class ShownList private constructor(
                 .mapNotNull { link ->
                     val path = pathOf(link.url)
                     // The object's own page, not something done to it (`/requests/17/edit`).
-                    PathSegments.generalize(path, "*").takeIf { it.endsWith("/*") }?.let { it to Entry(path, link.text.trim()) }
+                    PathSegments.generalize(path, "*").takeIf { it.endsWith("/*") }?.let { it to Entry(path, link.text.trim(), link.row) }
                 }.groupBy({ it.first }, { it.second })
                 .maxByOrNull { (_, group) -> group.distinctBy { it.path }.size }
                 ?.takeIf { (_, group) -> group.distinctBy { it.path }.size >= MIN_ENTRIES }

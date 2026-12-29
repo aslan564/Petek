@@ -385,6 +385,11 @@ class ThreeSourceJudge(
                 FailureKeys.EMPTY_FORM_ACCEPTED to FindingClass.SITE_CHECK,
                 FailureKeys.WRONG_EMAIL_ACCEPTED to FindingClass.SITE_CHECK,
                 FailureKeys.SEARCH_IGNORED to FindingClass.SITE_CHECK,
+                FailureKeys.WRONG_NUMBER_ACCEPTED to FindingClass.SITE_CHECK,
+                FailureKeys.LEFT_UNCHANGED to FindingClass.SITE_CHECK,
+                FailureKeys.FILTER_IGNORED to FindingClass.SITE_CHECK,
+                FailureKeys.WRONG_SORTING to FindingClass.SITE_CHECK,
+                FailureKeys.EDIT_LOST to FindingClass.SITE_CHECK,
                 FailureKeys.SAVED_TWICE to FindingClass.SITE_CHECK,
                 FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
             )

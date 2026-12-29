@@ -32,6 +32,10 @@ import kotlin.time.Duration.Companion.seconds
  * An e-mail field is then sent with a text that is no address, everything else filled in; a site that takes it like the
  * real one fails with `wrong_email_accepted` (or is told beside the empty field that was taken first).
  *
+ * A field that counts something (people, pieces, a price) is then sent with a number below zero and, when the page says how
+ * many are left, with one more than that; taking either like the real one is `wrong_number_accepted`. A number of things
+ * left that stays the same after the filled form took one is `left_unchanged`.
+ *
  * Fields the page calls optional (and coupons or remarks beside other fields) are filled in both times; so is
  * everything that is not text. Both sends write to the site, so this never runs in a visitor run.
  */
@@ -53,21 +57,24 @@ internal class EmptyFormRunFunction(
                 args["submit"]?.trim()?.ifEmpty { null }
                     ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "empty_form needs a submit argument, the form's button")
 
-            val fields = formOn(page, submit) ?: return@execute notJudged("$submit was not shown on $page")
+            val fields = formOn(page, submit) ?: return@execute notJudged("$submit was not shown on ${addressOf(page)}")
             val texts = fields.filter { it.type in TEXT_TYPES && !it.optional }
-            if (texts.isEmpty()) return@execute notJudged("the form of $submit on $page asks for no text")
-            val values = FormValues.of(fields, runtime.identity, now(), "Pətək ${step.templates.pass ?: step.scenarioStep}")
+            if (texts.isEmpty()) return@execute notJudged("the form of $submit on ${addressOf(page)} asks for no text")
+            val values = FormValues.of(fields, runtime.identity, now(), "Pətək & ${step.templates.pass ?: step.scenarioStep}")
 
             val empty = send(submit, fields, values, texts.toSet())
             // One field left empty is told apart from all of them: a site may check the e-mail and forget the name.
             val alone = if (texts.size > 1) texts.filter { it.required }.take(MAX_ALONE) else emptyList()
             val mail = fields.firstOrNull { it.type == "email" || (it.type == "text" && ADDRESS.matches(it.label)) }
-            if (empty.turnedDown && alone.isEmpty() && mail == null) {
-                return@execute succeeded("$page did not accept its form without ${named(texts)} (${empty.describe()}).")
+            val counted = FormValues.counted(fields)
+            if (empty.turnedDown && alone.isEmpty() && mail == null && counted == null) {
+                return@execute succeeded("${addressOf(page)} did not accept its form without ${named(texts)} (${empty.describe()}).")
             }
             captureScreenshot()
 
-            val filled = again(page, submit, values, emptySet()) ?: return@execute notJudged("$submit was not shown on $page a second time")
+            val filled =
+                again(page, submit, values, emptySet())
+                    ?: return@execute notJudged("$submit was not shown on ${addressOf(page)} a second time")
             if (!filled.confirmed) {
                 return@execute notJudged("the filled form was not clearly accepted either (${filled.describe()})")
             }
@@ -87,22 +94,93 @@ internal class EmptyFormRunFunction(
             val addressTaken =
                 wrongMail?.let {
                     captureScreenshot()
-                    "$page accepted '$NO_ADDRESS' as an e-mail address in ${named(listOf(mail))} just like a real one (${it.describe()})."
+                    "${addressOf(
+                        page,
+                    )} accepted '$NO_ADDRESS' as an e-mail address in ${named(listOf(mail))} just like a real one (${it.describe()})."
                 }
-            taken?.let { (without, result) -> return@execute accepted(page, without, result, addressTaken) }
-            addressTaken?.let { return@execute failed(FailureReason.WRONG_EMAIL_ACCEPTED, it) }
-            val refused = if (mail == null) "" else ", nor with '$NO_ADDRESS' as the e-mail address"
-            succeeded("$page did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).")
+            // Read before anything else is taken: the last form sent was accepted or changed nothing.
+            val numbers = counted?.let { numbers(page, submit, values, filled, FormValues.quantity(fields)?.selector, it) }.orEmpty()
+            val also = listOfNotNull(addressTaken) + numbers.map { it.second }
+            taken?.let { (without, result) ->
+                return@execute accepted(page, without, result, also.joinToString(" Also: ").ifEmpty { null })
+            }
+            addressTaken?.let { return@execute failed(FailureReason.WRONG_EMAIL_ACCEPTED, also.joinToString(" Also: ")) }
+            numbers.firstOrNull()?.let { (reason, _) -> return@execute failed(reason, also.joinToString(" Also: ")) }
+            val refused =
+                (if (mail == null) "" else ", nor with '$NO_ADDRESS' as the e-mail address") +
+                    if (counted == null) "" else ", nor with a wrong number in ${named(listOf(counted))}"
+            succeeded("${addressOf(page)} did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).")
         }
 
-    private fun accepted(
+    /** What is wrong with the numbers the site takes for [counted], and with what it says is left. */
+    private suspend fun RunTrace.numbers(
+        page: String,
+        submit: String,
+        values: Map<String, String>,
+        filled: Result,
+        quantity: String?,
+        counted: FormField,
+    ): List<Pair<FailureReason, String>> {
+        val found = mutableListOf<Pair<FailureReason, String>>()
+        val name = named(listOf(counted))
+        again(page, submit, values + (counted.selector to BELOW_ZERO), emptySet())?.takeIf { it.sameAs(filled) }?.let {
+            captureScreenshot()
+            found +=
+                FailureReason.WRONG_NUMBER_ACCEPTED to
+                "${addressOf(page)} accepted $BELOW_ZERO in $name just like a real number (${it.describe()})."
+        }
+        if (quantity == null) return found
+        val before = left(page, submit) ?: return found
+        val one = again(page, submit, values, emptySet())
+        val after = left(page, submit)
+        if (one != null && one.sameAs(filled) && !one.waits && after == before) {
+            captureScreenshot()
+            found += FailureReason.LEFT_UNCHANGED to
+                "${addressOf(page)} still says '${before.words}' after its form took ${values[quantity] ?: "one"} (${one.describe()})."
+        }
+        val most = (after ?: before).number
+        val over = again(page, submit, values + (quantity to "${most + 1}"), emptySet())
+        if (over != null && over.sameAs(filled)) {
+            captureScreenshot()
+            found += FailureReason.WRONG_NUMBER_ACCEPTED to
+                "${addressOf(page)} accepted ${most + 1} in $name although it said '${(after ?: before).words}' (${over.describe()})."
+        }
+        return found
+    }
+
+    /** How many the page says are left, when it says so once. */
+    private data class Left(
+        val number: Long,
+        val words: String,
+    )
+
+    private suspend fun RunTrace.left(
+        page: String,
+        submit: String,
+    ): Left? {
+        open(page)
+        if (!waitFor(submit, FORM_WAIT)) return null
+        return visibleLines(runtime.session)
+            .mapNotNull { line -> LEFT.find(line) }
+            .map { match ->
+                Left(
+                    match.groupValues
+                        .drop(1)
+                        .first { it.isNotEmpty() }
+                        .toLong(),
+                    match.value.trim(),
+                )
+            }.singleOrNull()
+    }
+
+    private fun RunTrace.accepted(
         page: String,
         without: List<FormField>,
         result: Result,
         also: String?,
     ) = failed(
         FailureReason.EMPTY_FORM_ACCEPTED,
-        "$page accepted its form without ${named(without)} just like the filled one (${result.describe()})." +
+        "${addressOf(page)} accepted its form without ${named(without)} just like the filled one (${result.describe()})." +
             also?.let { " Also: $it" }.orEmpty(),
     )
 
@@ -139,6 +217,8 @@ internal class EmptyFormRunFunction(
         /** The page marks a field as wrong (`aria-invalid`). */
         val invalid: Boolean,
     ) {
+        /** What was sent is to be confirmed first, so nothing is taken yet. */
+        val waits get() = lines.any { PENDING.containsMatchIn(it.text) }
         val refused get() = invalid || writes.any { it.status >= REFUSED_FROM } || lines.any { it.refuses }
 
         /** A refusal, or nothing at all: the browser itself or the page kept the form back. */
@@ -233,6 +313,20 @@ internal class EmptyFormRunFunction(
                     "ошибк|неверн|некоррект|обязат|заполните|введите|укажите|не может быть",
                 RegexOption.IGNORE_CASE,
             )
+        const val BELOW_ZERO = "-2"
+        private const val FEW = "(\\d{1,6})(?![\\d.,%])"
+        val LEFT =
+            Regex(
+                "(?:(?:free|available|remaining) (?:seats|places|spots|tickets|rooms)|" +
+                    "(?:seats|places|spots|tickets|items|rooms) (?:left|available|remaining)|in stock|" +
+                    "boş yer\\p{L}*|qalan yer\\p{L}*|qalan say|stokda|свободн\\p{L}* мест\\p{L}*|" +
+                    "осталось мест|в наличии)\\s*[:–-]?\\s*$FEW|" +
+                    "(?<![\\d.,])$FEW\\s*(?:(?:seats|places|spots|tickets|items|rooms|pcs|pieces)? ?" +
+                    "(?:left|available|remaining|in stock)\\b|" +
+                    "(?:boş yer|yer qalıb|yer var|ədəd qalıb)|(?:свободн\\p{L}* мест|мест осталось))",
+                RegexOption.IGNORE_CASE,
+            )
+        val PENDING = Regex("pending|approv|confirm your|will be confirmed|təsdiq|gözləyir|ожида|подтвержд", RegexOption.IGNORE_CASE)
         val TEXT_TYPES = setOf("text", "textarea", "email", "tel", "url")
         val FORM_WAIT = 10.seconds
         const val MAX_ALONE = 3

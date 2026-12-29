@@ -475,6 +475,11 @@ data class PageFacts(
     val missingAnchors: List<String>,
     /** The page's language versions (`<link rel="alternate" hreflang>`), as the page names them. */
     val alternates: List<AlternateFact> = emptyList(),
+    /**
+     * Buttons nobody can press: wherever the page is scrolled, something fixed to the screen lies over them. A dialog, a
+     * consent bar and a wall over the whole screen are not told, since a visitor closes those first.
+     */
+    val coveredButtons: List<String> = emptyList(),
 )
 
 /** A language version of a page: its `hreflang` (`az`, `en-GB`, `x-default`) and its absolute address. */
@@ -494,6 +499,8 @@ data class ImageFact(
 data class LinkFact(
     val text: String,
     val url: String,
+    /** The text of the list entry (`li`, `tr`, `article`) the link stands in; empty when it stands in none. */
+    val row: String = "",
 )
 
 /**
@@ -525,6 +532,10 @@ data class FormField(
     val required: Boolean = false,
     /** What a `<select>` offers, by value; empty for any other field. */
     val options: List<String> = emptyList(),
+    /** How the page names each of [options], in the same order. */
+    val optionLabels: List<String> = emptyList(),
+    /** What stands in the field now; empty for a password. */
+    val value: String = "",
 )
 
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */

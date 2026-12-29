@@ -46,12 +46,12 @@ import az.petek.explorer.domain.UrlPatterns
  * | idea | steps and assertions |
  * |---|---|
  * | HAPPY_PATH of CREATE | the creator types a marker text; `visible_text` of it, `oracle` contains it when the test API serves the resource, `saved_once`; emits `<resource>_created` |
- * | HAPPY_PATH of UPDATE/ASSIGN/SUBMIT | the action on the page (on the created object when the page needs one) |
+ * | HAPPY_PATH of UPDATE/ASSIGN/SUBMIT | the action on the page (on the created object when the page needs one); for UPDATE also `edit_form`: the change is still there after a reload |
  * | REALTIME | receivers open the page before the creation and `wait_for` it right after; `visible_text` of the marker and `latency_max` |
  * | PERMISSION | a role that was not offered the action tries it; `not_visible` of its element, `http_status` 403 on its form's path |
  * | RACE | two testers of an allowed role, `parallel`, on the created object; `only_one_succeeds` |
  * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1, or `double_click` when no item has a test id |
- * | BOUNDARY | `empty_form`: the form with its text fields empty, or a wrong e-mail, must not be taken like the filled one; `search_form` for a search, which must change its list |
+ * | BOUNDARY | `empty_form`: the form with its text fields empty, a wrong e-mail or a wrong number, must not be taken like the filled one; `search_form` for a search, a filter or a sorting, which must change its list |
  *
  * Ideas it cannot express are skipped with the reason: no campaign role (admin, manager, employee) was seen using the
  * action, no observed action creates the object an action needs (or a page needs more than one object), no list
@@ -61,7 +61,8 @@ import az.petek.explorer.domain.UrlPatterns
  *
  * Objects are named by what the form creates: its action path's last segment (`/company/departments` ->
  * `departments`, `/tickets/new` -> `tickets`), and an object page by the segment before its id (`/tickets/{id}`).
- * A create form on an object page (a comment on `/tickets/{id}`) first needs that object created.
+ * A create form on an object page (a comment on `/tickets/{id}`) first needs that object created. When no step can create it but
+ * the visitor saw such objects listed, the form is tried on the first one of that list (`/>/tickets/` and an asterisk).
  */
 internal class ScenarioComposer(
     private val model: SiteModel,
@@ -211,6 +212,23 @@ internal class ScenarioComposer(
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
 
+        // An object's own page is read too, reached through the list that shows it: its address is never known beforehand.
+        val examples =
+            pagesSeenBy { ScenarioSettings.VISITOR.key in it.reachableBy }
+                .flatMap { page ->
+                    model
+                        .pageByPattern(page)
+                        ?.lists
+                        .orEmpty()
+                        .keys
+                        .sorted()
+                        .map { it to page }
+                }.filter { (objects, _) -> model.pageByPattern(objects) != null }
+                .distinctBy { it.first }
+                .take(MAX_EXAMPLES)
+                .map { (objects, page) -> example(page, objects) }
+                .filter(::literal)
+
         fun group(
             prefix: String,
             phase: StepPhase,
@@ -218,9 +236,17 @@ internal class ScenarioComposer(
             pages: List<String>,
             healthChecks: List<String>,
         ) {
+            val all =
+                if (ScenarioSettings.VISITOR.key in
+                    model.pageByPattern(pages.first())?.reachableBy.orEmpty()
+                ) {
+                    pages + examples
+                } else {
+                    pages
+                }
             if (healthChecks.isNotEmpty()) {
                 val id = Slugs.firstFree("$prefix-pages") { it !in stepIds }
-                val step = checkStep(id, phase, actor, settings.setup.siteHealth, healthChecks, pages)
+                val step = checkStep(id, phase, actor, settings.setup.siteHealth, healthChecks, all)
                 if (phase == StepPhase.SETUP) beforeSignIn += step else steps += step
                 healthChecks.forEach { stepsOf.getOrPut(it) { mutableListOf() } += id }
             }
@@ -229,7 +255,7 @@ internal class ScenarioComposer(
             val checks = if (lists.isEmpty()) content - LISTS else content
             if (checks.isNotEmpty()) {
                 val id = Slugs.firstFree("$prefix-content") { it !in stepIds }
-                val step = checkStep(id, phase, actor, settings.setup.pageChecks, checks, pages, lists)
+                val step = checkStep(id, phase, actor, settings.setup.pageChecks, checks, all, lists)
                 if (phase == StepPhase.SETUP) beforeSignIn += step else steps += step
                 checks.forEach { stepsOf.getOrPut(it) { mutableListOf() } += id }
             }
@@ -382,7 +408,12 @@ internal class ScenarioComposer(
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         val id = stepId(action, "happy")
         steps += step(id, StepPhase.MAIN, single(role), StepAction.Do("$open səhifəsini aç və '${site(action.name)}' əməliyyatını icra et"))
-        return Outcome.Covered(prerequisites + id)
+        if (action.kind != ActionKind.UPDATE || !literal(action.selector)) return Outcome.Covered(prerequisites + id)
+        // Whether a change is kept is told by code: the AI sees the page say so, not what is left of it after a reload.
+        val edit = stepId(action, "edit")
+        val args = mapOf("page" to open, "submit" to action.selector)
+        steps += step(edit, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.editForm, args))
+        return Outcome.Covered(prerequisites + listOf(id, edit))
     }
 
     /**
@@ -403,7 +434,7 @@ internal class ScenarioComposer(
         val actor = receivers.joinToString(" | ", transform = ::everyone)
         val watchId = stepId(action, "watch")
         val id = stepId(action, "realtime")
-        val watch = step(watchId, StepPhase.MAIN, actor, StepAction.Do("${creator.page} səhifəsini aç və orada qal"))
+        val watch = step(watchId, StepPhase.MAIN, actor, StepAction.Do("${opening(creator.page)} və orada qal"))
         val check =
             step(
                 id = id,
@@ -520,7 +551,7 @@ internal class ScenarioComposer(
             )
         }
         if (!literal(action.selector)) return braces(action.selector)
-        val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
+        val (open, prerequisites) = formPage(page) ?: return noCreator(action, page)
         val id = stepId(action, "double-click")
         val args = mapOf("page" to open, "submit" to action.selector)
         steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.doubleClick, args))
@@ -541,12 +572,14 @@ internal class ScenarioComposer(
         }
         val role = actorRole(action) ?: return noRole(action)
         val form = page.forms.firstOrNull { it.submitSelector == action.selector }
-        if (form == null || form.fields.none { it.type in TEXT_FIELDS }) {
+        // A form of nothing but choices filters or sorts what the page lists.
+        val chooses = form != null && page.lists.isNotEmpty() && form.fields.isNotEmpty() && form.fields.all { it.type == "select" }
+        if (form == null || (!chooses && form.fields.none { it.type in TEXT_FIELDS })) {
             return Outcome.Skipped("no form with a text field was seen for '${site(action.name)}', so nothing can be left empty")
         }
         if (!literal(action.selector)) return braces(action.selector)
-        val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
-        val searches = form.purpose.startsWith(SEARCH_FORM)
+        val (open, prerequisites) = formPage(page) ?: return noCreator(action, page)
+        val searches = chooses || form.purpose.startsWith(SEARCH_FORM)
         val id = stepId(action, if (searches) "search" else "empty-form")
         val function = if (searches) settings.setup.searchForm else settings.setup.emptyForm
         steps +=
@@ -571,14 +604,18 @@ internal class ScenarioComposer(
         creators[action.id]?.let { return it }
         if (!composing.add(action.id)) return null
         try {
-            val (open, prerequisites) = objectPage(page) ?: return null
+            val own = objectPage(page)
+            val (open, prerequisites) = own ?: formPage(page) ?: return null
             val resource = Resources.created(action, page)
             val event = Slugs.firstFree(Slugs.identifier(resource, "item") + "_created", "_") { it !in idSources && it !in usedEvents() }
             // `{pass}`: a later wave or the account swap creates a new text, never one the pages show already.
             val marker = "Pətək yoxlaması ${Slugs.of(action.id)} {pass}"
             val assertions = mutableListOf<AssertionSpec>(AssertionSpec.VisibleText(marker, settings.visibleWithin))
+            // What a form on someone else's object creates has no address of its own there: its row links to that object.
             val idSource =
-                if (testApi && servedByTestApi(action, resource)) {
+                if (own == null) {
+                    null
+                } else if (testApi && servedByTestApi(action, resource)) {
                     idSources[event] = IdSource.OracleField("/test/$resource/latest?by={self.email}", "id")
                     assertions += AssertionSpec.Oracle("/test/$resource/{last_id}", field = null, equals = null, contains = marker)
                     null
@@ -600,8 +637,12 @@ internal class ScenarioComposer(
                     actor = single(role),
                     action =
                         StepAction.Do(
-                            "$open səhifəsini aç və '${site(action.name)}' ilə yeni qeyd yarat; mətn sahələrinə '$marker' yaz" +
-                                if (listedOn(page, action, resource)) "" else LOOK_FOR_IT,
+                            "${opening(open)} və '${site(action.name)}' ilə yeni qeyd yarat; mətn sahələrinə '$marker' yaz" +
+                                when {
+                                    own == null -> LOOK_AGAIN
+                                    listedOn(page, action, resource) -> ""
+                                    else -> LOOK_FOR_IT
+                                },
                         ),
                     // The form's request is the write the receivers' delivery latency is measured from (Faza 24.10).
                     emits = EmitSpec(event, idSource, requestOf(action)),
@@ -609,7 +650,7 @@ internal class ScenarioComposer(
                 )
             return Creator(id, event, marker, prerequisites, open).also {
                 creators[action.id] = it
-                creatorsByResource.putIfAbsent(resource, it)
+                if (own != null) creatorsByResource.putIfAbsent(resource, it)
             }
         } finally {
             composing.remove(action.id)
@@ -659,6 +700,30 @@ internal class ScenarioComposer(
             else -> null
         }
 
+    /**
+     * [objectPage], or, for a form anyone finds on an object the visitor saw listed (signing up for an event), the first
+     * object of that list: such objects are the site's own, and no step of the draft can create one.
+     */
+    private fun formPage(page: PageModel): Pair<String, List<String>>? =
+        objectPage(page)
+            ?: model.pages
+                .firstOrNull { page.urlPattern in it.lists && UrlPatterns.ID !in it.urlPattern }
+                ?.let { example(it.urlPattern, page.urlPattern) to emptyList() }
+
+    /** The page of the first [objects] (`/events/{id}`) listed on [page], as run functions open it. */
+    private fun example(
+        page: String,
+        objects: String,
+    ): String = "$page>${objects.replace(UrlPatterns.ID, "*")}"
+
+    /** How a step tells the tester to open [page], an address or an [example]. */
+    private fun opening(page: String): String =
+        if ('>' !in page) {
+            "$page səhifəsini aç"
+        } else {
+            "${page.substringBefore('>')} səhifəsini aç, oradakı siyahıdan birincinin öz səhifəsinə keç (${page.substringAfter('>')})"
+        }
+
     private fun creatorFor(resource: String): Creator? {
         creatorsByResource[resource]?.let { return it }
         for (candidate in model.actions) {
@@ -666,6 +731,8 @@ internal class ScenarioComposer(
             val role = actorRole(candidate) ?: continue
             val page = model.page(candidate.pageId) ?: continue
             if (Resources.created(candidate, page) != resource) continue
+            // A form on such an object's own page makes something else for it, never the object itself.
+            if (UrlPatterns.ID in page.urlPattern && Resources.objectOf(page.urlPattern) == resource) continue
             creator(candidate, page, role)?.let { return it }
         }
         return null
@@ -810,6 +877,10 @@ internal class ScenarioComposer(
         const val LOOK_FOR_IT =
             "; sonra həmin mətnin saytda göründüyünü yoxla: bu səhifədə yoxdursa, yaradılan qeydlərin siyahısını aç və orada qal"
 
+        /** The same for a form on an object the site lists: its message names what was typed whether it was saved or not. */
+        const val LOOK_AGAIN =
+            "; sonra səhifəni yenidən aç və həmin mətnin saxlandığını yoxla: orada yoxdursa, yaradılan qeydlərin siyahısını aç və orada qal"
+
         /** Which campaign role acts when several may: the least privileged first. */
         val PREFERENCE = listOf(Role.EMPLOYEE, Role.MANAGER, Role.ADMIN)
         val WRITE_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
@@ -849,7 +920,10 @@ internal class ScenarioComposer(
 
         const val TOTALS = "totals"
         const val LEAKS = "leaks"
-        val LIST_CHECKS = listOf("counts", "order", "objects")
+        val LIST_CHECKS = listOf("counts", "order", "objects", "next")
+
+        /** The most kinds of object a visitor sees listed whose own page is checked as well. */
+        const val MAX_EXAMPLES = 3
 
         /** How the explorer names a form that searches ([FormClassifier]). */
         const val SEARCH_FORM = "search form"
@@ -886,6 +960,7 @@ internal class ScenarioComposer(
                 "counts",
                 "order",
                 "objects",
+                "next",
                 "outbound",
                 "mirrors",
                 LISTS,

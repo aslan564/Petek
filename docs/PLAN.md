@@ -1321,6 +1321,14 @@ etmir, yanlış parol mesajda görünmür.
   `IDEMPOTENCY` naxışı siyahı elementinin test id-si olmayanda onu yazır. Eyni addımın keçməyən yoxlaması və testerin öz
   xəbəri bir tapıntıdır. `ShownListTest`, `PageChecksRunFunctionTest`, `DoubleClickRunFunctionTest`, `DoubleClickTest`,
   `ThreeSourceJudgeTest`.
+- [x] Əvvəlcədən seçilmiş 16 təzə xəta ilə sınaq (2026-12-29): brauzerdə qurulan saytda ssenarisiz run heç birini
+  tapmırdı, sağlam saytda isə səhifəni çəkilməmiş oxuyub yalan xəbər verirdi. İndi hər səhifə çəkiləndən sonra oxunur
+  (`awaitDrawn`); draft ziyarətçinin siyahıda gördüyü obyektin formasını da yoxlayır (`/>/events/*`); `empty_form` mənfi
+  və qalan saydan böyük ədəd göndərir (`wrong_number_accepted`, `left_unchanged`), `search_form` süzgəc və qiymətə görə
+  sıralamanı yoxlayır (`filter_ignored`, `wrong_sorting`), yeni `edit_form` düzəlişin saxlandığını (`edit_lost`),
+  `page_checks` növbəti səhifəni, siyahı ilə obyekt səhifəsinin qiymət və tarixini, `site_health` telefonda örtülmüş
+  düyməni. Ləğv etmə (silmə) xətaları qalır: draftlar heç vaxt silmir. `PageDrawnTest`, `PageReadingTest`,
+  `EditFormRunFunctionTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

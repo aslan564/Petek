@@ -50,12 +50,12 @@ internal class DoubleClickRunFunction(
             val text = "Pətək iki klik ${step.templates.pass ?: step.scenarioStep}"
 
             open(list)
-            if ((rows(text)?.rows ?: 0) > 0) return@execute notJudged("$list shows '$text' already")
+            if ((rows(text)?.rows ?: 0) > 0) return@execute notJudged("${addressOf(list)} shows '$text' already")
             if (list != page) open(page)
-            if (!waitFor(submit, FORM_WAIT)) return@execute notJudged("$submit was not shown on $page")
+            if (!waitFor(submit, FORM_WAIT)) return@execute notJudged("$submit was not shown on ${addressOf(page)}")
             val fields = act("read the fields of the form") { runtime.session.formFields(submit) }.orEmpty()
             if (fields.none { it.type in TEXT_TYPES && FormValues.kindOf(it) == it.type }) {
-                return@execute notJudged("the form of $submit on $page has no text field to tell its objects by")
+                return@execute notJudged("the form of $submit on ${addressOf(page)} has no text field to tell its objects by")
             }
             FormValues.fill(this, fields, FormValues.of(fields, runtime.identity, now(), text))
             val before = visibleLines(runtime.session)
@@ -80,12 +80,12 @@ internal class DoubleClickRunFunction(
                     captureScreenshot()
                     failed(
                         FailureReason.SAVED_TWICE,
-                        "a double click on $submit on $page saved the same thing ${saved.alike} times: '$text' ($sent).",
+                        "a double click on $submit on ${addressOf(page)} saved the same thing ${saved.alike} times: '$text' ($sent).",
                     )
                 }
 
                 else -> {
-                    succeeded("A double click on $submit on $page saved one thing ($sent).")
+                    succeeded("A double click on $submit on ${addressOf(page)} saved one thing ($sent).")
                 }
             }
         }

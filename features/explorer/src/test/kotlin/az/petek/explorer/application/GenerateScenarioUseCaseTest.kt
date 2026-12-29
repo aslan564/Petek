@@ -81,6 +81,7 @@ class GenerateScenarioUseCaseTest {
             "empty_form",
             "search_form",
             "double_click",
+            "edit_form",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -148,7 +149,7 @@ class GenerateScenarioUseCaseTest {
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
         (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe
-            "anchors,images,alt,meta,leaks,totals,counts,order,objects,outbound,mirrors"
+            "anchors,images,alt,meta,leaks,totals,counts,order,objects,next,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -1218,4 +1219,42 @@ class GenerateScenarioUseCaseTest {
             repository.events(ExplorationId("exp_1")) shouldContain ready
             shouldThrow<IllegalArgumentException> { useCase().execute(ScenarioRequest(ExplorationId("exp_9"))) }
         }
+
+    @Test
+    fun `a form on an object every visitor sees listed is tried on the first one of the list`() {
+        val signUp = Models.form(ActionKind.CREATE, "book", "/bookings", Models.field("name", required = true)).copy(actionPath = null)
+        val choose = Models.form(ActionKind.SUBMIT, "show", "/", Models.field("kind", "select"), method = "GET")
+        val visitor = setOf("anonymous")
+        val club =
+            Models.model(
+                listOf(
+                    Models.page("/", choose, reachableBy = visitor).copy(lists = mapOf("/events/{id}" to 5)),
+                    Models.page("/events/{id}", signUp, reachableBy = visitor),
+                    Models.page("/bookings", reachableBy = visitor).copy(lists = mapOf("/events/{id}" to 2)),
+                ),
+                listOf(
+                    Models.action("book", ActionKind.CREATE, "/events/{id}", name = "Yazıl", allowed = visitor),
+                    Models.action("show", ActionKind.SUBMIT, "/", name = "Göstər", allowed = visitor),
+                    Models.action("save", ActionKind.UPDATE, "/bookings", name = "Yadda saxla", allowed = visitor),
+                ),
+                roles = listOf("anonymous"),
+            )
+        val tenant = GateMaps.tenantFor(club, owner = null, testApi = false)
+
+        val campaign = useCase().compose(club, request(maxIdeas = 50).copy(tenant = tenant, testers = 1)).campaign
+
+        val book = "[data-testid=\"book\"]"
+        campaign.step("book-empty-form").action shouldBe StepAction.Run("empty_form", mapOf("page" to "/>/events/*", "submit" to book))
+        campaign.step("book-double-click").action shouldBe StepAction.Run("double_click", mapOf("page" to "/>/events/*", "submit" to book))
+        val happy = campaign.step("book-happy")
+        (happy.action as StepAction.Do).instruction shouldContain
+            "/ səhifəsini aç, oradakı siyahıdan birincinin öz səhifəsinə keç (/events/*) və 'Yazıl' ilə yeni qeyd yarat"
+        happy.emits?.idSource shouldBe null
+        campaign.step("show-search").action shouldBe
+            StepAction.Run("search_form", mapOf("page" to "/", "submit" to "[data-testid=\"show\"]"))
+        campaign.step("save-edit").action shouldBe
+            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]"))
+        (campaign.step("site-content").action as StepAction.Run).args["pages"] shouldBe "/,/bookings,/>/events/*"
+        validator.validate(campaign, runFunctions).shouldBeEmpty()
+    }
 }

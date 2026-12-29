@@ -34,13 +34,15 @@ import kotlin.time.Duration.Companion.seconds
  * - `alt`: every image has an `alt` text (an empty one marks a decorative image and counts);
  * - `meta`: the page has a title, one main heading (`h1`), a description and a language, and no two pages share a
  *   title;
- * - `leaks`: no word of a program stands where a value belongs (`undefined`, `NaN`, `[object Object]`, `{{name}}`); a
- *   page that speaks of programming is not judged ([LeakedText]);
+ * - `leaks`: no word of a program stands where a value belongs (`undefined`, `NaN`, `[object Object]`, `{{name}}`) and no
+ *   sign is shown as its code (`&amp;`); a page that speaks of programming is not judged ([LeakedText]);
  * - `totals`: a total is the sum of the lines above it (`2 x 3 AZN`); a page with any other amount on it, such as a
  *   delivery fee or a discount, is not judged ([PageTotals]);
  * - `counts`: the number the page gives for its list is the number of its entries; `order`: a list said to be newest first
  *   does not start with the oldest; `objects`: a list entry opens its own page, not another entry's (the first, middle
  *   and last are opened). All three look at the page's largest list of links on a desktop screen ([ShownList]);
+ *   The entry's only price or date must be named on that page too;
+ * - `next`: the next page of a list ("Next", `?page=2`) does not show the very same entries again;
  * - `outbound`: the links to other sites answer; up to `max_outbound` (default 40) distinct addresses are asked once,
  *   and only an answer of 404 or 410, or none at all, is a dead link: 401, 403, 405, 429, 999 and 5xx mean the other
  *   site refuses automated visitors, which is noted, not reported;
@@ -97,10 +99,10 @@ internal class PageChecksRunFunction(
                 for (job in jobs) {
                     screens.show(job.device)
                     val ref = job.page
-                    val path = runtime.target.resolvePath(ref)
+                    val path = addressOf(ref)
                     val where = job.where(path)
                     val before = problems.size
-                    open(ref)
+                    if (!opens(ref)) continue
                     val facts = act("read what a visitor sees on $path") { runtime.session.pageFacts() }
                     if (facts == null) {
                         note("page facts of $where", StepStatus.SKIPPED, "the browser could not read the page")
@@ -237,7 +239,10 @@ internal class PageChecksRunFunction(
             for (entry in telling) {
                 open(entry.path)
                 val shown = act("read ${entry.path}") { runtime.session.pageFacts() } ?: continue
-                val problem = list.wrongObject(entry, shown.headings, shown.title, runtime.session.snapshot().visibleText)
+                val problem =
+                    runtime.session.snapshot().visibleText.let { text ->
+                        list.wrongObject(entry, shown.headings, shown.title, text) ?: list.wrongDetail(entry, text)
+                    }
                 if (problem != null) {
                     found += problem
                     break
@@ -245,7 +250,32 @@ internal class PageChecksRunFunction(
             }
             if (telling.isNotEmpty()) open(page)
         }
+        if ("next" in checks) sameNextPage(facts, list, page)?.let { found += it }
         return found
+    }
+
+    /** What is wrong with the page after this one of a list: the very same entries in the same order. */
+    private suspend fun RunTrace.sameNextPage(
+        facts: PageFacts,
+        list: ShownList,
+        page: String,
+    ): String? {
+        val here = currentUrl()
+        val next =
+            facts.links.firstOrNull {
+                NEXT.matches(it.text.trim()) && PAGED.containsMatchIn(it.url) && it.url != here &&
+                    ShownList.pathOf(it.url) == ShownList.pathOf(here)
+            } ?: return null
+        openUrl(next.url)
+        val then = act("read the next page of $page") { runtime.session.pageFacts() }?.let { ShownList.of(it.links, currentUrl()) }
+        open(page)
+        val same = then != null && list.addresses.size >= MIN_PAGE && then.addresses.toList() == list.addresses.toList()
+        return "has a next page (${next.url.substringAfter(
+            '?',
+            "",
+        ).let { "?$it" }}) that shows the same ${list.addresses.size} entries".takeIf {
+            same
+        }
     }
 
     /**
@@ -386,8 +416,28 @@ internal class PageChecksRunFunction(
     companion object {
         const val LISTS = "lists"
         val ALL_CHECKS: List<String> =
-            listOf("anchors", "images", "alt", "meta", "leaks", "totals", "counts", "order", "objects", "outbound", "mirrors", LISTS)
-        private val LIST_CHECKS = setOf("counts", "order", "objects")
+            listOf(
+                "anchors",
+                "images",
+                "alt",
+                "meta",
+                "leaks",
+                "totals",
+                "counts",
+                "order",
+                "objects",
+                "next",
+                "outbound",
+                "mirrors",
+                LISTS,
+            )
+        private val LIST_CHECKS = setOf("counts", "order", "objects", "next")
+        private const val MIN_PAGE = 3
+        private val NEXT =
+            Regex(
+                "(?:next|older)(?: page)?|növbəti(?: səhifə)?|sonrakı(?: səhifə)?|irəli|следующ\\p{L}*(?: страница)?|далее|2|[›»→>\\s]+|(?:next|növbəti|sonrakı|далее)\\s*[›»→>]+",
+                RegexOption.IGNORE_CASE,
+            )
         private val LIST_WAIT = 1.seconds
         private val ROWS = listOf("tbody tr", "main li", "li", "article", "[role=listitem]", "[role=row]")
 

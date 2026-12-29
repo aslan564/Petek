@@ -52,4 +52,16 @@ class PageTotalsTest {
     fun `a page whose sum cannot be read in full is not judged`(text: String) {
         PageTotals.problem(text).shouldBeNull()
     }
+
+    @Test
+    fun `each of several orders has its own total`() {
+        val fine = "Tea 2 x 3 AZN\nTotal: 6 AZN\nSugar 4 AZN x 2\nTotal: 8 AZN"
+
+        PageTotals.problem(fine).shouldBeNull()
+        PageTotals.problem(fine.replace("8 AZN", "4 AZN")) shouldBe
+            "shows \"Total: 4 AZN\", but its 1 line(s) add up to 8 (Sugar 4 AZN x 2)"
+        // One that cannot be read, or lines after the last of several totals: nobody can say what belongs where.
+        PageTotals.problem("Tea 3 AZN\nTotal: 6 AZN\nSugar 4 AZN x 2\nTotal: 4 AZN").shouldBeNull()
+        PageTotals.problem("Total: 6 AZN\nTea 2 x 3 AZN\nTotal: 4 AZN\nSugar 4 AZN x 1").shouldBeNull()
+    }
 }

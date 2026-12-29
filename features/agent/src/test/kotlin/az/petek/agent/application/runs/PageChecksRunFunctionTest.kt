@@ -355,4 +355,35 @@ class PageChecksRunFunctionTest {
             outcome.failureReason shouldBe FailureReason.MISSING_PREREQUISITE
             visited() shouldBe emptyList()
         }
+
+    @Test
+    fun `a next page that shows the same entries again is told, and one that goes on is not`() =
+        runTest {
+            fun links(vararg ids: Int) =
+                ids.map { LinkFact("Request $it", "https://site.test/requests/$it") } +
+                    LinkFact("Next", "https://site.test/requests?page=2")
+            browser.pageFactsByUrl["/requests"] = clean(title = "Requests", links = links(1, 2, 3))
+            browser.pageFactsByUrl["https://site.test/requests?page=2"] = clean(title = "Requests", links = links(4, 5, 6))
+            val args = mapOf("checks" to "next", "pages" to "/requests")
+
+            fixture.run("page_checks", args).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.pageFactsByUrl["https://site.test/requests?page=2"] = clean(title = "Requests", links = links(1, 2, 3))
+            fixture.run("page_checks", args).summary shouldContain "/requests has a next page (?page=2) that shows the same 3 entries"
+        }
+
+    @Test
+    fun `an object's own page is opened through the list that shows it, and a covered button on it is told`() =
+        runTest {
+            val events = listOf(1, 2).map { LinkFact("Event $it", "https://site.test/events/$it") }
+            browser.pageFactsByUrl["/"] = clean(title = "Events", links = events)
+            browser.pageFactsByUrl["/events/1"] = clean(title = "Event 1").copy(coveredButtons = listOf("Sign up"))
+            val args = mapOf("checks" to "mobile", "pages" to "/,/>/events/*,/>/news/*")
+
+            val outcome = fixture.run("site_health", args)
+
+            outcome.summary shouldBe
+                "1 problem(s): /events/*: the button 'Sign up' lies under something else on a 375px screen and cannot be pressed"
+            visited() shouldContainExactly listOf("/", "/", "/events/1", "/", "/", "/events/1")
+        }
 }

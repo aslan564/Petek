@@ -36,6 +36,7 @@ data class SetupFunctions(
     val emptyForm: String = "empty_form",
     val searchForm: String = "search_form",
     val doubleClick: String = "double_click",
+    val editForm: String = "edit_form",
 )
 
 /**

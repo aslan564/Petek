@@ -46,7 +46,11 @@
   };
   const text = (value) => (value || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   const labelOf = (el) => {
-    const label = el.labels && el.labels[0] ? text(el.labels[0].innerText) : '';
+    const named = el.labels && el.labels[0];
+    // A list inside its label would add everything it offers to the name.
+    const own = named && el.tagName === 'SELECT' && named.contains(el)
+      ? named.innerText.replace(el.innerText, ' ') : named && named.innerText;
+    const label = text(own);
     // Old pages put the label in the cell before the field.
     const cell = el.closest('td');
     const before = cell && cell.previousElementSibling ? text(cell.previousElementSibling.innerText) : '';
@@ -75,14 +79,16 @@
     const alone = fields.filter((other) => !['checkbox', 'radio'].includes(other.type)).length === 1;
     const optional = el.type === 'search' || SEARCH.test(says) || (!el.required && !alone && OPTIONAL.test(says));
     const starred = /\*/.test(label) || el.getAttribute('aria-required') === 'true';
+    const options = el.tagName === 'SELECT' ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '') : [];
     return {
       selector: selectorOf(el),
       type: el.tagName === 'INPUT' ? el.type : el.tagName.toLowerCase(),
       label,
       optional,
       required: !optional && (el.required || starred || CALLED.test(label.replace(/[*:]/g, '').trim())),
-      options: el.tagName === 'SELECT'
-        ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '').map((o) => o.value) : [],
+      options: options.map((o) => o.value),
+      optionLabels: options.map((o) => text(o.text)),
+      value: el.type === 'password' ? '' : text(el.value),
     };
   });
 }

@@ -53,7 +53,7 @@ data class ExplorerSettings(
     val sessionLabel: String = "explorer",
     val maxRoles: Int = 20,
     /**
-     * How long a page that loaded empty is given to render before it is captured: single-page applications answer
+     * How long a page that loaded empty, or whose own calls are still open, is given to render before it is captured: single-page applications answer
      * `load` with an empty shell and draw the page afterwards (seen on a real single-page application, 2026-09-26). Polled every [pageSettlePoll].
      */
     val pageSettleTimeout: Duration = 4.seconds,

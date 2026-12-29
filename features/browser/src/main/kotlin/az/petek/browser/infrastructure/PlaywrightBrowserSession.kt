@@ -581,6 +581,8 @@ internal class PlaywrightBrowserSession private constructor(
                             optional = raw["optional"] as? Boolean ?: false,
                             required = raw["required"] as? Boolean ?: false,
                             options = (raw["options"] as? List<*>).orEmpty().filterIsInstance<String>(),
+                            optionLabels = (raw["optionLabels"] as? List<*>).orEmpty().filterIsInstance<String>(),
+                            value = SecretRedactor.redactText(raw["value"] as? String ?: "", masked()),
                         )
                     }
             }

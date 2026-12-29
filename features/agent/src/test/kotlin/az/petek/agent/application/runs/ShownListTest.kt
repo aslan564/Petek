@@ -96,4 +96,32 @@ class ShownListTest {
         val view = listOf(LinkFact("View", "https://site.test/requests/1"), LinkFact("View", "https://site.test/requests/2"))
         checkNotNull(ShownList.of(view, here)).telling() shouldBe emptyList()
     }
+
+    private fun entry(row: String) = ShownList.Entry("/events/1", "Jazz night", row)
+
+    @Test
+    fun `a price or a date that is another one on the object's own page is told`() {
+        list(1, 2).wrongDetail(entry("Jazz night\n15 AZN"), "Jazz night\nPrice: 18 AZN") shouldBe
+            "'Jazz night' (/events/1) costs 15 in its list, but 18 on its own page"
+        list(1, 2).wrongDetail(entry("Jazz night\n05.02.2027"), "Jazz night\nDate: 04.02.2027") shouldBe
+            "'Jazz night' (/events/1) is on 05.02.2027 in its list, but on 04.02.2027 on its own page"
+    }
+
+    @Test
+    fun `a price or a date that cannot be compared without a guess is not judged`() {
+        val fine =
+            listOf(
+                "15 AZN" to "Price: 15.00 AZN\nLike this: 20 AZN",
+                "15 AZN" to "Price: 15\nFree delivery over 50 AZN",
+                "15 AZN" to "Sold out",
+                "from 15 AZN" to "Small 18 AZN",
+                "15 AZN-dən" to "Kiçik 18 AZN",
+                "15 AZN 12 AZN" to "Price: 18 AZN",
+                "05.02.2027" to "2027-02-04",
+                "05.02.2027" to "Updated 07.02.2027",
+                "05.02.2027" to "04.02.2027 and 06.02.2027",
+                "" to "18 AZN, 04.02.2027",
+            )
+        for ((row, page) in fine) list(1, 2).wrongDetail(entry(row), page).shouldBeNull()
+    }
 }
