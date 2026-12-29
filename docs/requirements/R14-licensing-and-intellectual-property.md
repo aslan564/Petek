@@ -25,16 +25,18 @@ and the copyright holder; the project is open source; the owner decides what is 
   the convention plugins apply it through Spotless `licenseHeader` to `.kt`, `.kts` (modules, root, settings and
   build-logic), `.js`, `.css` and `.html`; `spotlessCheck` is part of `build`, so a file without the header fails the
   build and `spotlessApply` adds it. The launcher scripts, the bundle launchers and the Docker files carry the same text.
-- **Branches (GitHub settings):** `develop` is the default branch; a pull request is required there and only
-  collaborators can merge; a repository ruleset lets only the admin update `main`; force pushes and deletions are
-  blocked on both; `.github/CODEOWNERS` names the owner.
+- **Branches (GitHub settings):** `develop` is the default branch; two repository rulesets cover `develop` and
+  `main`. The first restricts updates and exempts only the admin (the owner), so nobody else merges. The second has no
+  bypass: every change needs a pull request, force pushes and deletions are blocked, so a direct push is refused for
+  everyone, the owner included; `.github/CODEOWNERS` names the owner.
 - **Edition boundary (ADR-0011):** paid capabilities may live behind ports in a separate repository; the open core
   never imports them.
 
 ## Verification
 
 - `./gradlew spotlessCheck` (in `build`): every covered file carries the Apache header; a new file without it fails.
-- `gh api repos/aslan564/Petek/branches/{main,develop}/protection` and `.../rulesets` show the branch rules.
+- `gh api repos/aslan564/Petek/rules/branches/{main,develop}` lists `update`, `pull_request`, `deletion`
+  and `non_fast_forward` for both; `.../rulesets/<id>` shows the admin role with `bypass_mode: exempt` on `update` only.
 
 ## Open items
 

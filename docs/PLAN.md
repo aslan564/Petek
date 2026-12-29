@@ -1117,7 +1117,8 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
 
 - [x] **Lisenziya:** BSL 1.1 (Kodcraft / Aslan Aslanov), 2030-09-25-də Apache 2.0 — qərar 2026-09-25 (ADR-0011).
   **Dəyişdi 2026-09-26:** layihə tam açıq mənbədir, lisenziya dərhal Apache 2.0; töhfələr DCO imzası ilə; `develop`-a
-  yalnız sahibin əlavə etdiyi maintainer-lər, `main`-ə yalnız sahib birləşdirir (ADR-0013).
+  yalnız sahibin əlavə etdiyi maintainer-lər, `main`-ə yalnız sahib birləşdirir (ADR-0013). **Dəyişdi 2026-12-29:**
+  hər ikisinə yalnız sahib, yalnız pull request ilə birləşdirir; birbaşa push heç kimə açıq deyil.
 - [x] **MCP:** Kotlin MCP SDK (yeni kitabxana, qayda 11) və ya SDK-sız nazik stdio JSON-RPC? Tövsiyə: SDK, əgər
   Kotlin 2.4/JDK 25 ilə uyğundursa; deyilsə nazik implementasiya. **Qərar:** SDK-sız nazik JSON-RPC (Faza 11, R10).
 - [x] **IMAP kitabxanası:** Jakarta Mail (Angus) və ya Ktor üzərində minimal IMAP? Tövsiyə: Jakarta Mail (Angus).
