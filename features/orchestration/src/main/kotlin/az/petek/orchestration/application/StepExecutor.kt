@@ -26,6 +26,7 @@ import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.EmitSpec
 import az.petek.campaign.domain.Pacing
+import az.petek.campaign.domain.Placeholder
 import az.petek.campaign.domain.RequestPattern
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
@@ -152,7 +153,9 @@ internal class StepExecutor(
     private val board: AgentBoard get() = services.board
     private val tasks: TaskBoard get() = services.tasks
 
-    suspend fun execute(step: ScenarioStep): StepResult {
+    suspend fun execute(step: ScenarioStep): StepResult = executeStep(step).also { if (it.failed) run.stepFailed(step.id) }
+
+    private suspend fun executeStep(step: ScenarioStep): StepResult {
         board.stepStarted(step.id)
         run.stepStarted(step.id)
         recordSkippedFailedActors(step)
@@ -214,7 +217,7 @@ internal class StepExecutor(
         val results = settle(runs)
         // Every racer was skipped because the event's step had no tester here: there was no race to judge.
         if (results.all { it.outcome == null && !it.failed } && groupSpecs(step).isNotEmpty()) {
-            val reason = "not evaluated: none of the actors could wait for their event here"
+            val reason = "not evaluated: none of the actors could start here"
             evidence.skippedAssertions(run, ids.stepId(), step.id, null, groupSpecs(step), reason)
             return StepResult(step, results, groupFailed = false)
         }
@@ -273,7 +276,8 @@ internal class StepExecutor(
                 try {
                     render(step.action, templates)
                 } catch (e: TemplateException) {
-                    return ActorRun.Settled(templateFailed(actor, e))
+                    val creators = if (e.missingObject) failedCreators(step, templates) else emptyList()
+                    return ActorRun.Settled(if (creators.isEmpty()) templateFailed(actor, e) else withoutObject(actor, creators))
                 }
             val forbidden = forbiddenRequests(step, templates)
             // A race, a forbidden action and an emitted event are all judged or timed from the actor's own requests.
@@ -475,6 +479,53 @@ internal class StepExecutor(
             is StepAction.Run -> action.copy(args = action.args.mapValues { services.renderer.render(it.value, templates) })
             StepAction.None -> StepAction.None
         }
+
+    /**
+     * The failed steps that should have created every object [step]'s action names and cannot get; empty when any of them
+     * is missing for another reason, or in setup, where a tester cannot get ready without it.
+     */
+    private fun failedCreators(
+        step: ScenarioStep,
+        templates: TemplateContext,
+    ): List<String> {
+        if (step.phase == StepPhase.SETUP) return emptyList()
+        val texts =
+            when (val action = step.action) {
+                is StepAction.Do -> listOf(action.instruction)
+                is StepAction.Run -> action.args.values
+                StepAction.None -> emptyList()
+            }
+        val missing =
+            texts
+                .flatMap { services.renderer.placeholders(it) }
+                .mapNotNull {
+                    when (val placeholder = Placeholder.parse(it)) {
+                        is Placeholder.EventId -> placeholder.event.takeIf { event -> templates.eventIds[event].isNullOrBlank() }
+                        Placeholder.LastId -> step.waitFor?.event?.takeIf { templates.lastId.isNullOrBlank() } ?: UNKNOWN_EVENT
+                        else -> null
+                    }
+                }.distinct()
+        val creators = missing.map { run.failedEmitter(it) ?: return emptyList() }
+        return creators.distinct()
+    }
+
+    /**
+     * The object this step is about does not exist because the step that creates it failed (2026-12-29). That failure is
+     * in the report already and fails the run; a second one here would only count it twice, so the step is skipped,
+     * saying why.
+     */
+    private suspend fun withoutObject(
+        actor: ActorContext,
+        creators: List<String>,
+    ): ActorStepResult {
+        val detail = "$CREATOR_FAILED: not checked, since its object was not created: ${creators.joinToString { "step '$it'" }} failed"
+        val reason = "not evaluated: $detail"
+        skipAction(actor, detail)
+        evidence.skippedAssertions(run, actor.stepId, actor.step.id, actor.agentId, afterActionSpecs(actor.step), reason)
+        board.update(actor.agentId, AgentState.IDLE, actor.step.id, CREATOR_FAILED)
+        tasks.update(actor.step.id, actor.agentId, TaskState.SKIPPED, detail)
+        return ActorStepResult(actor.identity, null, failureKey = null)
+    }
 
     private suspend fun templateFailed(
         actor: ActorContext,
@@ -1569,6 +1620,10 @@ internal class StepExecutor(
         /** A receiver whose wave had no tester for the step that emits its event (Faza 24.7). */
         const val EMITTER_ABSENT = "emitter_absent"
         const val TEMPLATE_ERROR = "template_error"
+        const val CREATOR_FAILED = "creator_failed"
+
+        /** Stands for an object no event of the step names; no step emits it. */
+        const val UNKNOWN_EVENT = ""
         const val ID_UNAVAILABLE = "id_unavailable"
         const val ASSERTION_FAILED = "assertion_failed"
         const val VERIFICATION_ERROR = "verification_error"

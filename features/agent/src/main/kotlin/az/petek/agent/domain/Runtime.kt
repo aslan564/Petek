@@ -208,6 +208,12 @@ enum class FailureReason(
     /** `empty_form`: the site took a form with its text fields empty just like the filled one. */
     EMPTY_FORM_ACCEPTED("empty_form_accepted"),
 
+    /** `empty_form`: the site took a text that is no address in an e-mail field just like a real address. */
+    WRONG_EMAIL_ACCEPTED("wrong_email_accepted"),
+
+    /** `search_form`: the page showed the same list whatever was searched for. */
+    SEARCH_IGNORED("search_ignored"),
+
     /**
      * A forbidden-action step: the tester's own page sent the very request the step expects the site to refuse, and
      * the site accepted it (status < 400). Decided by code from the browser's requests, whatever the agent said.
@@ -228,7 +234,14 @@ enum class FailureReason(
          * step that fails with one of them (the pages checked before signing in) leaves its tester in the run.
          */
         val SITE_DEFECT_KEYS: Set<String> =
-            setOf(UNHEALTHY_PAGE.key, ACCESS_NOT_REFUSED.key, FORBIDDEN_ACCEPTED.key, EMPTY_FORM_ACCEPTED.key)
+            setOf(
+                UNHEALTHY_PAGE,
+                ACCESS_NOT_REFUSED,
+                FORBIDDEN_ACCEPTED,
+                EMPTY_FORM_ACCEPTED,
+                WRONG_EMAIL_ACCEPTED,
+                SEARCH_IGNORED,
+            ).map { it.key }.toSet()
     }
 }
 

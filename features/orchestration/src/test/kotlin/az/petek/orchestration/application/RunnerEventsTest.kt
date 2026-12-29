@@ -112,6 +112,31 @@ class RunnerEventsTest {
         }
 
     @Test
+    fun `a step on an object that was not created is skipped when the creating step failed, and fails otherwise`() =
+        runTest {
+            val close = step("close", admin(), StepAction.Do("Close {event.thing_created.id}"))
+            val creating = emitting(IdSource.DomAttribute("[data-testid=item]", "data-id"))
+            val campaign = creating.copy(steps = creating.steps + close)
+
+            val refused = fixture()
+            refused.agents.script = { _, _ -> ActionOutcome(ActionStatus.FAILED, "the form was refused") }
+            val failed = refused.runner().run(campaign)
+
+            refused.step("close", StepKind.DO, "a01").let {
+                it.status shouldBe StepStatus.SKIPPED
+                it.detail!! shouldContain "creator_failed: not checked, since its object was not created: step 'create' failed"
+            }
+            failed.outcome shouldBe RunOutcome.FAILED
+            failed.stepsFailed shouldBe 1
+
+            // Nobody reported why there is no id: the step that needs it must not go quiet.
+            val silent = fixture()
+            val unknown = campaign.copy(steps = listOf(close, creating.steps.single()))
+            silent.runner().run(unknown)
+            silent.step("close", StepKind.DO, "a01").status shouldBe StepStatus.FAILED
+        }
+
+    @Test
     fun `an id from a dom attribute is read from the emitter's page`() =
         runTest {
             val f = fixture()

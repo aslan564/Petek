@@ -142,7 +142,10 @@ class SimpleTemplateRenderer : TemplateRenderer {
     ): String =
         placeholder.replace(template) { match ->
             val name = match.groupValues[1]
-            resolve(name, context) ?: throw TemplateException("Cannot resolve placeholder {$name}")
+            resolve(name, context) ?: throw TemplateException(
+                "Cannot resolve placeholder {$name}",
+                missingObject = name == "last_id" || name.startsWith("event."),
+            )
         }
 
     override fun placeholders(template: String): Set<String> = placeholder.findAll(template).map { it.groupValues[1] }.toSet()

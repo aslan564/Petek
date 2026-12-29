@@ -5,8 +5,8 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 
 ## Unreleased
 
-Three defects that no check found so far: one click that saves two orders, an order that is shown but not kept, and a
-form that is taken without its name.
+Defects that no check found so far: one click that saves two orders, an order that is shown but not kept, a form that is
+taken without its name or with a wrong e-mail, a search that changes nothing, and `undefined` where a value belongs.
 
 ### Changes you will notice
 
@@ -28,6 +28,18 @@ form that is taken without its name.
   request" on `/requests/{id}`) failed every time, also on a healthy site, because no address named the new object. Its id
   is now read from the link in the list row that shows the created text. Your own scenarios can use it too:
   `emits: {event: x_created, id_from: {link: {text: "... {pass}", regex: "/requests/([^/?#]+)"}}}`.
+- **`empty_form` also sends a wrong e-mail address.** A form that takes `wrong-address` in its e-mail field just like a
+  real address fails with `wrong_email_accepted`; when an empty field was taken too, the one failure names both.
+- **Drafted scenarios try the search.** The new run function
+  `run: {function: search_form, args: {page: /orders, submit: "#find"}}` searches for a word nothing has and for a word of
+  the list, without the AI, and reports `search_ignored` when the page stays the same both times. Without a list of
+  objects to compare, the step says that it could not judge.
+- **`page_checks` finds a program's words on the page.** The new check `leaks`, on unless you name your own `checks`,
+  reports `undefined`, `NaN`, `[object Object]` and `{{name}}` where a value belongs. A page that speaks of programming is
+  not judged. A run that was green can turn red here: the words were on the page before, and nothing read them.
+- **One defect is no longer counted twice when a later step needs the object.** When the step that creates an object
+  failed, the steps about that object are skipped with `creator_failed` and the name of that step, instead of failing with
+  `template_error`. When the creating step passed and there is still no id, they fail as before.
 
 ## 0.10.0 (2026-12-29)
 

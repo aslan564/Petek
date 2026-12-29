@@ -148,6 +148,8 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.UNHEALTHY_PAGE) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.ACCESS_NOT_REFUSED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.EMPTY_FORM_ACCEPTED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.WRONG_EMAIL_ACCEPTED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.SEARCH_IGNORED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.FORBIDDEN_ACCEPTED) shouldBe true
         // The site's fault too, but the tester waiting for the e-mail did not finish.
         FailureKeys.isSiteCheckKey(FailureKeys.MAIL_TIMEOUT) shouldBe false

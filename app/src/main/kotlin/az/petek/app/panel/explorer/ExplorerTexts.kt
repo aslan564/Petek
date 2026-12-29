@@ -186,7 +186,7 @@ internal object ExplorerTexts {
                 }
 
                 TestPattern.BOUNDARY -> {
-                    "mətn sahələri boş göndərilən forma rədd edilməlidir."
+                    "boş və ya səhv e-poçtla göndərilən forma rədd edilməlidir, axtarış isə siyahını dəyişməlidir."
                 }
 
                 TestPattern.IDEMPOTENCY -> {

@@ -51,7 +51,7 @@ import az.petek.explorer.domain.UrlPatterns
  * | PERMISSION | a role that was not offered the action tries it; `not_visible` of its element, `http_status` 403 on its form's path |
  * | RACE | two testers of an allowed role, `parallel`, on the created object; `only_one_succeeds` |
  * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1 |
- * | BOUNDARY | `empty_form`: the form with its text fields empty must not be taken like the filled one |
+ * | BOUNDARY | `empty_form`: the form with its text fields empty, or a wrong e-mail, must not be taken like the filled one; `search_form` for a search, which must change its list |
  *
  * Ideas it cannot express are skipped with the reason: no campaign role (admin, manager, employee) was seen using the
  * action, no observed action creates the object an action needs (or a page needs more than one object), no list
@@ -202,11 +202,11 @@ internal class ScenarioComposer(
                 .filter { it != SESSION }
                 .flatMap { if (it == SLOW) listOf(it, PERF) else listOf(it) }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
-        // A total is read with whatever else is read on the page; it needs no idea of its own.
+        // Totals and leaked words are read with whatever else is read on the page; they need no idea of their own.
         val content =
             patterns
                 .mapNotNull { PAGE_CHECKS[it] }
-                .let { if (it.isEmpty()) it else it + TOTALS }
+                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
@@ -511,7 +511,8 @@ internal class ScenarioComposer(
     }
 
     /**
-     * The form of [action] sent with its text fields empty, then filled in (`empty_form`, code only). How long an input
+     * The form of [action] sent with its text fields empty, then filled in, then with a wrong e-mail (`empty_form`, code
+     * only); a search form is searched instead (`search_form`), since an empty search is a search for everything. How long an input
      * may be was never observed, so too long input stays the owner's to add.
      */
     private fun boundary(
@@ -528,13 +529,15 @@ internal class ScenarioComposer(
         }
         if (!literal(action.selector)) return braces(action.selector)
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
-        val id = stepId(action, "empty-form")
+        val searches = form.purpose.startsWith(SEARCH_FORM)
+        val id = stepId(action, if (searches) "search" else "empty-form")
+        val function = if (searches) settings.setup.searchForm else settings.setup.emptyForm
         steps +=
             step(
                 id = id,
                 phase = StepPhase.MAIN,
                 actor = single(role),
-                action = StepAction.Run(settings.setup.emptyForm, mapOf("page" to open, "submit" to action.selector)),
+                action = StepAction.Run(function, mapOf("page" to open, "submit" to action.selector)),
             )
         return Outcome.Covered(prerequisites + id)
     }
@@ -828,6 +831,10 @@ internal class ScenarioComposer(
             )
 
         const val TOTALS = "totals"
+        const val LEAKS = "leaks"
+
+        /** How the explorer names a form that searches ([FormClassifier]). */
+        const val SEARCH_FORM = "search form"
 
         /** The `page_checks` check of each site-wide pattern (Faza 19). */
         val PAGE_CHECKS: Map<TestPattern, String> =
@@ -856,6 +863,7 @@ internal class ScenarioComposer(
                 "images",
                 "alt",
                 "meta",
+                LEAKS,
                 TOTALS,
                 "outbound",
                 "mirrors",

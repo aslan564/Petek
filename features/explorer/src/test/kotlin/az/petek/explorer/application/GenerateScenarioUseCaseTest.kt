@@ -79,6 +79,7 @@ class GenerateScenarioUseCaseTest {
             "page_checks",
             "direct_url",
             "empty_form",
+            "search_form",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -145,7 +146,8 @@ class GenerateScenarioUseCaseTest {
         // The pages are timed on their first visit, in the setup look step, before the look leaves them cached.
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
-        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe "anchors,images,alt,meta,totals,outbound,mirrors"
+        (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe
+            "anchors,images,alt,meta,leaks,totals,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -365,6 +367,30 @@ class GenerateScenarioUseCaseTest {
         (approve.action as StepAction.Do).instruction shouldContain "/tickets/{event.tickets_created.id}"
         approve.assertions.last() shouldBe AssertionSpec.HttpStatus("/tickets/{event.tickets_created.id}/approve", "POST", 403)
         campaign.step("ticket-reject-permission").assertions shouldHaveSize 1
+    }
+
+    @Test
+    fun `a search form is searched, not sent empty`() {
+        val search = Models.form(ActionKind.SUBMIT, "ticket-find", "/tickets", Models.field("q"), method = "GET")
+        val portal = Models.portal()
+        val pages =
+            portal.pages.map {
+                if (it.urlPattern ==
+                    "/tickets"
+                ) {
+                    it.copy(forms = it.forms + search.copy(purpose = "search form 'Tap'"))
+                } else {
+                    it
+                }
+            }
+        val find = Models.action("ticket-find", ActionKind.SUBMIT, "/tickets", name = "Tap")
+
+        val composed = useCase().compose(portal.copy(pages = pages, actions = portal.actions + find), request(maxIdeas = 50))
+
+        composed.campaign.step("ticket-find-search").action shouldBe
+            StepAction.Run("search_form", mapOf("page" to "/tickets", "submit" to "[data-testid=\"ticket-find\"]"))
+        composed.campaign.steps.map { it.id } shouldNotContain "ticket-find-empty-form"
+        validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
     }
 
     @Test

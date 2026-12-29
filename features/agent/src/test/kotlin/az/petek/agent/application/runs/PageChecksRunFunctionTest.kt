@@ -222,6 +222,22 @@ class PageChecksRunFunctionTest {
         }
 
     @Test
+    fun `a program's word where a value belongs is a problem, and an ordinary page has none`() =
+        runTest {
+            browser.pageFactsByUrl["/cart"] = clean(title = "Cart")
+            val snapshot = browser.snapshotProvider
+            val args = mapOf("checks" to "leaks", "pages" to "/cart")
+            browser.snapshotProvider = { snapshot().copy(visibleText = "Tea\nDate: 1 May") }
+            fixture.run("page_checks", args).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.snapshotProvider = { snapshot().copy(visibleText = "Tea\nDate: undefined") }
+            val outcome = fixture.run("page_checks", args)
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.summary shouldContain "/cart shows a program's word instead of a value: \"Date: undefined\""
+        }
+
+    @Test
     fun `two pages with the same title are named`() =
         runTest {
             browser.pageFactsByUrl["/"] = clean(title = "Home")
