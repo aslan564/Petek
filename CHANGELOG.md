@@ -3,7 +3,7 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
-## Unreleased
+## 0.11.0 (2026-12-29)
 
 Defects that no check found so far: one click that saves two orders, an order that is shown but not kept, a form that is
 taken without its name or with a wrong e-mail, a search that changes nothing, and `undefined` where a value belongs.
