@@ -66,6 +66,9 @@ class FakeBrowserSession(
     val counts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     val httpResponses = java.util.concurrent.ConcurrentHashMap<String, HttpProbeResult>()
     var observation = NetworkObservation(emptySet(), emptyList())
+
+    /** The label of the option a list really chooses for the one asked for; the same by default. */
+    var chosenOption: (String) -> String = { it }
     var failOn: ((String) -> Boolean) = { false }
     var closed = false
     private val pendingDialogs = ArrayList<DialogEvent>()
@@ -104,7 +107,10 @@ class FakeBrowserSession(
     override suspend fun select(
         ref: Int,
         option: String,
-    ) = record("select $ref=$option")
+    ): String {
+        record("select $ref=$option")
+        return chosenOption(option)
+    }
 
     override suspend fun clickSelector(selector: String) = record("clickSelector $selector")
 
@@ -137,7 +143,10 @@ class FakeBrowserSession(
     override suspend fun selectSelector(
         selector: String,
         option: String,
-    ) = record("selectSelector $selector=$option")
+    ): String {
+        record("selectSelector $selector=$option")
+        return chosenOption(option)
+    }
 
     override suspend fun readText(selector: String): String? = selectorTexts[selector]
 

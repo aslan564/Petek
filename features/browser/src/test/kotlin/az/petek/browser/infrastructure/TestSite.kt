@@ -83,6 +83,13 @@ internal class TestSite : AutoCloseable {
                 get("/form") { call.respondText(FORM_PAGE, ContentType.Text.Html) }
                 get("/names") { call.respondText(NAMES_PAGE, ContentType.Text.Html) }
                 get("/many-rows") { call.respondText(MANY_ROWS_PAGE, ContentType.Text.Html) }
+                get("/password") {
+                    call.respondText(
+                        "<h1>Password</h1><form method=\"post\"><button>Save</button></form><a href=\"/api/broken\">Export</a>",
+                        ContentType.Text.Html,
+                    )
+                }
+                post("/password") { call.respond(HttpStatusCode.Forbidden) }
                 get("/rows") { call.respondText(ROWS_PAGE, ContentType.Text.Html) }
                 get("/export") { call.respondText(EXPORT_PAGE, ContentType.Text.Html) }
                 get("/files/export.xlsx") { call.respondText("export-bytes") }
@@ -716,6 +723,8 @@ internal class TestSite : AutoCloseable {
                 <option value="audit">Auditor (müşahidəçi)</option>
                 <option value="ia">İnsan Resursları Analitiki</option>
                 <option value="ib">İnsan Resursları Bölməsi</option>
+                <option value="om">Ofis Meneceri</option>
+                <option value="sub">Sınaq arxiv alt</option>
               </select>
             </fieldset>
             <h2 style="display:none">Gizli bölmə</h2>

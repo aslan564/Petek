@@ -10,12 +10,13 @@
  */
 
 // Finds the <option> the caller means: exact label first, then exact value, then a case-insensitive label, then the
-// one option whose label is the same with case and accents folded, then the one option holding the wanted text as a
-// specific part of its folded label. Folding decomposes (NFKD), drops combining marks and lowercases, so an
-// Azerbaijani or Turkish capital "İ" (lowercased by JavaScript to "i" plus a combining dot) still matches "i", and "ı"
-// matches "i". Returns its index, or the labels that exist when nothing (or more than one option) matches: those
-// containing the wanted text first, so a long list (every person of a company) still shows the likely ones within what
-// the caller keeps of the answer.
+// one option whose label is the same with case and accents folded, then the one option whose label is the wanted text
+// with a remark in brackets, or is the wanted text without its first letter. Another option that only holds the wanted
+// words ("Office manager" for "Manager", "Archive old" for "Archive") is another choice and is never taken. Folding
+// decomposes (NFKD), drops combining marks and lowercases, so an Azerbaijani or Turkish capital "İ" (lowercased by
+// JavaScript to "i" plus a combining dot) still matches "i", and "ı" matches "i". Returns its index and label, or the
+// labels that exist when nothing (or more than one option) matches: those containing the wanted text first, so a long
+// list (every person of a company) still shows the likely ones within what the caller keeps of the answer.
 (select, wanted) => {
   if (!(select instanceof HTMLSelectElement)) return { error: 'not a <select> element' };
   const options = Array.from(select.options);
@@ -32,11 +33,11 @@
     return found.length === 1 ? found[0] : -1;
   };
   if (index < 0) index = only((text) => text === folded);
-  // A part of a label is taken only when it is specific: it starts a word ("auditor" for "Auditor (observer)") or
-  // spans words ("t support" for "IT support", a label whose first letter was lost); a bare inner piece ("atı") is not.
-  const startsWord = (text) => (' ' + text).includes(' ' + folded) || text.includes('(' + folded);
-  if (index < 0 && folded.length >= 3) index = only(startsWord);
-  if (index < 0 && folded.length >= 6 && folded.includes(' ')) index = only((text) => text.includes(folded));
+  // "auditor" and "observer" both mean "Auditor (observer)": the name and the remark are each a whole of their own.
+  const parts = (text) => text.split(/[()]/).map((part) => part.trim());
+  if (index < 0 && folded.length >= 3) index = only((text) => text.includes('(') && parts(text).includes(folded));
+  // "t support" for "IT support": a label whose first letter was lost.
+  if (index < 0 && folded.length >= 6 && folded.includes(' ')) index = only((text) => text.slice(1) === folded);
   if (index >= 0) return { index, label: label(options[index]) };
   const labels = options.map(label);
   const near = labels.filter((text) => folded && fold(text).includes(folded));

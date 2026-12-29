@@ -80,6 +80,23 @@ really do, and defects of a list and a double click are found.
 - **Fewer false alarms.** A visit counter the site serves itself (`/trackevents`, `/analytics`) is no proof that a form was
   accepted, and a slow image is looked at a second time before it counts as broken. A short value typed into a field is not
   starred out inside other words any more (`1***000ms`).
+- **A page of the site that answers with an error is the site's failure.** A form answered with an empty `403` was reported as
+  a tester that got lost. A step that ends on a server error, or on an empty page a click or a sent form was refused with,
+  now fails with the new key `error_page` ("The page POST /password answered 403") and counts as the site's.
+- **A failed step says which requests failed meanwhile.** "Meanwhile: POST /api/save -> 500" stands behind its reason. A step
+  that passed although the site answered `5xx` leaves a line under "a person should look".
+- **A blank page is said to be blank.** Opening a page whose script never arrived used to read "OK: opened". The AI now hears
+  which requests failed, and the evidence has the record `blank_page`.
+- **`select` takes only the option that was asked for.** "Menecer" used to choose "Ofis meneceri" and say OK. Now the same
+  text (letter case and accents aside), the option's value, or a name before a bracket ("auditor" for "Auditor (observer)")
+  is chosen, and the answer names the option when it differs. Anything else fails and lists the nearest options. A scenario
+  that relied on a partial name must write the full one.
+- **`find_element` shows what it found in a big dialog too.** A dialog with more than 150 elements left no room for the match.
+- **`junit.xml` judges a step by its own result.** A step that went on after an inner action failed was a failed test there and
+  a passed one in the report. What went wrong inside is in its `system-out`. The report's "Səbəb" line counts a failed step
+  once, not once more for each action inside it.
+- **The message about a busy evidence folder says how to run beside it.** Set `PETEK_EVIDENCE_DIR` and `PETEK_DB` to other
+  places for the second run.
 - **A flow can go back and point.** Two new flow steps: `back` is the browser's back button, `hover: "#row"` puts the pointer
   on an element, for buttons shown only then.
 - **An account that cannot sign in is said first.** When none of the accounts you gave got in, `petek test` used to end like a

@@ -85,6 +85,18 @@ class PageSnapshotTest {
     }
 
     @Test
+    fun `a sought element is listed even when the open dialog alone fills the list`() {
+        val dialog = (1..171).map { element(it, inDialog = true) }
+        val inDialog = page(dialog.map { if (it.ref == 170) it.copy(name = "Close") else it })
+        val behind = page(dialog + element(172, "Close"))
+
+        refs(inDialog.render()).contains(170) shouldBe false
+        inDialog.listed("close") shouldBe 1
+        refs(inDialog.render(sought = "Close")).let { it.contains(170) to it.size } shouldBe (true to 150)
+        behind.listed("close") shouldBe 1
+    }
+
+    @Test
     fun `a page with more matches than fit says how many it lists`() {
         page((1..400).map { element(it, "Edit $it") }).listed("edit") shouldBe 150
         page((1..400).map { element(it, if (it > 390) "Save" else "Row") }).listed("save") shouldBe 10

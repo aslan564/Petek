@@ -215,7 +215,13 @@ internal class PlaywrightHandles private constructor(
                 }
             }
             page.onPageError { error -> health.consoleError("uncaught: $error", clock.now()) }
-            page.onResponse { response -> health.answered(response.request().method(), response.url(), response.status(), clock.now()) }
+            page.onResponse { response ->
+                val request = response.request()
+                health.answered(request.method(), response.url(), response.status(), clock.now())
+                if (request.isNavigationRequest && isTabItself(page, response)) {
+                    health.pageAnswered(request.method(), response.url(), response.status(), clock.now())
+                }
+            }
             page.onRequestFailed { request ->
                 val answered = request.existingResponse()?.status()
                 health.failed(request.method(), request.url(), request.failure(), clock.now(), answered)
@@ -225,6 +231,12 @@ internal class PlaywrightHandles private constructor(
                 health.finished(request.method(), request.url(), if (end >= 0) end.toLong() else -1, clock.now())
             }
         }
+
+        /** Whether [response] is the page in the tab, not one in a frame of it. */
+        private fun isTabItself(
+            page: Page,
+            response: Response,
+        ): Boolean = runCatching { response.frame() == page.mainFrame() }.getOrDefault(false)
 
         /** The page's own calls to origins that are not the site's; the handlers run on the session thread. */
         private fun observeOtherOrigins(

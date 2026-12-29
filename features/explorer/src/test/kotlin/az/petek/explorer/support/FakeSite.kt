@@ -253,10 +253,10 @@ class FakeSite(
         override suspend fun selectSelector(
             selector: String,
             option: String,
-        ) {
-            recorder.selectSelector(selector, option)
-            typed[selector] = option
-        }
+        ): String =
+            recorder.selectSelector(selector, option).also {
+                typed[selector] = option
+            }
 
         override suspend fun click(ref: Int) {
             recorder.click(ref)

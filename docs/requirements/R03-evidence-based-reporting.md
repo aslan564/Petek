@@ -40,7 +40,7 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   `id_unavailable`) is no evidence for A, B or C; a step whose
   only non-passing checks are such gets one `INCONCLUSIVE` finding on the "tool gap" shelf, never one about the site,
   and the run is not PASSED (the summaries count them as "inconclusive", JUnit as a property, SARIF as a note). A step that failed with a key becomes a
-  finding of its own (when a check of the same step and tester failed too, that check's finding carries the tester's words in its note and there is one finding, except for a problem of the environment): a site defect a deterministic check saw (`unhealthy_page` from `site_health`, or from a `login` with `expect: refused` that met a server error,
+  finding of its own (when a check of the same step and tester failed too, that check's finding carries the tester's words in its note and there is one finding, except for a problem of the environment): a site defect a deterministic check saw (`error_page` when the step ended on a page the site answered with an error, `unhealthy_page` from `site_health`, or from a `login` with `expect: refused` that met a server error,
   `wrong_text` from a brick's `read` (INVESTIGATE), `access_not_refused` from `direct_url`, `empty_form_accepted` and `wrong_email_accepted` from `empty_form`, `wrong_number_accepted`, `left_unchanged` and `password_mismatch_accepted` from `empty_form`, `wrong_login_accepted` from `wrong_login`, `rule_broken` and `unexpected_result` (INVESTIGATE) from `form_trials`, `search_ignored`, `filter_ignored` and `wrong_sorting` from `search_form`, `edit_lost` from `edit_form`, `saved_twice` from `double_click`, `forbidden_accepted` when the site accepted the request a forbidden-action
   step's `http_status` expects it to refuse, sent by the tester's own page during the action) is `SITE_CHECK` with
   UI/network evidence, a finding about the site told in the check's own words, never a tool gap; so is a race several
@@ -97,7 +97,9 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   did not get to all their steps, how many steps nobody ran and why the run stopped early. In JUnit the uncovered step
   and a `never_reached` row are failures; `run_aborted`, `wave_not_started` and `failed_earlier` rows of `not_reached`
   are skipped cases. JUnit has one case per tester and step: the step's own record and the agent's actions inside it
-  are one case, failed when any of them failed, so one failed step is one failure. A `never_reached` record is no
+  are one case, judged by the step's own record (by the actions when there is none), so one failed step is one failure
+  and a step that recovered from a failed action is a passed case with that action in its `system-out`; the "Səbəb"
+  tally counts the same way. A `never_reached` record is no
   finding against the tester.
 
 - A `db` check keeps `NNNN-db.json` (artifact type `DB`): the statement with `?` for each bound value, the values by
