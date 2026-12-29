@@ -18,6 +18,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -32,7 +33,7 @@ class ClosedPathsBrowserSessionTest {
     fun `a closed page is never opened, by path or by address`() =
         runTest {
             shouldThrow<BrowserActionException> { session.navigate("/auth/login") }.message.orEmpty() shouldContain
-                "robots.txt closes /auth/login"
+                "/auth/login is closed to testers"
             shouldThrow<BrowserActionException> { session.navigate("https://practice.example/auth?next=1") }
 
             page.actions.shouldBeEmpty()
@@ -57,6 +58,20 @@ class ClosedPathsBrowserSessionTest {
             shouldThrow<BrowserActionException> { session.clickSelector("#sign-in") }.message.orEmpty() shouldContain "/auth/login"
 
             page.actions.last() shouldContain "navigate /"
+        }
+
+    @Test
+    fun `where only a part of the host is open, a tester that leaves it is brought back to that part`() =
+        runTest {
+            val part =
+                ClosedPathsBrowserSession(page, URI("https://practice.example/lab"), ClosedPaths { !it.startsWith("/lab") })
+            page.url = "https://practice.example/lab/shop"
+            page.onAction = { if (it.startsWith("click")) page.url = "https://practice.example/contact" }
+
+            shouldThrow<BrowserActionException> { part.navigate("/lab/../contact") }
+            shouldThrow<BrowserActionException> { part.clickSelector("#owner") }
+
+            page.actions.last() shouldBe "navigate /lab"
         }
 
     @Test

@@ -128,6 +128,7 @@ import az.petek.ownership.application.FirstFoundOpenTesting
 import az.petek.ownership.application.FirstFoundOwnershipProbe
 import az.petek.ownership.application.SiteOwnership
 import az.petek.ownership.domain.HmacOwnershipTokens
+import az.petek.ownership.domain.OpenTestingPermission
 import az.petek.ownership.infrastructure.DnsProofRecord
 import az.petek.ownership.infrastructure.HttpOpenTestingFile
 import az.petek.ownership.infrastructure.HttpOpenTestingList
@@ -428,10 +429,16 @@ class AppContainer(
         overrides.robots ?: RobotsFile(resources.track(HttpProbe(bodyBytes = RobotsFile.MAX_BYTES)))::rules
     }
 
-    /** What the `robots.txt` of [target], a site open for testing, closes to its testers ([RunOptions.closedPaths]). */
-    suspend fun closedPaths(target: URI): ClosedPaths {
+    /**
+     * What is closed to testers on [target], a site open for testing ([RunOptions.closedPaths]): what its `robots.txt`
+     * closes, and what lies outside the part [permission] opens.
+     */
+    suspend fun closedPaths(
+        target: URI,
+        permission: OpenTestingPermission,
+    ): ClosedPaths {
         val rules = robots(target)
-        return ClosedPaths { path -> !rules.allows(path) }
+        return ClosedPaths { path -> !permission.covers(path) || !rules.allows(path) }
     }
 
     // --- agents, verification, orchestration, reporting ---------------------------------------------------------

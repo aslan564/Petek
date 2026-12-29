@@ -20,7 +20,7 @@ import java.nio.file.Path
 /**
  * Keeps a tester off the pages of [target] that are closed to it ([closed]), for `run` and `do` steps alike: such a page
  * is not opened, nothing is typed or clicked on one, and a click that leads to one is answered by going back to the home
- * page. Each time the action fails with the reason, so the report never shows a closed page as checked.
+ * page, or to [target]'s own page when the home page is closed. Each time the action fails with the reason, so the report never shows a closed page as checked.
  */
 internal class ClosedPathsBrowserSession(
     private val delegate: BrowserSession,
@@ -88,13 +88,13 @@ internal class ClosedPathsBrowserSession(
 
     private suspend fun leaveClosed() {
         val path = closedPath(resolve(delegate.currentUrl())) ?: return
-        if (!closed.isClosed(HOME)) delegate.navigate(HOME)
+        listOf(HOME, target.rawPath.orEmpty().ifEmpty { HOME }).firstOrNull { !closed.isClosed(it) }?.let { delegate.navigate(it) }
         throw refusal(path)
     }
 
     private fun resolve(pathOrUrl: String): URI? =
         try {
-            target.resolve(pathOrUrl)
+            target.resolve(pathOrUrl).normalize()
         } catch (_: IllegalArgumentException) {
             null
         }
@@ -106,7 +106,9 @@ internal class ClosedPathsBrowserSession(
     }
 
     private fun refusal(path: String) =
-        BrowserActionException("The site's robots.txt closes $path to automated visitors, so nothing is done there.")
+        BrowserActionException(
+            "$path is closed to testers (by the site's robots.txt, or it is not the part open for testing), so nothing is done there.",
+        )
 
     private companion object {
         const val HOME = "/"

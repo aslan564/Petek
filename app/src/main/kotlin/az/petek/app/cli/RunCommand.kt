@@ -374,7 +374,7 @@ class RunCommand : PetekSubcommand("run") {
                 swapAccounts = swapAccounts,
                 ownSite = ownership is OwnershipStatus.Exempt || ownership is OwnershipStatus.Verified,
                 openTesting = open?.statement?.toString(),
-                closedPaths = if (open == null) ClosedPaths.NONE else container.closedPaths(campaign.settings.target),
+                closedPaths = open?.let { container.closedPaths(campaign.settings.target, it) } ?: ClosedPaths.NONE,
                 release = release?.trim()?.takeIf { it.isNotEmpty() },
                 overCapacity = allowsOverCapacity(config),
                 campaignDirectory = scenario.file.parent,

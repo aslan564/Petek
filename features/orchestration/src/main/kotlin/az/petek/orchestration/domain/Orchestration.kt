@@ -255,7 +255,7 @@ data class RunOptions(
      * Stored with the run, so its report says why Pətək wrote there. Null: the caller's own site, or only read.
      */
     val openTesting: String? = null,
-    /** Paths of the site no tester may use: what the `robots.txt` of a site that is not the caller's closes. */
+    /** Paths no tester may use on a site that is not the caller's: closed by its `robots.txt`, or not the part open for testing. */
     val closedPaths: ClosedPaths = ClosedPaths.NONE,
     /** The site's release this run tests, as the owner names it (`--release`); stored with the run for comparing releases. */
     val release: String? = null,

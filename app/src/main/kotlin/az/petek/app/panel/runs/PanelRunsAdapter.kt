@@ -529,7 +529,7 @@ internal class PanelRunsAdapter(
         }
     }
 
-    /** What the robots.txt of a site open for testing closes to a run; [lease] is let go when that cannot be read. */
+    /** What is closed to a run on a site open for testing (robots.txt, another part of the host); [lease] is let go when that cannot be read. */
     private suspend fun closedPaths(
         permission: OpenTestingPermission?,
         campaign: Campaign,
@@ -537,7 +537,7 @@ internal class PanelRunsAdapter(
     ): ClosedPaths {
         if (permission == null) return ClosedPaths.NONE
         return try {
-            lease.container.closedPaths(campaign.settings.target)
+            lease.container.closedPaths(campaign.settings.target, permission)
         } catch (e: PetekException) {
             lease.close()
             throw PanelRequestException(listOf(FieldProblem(PanelInstructions.TARGET, "Run başlamadı: ${e.message}")))
