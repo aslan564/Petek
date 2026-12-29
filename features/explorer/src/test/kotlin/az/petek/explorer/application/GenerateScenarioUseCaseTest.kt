@@ -1038,6 +1038,36 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `what a form creates is looked for on the page that lists it when the form's own page was not seen to`() {
+        val order = Models.form(ActionKind.CREATE, "order-submit", null, Models.field("name"), method = "")
+        val action = Models.action("order-submit", ActionKind.CREATE, "/cart", name = "Sifariş ver", allowed = setOf("employee"))
+        val model =
+            Models.portal().copy(
+                pages = listOf(Models.page("/cart", order), Models.page("/orders")),
+                actions = listOf(action),
+                realtime = emptyList(),
+            )
+
+        val elsewhere = instructionOf(model, "order-submit-happy")
+        val listed =
+            instructionOf(
+                model.copy(pages = listOf(Models.page("/cart", order, testIds = listOf("cart-item", "order-item")))),
+                "order-submit-happy",
+            )
+
+        elsewhere shouldContain "yaradılan qeydlərin siyahısını aç"
+        listed shouldNotContain "siyahısını aç"
+    }
+
+    private fun instructionOf(
+        model: SiteModel,
+        step: String,
+    ): String {
+        val composed = useCase().compose(model, request(maxIdeas = 50))
+        return (composed.campaign.step(step).action as StepAction.Do).instruction
+    }
+
+    @Test
     fun `a create form on an object page first creates that object and opens its page`() {
         val portal = Models.portal()
         val model =

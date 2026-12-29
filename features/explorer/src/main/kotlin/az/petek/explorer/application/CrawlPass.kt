@@ -82,6 +82,7 @@ internal class CrawlPass(
     private val visitedPatterns = HashSet<String>()
     private val probes = HashMap<URI, HttpProbeResult?>()
     private val skipped = LinkedHashMap<SkipReason, Int>()
+    private val shownPages = HashSet<Int>()
     private val seenRealtimeDetails = HashSet<String>()
     private val seenTransports = HashSet<RealtimeTransport>()
     private var linkChecks = 0
@@ -95,6 +96,8 @@ internal class CrawlPass(
         checkRobots()
         val target = context.request.target
         enqueue(target, depth = 0, text = "", guessed = false)
+        // The site's own first page before anything guessed: a guess that only shows it again is told by it.
+        frontier.poll()?.let { visit(it) }
         // Sign-in and sign-up pages only matter to visitors; logged-in users are sent away from them anyway.
         if (anonymous) seedGuesses(target)
         while (frontier.isNotEmpty()) {
@@ -167,7 +170,7 @@ internal class CrawlPass(
         val answer = probe(link.url)
         if (answer != null && refusedBeforeLoading(link, pattern, answer)) return
         val since = context.now()
-        val loadMs =
+        val load =
             try {
                 context.capture.load(session, link.url)
             } catch (e: CancellationException) {
@@ -193,12 +196,13 @@ internal class CrawlPass(
             if (looksLikeSignIn(finalPattern)) context.accumulator.recordDenied(role, pattern)
             if (!visitedPatterns.add(finalPattern)) return
         }
+        if (link.guessed && showsNothingNew(load)) return
         // A page the seed brought (Faza 18) is opened for its links only; the page budget counts pages new to the model.
         val known = context.accumulator.seeded(finalPattern)
         if (!known) visited++
         context.pagesVisitedByRole.merge(role, 1, Int::plus)
         try {
-            learn(finalUrl, finalPattern, link.depth, answer?.status, loadMs, since, known)
+            learn(finalUrl, finalPattern, link.depth, answer?.status, load, since, known)
         } catch (e: CancellationException) {
             throw e
         } catch (e: BrowserActionException) {
@@ -207,6 +211,21 @@ internal class CrawlPass(
             context.notes += "$role: $finalPattern could not be read: ${e.message}"
         }
     }
+
+    /**
+     * Whether a guessed address (`/login`, `/signup`) is no page of the site: many sites, single-page applications above
+     * all, answer any address with 200 and show their first page, an empty one or one "not found" page for all of them.
+     * Such a guess takes nothing from the page budget, asks the model nothing and is in no draft.
+     */
+    private suspend fun showsNothingNew(load: PageLoad): Boolean {
+        if (!load.shown) return true
+        val snapshot = looked("a guessed page") { session.snapshot() } ?: return false
+        return shownOf(snapshot) in shownPages
+    }
+
+    /** What a visitor sees of a page, whatever its address: its elements and its text. */
+    private fun shownOf(snapshot: PageSnapshot): Int =
+        listOf(snapshot.title, snapshot.elements.map { it.role to it.name }, snapshot.visibleText.trim()).hashCode()
 
     /** Handles an error status from the pre-check; true when the page is not opened. */
     private suspend fun refusedBeforeLoading(
@@ -258,7 +277,7 @@ internal class CrawlPass(
         pattern: String,
         depth: Int,
         status: Int?,
-        loadMs: Long,
+        load: PageLoad,
         since: HarnessTimestamp,
         known: Boolean = false,
     ) {
@@ -275,6 +294,7 @@ internal class CrawlPass(
             }
             return
         }
+        shownPages += shownOf(snapshot)
         val facts = PageHeuristics.inspect(snapshot, captured.document, url)
         // A known page is not asked about again: what the AI said of it is in the seed.
         val analysis = if (known) null else context.analyst.analyse(snapshot, pattern, viewer, context.request.grounding, facts.forms)
@@ -290,17 +310,26 @@ internal class CrawlPass(
                 forms = facts.forms.map { it.copy(evidence = evidence) },
                 testIds = facts.testIds,
                 linkCount = facts.links.size,
-                loadMs = loadMs,
+                loadMs = load.millis,
                 evidence = evidence,
                 lists = if (role == SiteModelAccumulator.ANONYMOUS && !UrlPatterns.hasId(pattern)) lists(url, facts) else emptyMap(),
             ),
         )
         context.emitter.emit {
-            ExplorationEvent.PageVisited(it, role, UrlPatterns.display(url), pattern, snapshot.title, status, loadMs, captured.screenshot)
+            ExplorationEvent.PageVisited(
+                it,
+                role,
+                UrlPatterns.display(url),
+                pattern,
+                snapshot.title,
+                status,
+                load.millis,
+                captured.screenshot,
+            )
         }
         recordActions(pageId, facts, analysis, snapshot, captured.document, evidence)
         analysis?.unknowns?.forEach { context.raiseUnknown(it.question, it.context, pageId, Provenance.INFERRED, evidence) }
-        recordFindings(url, facts, loadMs, evidence)
+        recordFindings(url, facts, load, evidence)
         recordBrowserHealth(url, since, evidence)
         observeRealtime(pageId, evidence)
         followLinks(url, pattern, depth, facts, evidence)
@@ -317,12 +346,47 @@ internal class CrawlPass(
     ) {
         val proposed =
             analysis?.actions.orEmpty().mapNotNull { proposal ->
-                candidateOf(proposal.ref, proposal.name, proposal.kind, snapshot, document)
+                candidateOf(proposal.ref, proposal.name, proposal.kind, snapshot, document)?.let {
+                    it to selectorsOf(proposal.ref, snapshot, document)
+                }
             }
-        (facts.actions + proposed).forEach { candidate ->
+        actionsOf(facts.actions, proposed).forEach { candidate ->
             val discovered = context.accumulator.recordAction(role, pageId, candidate, evidence) ?: return@forEach
             context.emitter.emit { ExplorationEvent.ActionDiscovered(it, discovered) }
         }
+    }
+
+    /**
+     * The page's actions, each control once: what code found and what the model proposed for the same button is one
+     * action, whatever selector each names it by. Code's stays, as it was observed; where code only knows that a form
+     * is sent, the model says what sending it does (creates an order, approves a request).
+     */
+    private fun actionsOf(
+        found: List<ActionCandidate>,
+        proposed: List<Pair<ActionCandidate, Set<String>>>,
+    ): List<ActionCandidate> {
+        val same = found.associateWith { action -> proposed.firstOrNull { (_, selectors) -> action.selector in selectors }?.first }
+        val merged =
+            found.map { action ->
+                val said = same[action]?.kind
+                if (action.kind == ActionKind.SUBMIT && said != null && said !in GENERAL_KINDS) action.copy(kind = said) else action
+            }
+        val known = found.map { it.selector }.toSet()
+        return merged + proposed.filter { (_, selectors) -> selectors.none { it in known } }.map { it.first }
+    }
+
+    /** Every selector the element with snapshot [ref] may be named by. */
+    private fun selectorsOf(
+        ref: Int,
+        snapshot: PageSnapshot,
+        document: ScannedDocument,
+    ): Set<String> {
+        val element = snapshot.elements.firstOrNull { it.ref == ref } ?: return emptySet()
+        return setOfNotNull(
+            element.testId?.let(Selectors::testId),
+            domIdOf(document, ref)?.let(Selectors::id),
+            element.name.takeIf { it.isNotBlank() }?.let { Selectors.role(element.role, it) },
+        )
     }
 
     /**
@@ -368,11 +432,22 @@ internal class CrawlPass(
     private suspend fun recordFindings(
         url: URI,
         facts: PageFacts,
-        loadMs: Long,
+        load: PageLoad,
         evidence: List<ArtifactId>,
     ) {
         val page = UrlPatterns.display(url)
         val settings = context.settings
+        val loadMs = load.millis
+        if (!load.shown) {
+            context.findings.record(
+                FindingKind.UNEXPECTED_UI,
+                Severity.MEDIUM,
+                page,
+                "The page loaded and stayed empty: no element and no text within ${settings.pageSettleTimeout} after it.",
+                role,
+                evidence,
+            )
+        }
         if (loadMs >= settings.slowPageMs) {
             val severity = if (loadMs >= settings.verySlowPageMs) Severity.HIGH else Severity.MEDIUM
             context.findings.record(
@@ -607,6 +682,9 @@ internal class CrawlPass(
     private companion object {
         /** The kinds a field one fills in may keep when the model proposes it as an action. */
         val FIELD_KINDS = setOf(ActionKind.NAVIGATE, ActionKind.SUBMIT, ActionKind.OTHER)
+
+        /** Kinds that do not say what an action does to the site's data. */
+        val GENERAL_KINDS = setOf(ActionKind.SUBMIT, ActionKind.NAVIGATE, ActionKind.OTHER)
 
         val WEB_SCHEMES = setOf("http", "https")
         val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil")

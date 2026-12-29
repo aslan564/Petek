@@ -43,6 +43,12 @@ internal data class CapturedPage(
     val evidence: List<ArtifactId> get() = listOfNotNull(screenshot, dom)
 }
 
+/** How long a page took to show itself, and whether it showed anything at all. */
+internal data class PageLoad(
+    val millis: Long,
+    val shown: Boolean,
+)
+
 /**
  * Loads pages and turns them into evidence under the exploration's own evidence directory
  * (`<evidence root>/exp_…/<viewpoint>/…`); every artifact record is stored with [records] so the panel can resolve an
@@ -61,31 +67,36 @@ internal class PageCapture(
 ) {
     /**
      * Navigates, waits for the page to show something (see [settle]) and returns the time until then in milliseconds:
-     * what a visitor waits for, not only the document's `load` event.
+     * what a visitor waits for, not only the document's `load` event. A page that stays empty took what its own load
+     * took: the wait after it is the explorer's, not the site's.
      */
     suspend fun load(
         session: BrowserSession,
         url: URI,
-    ): Long {
+    ): PageLoad {
         val start = clock.now()
         session.navigate(url.toString())
-        settle(session)
-        return start.elapsedUntil(clock.now()).inWholeMilliseconds
+        val loaded = clock.now()
+        val shown = settle(session)
+        return PageLoad(start.elapsedUntil(if (shown) clock.now() else loaded).inWholeMilliseconds, shown)
     }
 
     /**
      * Single-page applications answer `load` with an empty shell and render afterwards; a snapshot taken then has no
      * elements and no text, and the analyst asks whether the page is broken (seen on a real single-page application, 2026-09-26). Polls
      * the snapshot every [settlePoll] until it shows an element or visible text, for at most [settleTimeout]. A page
-     * that stays empty is captured as it is: that is a finding, not a reason to wait longer.
+     * that stays empty is captured as it is: that is a finding, not a reason to wait longer. Returns whether it showed
+     * anything.
      */
-    private suspend fun settle(session: BrowserSession) {
-        if (settleTimeout <= Duration.ZERO || hasContent(session)) return
-        withTimeoutOrNull(settleTimeout) {
+    private suspend fun settle(session: BrowserSession): Boolean {
+        if (hasContent(session)) return true
+        if (settleTimeout <= Duration.ZERO) return false
+        return withTimeoutOrNull(settleTimeout) {
             do {
                 delay(settlePoll)
             } while (!hasContent(session))
-        }
+            true
+        } ?: false
     }
 
     /** True when the page shows an element or text; also when the snapshot itself fails (nothing to wait for then). */

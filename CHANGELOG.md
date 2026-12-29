@@ -21,6 +21,18 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **A rate limit of the AI provider slows the run down instead of being hit again and again.** The calls allowed at once
   are halved, never below 1, and come back one by one while the provider answers; a number you set is the upper bound.
 
+### Fixed
+
+- **The explorer no longer spends its pages on addresses it only guessed.** `/login`, `/register`, `/signup` and `/join`
+  are tried after the site's own first page, and one that is empty or shows a page already seen is dropped: it takes no
+  page of the budget, costs no AI question and makes no finding.
+- **One button is one action.** A button found both in the code and by the AI was listed, tried and drafted twice.
+- **A page that stays empty is reported as empty, not as slow.** The explorer's own wait for such a page was counted as
+  the site's loading time.
+- **A drafted "create" step checks the record where it is listed.** When the form's page was not seen listing what it
+  creates, the tester is told to open the list and look there; the step used to pass although nothing was kept, or fail on
+  a healthy site.
+
 ## 0.9.0 (2026-12-28)
 
 The answer to the testers' runs on 0.7.0 and 0.8.0: an API on its own host, sign-ins that end early, page times, long
