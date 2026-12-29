@@ -201,7 +201,12 @@ internal class ScenarioComposer(
                 .filter { it != SESSION }
                 .flatMap { if (it == SLOW) listOf(it, PERF) else listOf(it) }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
-        val content = patterns.mapNotNull { PAGE_CHECKS[it] }.sortedBy { CHECK_ORDER.indexOf(it) }
+        // A total is read with whatever else is read on the page; it needs no idea of its own.
+        val content =
+            patterns
+                .mapNotNull { PAGE_CHECKS[it] }
+                .let { if (it.isEmpty()) it else it + TOTALS }
+                .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
 
@@ -476,10 +481,7 @@ internal class ScenarioComposer(
         // What the form creates, not what the page shows: a comment form on a post's page makes comments.
         val resource = Resources.created(action, page)
         val item =
-            page.testIds.firstOrNull { testId ->
-                testId.endsWith(ITEM_SUFFIX) &&
-                    Keywords.words(testId.removeSuffix(ITEM_SUFFIX)).any { word -> Keywords.matches(word, resource) }
-            }
+            itemOf(page, resource)
                 ?: return Outcome.Skipped(
                     "no list item ('<name>-item' test id) was observed on ${page.urlPattern} to count the created objects",
                 )
@@ -549,7 +551,8 @@ internal class ScenarioComposer(
                     actor = single(role),
                     action =
                         StepAction.Do(
-                            "$open səhifəsini aç və '${site(action.name)}' ilə yeni qeyd yarat; mətn sahələrinə '$marker' yaz",
+                            "$open səhifəsini aç və '${site(action.name)}' ilə yeni qeyd yarat; mətn sahələrinə '$marker' yaz" +
+                                if (listedOn(page, action, resource)) "" else LOOK_FOR_IT,
                         ),
                     // The form's request is the write the receivers' delivery latency is measured from (Faza 24.10).
                     emits = EmitSpec(event, idSource, requestOf(action)),
@@ -563,6 +566,27 @@ internal class ScenarioComposer(
             composing.remove(action.id)
         }
     }
+
+    /** The test id of [resource]'s items in a list on [page] (`note-item`); null when none was observed. */
+    private fun itemOf(
+        page: PageModel,
+        resource: String,
+    ): String? =
+        page.testIds.firstOrNull { testId ->
+            testId.endsWith(ITEM_SUFFIX) &&
+                Keywords.words(testId.removeSuffix(ITEM_SUFFIX)).any { word -> Keywords.matches(word, resource) }
+        }
+
+    /**
+     * Whether what [action] creates is known to show where its form leaves the creator: a list of such objects on the
+     * form's own [page], or a trial touch or live update that was watched there. Otherwise the site may list it on another
+     * page (a cart's orders under "My orders"), and looking for it only here would fail a site that works.
+     */
+    private fun listedOn(
+        page: PageModel,
+        action: ActionModel,
+        resource: String,
+    ): Boolean = itemOf(page, resource) != null || action.trial != null || model.realtime.isNotEmpty()
 
     /**
      * Whether the site's test API serves [resource] (Faza 25.2): the trial touch of [action] saw it answer with the object
@@ -733,6 +757,10 @@ internal class ScenarioComposer(
     }
 
     private companion object {
+        /** Added to a create whose result the explorer did not see on the form's page: the check reads the page shown last. */
+        const val LOOK_FOR_IT =
+            "; sonra həmin mətnin saytda göründüyünü yoxla: bu səhifədə yoxdursa, yaradılan qeydlərin siyahısını aç və orada qal"
+
         /** Which campaign role acts when several may: the least privileged first. */
         val PREFERENCE = listOf(Role.EMPLOYEE, Role.MANAGER, Role.ADMIN)
         val WRITE_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
@@ -769,6 +797,8 @@ internal class ScenarioComposer(
                 TestPattern.SESSION_EXPIRY to SESSION,
             )
 
+        const val TOTALS = "totals"
+
         /** The `page_checks` check of each site-wide pattern (Faza 19). */
         val PAGE_CHECKS: Map<TestPattern, String> =
             mapOf(
@@ -796,6 +826,7 @@ internal class ScenarioComposer(
                 "images",
                 "alt",
                 "meta",
+                TOTALS,
                 "outbound",
                 "mirrors",
                 LISTS,

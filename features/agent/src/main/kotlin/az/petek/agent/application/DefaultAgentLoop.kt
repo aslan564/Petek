@@ -191,6 +191,22 @@ class DefaultAgentLoop(
         /** After how many actions the page was no longer the one the decision was made on: the normal course of a step. */
         var pageChanges = 0
             private set
+
+        /** The page the last action was decided on, until the next decision's page is compared with it. */
+        private var actedOn: PageSnapshot? = null
+
+        /** The page's unanswered calls before this decision's first action; null while it has none. */
+        private var openBefore: Int? = null
+
+        /** When this decision's first action on the page began; null while it has none. */
+        private var actedAt: HarnessTimestamp? = null
+
+        /** The page's own script errors the model was already told about in this step. */
+        private val toldScriptErrors = mutableSetOf<String>()
+
+        /** How many looks in a row must find the actions answered; 0 when there is nothing to wait for. */
+        private var quietChecks = 0
+
         private var snapshotSeq = 0
 
         private fun announce(snapshot: PageSnapshot) {
@@ -224,7 +240,10 @@ class DefaultAgentLoop(
             while (decisions < step.maxSteps) {
                 overBudget()?.let { return finishWithoutTurn("cost limit", it) }
                 turnStartedAt = evidence.now()
-                conclude(nextTurn(), turnStartedAt)?.let { return it }
+                val turn = nextTurn()
+                awaitAnswers()
+                noteScriptErrors(turn)
+                conclude(turn, turnStartedAt)?.let { return it }
             }
             return finishWithoutTurn("step limit", failed(FailureReason.STEP_LIMIT, "Task not finished within ${step.maxSteps} decisions."))
         }
@@ -269,29 +288,95 @@ class DefaultAgentLoop(
         }
 
         /**
-         * When the address stayed and the visible page changed, the next decision reads that difference. The loop
-         * detector still sees the page it already fingerprinted.
+         * What an action asked the site for is given at most [ANSWER_TIMEOUT] to be answered, before the step's evidence
+         * is kept and before the model reads the page: a message that comes a moment after a click is then in the
+         * screenshot and in the very next decision, not one decision later. An action that can send a request is also
+         * given [ANSWER_POLL] times [ANSWER_CHECKS] - 1 to send it and the page as long to draw the answer; one that only
+         * fills a field is waited for when it did send something. A call that was open before the action (a long poll)
+         * is not its answer and is not waited for. A slower answer is left to the model, which sees a page that loads.
          */
-        private suspend fun withChange(
-            before: PageSnapshot,
-            observation: String,
-        ): String {
-            val after =
+        private suspend fun awaitAnswers() {
+            val before = openBefore
+            var needed = quietChecks
+            openBefore = null
+            quietChecks = 0
+            if (before == null || needed == 0) return
+            var quiet = 0
+            withTimeoutOrNull(ANSWER_TIMEOUT) {
+                while (true) {
+                    if ((pendingCalls() ?: before) <= before) {
+                        if (++quiet >= needed) break
+                    } else {
+                        quiet = 0
+                        needed = ANSWER_CHECKS
+                    }
+                    delay(ANSWER_POLL)
+                }
+            }
+        }
+
+        /**
+         * An uncaught error of the page's own code after an action is invisible on the page: a button that does nothing
+         * looks like one that was not pressed. It joins the action's observation, so the step's evidence and the model's
+         * next question both have it. The same error is told once a step; what it means for the task stays the model's
+         * decision, since many pages throw errors nobody notices.
+         */
+        private suspend fun noteScriptErrors(turn: Turn) {
+            val since = actedAt ?: return
+            actedAt = null
+            val errors =
                 try {
-                    runtime.session.snapshot()
+                    runtime.session.health(since, Duration.INFINITE).consoleErrors
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    return observation
+                    return
                 }
-            val live = after.fingerprint()
-            val announced = before.fingerprint()
-            if (live != announced) {
-                pageChanges++
-                logger.debug { "snapshot mismatch announced=$announced live=$live reaction=log-and-continue" }
+            val news =
+                errors
+                    .filter { it.startsWith(UNCAUGHT) }
+                    .map {
+                        it
+                            .removePrefix(UNCAUGHT)
+                            .lineSequence()
+                            .first()
+                            .trim()
+                            .clip(MAX_SCRIPT_ERROR_CHARS)
+                    }.filter { it.isNotEmpty() && toldScriptErrors.add(it) }
+                    .take(MAX_SCRIPT_ERRORS)
+            if (news.isEmpty()) return
+            turn.observation +=
+                " The page's own code failed after this: ${news.joinToString(" | ")}. Name this error in your summary; if the page " +
+                "does not show what the action should have done, call report_problem."
+        }
+
+        /** The page's calls without an answer yet, or null when the browser cannot say. */
+        private suspend fun pendingCalls(): Int? =
+            try {
+                runtime.session.networkObservation().pendingCalls
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-            val sentence = ObservationDiff.sentence(before, after) ?: return observation
-            return "$observation $sentence"
+
+        /**
+         * When the last action kept the address and changed the visible page, the model reads that difference with the
+         * action. [live] is the page of the next decision, so the page is read once a decision. The loop detector still
+         * sees the page it already fingerprinted.
+         */
+        private fun noteChange(live: PageSnapshot) {
+            val before = actedOn ?: return
+            actedOn = null
+            if (live.fingerprint() != before.fingerprint()) {
+                pageChanges++
+                logger.debug {
+                    "snapshot mismatch announced=${before.fingerprint()} live=${live.fingerprint()} reaction=log-and-continue"
+                }
+            }
+            val sentence = ObservationDiff.sentence(before, live) ?: return
+            val last = history.removeLastOrNull() ?: return
+            history += last.copy(observation = "${last.observation} ${runtime.redact(sentence)}")
         }
 
         private suspend fun nextTurn(): Turn {
@@ -301,8 +386,10 @@ class DefaultAgentLoop(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    actedOn = null
                     return Turn("snapshot", StepStatus.ERROR, "ERROR: could not read the page: ${describe(e)}", actionFailed = true)
                 }
+            noteChange(snapshot)
             offSite(snapshot.url)?.let { return it }
             val request = request(snapshot)
             val output =
@@ -632,6 +719,7 @@ class DefaultAgentLoop(
                         )
                     }
                 if (index == parts.lastIndex) {
+                    actedOn = snapshot
                     val clicked = form.submitRef?.let { " and clicked [$it]" }.orEmpty()
                     return Turn(
                         action,
@@ -685,8 +773,8 @@ class DefaultAgentLoop(
 
                     else -> {
                         val (status, observation) = act(action, typedText)
-                        val noted = if (status == StepStatus.PASSED) withChange(seen, observation) else observation
-                        Turn(described, status, noted, reason, validDecision = true, actionFailed = false)
+                        if (status == StepStatus.PASSED) actedOn = seen
+                        Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
                     }
                 }
             } catch (e: CancellationException) {
@@ -717,8 +805,11 @@ class DefaultAgentLoop(
             if (browser) reading = null
             val sends = sendsRequest(action)
             if (sends) keepActionGap()
+            if (browser && openBefore == null) openBefore = pendingCalls()
+            if (browser && actedAt == null) actedAt = evidence.now()
             val result = browserAction(action, typedText)
             if (sends) lastSend = timeSource.markNow()
+            if (browser) quietChecks = maxOf(quietChecks, if (sends) ANSWER_CHECKS else 1)
             return if (waited ==
                 null
             ) {
@@ -1165,7 +1256,8 @@ class DefaultAgentLoop(
     private class Turn(
         val action: String,
         val status: StepStatus,
-        val observation: String,
+        /** What the model reads and the step records; [noteScriptErrors] may add to it before either. */
+        var observation: String,
         val reason: String? = null,
         /** true: a valid decision; false: an invalid one; null: no decision was made. */
         val validDecision: Boolean? = null,
@@ -1246,6 +1338,13 @@ class DefaultAgentLoop(
         val PAGE_SETTLE_TIMEOUT: Duration = 4.seconds
         val PAGE_SETTLE_POLL: Duration = 250.milliseconds
 
+        /** How long an action's own requests are given to be answered before the page is read. */
+        val ANSWER_TIMEOUT: Duration = 2.seconds
+        val ANSWER_POLL: Duration = 50.milliseconds
+
+        /** Looks in a row, [ANSWER_POLL] apart, that must find nothing unanswered. */
+        const val ANSWER_CHECKS = 3
+
         /** The page of a tab nothing was opened in yet: it never draws, so it is not waited for. */
         const val BLANK_PAGE = "about:blank"
 
@@ -1260,5 +1359,10 @@ class DefaultAgentLoop(
         private const val RATE_LIMITED_NOTE = "The site answered 429 Too Many Requests;"
         private const val MAX_READ_CHARS = 500
         private const val MAX_ERROR_CHARS = 500
+
+        /** How [az.petek.browser.domain.PageHealth.consoleErrors] marks an uncaught error of the page's code. */
+        private const val UNCAUGHT = "uncaught: "
+        private const val MAX_SCRIPT_ERRORS = 2
+        private const val MAX_SCRIPT_ERROR_CHARS = 200
     }
 }

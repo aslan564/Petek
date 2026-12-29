@@ -17,8 +17,11 @@ import az.petek.app.panel.PanelTargets
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.SessionOptions
+import az.petek.campaign.domain.FlowNames
 import az.petek.campaign.domain.SignInMethod
 import az.petek.campaign.domain.TargetProfile
+import az.petek.explorer.domain.GateMaps
+import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.TestTargetVerdict
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -117,7 +120,7 @@ internal class OwnAccountRoleSessions(
                 ?.spec
                 ?.name
                 ?: PanelTargets.site(request.target).substringAfter("://").replace(Regex("[^A-Za-z0-9]+"), "-")
-        val profile = profiles.profile(request.target).profile
+        val profile = withSeenLogin(profiles.profile(request.target).profile, request.seen)
         val opened = LinkedHashMap<String, BrowserSession>()
         val failures = mutableListOf<String>()
         for (account in accounts.distinctBy { it.role }) {
@@ -144,6 +147,24 @@ internal class OwnAccountRoleSessions(
             testCheck = { TestTargetVerdict.Refused("sahibin real hesabları: sınaq toxunuşu yalnız test API-nin təsdiqlədiyi datada") },
             note = null,
         ) { withContext(NonCancellable) { opened.values.forEach { runCatching { it.close() } } } }
+    }
+
+    /**
+     * [profile] with the login form the visitor walk [seen] found, for the parts nobody wrote: without it an owner who
+     * gave an account but no scenario had the contract's own form looked for, which their site does not have.
+     */
+    private fun withSeenLogin(
+        profile: TargetProfile,
+        seen: SiteModel?,
+    ): TargetProfile {
+        val login = seen?.let { GateMaps.of(it).login } ?: return profile
+        val default = TargetProfile.DEFAULT
+        val written =
+            LOGIN_KEYS.any { profile.selector(it) != default.selector(it) } ||
+                profile.path(LOGIN) != default.path(LOGIN) ||
+                profile.flow(FlowNames.LOGIN) != default.flow(FlowNames.LOGIN)
+        if (written || !login.selectors.keys.containsAll(LOGIN_KEYS)) return profile
+        return profile.copy(paths = profile.paths + (LOGIN to login.path), selectors = profile.selectors + login.selectors)
     }
 
     private suspend fun signIn(
@@ -298,7 +319,9 @@ internal class OwnAccountRoleSessions(
                     .path
                     .orEmpty()
             }.getOrDefault("")
-        return path.trimEnd('/') == login.trimEnd('/') || session.isSelectorVisible(profile.selector("login.password"))
+        // A site that asks at its first page stays at that address once signed in: there only the form tells.
+        val atLogin = login.trimEnd('/').isNotEmpty() && path.trimEnd('/') == login.trimEnd('/')
+        return atLogin || session.isSelectorVisible(profile.selector("login.password"))
     }
 
     private fun savedSession(
@@ -312,6 +335,8 @@ internal class OwnAccountRoleSessions(
 
     companion object {
         const val SESSIONS_DIRECTORY = "sessions"
+        private const val LOGIN = "login"
+        private val LOGIN_KEYS = listOf("login.email", "login.password", "login.submit")
         private val POLL = kotlin.time.Duration.parse("250ms")
 
         /** The login form's fields the browser itself holds invalid (a required field left empty, a bad format). */

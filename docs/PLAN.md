@@ -680,8 +680,9 @@ Məqsəd: real saytda kəşfiyyat işləsin; sonradan dəyişməsi baha olan biz
   push və teq onu başlatmır). README-də "Öz saytınızda istifadə"
   bölməsi: sidecar, kitabxana deyil; müştərinin öz AI login-i.
 - [x] Platform bundle-ları (Faza 12a, R15): `:app:bundle` → `petek-<versiya>-<platform>.tar.gz` (Windows-da `.zip`),
-  içində `bin/petek` (sh) / `bin/petek.cmd`, `lib/` (Playwright driver-bundle jar-ı yalnız o platformun Node-u ilə
-  yenidən paketlənir: ~200 MB → ~35 MB), `runtime/` (jlink: jdeps-in tapdığı modullar + `jdk.localedata`,
+  içində `bin/petek` (sh) / `bin/petek.cmd`, `lib/` (jar-lar və siniflərin hazır keşi `petek.aot`,
+  Windows-dan başqa), `driver/` (Playwright driver-i yalnız o platformun Node-u ilə, açılmış halda: hər başlanğıcda
+  yenidən açılmır), `runtime/` (jlink: jdeps-in tapdığı modullar + `jdk.localedata`,
   `jdk.crypto.ec`, `jdk.charsets`, `jdk.zipfs`; JDK lazım deyil), sənədlər. Platform `-Ppetek.platform=` ilə
   (linux-x64, linux-arm64, mac-x64, mac-arm64, win-x64; default host). `release.yml` matrisi (ubuntu, ubuntu-arm,
   macos, windows) hər bundle-ı öz platformunda qurur, `bin/petek --help`-i JDK-sız işlədir, `SHA256SUMS` ilə birlikdə
@@ -1116,7 +1117,8 @@ nəyi gözlədiyi `docs/TECH_DEBT.md`-dədir.
 
 - [x] **Lisenziya:** BSL 1.1 (Kodcraft / Aslan Aslanov), 2030-09-25-də Apache 2.0 — qərar 2026-09-25 (ADR-0011).
   **Dəyişdi 2026-09-26:** layihə tam açıq mənbədir, lisenziya dərhal Apache 2.0; töhfələr DCO imzası ilə; `develop`-a
-  yalnız sahibin əlavə etdiyi maintainer-lər, `main`-ə yalnız sahib birləşdirir (ADR-0013).
+  yalnız sahibin əlavə etdiyi maintainer-lər, `main`-ə yalnız sahib birləşdirir (ADR-0013). **Dəyişdi 2026-12-29:**
+  hər ikisinə yalnız sahib, yalnız pull request ilə birləşdirir; birbaşa push heç kimə açıq deyil.
 - [x] **MCP:** Kotlin MCP SDK (yeni kitabxana, qayda 11) və ya SDK-sız nazik stdio JSON-RPC? Tövsiyə: SDK, əgər
   Kotlin 2.4/JDK 25 ilə uyğundursa; deyilsə nazik implementasiya. **Qərar:** SDK-sız nazik JSON-RPC (Faza 11, R10).
 - [x] **IMAP kitabxanası:** Jakarta Mail (Angus) və ya Ktor üzərində minimal IMAP? Tövsiyə: Jakarta Mail (Angus).

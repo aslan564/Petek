@@ -96,8 +96,10 @@ distributions {
 // ---- Platform bundles (R15, Faza 12a): `petek-<version>-<platform>.tar.gz` (zip on Windows) ------------------------
 // A bundle is bin/petek (a small shell launcher, petek.cmd on Windows), lib/ with the jars, runtime/ with a jlink image
 // of the JDK modules the app needs, and the documents. Two things make it small: the runtime holds only the modules
-// jdeps found plus locale, charset and EC crypto data, and Playwright's driver-bundle jar (Node.js for five platforms,
-// about 200 MB) is repacked with the one platform the bundle is for. Platforms and Playwright's directory for each:
+// jdeps found plus locale, charset and EC crypto data, and of Playwright's driver-bundle jar (Node.js for five platforms,
+// about 200 MB) only the platform's own Node.js is shipped, unpacked in driver/. Two things make it start fast: that
+// unpacked driver, and lib/petek.aot, the JDK's ahead-of-time cache of the loaded classes (not on Windows).
+// Platforms and Playwright's directory for each:
 val bundlePlatforms =
     mapOf(
         "linux-x64" to "linux",
@@ -132,25 +134,37 @@ val bundleDriverDirectory = bundlePlatforms.getValue(bundlePlatform)
 val bundleName = "petek-${project.version}"
 val bundleRoot = "$bundleName-$bundlePlatform"
 
+// 2020-01-01T00:00:00Z.
+val bundleFileTime = 1_577_836_800_000L
+
 val runtimeJars = configurations.runtimeClasspath.map { it.filter { jar -> !jar.name.startsWith("driver-bundle-") } }
 val driverBundleJar = configurations.runtimeClasspath.map { it.files.single { jar -> jar.name.startsWith("driver-bundle-") } }
 
-val slimDriverBundle =
-    tasks.register<Jar>("slimDriverBundle") {
-        description = "Playwright's driver-bundle jar with only the $bundlePlatform driver."
-        group = "distribution"
-        archiveBaseName.set("driver-bundle")
-        archiveVersion.set(libs.versions.playwright)
-        archiveClassifier.set(bundlePlatform)
-        destinationDirectory.set(layout.buildDirectory.dir("bundle/lib"))
-        // A local copy: the spec is stored in the configuration cache and must not reference the build script.
-        val keep = bundleDriverDirectory
-        from(zipTree(driverBundleJar)) {
-            exclude { element ->
-                val path = element.relativePath.segments
-                path.size >= 2 && path[0] == "driver" && path[1] != keep
-            }
+val driverJar =
+    configurations.runtimeClasspath.map {
+        it.files.single { jar ->
+            jar.name.startsWith("driver-") &&
+                !jar.name.startsWith("driver-bundle-")
         }
+    }
+
+// Playwright's own layout of a ready driver (`playwright.cli.dir`): the platform's Node.js beside the package. From the
+// jars it would be unpacked to a temporary directory at every start.
+val playwrightDriver =
+    tasks.register<Sync>("playwrightDriver") {
+        description = "Playwright's driver for $bundlePlatform, unpacked."
+        group = "distribution"
+        val platform = "driver/$bundleDriverDirectory/"
+        from(zipTree(driverBundleJar)) {
+            include("$platform**")
+            eachFile { path = path.removePrefix(platform) }
+        }
+        from(zipTree(driverJar)) {
+            include("driver/package/**")
+            eachFile { path = path.removePrefix("driver/") }
+        }
+        includeEmptyDirs = false
+        into(layout.buildDirectory.dir("bundle/driver"))
     }
 
 // The modules jdeps lists for the app's jars (sqlite-jdbc, Playwright, Ktor, logback, the SDK), plus what jdeps cannot
@@ -218,7 +232,6 @@ val jlinkRuntime =
 
 // The layout every bundle archive shares; the launcher scripts stay executable.
 fun CopySpec.bundleLayout() {
-    into(bundleRoot)
     into("bin") {
         from(file("src/bundle/bin"))
         if (bundlePlatform == "win-x64") exclude("petek") else exclude("petek.cmd")
@@ -227,7 +240,13 @@ fun CopySpec.bundleLayout() {
     into("lib") {
         from(tasks.jar)
         from(runtimeJars)
-        from(slimDriverBundle)
+    }
+    into("driver") {
+        from(playwrightDriver) { exclude("node", "node.exe") }
+        from(playwrightDriver) {
+            include("node", "node.exe")
+            filePermissions { unix("rwxr-xr-x") }
+        }
     }
     // Gradle's archives do not keep the image's permission bits; the runtime's programs get them back explicitly.
     val runtimePrograms = listOf("bin/**", "lib/jspawnhelper", "lib/jexec")
@@ -241,6 +260,52 @@ fun CopySpec.bundleLayout() {
     distributionDocuments()
 }
 
+// The bundle's tree as it will be extracted. The cache is only valid for jars of the same time and size, so every file
+// gets one fixed time here, which the tar keeps.
+val bundleTree =
+    tasks.register<Sync>("bundleTree") {
+        description = "The $bundlePlatform bundle's files, laid out as in its archive."
+        group = "distribution"
+        val tree = layout.buildDirectory.dir("bundle/tree")
+        bundleLayout()
+        into(tree)
+        val time = bundleFileTime
+        doLast {
+            tree
+                .get()
+                .asFile
+                .walkTopDown()
+                .forEach { it.setLastModified(time) }
+        }
+    }
+
+// One start of the bundle itself, planning its example campaign, writes the cache (JEP 514): it needs no browser and no
+// site and loads what every command loads. Only on the platform the bundle is for: the cache belongs to its Java.
+val aotCache =
+    tasks.register<Exec>("aotCache") {
+        description = "The ahead-of-time class cache of the $bundlePlatform bundle."
+        group = "distribution"
+        val tree = bundleTree.map { it.destinationDir }
+        val work = layout.buildDirectory.dir("bundle/aot")
+        val cache = work.map { it.file("petek.aot") }
+        val host = hostPlatform()
+        val wanted = bundlePlatform
+        onlyIf("the bundle is for this machine") { wanted == host }
+        inputs.files(bundleTree)
+        outputs.file(cache)
+        workingDir(work)
+        commandLine(tree.get().resolve("bin/petek").path, "plan", tree.get().resolve("scenarios/contract-demo.yaml").path)
+        environment("PETEK_OPTS", "-XX:AOTCacheOutput=${cache.get().asFile.path}")
+        environment("PETEK_TARGET", "http://127.0.0.1:9")
+        environment("PETEK_ORACLE", "none")
+        // Options of the machine that builds are none of the bundle's.
+        listOf("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach { environment.remove(it) }
+        doFirst {
+            work.get().asFile.deleteRecursively()
+            work.get().asFile.mkdirs()
+        }
+    }
+
 val bundleTar =
     tasks.register<Tar>("bundleTar") {
         description = "The $bundlePlatform bundle as petek-<version>-$bundlePlatform.tar.gz (a JDK is not needed)."
@@ -248,7 +313,11 @@ val bundleTar =
         compression = Compression.GZIP
         archiveFileName.set("$bundleRoot.tar.gz")
         destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-        bundleLayout()
+        isPreserveFileTimestamps = true
+        into(bundleRoot)
+        useFileSystemPermissions()
+        from(bundleTree)
+        into("lib") { from(aotCache) }
     }
 
 val bundleZip =
@@ -257,7 +326,9 @@ val bundleZip =
         group = "distribution"
         archiveFileName.set("$bundleRoot.zip")
         destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-        bundleLayout()
+        into(bundleRoot)
+        useFileSystemPermissions()
+        from(bundleTree)
     }
 
 // `./gradlew :app:bundle` builds the archive for the host (tar.gz; zip on Windows, which has no tar permissions to

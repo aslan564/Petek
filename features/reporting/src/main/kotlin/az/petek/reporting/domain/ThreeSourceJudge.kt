@@ -19,6 +19,7 @@ import az.petek.evidence.domain.EvidenceTier
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.NOT_REACHED_ACTION
+import az.petek.evidence.domain.PAGE_ERRORS_ACTION
 import az.petek.evidence.domain.RaceNotes
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.StepKind
@@ -97,7 +98,33 @@ class ThreeSourceJudge(
         run: RunRecord,
         assertions: List<AssertionRecord>,
         steps: List<StepRecord>,
-    ): List<FindingRecord> = explained(judgeGroups(run, assertions, actionsOf(run, steps)), stepFindings(run, steps))
+    ): List<FindingRecord> =
+        explained(judgeGroups(run, assertions, actionsOf(run, steps)), stepFindings(run, steps)) + pageErrorFindings(run, steps)
+
+    /** What the page reported while an action passed ([PAGE_ERRORS_ACTION]): one finding a step and message, whoever met it. */
+    private fun pageErrorFindings(
+        run: RunRecord,
+        steps: List<StepRecord>,
+    ): List<FindingRecord> =
+        steps
+            .filter { it.runId == run.runId && it.action == PAGE_ERRORS_ACTION }
+            .distinctBy { it.scenarioStep to it.detail }
+            .map { step ->
+                FindingRecord(
+                    findingId = ids.findingId(),
+                    runId = run.runId,
+                    stepId = step.stepId,
+                    scenarioStep = step.scenarioStep,
+                    agentId = step.agentId,
+                    findingClass = FindingClass.INVESTIGATE,
+                    a = null,
+                    b = step.detail?.let(::compact),
+                    c = null,
+                    note = NOTE_PAGE_ERRORS,
+                    artifactIds = emptyList(),
+                    evidenceTier = EvidenceTier.UI_NETWORK,
+                )
+            }
 
     /**
      * A forbidden action the site accepted from the tester's own page (`forbidden_accepted`) is the defect: the tester's
@@ -336,6 +363,8 @@ class ThreeSourceJudge(
          * which the emitter's own failure and the latency table's missing receivers already explain.
          */
         val NOT_AGENT_ACTIONS = setOf(StepKind.ASSERT, StepKind.WAIT)
+
+        const val NOTE_PAGE_ERRORS = "The step passed, but the page itself reported an error meanwhile."
 
         const val NO_EMAIL_SENT = "no e-mail sent"
         const val NOTE_BACKEND = "The target (C) contradicts what the sender did (A): backend error."

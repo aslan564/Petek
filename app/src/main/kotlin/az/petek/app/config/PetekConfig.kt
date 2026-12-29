@@ -58,7 +58,8 @@ import kotlin.time.Duration.Companion.seconds
  * @property llmStructured how an OpenAI-compatible endpoint is asked for JSON (`PETEK_LLM_STRUCTURED`).
  * @property llmEffort reasoning effort (`PETEK_LLM_EFFORT`), passed only to providers that support it; null means the
  *   provider's default ([effectiveLlmEffort]).
- * @property llmConcurrency LLM calls allowed in flight at once across all agents.
+ * @property llmConcurrency LLM calls allowed in flight at once across all agents; null lets Pətək follow the testers
+ *   and the provider, see `LlmProviders.mostSlots`.
  * @property llmTimeout how long one AI call may take before it is given up and tried again (`PETEK_LLM_TIMEOUT`); a
  *   bridge that has a person answer each question needs more than a model does.
  * @property keepData `PETEK_KEEP_DATA`: every `petek run` keeps the test company on the target, as `--keep-data` does.
@@ -94,7 +95,7 @@ data class PetekConfig(
     val llmApiKey: Secret? = null,
     val llmStructured: StructuredMode = StructuredMode.SCHEMA,
     val llmEffort: String? = null,
-    val llmConcurrency: Int = DEFAULT_LLM_CONCURRENCY,
+    val llmConcurrency: Int? = null,
     val llmTimeout: Duration = DEFAULT_LLM_TIMEOUT,
     val language: WorkingLanguage = WorkingLanguage.AUTO,
     val browserHeadless: Boolean = true,
@@ -143,7 +144,7 @@ data class PetekConfig(
     val warnings: List<String> = emptyList(),
 ) {
     init {
-        require(llmConcurrency >= 1) { "llmConcurrency must be at least 1, was $llmConcurrency" }
+        require(llmConcurrency == null || llmConcurrency >= 1) { "llmConcurrency must be at least 1, was $llmConcurrency" }
         require(llmTimeout.isPositive()) { "llmTimeout must be positive, was $llmTimeout" }
         require(!identitySecret.isBlank) { "identitySecret must not be blank" }
         require(llmProvider != LlmProviderKey.ANTHROPIC_API || (llmApiKey?.isBlank == false && llmModel != null)) {
@@ -216,7 +217,7 @@ data class PetekConfig(
             "mailpitUrl=${masked(mailpitUrl)}, mailDomain=$mailDomain, mailInbox=${mailInbox ?: "unset"}, imap=${imap ?: "unset"}, " +
             "identitySecret=***, llmProvider=$llmProvider ($llmProviderReason), llmModel=$llmModelLabel, llmBin=$effectiveLlmBin, " +
             "llmBaseUrl=${llmBaseUrl?.let(::masked)}, llmApiKey=${setOrUnset(llmApiKey)}, llmStructured=${llmStructured.key}, " +
-            "llmEffort=$effectiveLlmEffort, llmConcurrency=$llmConcurrency, llmTimeout=$llmTimeout, language=$language, " +
+            "llmEffort=$effectiveLlmEffort, llmConcurrency=${llmConcurrency ?: "auto"}, llmTimeout=$llmTimeout, language=$language, " +
             "browserHeadless=$browserHeadless, browserTopology=$browserTopology, browserIgnoreTlsErrors=$browserIgnoreTlsErrors, " +
             "evidenceDir=$evidenceDir, dbPath=$dbPath, proxies=${proxies.size}, keepData=$keepData, overCapacity=$overCapacity, " +
             "telemetry=${if (telemetry) "local" else "off"}, targets=${targets.map {
@@ -244,7 +245,9 @@ data class PetekConfig(
 
         /** Providers Pətək passes an effort level to. */
         val EFFORT_PROVIDERS: Set<LlmProviderKey> = setOf(LlmProviderKey.CODEX_CLI)
-        const val DEFAULT_LLM_CONCURRENCY = 6
+
+        /** The slots an unset `PETEK_LLM_CONCURRENCY` starts with; more open while calls queue and the provider answers. */
+        const val FIRST_LLM_SLOTS = 6
 
         /** One agent decision may take a while with thinking models; the CLI kills the process tree after this. */
         val DEFAULT_LLM_TIMEOUT: Duration = 240.seconds

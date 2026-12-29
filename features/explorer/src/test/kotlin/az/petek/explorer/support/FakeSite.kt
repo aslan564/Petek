@@ -177,6 +177,7 @@ class FakeSite(
             if (pending > 0) {
                 pendingEmptySnapshots[pathOf(current)] = pending - 1
                 recorder.actions += "empty snapshot"
+                clock.advance(EMPTY_SNAPSHOT)
                 return PageSnapshot(current.toString(), "", emptyList(), "")
             }
             val page = currentPage()
@@ -342,6 +343,9 @@ class FakeSite(
             body.append("</form>")
         }
 
+        /** Fields and a button without a `<form>` around them: a script sends what they hold. */
+        fun formless(build: FormBuilder.() -> Unit) = FormBuilder().build()
+
         inner class FormBuilder {
             fun field(
                 label: String,
@@ -403,11 +407,13 @@ class FakeSite(
                 testId: String? = null,
                 formAction: String? = null,
                 formMethod: String? = null,
+                id: String? = null,
             ) {
                 val ref = ref("button", text, "button", testId)
                 lines += text
                 val overrides =
-                    (formAction?.let { " formaction=\"${escape(it)}\"" } ?: "") + (formMethod?.let { " formmethod=\"$it\"" } ?: "")
+                    (id?.let { " id=\"$it\"" } ?: "") +
+                        (formAction?.let { " formaction=\"${escape(it)}\"" } ?: "") + (formMethod?.let { " formmethod=\"$it\"" } ?: "")
                 body.append("<button type=\"submit\"${attrs(ref, testId)}$overrides>${escape(text)}</button>")
             }
         }
@@ -425,6 +431,8 @@ class FakeSite(
     }
 
     private companion object {
+        /** How much time each look at a page that has not drawn anything yet takes (the explorer's poll). */
+        val EMPTY_SNAPSHOT = 250.milliseconds
         const val MAX_REDIRECTS = 5
     }
 }

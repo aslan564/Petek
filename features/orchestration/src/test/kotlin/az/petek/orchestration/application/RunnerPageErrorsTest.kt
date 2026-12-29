@@ -1,0 +1,80 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.orchestration.application
+
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.ActionStatus
+import az.petek.browser.domain.PageHealth
+import az.petek.browser.domain.PageSnapshot
+import az.petek.campaign.domain.Flow
+import az.petek.campaign.domain.FlowStep
+import az.petek.campaign.domain.StepAction
+import az.petek.evidence.domain.PAGE_ERRORS_ACTION
+import az.petek.evidence.domain.StepStatus
+import az.petek.orchestration.testing.RunnerFixture
+import az.petek.orchestration.testing.VirtualClock
+import az.petek.orchestration.testing.campaign
+import az.petek.orchestration.testing.employees
+import az.petek.orchestration.testing.step
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+
+/** What the page itself reported while an action passed is kept, and fails nothing. */
+class RunnerPageErrorsTest {
+    private fun errorsOf(
+        action: StepAction,
+        text: String = "",
+        console: List<String> = emptyList(),
+        status: ActionStatus = ActionStatus.SUCCEEDED,
+    ): List<Pair<StepStatus, String?>> {
+        var found = emptyList<Pair<StepStatus, String?>>()
+        runTest {
+            val f = RunnerFixture(VirtualClock(testScheduler))
+            f.agents.script = { _, runtime ->
+                val session = f.browser.session(runtime.identity.agentId.value)
+                session.pageHealth = PageHealth(console, emptyList(), emptyList())
+                session.snapshotProvider = { PageSnapshot("https://staging.example.test/cart", "Cart", emptyList(), text) }
+                ActionOutcome(status, "done")
+            }
+            val base = campaign(managers = 0, employees = 1, steps = listOf(step("buy", employees(), action)))
+            val flows = mapOf("buy" to Flow(listOf(FlowStep.Goto("/cart"))), "refused" to Flow(listOf(FlowStep.Goto("/error"))))
+            f.runner().run(base.copy(target = base.target.copy(flows = flows)))
+            found = f.system(PAGE_ERRORS_ACTION).map { it.status to it.detail }
+        }
+        return found
+    }
+
+    private val thrown = listOf("Failed to load resource", "uncaught: TypeError: x is undefined\n  at a.js:1")
+
+    @Test
+    fun `an uncaught error of the page is kept for a do step and for a flow`() {
+        for (action in listOf(StepAction.Do("Order tea"), StepAction.Run("buy"))) {
+            errorsOf(action, console = thrown) shouldBe
+                listOf(StepStatus.SKIPPED to "the page's own code failed: TypeError: x is undefined")
+        }
+    }
+
+    @Test
+    fun `an error text beside the success a flow waited for is kept`() {
+        errorsOf(StepAction.Run("buy"), text = "Order taken\nXəta: ödəniş alınmadı\nErrors") shouldBe
+            listOf(StepStatus.SKIPPED to "the page shows \"Xəta: ödəniş alınmadı\"")
+    }
+
+    @Test
+    fun `an error the scenario is about, a failed action and a built-in function leave nothing`() {
+        errorsOf(StepAction.Run("refused"), text = "Error: wrong password").shouldBeEmpty()
+        errorsOf(StepAction.Do("Order tea"), console = thrown, status = ActionStatus.FAILED).shouldBeEmpty()
+        errorsOf(StepAction.Run("site_health"), console = thrown).shouldBeEmpty()
+    }
+}

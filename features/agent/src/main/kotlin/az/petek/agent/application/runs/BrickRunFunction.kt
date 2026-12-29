@@ -33,7 +33,8 @@ internal class BrickRunFunction(
         step: StepContext,
     ): ActionOutcome =
         engine.execute(brick, runtime, step) {
-            flows.run(this, brick, FlowProgress(), FailureReason.FLOW_FAILED, args = args)
-            succeeded("Ran $brick.")
+            val progress = FlowProgress(pageErrors = linkedSetOf())
+            flows.run(this, brick, progress, FailureReason.FLOW_FAILED, args = args)
+            succeeded("Ran $brick.").copy(pageErrors = progress.pageErrors.orEmpty().toList())
         }
 }

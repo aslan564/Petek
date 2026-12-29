@@ -27,6 +27,13 @@ import az.petek.campaign.domain.SignInMethod
 import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.TargetSpec
 import az.petek.core.security.Secret
+import az.petek.explorer.domain.ActionKind
+import az.petek.explorer.domain.ExplorationId
+import az.petek.explorer.domain.FieldModel
+import az.petek.explorer.domain.FormModel
+import az.petek.explorer.domain.PageModel
+import az.petek.explorer.domain.Provenance
+import az.petek.explorer.domain.SiteModel
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -40,6 +47,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -171,6 +179,52 @@ class SignInChainTest {
             sessions.single().first.storageState shouldBe saved
             progress.last() shouldContain "saxlanmış sessiya işləyir"
         }
+
+    @Test
+    fun `an owner account without a written profile signs in through the login form the visitor walk found`() =
+        runBlocking<Unit> {
+            val panel =
+                harness {
+                    ResolvedTarget(
+                        TargetSpec("site", it, accounts = listOf(OwnAccount("buyer", "buyer-1", SecretRef("BUYER_PASSWORD")))),
+                        null,
+                        listOf(ResolvedAccount("buyer", "buyer-1", Secret("s3cret-password"), null)),
+                    )
+                }
+            val own = OwnAccountRoleSessions(panel.panel.container, { SetupProfile(TargetProfile.DEFAULT, "contract") })
+
+            val opened = own.open(request(panel).copy(seen = visitorSaw(panel.config.target)), factory) { progress += it }
+
+            opened.sessions.keys shouldContainExactly listOf("buyer")
+            val actions = sessions.single().second.actions
+            actions.first() shouldBe "navigate /"
+            actions.any { "#user" in it } shouldBe true
+            actions.any { "#enter" in it } shouldBe true
+            actions.none { "login-email" in it } shouldBe true
+        }
+
+    /** A site whose first page is a login form with its own ids. */
+    private fun visitorSaw(target: URI): SiteModel {
+        fun field(
+            name: String,
+            type: String,
+            id: String,
+        ) = FieldModel(name, name, type, required = true, testId = null, selector = id, options = emptyList())
+        val form =
+            FormModel(
+                "login",
+                ActionKind.LOGIN,
+                listOf(field("username", "text", "#user"), field("password", "password", "#pass")),
+                "#enter",
+                "",
+                null,
+                Provenance.OBSERVED,
+                emptyList(),
+            )
+        val home =
+            PageModel("home", "/", "Giriş", "", setOf("anonymous"), listOf(form), emptyList(), 0, 100, Provenance.OBSERVED, emptyList())
+        return SiteModel(1, ExplorationId("exp_1"), target, Instant.EPOCH, listOf(home), emptyList(), emptyList(), emptyList(), emptyList())
+    }
 
     @Test
     fun `an owner account signs in through the profile's own login flow with the account's fields`() =

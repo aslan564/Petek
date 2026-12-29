@@ -38,6 +38,9 @@ enum class FindingKind {
 
     /** Visible text that looks like a leaked error: stack traces, `undefined`, `NaN`, raw template braces. */
     UNEXPECTED_UI,
+
+    /** A button the exploration before this one saw on the page is not there any more. */
+    CONTROL_GONE,
 }
 
 enum class Severity { LOW, MEDIUM, HIGH }

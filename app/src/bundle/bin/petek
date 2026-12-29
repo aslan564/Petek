@@ -30,11 +30,28 @@ if [ ! -x "$JAVA" ]; then
     exit 1
 fi
 
+# The jars by name, always in one order: the class cache is only used with the class path it was made with.
+CLASS_PATH=$(
+    LC_ALL=C
+    export LC_ALL
+    for jar in "$APP_HOME"/lib/*.jar; do printf '%s:' "$jar"; done
+)
+
+# lib/petek.aot holds the loaded classes, so a start takes less than half the time. Java starts without it when it does
+# not fit (another file time after a copy, another Java) and says nothing about it (aot=off).
+AOT_CACHE="$APP_HOME/lib/petek.aot"
+if [ -f "$AOT_CACHE" ]; then
+    set -- "-XX:AOTCache=$AOT_CACHE" -Xlog:aot=off az.petek.app.MainKt "$@"
+else
+    set -- az.petek.app.MainKt "$@"
+fi
+
 # shellcheck disable=SC2086 # PETEK_OPTS is meant to be split into several options.
 exec "$JAVA" \
     --enable-native-access=ALL-UNNAMED \
     -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
     "-Dpetek.home=$APP_HOME" \
+    "-Dplaywright.cli.dir=$APP_HOME/driver" \
+    -cp "${CLASS_PATH%:}" \
     $PETEK_OPTS \
-    -cp "$APP_HOME/lib/*" \
-    az.petek.app.MainKt "$@"
+    "$@"

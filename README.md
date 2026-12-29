@@ -80,7 +80,8 @@ campaign you write yourself runs the same way (`petek run scenarios/<campaign>.y
 2. **Browsers.** Chromium browser servers are started and sharded by load; every agent gets one isolated context, and
    every Playwright call of a session runs on that session's own single-thread dispatcher.
 3. **Steps.** Deterministic `run` steps (sign-up, login, join by invitation or company code) execute the target's flows
-   as data; `do` steps ask the AI for one whitelisted action at a time, with a numbered snapshot of the page. `emits`
+   as data; `do` steps ask the AI for one whitelisted action at a time, with a numbered snapshot of the page. After an
+   action the tester waits for the site's answer (2 s at most), so the AI decides on what the site said. `emits`
    stamps t0 on the harness clock; `wait_for` in every receiver measures t1 in the DOM.
 4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `latency_max`, `http_status`,
    `only_one_succeeds`, `oracle`) are evaluated by code. The three-source judge compares what the sender did (A), what
@@ -135,14 +136,16 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.9.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.9.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.9.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
-../petek-0.9.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.9.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.10.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.10.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.10.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
+../petek-0.10.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.10.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
-On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`.
+On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`. Extract the archive with
+`tar`, which keeps the files' times: `lib/petek.aot`, the cache that makes Pətək start faster (Linux and macOS), is only
+used while they are unchanged. Without it Pətək works the same and starts a little slower.
 
 **With Node.js (`npx`).** The `@aslanovaslan/petek` npm package is a launcher only: it downloads the bundle above once into
 `~/.petek/versions/<version>`, checks its checksum and runs it, so nothing else is installed.
@@ -160,9 +163,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.9.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.10.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.10.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.10.0 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -285,12 +288,13 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_LLM_API_KEY` | — | Key of `anthropic-api` / `openai-compat`; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` are aliases |
 | `PETEK_LLM_STRUCTURED` | `schema` | `schema`, `json_object`, `prompt`; a rejected mode steps down by itself |
 | `PETEK_LLM_EFFORT` | `low` where supported | Reasoning effort (Codex CLI, `{effort}` of `cli`; `reasoning_effort` on `openai-compat`) |
-| `PETEK_LLM_CONCURRENCY` | `6` | AI calls in flight across all agents (1–64) |
+| `PETEK_LLM_CONCURRENCY` | auto | AI calls in flight across all agents (1–64). Not set: starts with 6 and opens more while testers wait, up to 24 with an API, 6–12 by processor cores with a CLI provider, 6 with a model served from this machine. Set or not, the number is halved when the provider rate-limits and comes back slowly |
 | `PETEK_LLM_TIMEOUT` | `240` | Seconds one AI call may take before it is given up and tried again (10–3600); raise it when a person answers through a `PETEK_LLM_BIN` bridge |
 | `PETEK_LANGUAGE` | `auto` | What the AI writes for you in (explorer questions and ideas, tester summaries, triage): `auto` follows the language of your own instructions and scenarios, or a name such as `English` |
 | `PETEK_BROWSER_HEADLESS` | `true` | `--headful` on `run` overrides it |
 | `PETEK_BROWSER_TOPOLOGY` | `shared-server` | or `per-session` |
 | `PETEK_BROWSER_IGNORE_TLS_ERRORS` | `false` | accept untrusted certificates (self-signed staging, re-signing proxy); `doctor` shows when it is on |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | - | the machine's own proxy (a company network); the browser and its direct link checks both use it, a tester's `PETEK_PROXIES` address wins over it |
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testers send `X-Petek-Correlation-Id` (CORS must allow it); the site's log lines with a finding's id join its bundle (`petek findings`, MCP `get_finding_bundle`) |
 | `PETEK_TELEMETRY` | `off` | `local`: counters only (AI calls, tokens, runs by provider and tester bucket) into `evidence/telemetry/usage.jsonl`; never content, nothing is sent |
 | `PETEK_KEEP_DATA` | `false` | `true` keeps the test company after every run (`petek run` and the panel), as `--keep-data` does; `petek teardown --run` removes it later |

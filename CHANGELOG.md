@@ -3,6 +3,62 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.10.0 (2026-12-29)
+
+Faster runs, and more of what is wrong on a site found, with a scenario and without one.
+
+### Changes you will notice
+
+- **The AI sees what the site answered in its very next decision.** A `do` step read the page right after a click, so a
+  message that came 50 ms later or more ("this name is taken") reached the AI one decision late, after it had acted on
+  the old page. The tester now waits until what the click, the form or the key press asked the site for is answered, at
+  most 2 seconds, and only then takes the screenshot and reads the page, once instead of twice. A request that was open
+  before the action (a long poll) is not waited for; an action that sends nothing costs 0.1 s, plain typing nothing. A
+  message drawn by a timer alone, or an answer slower than 2 seconds, still needs a `wait_text`. What an action changed
+  ("New text: ...") is in the AI's next question and no longer in the step's own detail.
+- **`PETEK_LLM_CONCURRENCY` that is not set follows the testers.** It was 6. It now starts with 6 AI calls at once and
+  opens more while testers wait for one: up to 24 with an API, 6 to 12 by processor cores with a CLI provider (each call
+  is a process on your machine), 6 with a model served from your machine. The number of calls does not change, they only
+  wait less. A `.env` that says `PETEK_LLM_CONCURRENCY=6` (the old example did) stays at 6: empty it to get this.
+- **A rate limit of the AI provider slows the run down instead of being hit again and again.** The calls allowed at once
+  are halved, never below 1, and come back one by one while the provider answers; a number you set is the upper bound.
+- **An error of the page's own code after an action is told.** A button whose script fails looks like one that was not
+  pressed. The error's first line now joins the step's detail and the AI's next question, once per error and step; the
+  AI names it in its summary and reports a problem when the page does not show what the action should have done.
+- **A step that passed can still bring a finding: what the page itself reported.** After a `do` step or one of your
+  flows, an uncaught error of the page's code is kept, and in a flow also an error text beside the success it waited
+  for ("Order taken" with "Error: payment failed" under it), unless the scenario itself speaks of an error. Both become a
+  finding to look into (`page_errors`); the step and the run stay passed.
+- **`page_checks` adds up totals.** The new check `totals`, on by default and in drafted scenarios, reports a total that is
+  not the sum of its lines (`2 x 3 AZN`, `1 x 4 AZN`, `Total: 11 AZN`). A page with any other amount on it, such as a
+  delivery fee, a discount or a price without its quantity, is not judged. A scenario that names its `checks` runs as before.
+- **The explorer says which button is gone.** A button the exploration before this one saw, on a page both opened as the
+  same visitor or role, is a finding when it is missing now. The first exploration of a site has nothing to compare with.
+- **The release bundles start faster.** The Playwright driver is shipped unpacked in `driver/` instead of being unpacked at
+  every start, and on Linux and macOS `lib/petek.aot` holds the classes ready to use. On a 4-core machine `petek --help`
+  took 0.27 s instead of 0.64 s, and a short run of three steps 5.1 s instead of 7.0 s. The archive is about 14 MB larger.
+
+### Fixed
+
+- **The explorer no longer spends its pages on addresses it only guessed.** `/login`, `/register`, `/signup` and `/join`
+  are tried after the site's own first page, and one that is empty or shows a page already seen is dropped: it takes no
+  page of the budget, costs no AI question and makes no finding.
+- **One button is one action.** A button found both in the code and by the AI was listed, tried and drafted twice.
+- **A page that stays empty is reported as empty, not as slow.** The explorer's own wait for such a page was counted as
+  the site's loading time.
+- **A drafted "create" step checks the record where it is listed.** When the form's page was not seen listing what it
+  creates, the tester is told to open the list and look there; the step used to pass although nothing was kept, or fail on
+  a healthy site.
+- **An owner account signs in without a written profile.** The explorer signed in only through the contract's own form.
+  When nobody wrote a login, it now uses the form its visitor walk found, also one on the site's first page.
+- **A tester does not wait for a call of the page it left.** A visitor counter sent while a page closes gets no answer the
+  browser tells about; it counted as unanswered on the next page and cost every action there the full 2 seconds.
+- **`site_health` and `page_checks` work behind a company proxy.** The pages opened through `HTTPS_PROXY`, the direct
+  checks of their links did not and failed with an unknown host. `NO_PROXY` holds for both, and a tester's own proxy
+  (`PETEK_PROXIES`) wins over it.
+- **`page_checks` takes `#/orders` and `#!/orders` for what they are,** addresses inside a single-page application, not
+  anchors missing from the page.
+
 ## 0.9.0 (2026-12-28)
 
 The answer to the testers' runs on 0.7.0 and 0.8.0: an API on its own host, sign-ins that end early, page times, long

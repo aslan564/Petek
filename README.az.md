@@ -81,7 +81,8 @@ run olunur; özünüzün yazdığı kampaniya da eyni cür işləyir (`petek run
    sessiyanın bütün Playwright çağırışları öz tək-thread dispetçerində icra olunur.
 3. **Addımlar.** Deterministik `run` addımları (qeydiyyat, login, dəvətlə və ya şirkət kodu ilə qoşulma) hədəfin
    axınlarını data kimi icra edir; `do` addımları AI-dan bir dəfəyə bir whitelist hərəkəti istəyir, səhifənin
-   nömrələnmiş snapshot-u ilə. `emits` harness saatında t0 qoyur; hər alanda `wait_for` DOM-da t1 ölçür.
+   nömrələnmiş snapshot-u ilə. Hərəkətdən sonra tester saytın cavabını gözləyir (ən çoxu 2 s), ona görə AI
+   saytın dediyinə baxıb qərar verir. `emits` harness saatında t0 qoyur; hər alanda `wait_for` DOM-da t1 ölçür.
 4. **Yoxlama.** Tipli assertlər (`visible_text`, `not_visible`, `count`, `latency_max`, `http_status`,
    `only_one_succeeds`, `oracle`) kodla yoxlanır. Üç mənbəli hakim göndərənin etdiyini (A), alanın gördüyünü (B) və
    test API-nin dediyini (C) tutuşdurur; tapıntılar backend / çatdırılma-UI / araşdırılmalı kimi sinifləndirilir.
@@ -134,14 +135,16 @@ olsun: login olduğunuz AI CLI və ya OpenAI-uyğun bir xidmətin API açarı (b
 istifadədə özü yükləyir.
 
 ```bash
-tar xzf petek-0.9.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
-cp ../petek-0.9.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
-../petek-0.9.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
-../petek-0.9.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
-../petek-0.9.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.10.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
+cp ../petek-0.10.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
+../petek-0.10.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
+../petek-0.10.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
+../petek-0.10.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
-Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır.
+Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır. Arxivi `tar` ilə açın: o, faylların vaxtını
+saxlayır. Pətəkin tez açılması üçün olan `lib/petek.aot` keşi (Linux və macOS) yalnız fayllar dəyişməyəndə işlənir; onsuz da
+Pətək eyni işləyir, sadəcə bir az gec açılır.
 
 **Node.js ilə (`npx`).** `@aslanovaslan/petek` npm paketi yalnız başladıcıdır: yuxarıdakı bundle-ı bir dəfə
 `~/.petek/versions/<versiya>`-ya endirir, yoxlama cəmini yoxlayır və işə salır; başqa heç nə qurulmur.
@@ -159,9 +162,9 @@ image-i üstündə qurulmuş halıdır: Chromium və kitabxanaları içindədir;
 CI əmrlərdən və `--json`-dan istifadə edir. Test olunan layihə üçün hazır workflow: `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.9.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.9.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.10.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.10.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.10.0 panel --no-open
 ```
 
 **Mənbədən.** Tələblər: Gradle-ı işlətmək üçün JDK 21+ (build öz JDK 25 toolchain-ini yükləyir) və eyni AI; Docker
@@ -283,12 +286,13 @@ məcburidir.
 | `PETEK_LLM_API_KEY` | — | `anthropic-api` / `openai-compat` açarı; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` alias-dır |
 | `PETEK_LLM_STRUCTURED` | `schema` | `schema`, `json_object`, `prompt`; rədd edilən rejim özü bir pillə aşağı düşür |
 | `PETEK_LLM_EFFORT` | dəstəkləyəndə `low` | Düşünmə səviyyəsi (Codex CLI, `cli`-nin `{effort}`-u; `openai-compat`-da `reasoning_effort`) |
-| `PETEK_LLM_CONCURRENCY` | `6` | Bütün agentlər üzrə eyni anda AI çağırışı (1–64) |
+| `PETEK_LLM_CONCURRENCY` | avtomatik | Bütün agentlər üzrə eyni anda AI çağırışı (1–64). Yazılmayıbsa 6 ilə başlayır və testerlər növbə gözlədikcə artır: API ilə 24-ə, CLI provayderi ilə nüvələrin sayına görə 6–12-yə, bu kompüterdəki modellə 6-ya qədər. Yazılıb-yazılmamasından asılı olmayaraq, provayder limitə görə rədd edəndə say yarıya enir və yavaş-yavaş geri qayıdır |
 | `PETEK_LLM_TIMEOUT` | `240` | Bir AI çağırışının saniyə ilə limiti, keçəndə dayandırılıb yenidən cəhd edilir (10–3600); suallara `PETEK_LLM_BIN` körpüsü ilə insan cavab verəndə artırın |
 | `PETEK_LANGUAGE` | `auto` | AI-ın sizin üçün nə dildə yazdığı (kəşfiyyatçının sualları və ideyaları, testerlərin xülasələri, triaj): `auto` sizin öz təlimat və ssenarilərinizin dilini izləyir, ya da `English` kimi ad |
 | `PETEK_BROWSER_HEADLESS` | `true` | `run --headful` bunu üstələyir |
 | `PETEK_BROWSER_TOPOLOGY` | `shared-server` | və ya `per-session` |
 | `PETEK_BROWSER_IGNORE_TLS_ERRORS` | `false` | etibarsız sertifikatları qəbul et (self-signed staging, trafiki yenidən imzalayan proxy); `doctor` açıq olduğunu göstərir |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | - | maşının öz proksisi (şirkət şəbəkəsi); brauzer də, linklərin birbaşa yoxlaması da ondan keçir, testerin `PETEK_PROXIES` ünvanı ondan üstündür |
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testerlər `X-Petek-Correlation-Id` göndərir (CORS icazə verməlidir); saytın logunda tapıntının ID-si olan sətirlər paketinə düşür (`petek findings`, MCP `get_finding_bundle`) |
 | `PETEK_TELEMETRY` | `off` | `local`: yalnız sayğaclar (AI çağırışları, tokenlər, provayder və tester qrupuna görə run-lar) `evidence/telemetry/usage.jsonl`-a; məzmun yoxdur, heç yerə göndərilmir |
 | `PETEK_KEEP_DATA` | `false` | `true` hər run-dan sonra (`petek run` və panel) test şirkətini saxlayır, `--keep-data` kimi; sonra `petek teardown --run` silir |

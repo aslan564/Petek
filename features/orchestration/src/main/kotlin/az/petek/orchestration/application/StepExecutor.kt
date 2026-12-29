@@ -16,6 +16,7 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.ActorShare
 import az.petek.agent.domain.FailureReason
+import az.petek.agent.domain.PageErrors
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
@@ -45,6 +46,7 @@ import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.EventReceipt
 import az.petek.evidence.domain.EventRecord
 import az.petek.evidence.domain.EvidenceRecorder
+import az.petek.evidence.domain.PAGE_ERRORS_ACTION
 import az.petek.evidence.domain.SKIP_ACTION
 import az.petek.evidence.domain.SkipDetail
 import az.petek.evidence.domain.StepKind
@@ -288,6 +290,7 @@ internal class StepExecutor(
             val requests = if (race != null && watchStart != null) requestsOf(actor, race, watchStart) else null
             if (requests == null) recordAction(actor, performed, actionRecord(step, performed.outcome, race = null, lost = null))
             failureScreenshot(actor, performed.outcome)
+            notePageErrors(actor, performed)
             val succeeded = requests?.succeeded ?: performed.outcome.succeeded
             val emitted = if (succeeded) step.emits?.let { emit(actor, it, performed, templates, watchStart) } else null
             // In the checks: the object this actor emitted when the step emits, else the one it waited for; never another's.
@@ -621,6 +624,40 @@ internal class StepExecutor(
         if (outcome.status == ActionStatus.ERROR || (outcome.status == ActionStatus.BLOCKED && !isRefusal(outcome))) {
             evidence.screenshot(run, actor.stepId, actor.agentId, actor.session)
         }
+    }
+
+    /**
+     * What the page reported while the action completed ([PAGE_ERRORS_ACTION]). A flow only waits for what it was told
+     * to, so "Order taken" with "Error: payment failed" beside it passes; the error text is read there. A `do` step's
+     * agent read the page itself. An error the scenario names (a refusal it tests) is none.
+     */
+    private suspend fun notePageErrors(
+        actor: ActorContext,
+        performed: Performed,
+    ) {
+        if (!performed.outcome.succeeded) return
+        val action = performed.action
+        val flow = (action as? StepAction.Run)?.let { run.campaign.target.flows[it.function] }
+        if (action !is StepAction.Do && flow == null) return
+        val expected = "$action $flow ${actor.step.assertions}"
+        val seen =
+            try {
+                val thrown = PageErrors.uncaught(actor.session.health(performed.startedAt, Duration.INFINITE).consoleErrors)
+                val shown =
+                    if (flow == null || PageErrors.speaksOfErrors(expected)) {
+                        emptyList()
+                    } else {
+                        performed.outcome.pageErrors + PageErrors.shown(actor.session.snapshot().visibleText, expected)
+                    }
+                (thrown + shown).distinct()
+            } catch (e: Exception) {
+                rethrowIfCancelled(e)
+                logger.debug { "${actor.agentId}: the page's own errors could not be read (${e.message})" }
+                return
+            }
+        if (seen.isEmpty()) return
+        val record = evidence.system(run, actor.agentId, PAGE_ERRORS_ACTION, StepStatus.SKIPPED, seen.joinToString("; "), actor.step.id)
+        evidence.screenshot(run, record, actor.agentId, actor.session)
     }
 
     private suspend fun recordAction(

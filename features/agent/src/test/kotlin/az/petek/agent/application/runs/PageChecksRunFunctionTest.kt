@@ -209,6 +209,19 @@ class PageChecksRunFunctionTest {
         }
 
     @Test
+    fun `a wrong total is the first problem named`() =
+        runTest {
+            browser.pageFactsByUrl["/cart"] = clean(title = "Cart").copy(headings = emptyList())
+            val snapshot = browser.snapshotProvider
+            browser.snapshotProvider = { snapshot().copy(visibleText = "Tea 2 x 3 AZN\nTotal: 7 AZN") }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta,totals", "pages" to "/cart"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.summary shouldContain "2 problem(s): /cart shows \"Total: 7 AZN\", but its 1 line(s) add up to 6"
+        }
+
+    @Test
     fun `two pages with the same title are named`() =
         runTest {
             browser.pageFactsByUrl["/"] = clean(title = "Home")
