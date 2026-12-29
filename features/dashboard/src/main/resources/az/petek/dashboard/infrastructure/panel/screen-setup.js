@@ -74,6 +74,14 @@
       P.fill(body, h('div', { class: 'help', text: o.host + ' sizin saytınız kimi təsdiqlənib: bütün testlər, qeydiyyat və formlar da daxil, işləyir.' }));
       return;
     }
+    if (o.state === 'OPEN') {
+      state(ui.owner.status, 'green', 'Açıq test saytı');
+      P.fill(body, h('div', { class: 'help' },
+        o.host + ' sizin deyil, amma test üçün qurulmuş açıq saytdır (',
+        h('a', { text: 'əsas', attrs: { href: o.fileUrl, target: '_blank', rel: 'noopener' } }),
+        '). Bütün testlər (yazanlar da) işləyir: eyni anda ən çoxu 10 tester, robots.txt-in bağladığı səhifələrsiz.'));
+      return;
+    }
     state(ui.owner.status, 'amber', fresh ? 'Sübut hələ tapılmadı' : 'Təsdiqlənməyib');
     const line = h('code', { class: 'mono proof-line', text: o.proofLine });
     const copy = P.button('Kopyala', { kind: 'small', icon: 'file', on: () => copyText(o.proofLine) });

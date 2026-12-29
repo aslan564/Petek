@@ -62,6 +62,7 @@ internal class SqliteRunRepository(
                         it[repeatIndex] = run.repeatIndex
                         it[workspaceId] = run.workspaceId.value
                         it[release] = run.release
+                        it[openTesting] = run.openTesting
                     }.insertedCount
             }
         require(inserted == 1) { "Run ${run.runId} already exists" }
@@ -200,6 +201,7 @@ private fun ResultRow.toRunRecord() =
         repeatIndex = this[RunTable.repeatIndex],
         workspaceId = WorkspaceId(this[RunTable.workspaceId]),
         release = this[RunTable.release],
+        openTesting = this[RunTable.openTesting],
     )
 
 private fun ResultRow.toRunResource() =

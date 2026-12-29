@@ -16,6 +16,7 @@ import az.petek.app.config.PetekConfig
 import az.petek.app.config.WebUrls
 import az.petek.app.di.AppContainer
 import az.petek.browser.domain.SessionOptions
+import az.petek.campaign.domain.OpenSiteRun
 import az.petek.core.security.TargetVerdict
 import az.petek.llm.application.FallbackLlmClient
 import az.petek.llm.domain.LlmClient
@@ -287,6 +288,15 @@ class Doctor(
 
             is OwnershipStatus.Verified -> {
                 CheckResult(OWNERSHIP, CheckStatus.OK, "proved: the ${status.record.method.key} carries this machine's token")
+            }
+
+            is OwnershipStatus.OpenForTesting -> {
+                CheckResult(
+                    OWNERSHIP,
+                    CheckStatus.OK,
+                    "not proved, but the site is there for anyone to test (${status.permission.statement}): " +
+                        "full tests with at most ${OpenSiteRun.MAX_TESTERS} testers at once",
+                )
             }
 
             is OwnershipStatus.Unverified -> {

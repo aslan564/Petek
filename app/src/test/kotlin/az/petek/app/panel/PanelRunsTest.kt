@@ -825,6 +825,29 @@ class PanelRunsTest {
                 .target shouldBe "https://stage.example.com"
         }
 
+    @Test
+    fun `a site open for testing gets the owner's full campaign, and the start says so`() =
+        runBlocking<Unit> {
+            val panel =
+                PanelHarness(
+                    dir,
+                    site = PanelWaits.site(URI("https://practice.example")),
+                    scenarios =
+                        mapOf(
+                            "api.yaml" to
+                                API_CAMPAIGN.substringBefore("target_profile:") + "setup:" +
+                                API_CAMPAIGN.substringAfter("setup:").substringBefore("    assert:"),
+                        ),
+                    ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "practice.example"),
+                ).also { open += it }
+
+            val started = panel.backend.startRun(RunRequest(scenarioId = panel.approved()))
+            panel.ended(started.runId)
+
+            started.testers shouldBe 2
+            started.warnings.first() shouldContain "practice.example sizin saytınız deyil, amma test üçün qurulmuş açıq saytdır"
+        }
+
     private companion object {
         /** An owner and an employee whose check calls the site's API on its own host (a full api_prefix). */
         val API_CAMPAIGN =

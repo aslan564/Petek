@@ -3,6 +3,16 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Changes you will notice
+
+- **A site made for testing is tested in full without an ownership proof.** Pətək used to only read practice and demo
+  sites, since nobody but their owner can publish the proof. It now runs everything there when the site carries
+  `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or is on Pətək's reviewed list. At most 10
+  testers are there at once, `PETEK_PROXIES` is not used, and pages the site's `robots.txt` closes are not used. The
+  report names the site as not yours. Every other site needs the proof as before.
+
 ## 0.12.0 (2026-12-29)
 
 Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list

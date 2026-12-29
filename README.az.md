@@ -247,6 +247,12 @@ oxunur: kəşfiyyatçı və yalnız oxuyan **ziyarətçi run** — seçdiyiniz q
 kodu ilə çıxır və nəyin onu ziyarətçi run etmədiyini deyir. Pətəki öz pre-production
 və ya staging nüsxənizə yönəldin, yalnız test hesabları işlədin, real istifadəçinin hesabını heç vaxt verməyin (ADR-0012).
 
+**Test üçün qurulmuş sayt təsdiq istəmir.** Məşq və demo saytları hamının testinə açıqdır. Saytda
+`/.well-known/petek-open-testing.txt` faylı və içində `petek-open-testing=yes` sətri varsa, ya da sayt Pətəkin öz
+yoxlanmış siyahısındadırsa (onu heç bir ayar əvəz etmir), Pətək orada tam sınaq aparır. Eyni anda ən çoxu 10 tester olur,
+proksiləriniz işlədilmir, saytın `robots.txt` faylının bağladığı səhifələrə girilmir; hesabat saytın sizin olmadığını və
+nəyə görə test edildiyini yazır.
+
 Sonra dövrə hər sayt üçün eynidir: `doctor` → `panel` → **Test et** (və ya `petek test`) → hesabat → tapıntıların
 sübutlarını (`FindingBundle`, Faza 11) öz AI-nizə oxut və səbəbi kodunuzda düzəlt. Qaralamanı run-dan əvvəl oxumaq
 istəyənlər eyni hissələri bir-bir keçir: kəşf et → kəşfiyyatçının suallarına cavab ver → qaralamanı ssenarilərə
@@ -500,7 +506,7 @@ Tələb-tələb arxitektura: [docs/requirements](docs/requirements).
 
 - Yazmaq üçün saytın sahibliyi təsdiqlənməlidir (`petek verify`: `/.well-known/petek-verification.txt` faylı və ya
   `_petek-verification.<host>` DNS TXT qeydi; `localhost` və özəl şəbəkə təsdiqsiz keçir). Təsdiqsiz sayt yalnız
-  oxunur, `petek run` exit 2 ilə imtina edir. Yalnız sahibi olduğunuz pre/stage saytı, yalnız test hesabları; real
+  oxunur, `petek run` exit 2 ilə imtina edir; test üçün qurulmuş açıq saytlar istisnadır. Yalnız sahibi olduğunuz pre/stage saytı, yalnız test hesabları; real
   istifadəçi hesabı heç vaxt.
 - Sirlər (`PETEK_TEST_TOKEN`, API açarları, test parolları) `Secret` dəyərləridir: heç vaxt loglanmır, AI-a
   göndərilmir; agent `{self.password}` yazır, harness əvəz edir.

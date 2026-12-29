@@ -15,7 +15,7 @@ package az.petek.ownership.domain
 sealed interface OwnershipStatus {
     val host: String
 
-    /** True when a full test may run: the site is local, or its owner's proof is known. */
+    /** True when Pətək may write: the site is local, its owner's proof is known, or it is open for testing. */
     val allowsWrites: Boolean get() = this !is Unverified
 
     /** Loopback, `localhost` or a private network: nobody else's public site, no proof needed. */
@@ -28,6 +28,16 @@ sealed interface OwnershipStatus {
         val record: OwnershipRecord,
     ) : OwnershipStatus {
         override val host: String get() = record.host
+    }
+
+    /**
+     * Not the caller's site, but one that is there for anyone to test ([permission]). A run may write there as on the caller's
+     * own, with the number of testers bounded; it still never counts as the caller's own site (no proxies).
+     */
+    data class OpenForTesting(
+        val permission: OpenTestingPermission,
+    ) : OwnershipStatus {
+        override val host: String get() = permission.host
     }
 
     /** No proof: [challenge] says what to publish, [looked] what was looked at and what was there instead. */

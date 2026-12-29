@@ -1,6 +1,6 @@
 # ADR-0012: Link-only swarm — verified ownership, a gate learnt once, isolated cards
 
-**Status:** Accepted (amended 2026-09-27: visitor runs on unproved sites)
+**Status:** Accepted (amended 2026-09-27: visitor runs on unproved sites; 2026-12-29: sites open for testing)
 **Date:** 2026-09-26
 **Deciders:** Aslan (owner)
 
@@ -32,6 +32,16 @@ like independent users; thirty testers asking the AI how to sign up cost thirty 
   amended the same day by the owner: the tool never limits testers by site, only the machine's capacity and the AI plan
   bound them). A visitor run may go to any site the owner gives, like the explorer; a run that writes still needs the
   proof, and `PETEK_TARGET` or a target profile for its site.
+- **Sites open for testing** (the owner's decision of 2026-12-29). A practice or demo site exists to be tested by anyone,
+  so asking for a proof nobody but its owner can publish only blocked its purpose. Such a site needs no proof
+  (`OwnershipStatus.OpenForTesting`), when one of two places says so: the site's own file
+  `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or Pətək's list, a JSON file in a
+  repository of its own (this one names no real site, rule 13) that only its maintainers change by review. The list's
+  address is fixed in the code: a setting for it would let anyone declare somebody else's site open. Hosts match
+  exactly; a list that cannot be read opens nothing; the answer is never remembered in the ledger. Everything a run does
+  on the owner's own site it does there too. Three things stay: at most 10 testers live at once (`OpenSiteRun`; no such
+  site invites a load test), no proxies, and no page the site's `robots.txt` closes (`ClosedPathsBrowserSession`). The
+  run stores the page that shows the site to be open, and the report prints it.
 - **The explorer** classifies the site (shop, news, showcase, sign-in system, other), maps the gate from outside
   (pass 0), then goes inside with an account of its own (pass 1): the instruction document's explorer account, else one
   it registers. It never shares that account with a tester and keeps exploring until the run ends; what it finds

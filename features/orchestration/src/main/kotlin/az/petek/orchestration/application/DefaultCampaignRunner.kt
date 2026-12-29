@@ -75,6 +75,7 @@ import az.petek.oracle.domain.JsonFieldSelector
 import az.petek.oracle.domain.TargetOracle
 import az.petek.orchestration.domain.ActorResolver
 import az.petek.orchestration.domain.AgentState
+import az.petek.orchestration.domain.ClosedPaths
 import az.petek.orchestration.domain.EventBus
 import az.petek.orchestration.domain.MonitorView
 import az.petek.orchestration.domain.NotedIssue
@@ -198,6 +199,7 @@ class DefaultCampaignRunner(
                 repeatGroup = options.repeatGroup,
                 repeatIndex = options.repeatIndex,
                 release = options.release,
+                openTesting = options.openTesting,
             ),
         )
         val run = RunState(runId, campaign, options, startedAt, busFactory(), sharedStateFactory()).also { it.spentUsd = spentUsd }
@@ -596,6 +598,13 @@ class DefaultCampaignRunner(
      */
     private fun proxies(run: RunState): List<BrowserProxy> = if (run.options.ownSite) settings.proxies else emptyList()
 
+    private suspend fun startBrowser(run: RunState): BrowserSessionFactory {
+        val factory = browser.start(browserConfig)
+        val closed = run.options.closedPaths
+        if (closed === ClosedPaths.NONE) return factory
+        return BrowserSessionFactory { ClosedPathsBrowserSession(factory.open(it), run.campaign.settings.target, closed) }
+    }
+
     /** Opens the browsers and agents of [identities]; the n-th of them goes out through proxy [firstProxy] + n, if any. */
     private suspend fun startAgents(
         run: RunState,
@@ -606,7 +615,7 @@ class DefaultCampaignRunner(
     ) {
         // Set first: a browser that fails half-way through starting is still stopped at the end.
         run.browserStarted = true
-        val factory = run.factory ?: browser.start(browserConfig).also { run.factory = it }
+        val factory = run.factory ?: startBrowser(run).also { run.factory = it }
         // One roster for everyone: who the colleagues are, never their secrets (computed once, shared read-only).
         val colleagues = run.identities.map(Colleague::of)
         val proxies = proxies(run)
