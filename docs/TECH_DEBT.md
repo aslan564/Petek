@@ -96,6 +96,12 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `LooseForms`), yeni dildə hamısı yenilənməlidir; «Saat» və «Gün» vahid sayılmır (saat həm vaxtdır, həm saat sayı);
   adsız sahənin adı kimi kəşfiyyat hələ yer tutan mətni (`placeholder`) olduğu kimi saxlayır (`PageHeuristics`);
   `empty_form` sınağın ortasında testerlərə bağlı səhifəyə düşsə, o ana qədər tapdığını da demir (`form_trials` deyir).
+- **Viewport etiketi olmayan səhifənin xırdaları (0.12.3 kod yoxlaması):** `site_health` belə səhifənin menyularını hələ
+  dar pəncərədə ölçür (`checkMenus`), üstü örtülən düymələri isə heç demir; `page-facts.js` yalnız birinci `viewport`
+  etiketini oxuyur və `width=1024`-ü də telefona uyğun sayır; kəşfiyyat (`PageFindings`) belə səhifəyə hələ «N px enli»
+  yazır; `PageReadingTest`-də etiketi olan səhifənin `sizedForPhones == true` yoxlaması yoxdur.
+- **Köməkçi düymə sözləri (`form-fields.js`, `HELPS`):** «Update profile photo» və «Verify new email» köməkçi sayılmır;
+  «Update name and photo» üçün test yoxdur.
 - **Mağazanın üç kartı** (stok yarışı, səbət və giriş, birdəfəlik kupon; Faza 19): universal yazılır və Pətəkin öz
   neytral saxta mağazası ilə (`testing/`, qayda 12) sınanır; sahibin demo mağazası yalnız sahibin öz yoxlamasıdır.
 - **Sahibin işləri:** `petek` adının tutulması (GitHub, domen, npm, Maven); `brew`/`scoop` kanalları; demo saytlarda
