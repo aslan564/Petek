@@ -1339,6 +1339,38 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a button that only changes what the page shows is known as one, also one whose name is a sign`() =
+        runTest {
+            site.page("/", "Rates") {
+                text("1 EUR = 5 RON")
+                button("Refresh", "refresh")
+                button("⇅", "swap")
+                button("Save", "b1")
+                form("/note") {
+                    field("note", "text", "Note")
+                    submit("Send", "send")
+                }
+            }
+            val llm =
+                ScriptedLlmClient { request ->
+                    val listed = prompt(request).lines()
+                    val actions =
+                        listOf("Refresh", "⇅", "Save").mapNotNull { name ->
+                            listed.firstNotNullOfOrNull { Regex("\\[(\\d+)].*\"$name\"").find(it) }?.let {
+                                """{"ref": ${it.groupValues[1]}, "name": "$name", "kind": "UPDATE"}"""
+                            }
+                        }
+                    JsonObject(purposeOnly(request) + ("actions" to Json.parseToJsonElement("[${actions.joinToString()}]")))
+                }
+
+            val result = useCase(llm).execute(request())
+
+            result.model.actions
+                .filter { it.onlyShows }
+                .map { it.selector } shouldContainExactlyInAnyOrder listOf("refresh", "swap").map { "[data-testid=\"$it\"]" }
+        }
+
+    @Test
     fun `everything the AI sees wrong on a page is kept, and what every page repeats is told once`() =
         runTest {
             site.page("/", "Mağaza") {

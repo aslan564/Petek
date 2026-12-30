@@ -72,24 +72,25 @@ internal class OpenedForms(
         val seen = known.mapNotNull { it.submitSelector }.toMutableSet()
         val buttons =
             page.snapshot.elements
-                .filter { it.enabled && mayOpen(it.name) }
+                .filter { it.enabled && it.name.isNotBlank() && mayOpen(it.name) }
                 // A text that only reacts to a click is pressed when it says what it opens.
                 .filter { it.role == "button" || (it.role == PageSnapshot.CLICKABLE && Keywords.containsStem(it.name, OPENING)) }
                 .distinctBy { it.name.trim().lowercase() }
                 .mapNotNull { button -> selectorOf(button, page)?.let { button.name to it } }
+                // A button called by a sign alone ("⇅") is pressed when it is known to change something.
+                .filter { (name, selector) -> name.any(Char::isLetter) || (selector in changing && mayOpen(selector)) }
                 .sortedBy { (name, selector) ->
                     when {
                         Keywords.containsStem(name, OPENING) -> 0
                         selector in changing -> 1
                         else -> 2
                     }
-                }.map { it.second }
-                .filterNot { it in seen || (context.lookedBehind[it] ?: 0) >= SAME_BUTTON }
+                }.filterNot { (_, selector) -> selector in seen || (context.lookedBehind[selector] ?: 0) >= SAME_BUTTON }
         val found = mutableListOf<Opened>()
-        for (button in buttons.take(context.settings.maxLooksPerPage)) {
+        for ((name, button) in buttons.take(context.settings.maxLooksPerPage)) {
             if (context.lookedBehind.values.sum() >= context.settings.maxLooks || context.deadlinePassed()) break
             context.lookedBehind.merge(button, 1, Int::plus)
-            val opened = behind(button, url, seen, page) ?: continue
+            val opened = behind(name, button, url, seen, page) ?: continue
             seen += opened.forms.mapNotNull { it.submitSelector }
             found += opened
         }
@@ -97,6 +98,7 @@ internal class OpenedForms(
     }
 
     private suspend fun behind(
+        name: String,
         button: String,
         url: URI,
         seen: Set<String>,
@@ -123,7 +125,7 @@ internal class OpenedForms(
                     .forms
                     .filter { it.submitSelector != null && it.submitSelector !in seen && it.fields.isNotEmpty() && it.kind !in LEFT_ALONE }
                     .map { it.copy(opener = button, evidence = shown.evidence) }
-            if (forms.isEmpty() && !Keywords.containsStem(button, SAVING) && shown.snapshot.dialogText.isBlank() &&
+            if (forms.isEmpty() && !Keywords.containsStem("$name $button", SAVING) && shown.snapshot.dialogText.isBlank() &&
                 !offersMore(shown, before)
             ) {
                 onlyShow += button
@@ -148,7 +150,7 @@ internal class OpenedForms(
     }
 
     private fun mayOpen(name: String): Boolean =
-        name.any(Char::isLetter) && !LinkPolicy.looksUnsafe(name) && !LinkPolicy.looksIrreversible(name) &&
+        !LinkPolicy.looksUnsafe(name) && !LinkPolicy.looksIrreversible(name) &&
             FormClassifier.buttonKind(name) !in DECIDING
 
     private companion object {
