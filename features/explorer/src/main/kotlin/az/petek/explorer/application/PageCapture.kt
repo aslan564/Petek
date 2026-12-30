@@ -15,10 +15,13 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.awaitDrawn
+import az.petek.browser.domain.isBotCheck
+import az.petek.browser.domain.staysOnBotCheck
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
 import az.petek.core.time.HarnessClock
+import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.ArtifactStore
 import az.petek.evidence.domain.ArtifactType
 import az.petek.explorer.domain.ExplorationArtifacts
@@ -29,6 +32,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import java.net.URI
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private val logger = KotlinLogging.logger {}
 
@@ -42,10 +46,16 @@ internal data class CapturedPage(
     val evidence: List<ArtifactId> get() = listOfNotNull(screenshot, dom)
 }
 
-/** How long a page took to show itself, and whether it showed anything at all. */
+/**
+ * How long a page took to show itself, and whether it showed anything at all. [botCheck]: what it shows is the site's guard
+ * asking whether the visitor is a human, and it did not pass by itself. [since]: from when on what the browser reports is
+ * the page's, not that of a check before it.
+ */
 internal data class PageLoad(
     val millis: Long,
     val shown: Boolean,
+    val since: HarnessTimestamp,
+    val botCheck: Boolean = false,
 )
 
 /**
@@ -64,10 +74,14 @@ internal class PageCapture(
     private val settleTimeout: Duration = ExplorerSettings().pageSettleTimeout,
     private val settlePoll: Duration = ExplorerSettings().pageSettlePoll,
 ) {
+    /** A bot check that stayed once is not waited out again on every other page of the site. */
+    @Volatile
+    private var checkStays = false
+
     /**
      * Navigates, waits for the page to show something (see [settle]) and returns the time until then in milliseconds:
      * what a visitor waits for, not only the document's `load` event. A page that stays empty took what its own load
-     * took: the wait after it is the explorer's, not the site's.
+     * took: the wait after it is the explorer's, not the site's. A bot check is given time to pass by itself, never answered.
      */
     suspend fun load(
         session: BrowserSession,
@@ -78,7 +92,13 @@ internal class PageCapture(
         val loaded = clock.now()
         var drawn = loaded
         val shown = settle(session) { drawn = clock.now() }
-        return PageLoad(start.elapsedUntil(if (shown) drawn else loaded).inWholeMilliseconds, shown)
+        val millis = start.elapsedUntil(if (shown) drawn else loaded).inWholeMilliseconds
+        if (optional("snapshot") { session.snapshot().isBotCheck } != true) return PageLoad(millis, shown, start)
+        val wait = if (checkStays) Duration.ZERO else BOT_CHECK_WAIT
+        checkStays = optional("snapshot") { session.staysOnBotCheck(wait) } ?: false
+        if (checkStays) return PageLoad(millis, shown, start, botCheck = true)
+        val passed = clock.now()
+        return PageLoad(millis, settle(session) {}, passed)
     }
 
     /**
@@ -143,5 +163,6 @@ internal class PageCapture(
 
     private companion object {
         const val MAX_BODY_CHARS = 4_000
+        val BOT_CHECK_WAIT = 20.seconds
     }
 }

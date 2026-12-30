@@ -14,9 +14,11 @@ package az.petek.explorer.application
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.OwnNetwork
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
+import az.petek.browser.domain.isBotCheck
 import az.petek.core.ids.ArtifactId
 import az.petek.core.time.HarnessTimestamp
 import az.petek.explorer.domain.ActionCandidate
@@ -184,13 +186,16 @@ internal class CrawlPass(
         if (!visitedPatterns.add(pattern)) return
         val answer = probe(link.url)
         if (answer != null && refusedBeforeLoading(link, pattern, answer)) return
-        val since = context.now()
         val load =
             try {
-                context.capture.load(session, link.url)
+                load(link.url)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: BrowserActionException) {
+                if (OwnNetwork.failed(e.message.orEmpty())) {
+                    context.notes += "$role: $pattern was not opened: the network of this machine was away (${e.message})"
+                    return
+                }
                 context.findings.record(
                     FindingKind.HTTP_ERROR,
                     Severity.MEDIUM,
@@ -206,6 +211,10 @@ internal class CrawlPass(
             leftTheSite(pattern, finalUrl)
             return
         }
+        if (load.botCheck) {
+            context.notes += "$role: $pattern was not learned: the site's guard shows a bot check there, which is never answered"
+            return
+        }
         val finalPattern = UrlPatterns.of(finalUrl)
         if (finalPattern != pattern) {
             if (looksLikeSignIn(finalPattern)) context.accumulator.recordDenied(role, pattern)
@@ -217,7 +226,7 @@ internal class CrawlPass(
         if (!known) visited++
         context.pagesVisitedByRole.merge(role, 1, Int::plus)
         try {
-            learn(finalUrl, finalPattern, link.depth, answer?.status, load, since, known)
+            learn(finalUrl, finalPattern, link.depth, answer?.takeUnless { it.isBotCheck }?.status, load, known)
         } catch (e: CancellationException) {
             throw e
         } catch (e: BrowserActionException) {
@@ -226,6 +235,15 @@ internal class CrawlPass(
             context.notes += "$role: $finalPattern could not be read: ${e.message}"
         }
     }
+
+    /** Opens [url], once more when this machine's own network was away or changed meanwhile: that says nothing about the page. */
+    private suspend fun load(url: URI): PageLoad =
+        try {
+            context.capture.load(session, url)
+        } catch (e: BrowserActionException) {
+            if (!OwnNetwork.failed(e.message.orEmpty())) throw e
+            context.capture.load(session, url)
+        }
 
     /**
      * Whether a guessed address (`/login`, `/signup`) is no page of the site: many sites, single-page applications above
@@ -248,6 +266,8 @@ internal class CrawlPass(
         pattern: String,
         answer: HttpProbeResult,
     ): Boolean {
+        // A guard's answer is not the site's: a browser may be let through where a plain request is not.
+        if (answer.isBotCheck) return false
         val status = answer.status
         when {
             status == 401 || status == 403 -> {
@@ -293,7 +313,6 @@ internal class CrawlPass(
         depth: Int,
         status: Int?,
         load: PageLoad,
-        since: HarnessTimestamp,
         known: Boolean = false,
     ) {
         val captured = context.capture.capture(session, role)
@@ -359,7 +378,7 @@ internal class CrawlPass(
                 key = "${FindingKind.AI_NOTICED}|${it.quote.lowercase()}",
             )
         }
-        recordBrowserHealth(url, since, evidence)
+        recordBrowserHealth(url, load.since, evidence)
         observeRealtime(pageId, evidence)
         followLinks(url, pattern, depth, facts, evidence)
         if (asks) lookBehindButtons(url, pattern, pageId, captured, facts.forms)
@@ -660,7 +679,11 @@ internal class CrawlPass(
             } else if (url !in probes && linkChecks < context.settings.maxLinkChecks) {
                 linkChecks++
                 val answer = probe(url) ?: continue
-                if (answer.status == 404 || answer.status == 410) brokenLink(url, link.text, pattern, answer, evidence)
+                if (!answer.isBotCheck &&
+                    (answer.status == 404 || answer.status == 410)
+                ) {
+                    brokenLink(url, link.text, pattern, answer, evidence)
+                }
             }
         }
     }

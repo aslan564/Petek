@@ -17,6 +17,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.SlowResponse
+import az.petek.browser.domain.isBotCheck
 import az.petek.campaign.domain.FlowNames
 import az.petek.core.model.RegistrationMode
 import az.petek.evidence.domain.StepStatus
@@ -128,8 +129,10 @@ internal class SiteHealthRunFunction(
                         // Only paths on the site itself: links() never gives another origin, and a full URL is not followed.
                         val own = links.filter { it.startsWith("/") && !it.startsWith("//") }.take(maxLinks)
                         PageShare.links(own, args, step.share).forEach { link ->
-                            val status = probe("check link $link", { session.request("GET", link).status }) { it < BROKEN }
-                            if (status >= BROKEN) problems += "$path links to $link, which answers $status"
+                            val answer = probe("check link $link", { session.request("GET", link) }) { it.status < BROKEN || it.isBotCheck }
+                            // A bot check answers for the site, and says nothing about the page behind it.
+                            val broken = answer.status >= BROKEN && !answer.isBotCheck
+                            if (broken) problems += "$path links to $link, which answers ${answer.status}"
                         }
                     }
                     if ("back" in checks) {
@@ -138,7 +141,7 @@ internal class SiteHealthRunFunction(
                         links.firstOrNull { !samePath(pathOf(it), landed) }?.let { next -> checkBack(landed, next, where, problems) }
                     }
                     if ("mobile" in checks) checkWidth(job, path, where, width, problems)
-                    val health = act("read what the page reported") { session.health(since, slow) }
+                    val health = act("read what the page reported") { session.health(pageSince(since), slow) }
                     // Once each: a look's reload repeats what the first load reported.
                     if ("console" in checks) {
                         health.consoleErrors.distinct().forEach { problems += "$where: console error: $it" }

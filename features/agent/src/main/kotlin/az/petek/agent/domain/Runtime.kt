@@ -212,6 +212,12 @@ enum class FailureReason(
      */
     RATE_LIMITED("rate_limited"),
 
+    /**
+     * The page is a bot check the site's guard put before the site, and it did not pass by itself. It is never answered or
+     * gone around, so nothing was learned about the site: a gap of the test set-up, like [RATE_LIMITED].
+     */
+    BOT_CHECK("bot_check"),
+
     /** `direct_url`: a page of someone else's object opened for a tester who must not see it. */
     ACCESS_NOT_REFUSED("access_not_refused"),
 

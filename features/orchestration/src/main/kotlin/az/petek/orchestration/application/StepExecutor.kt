@@ -24,6 +24,8 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.TextWatch
+import az.petek.browser.domain.isBotCheck
+import az.petek.browser.domain.staysOnBotCheck
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.EmitSpec
@@ -430,6 +432,13 @@ internal class StepExecutor(
         waited: Waited,
     ): Verification {
         val specs = receptionSpecs(actor.step)
+        if (specs.isNotEmpty() && showsBotCheck(actor)) {
+            // Behind the guard's page the receiver could not have seen it arrive: no receipt, and no verdict on the delivery.
+            releaseWatch(actor)
+            val reason = "not evaluated: the receiver's page is a bot check"
+            evidence.skippedAssertions(run, waited.stepId, actor.step.id, actor.agentId, specs, reason)
+            return Verification(emptyList(), error = false)
+        }
         val time = eventTime(waited.event)
         val watch = run.takeWatch(actor.step.id, actor.agentId)?.let { WatchedText(it.text, read(actor, it), it.exact) }
         val templates = templateContext(actor.identity, waited.event.objectId, passOf(actor.step, waited.event))
@@ -458,6 +467,15 @@ internal class StepExecutor(
         }
         return verification
     }
+
+    private suspend fun showsBotCheck(actor: ActorContext): Boolean =
+        try {
+            actor.session.snapshot().isBotCheck
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
 
     private suspend fun recordReceipt(
         actor: ActorContext,
@@ -598,7 +616,9 @@ internal class StepExecutor(
         tasks.update(actor.step.id, actor.agentId, TaskState.RUNNING, description)
         val started = clock.now()
         val outcome = if (action is StepAction.None) NOTHING_TO_DO else execute(actor, action, templates)
-        val checked = refusalBreached(actor, siteAnswers(actor, rateLimited(actor, outcome, started), started), forbidden, watchStart)
+        val limited = rateLimited(actor, outcome, started)
+        val answered = botCheck(actor, limited) ?: siteAnswers(actor, limited, started)
+        val checked = refusalBreached(actor, answered, forbidden, watchStart)
         return Performed(action, description, started, clock.now(), judgeRefusal(actor.step, checked))
     }
 
@@ -630,6 +650,33 @@ internal class StepExecutor(
         return outcome.copy(
             failureReason = FailureReason.RATE_LIMITED,
             summary = "The site answered 429 Too Many Requests: $addresses. ${outcome.summary}",
+        )
+    }
+
+    /**
+     * The outcome of an action that ended on a bot check of the site's guard, null when it did not: `bot_check`, a gap of the
+     * set-up, whatever was concluded from that page. An action that did not fail counts only when the step's checks are to
+     * read the page and the check does not pass by itself: they would read the guard's page, not the site's.
+     */
+    private suspend fun botCheck(
+        actor: ActorContext,
+        outcome: ActionOutcome,
+    ): ActionOutcome? {
+        if (outcome.failureReason == FailureReason.BOT_CHECK) return outcome
+        if (outcome.succeeded && afterActionSpecs(actor.step).none { it.readsThePage() }) return null
+        val stopped =
+            try {
+                if (outcome.succeeded) actor.session.staysOnBotCheck() else showsBotCheck(actor)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        if (!stopped) return null
+        return outcome.copy(
+            status = ActionStatus.FAILED,
+            failureReason = FailureReason.BOT_CHECK,
+            summary = "The page is a bot check, which is never answered, so the site behind it was not tested. ${outcome.summary}".trim(),
         )
     }
 
@@ -721,9 +768,11 @@ internal class StepExecutor(
      * error, or a stop that is no refusal (the watchdog's `timeout`, `llm_unavailable`). The checks after such an action
      * are recorded as not evaluated instead of run: a tester stopped before it opened the list leaves no read receipt,
      * and that missing receipt is the tester's stop, never a defect of the site. The action's own record carries the
-     * failure. A refusal and a problem the agent reported are answers about the site, so their checks still run.
+     * failure. A refusal and a problem the agent reported are answers about the site, so their checks still run; a bot
+     * check stands before the site, so there is nothing of the site to check.
      */
     private fun unfinished(outcome: ActionOutcome): String? {
+        if (outcome.failureReason == FailureReason.BOT_CHECK) return FailureReason.BOT_CHECK.key
         val stopped = outcome.status == ActionStatus.ERROR || (outcome.status == ActionStatus.BLOCKED && !isRefusal(outcome))
         return if (stopped) outcome.failureReason?.key ?: outcome.status.name.lowercase() else null
     }
@@ -1746,6 +1795,7 @@ internal class StepExecutor(
         val NOT_ABOUT_THE_PAGE: Set<FailureReason?> =
             setOf(
                 FailureReason.RATE_LIMITED,
+                FailureReason.BOT_CHECK,
                 FailureReason.LLM_UNAVAILABLE,
                 FailureReason.COST_LIMIT,
                 FailureReason.MAIL_TIMEOUT,
@@ -1783,6 +1833,11 @@ internal class StepExecutor(
 
         fun afterActionSpecs(step: ScenarioStep): List<AssertionSpec> =
             if (step.waitFor == null) actorSpecs(step) else actorSpecs(step).filterNot { it.isReceptionCheck() }
+
+        /** Checks that look at the page the action left open. */
+        private fun AssertionSpec.readsThePage(): Boolean =
+            this is AssertionSpec.VisibleText || this is AssertionSpec.NotVisible || this is AssertionSpec.Count ||
+                this is AssertionSpec.SavedOnce
 
         private fun AssertionSpec.isReceptionCheck(): Boolean = this is AssertionSpec.VisibleText || this is AssertionSpec.LatencyMax
 

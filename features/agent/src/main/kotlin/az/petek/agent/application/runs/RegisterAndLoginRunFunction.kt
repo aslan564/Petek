@@ -148,6 +148,12 @@ internal class RegisterAndLoginRunFunction(
         const val HOME = "home"
 
         /** Failures a new attempt cannot fix, or must not hide. */
-        val FINAL = setOf(FailureReason.MISSING_PREREQUISITE, FailureReason.MAIL_UNAVAILABLE, FailureReason.IDENTITY_MISMATCH)
+        val FINAL =
+            setOf(
+                FailureReason.MISSING_PREREQUISITE,
+                FailureReason.MAIL_UNAVAILABLE,
+                FailureReason.IDENTITY_MISMATCH,
+                FailureReason.BOT_CHECK,
+            )
     }
 }

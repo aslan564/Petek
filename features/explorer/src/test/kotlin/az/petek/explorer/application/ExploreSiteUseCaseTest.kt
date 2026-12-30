@@ -11,6 +11,7 @@
 
 package az.petek.explorer.application
 
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.security.TargetPolicy
@@ -321,6 +322,52 @@ class ExploreSiteUseCaseTest {
 
             result.findings.map { it.kind } shouldContainExactly listOf(FindingKind.UNEXPECTED_UI)
             result.model.pageByPattern("/catalog")!!.loadMs shouldBe 100
+        }
+
+    @Test
+    fun `a page behind a bot check is noted, not learned and no finding`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Səbət", "/cart")
+                link("Kataloq", "/catalog")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            site.botCheck("/catalog")
+            site.botCheck("/cart", looks = 5)
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/cart")
+            result.record.summary!!
+                .notes
+                .count { "/catalog" in it && "bot check" in it } shouldBe 1
+            llm.requests.size shouldBe 2
+        }
+
+    @Test
+    fun `a page that did not load because the tester's own network was away is opened again, and is no finding`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Kataloq", "/catalog")
+                link("Səbət", "/cart")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            var opened = 0
+            site.onNavigate = {
+                if ("/catalog" in it && ++opened == 1) throw BrowserActionException("navigate failed: net::ERR_NETWORK_CHANGED")
+                if ("/cart" in it) throw BrowserActionException("navigate failed: net::ERR_INTERNET_DISCONNECTED")
+            }
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/catalog")
+            result.record.summary!!
+                .notes
+                .count { "/cart" in it && "network" in it } shouldBe 1
         }
 
     @Test

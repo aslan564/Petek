@@ -444,6 +444,15 @@ class BlindCheckRunFunctionsTest {
         }
 
     @Test
+    fun `a link whose answer is a bot check is not broken`() =
+        runTest {
+            browser.pageLinks["/"] = listOf("/orders")
+            browser.httpResponses["GET /orders"] = HttpProbeResult(403, "<html><body>Verify you are human</body></html>")
+
+            fixture.run("site_health", mapOf("checks" to "links")).status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
     fun `broken links, console errors, slow requests and a too wide page are each reported`() =
         runTest {
             browser.pageLinks["/"] = listOf("/about", "/gone")

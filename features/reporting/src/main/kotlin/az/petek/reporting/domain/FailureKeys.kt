@@ -64,6 +64,9 @@ object FailureKeys {
      */
     const val RATE_LIMITED = "rate_limited"
 
+    /** The site's guard showed a bot check that did not pass by itself: nothing behind it was tested, so nothing is said of it. */
+    const val BOT_CHECK = "bot_check"
+
     /** `site_health` saw a page go wrong (a script error, a failed request, a page wider than a phone): the site's defect. */
     const val UNHEALTHY_PAGE = "unhealthy_page"
 
@@ -153,6 +156,7 @@ object FailureKeys {
             LOST_RACE,
             REQUEST_FAILED,
             RATE_LIMITED,
+            BOT_CHECK,
             UNHEALTHY_PAGE,
             ACCESS_NOT_REFUSED,
             EMPTY_FORM_ACCEPTED,
@@ -214,6 +218,7 @@ object FailureKeys {
         setOf(
             MAIL_UNAVAILABLE,
             RATE_LIMITED,
+            BOT_CHECK,
             "llm_unavailable",
             BROWSER_ERROR,
             NOT_COVERED,
@@ -268,6 +273,7 @@ object FailureKeys {
         mapOf(
             MAIL_UNAVAILABLE to "test inbox unreachable",
             RATE_LIMITED to "the site limited requests from one IP; give each tester its own (PETEK_PROXIES) or exempt the test IP",
+            BOT_CHECK to "the site's guard showed a bot check, which is never answered; let the test IP through on stage",
         )
 
     /** Statuses that mean an action did not complete. */

@@ -103,7 +103,7 @@ internal class OpenedForms(
         before: CapturedPage,
     ): Opened? {
         try {
-            context.capture.load(session, url)
+            if (context.capture.load(session, url).botCheck) return null
             var stopped = emptyList<String>()
             val shown =
                 try {
