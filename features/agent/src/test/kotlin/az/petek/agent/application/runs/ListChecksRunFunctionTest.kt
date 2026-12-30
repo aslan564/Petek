@@ -92,6 +92,7 @@ class ListChecksRunFunctionTest {
         around: (BrowserSession) -> BrowserSession = { it },
         within: Duration = 5.minutes,
         others: String = "",
+        timeout: Duration = 30.minutes,
     ): ActionOutcome? =
         runBlocking {
             site.defects = defects.toSet()
@@ -99,7 +100,9 @@ class ListChecksRunFunctionTest {
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { around(session) })
-                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks, "instead" to others)) }
+                withTimeoutOrNull(
+                    within,
+                ) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks, "instead" to others), timeout) }
             } finally {
                 session.close()
                 site.close()
@@ -124,7 +127,45 @@ class ListChecksRunFunctionTest {
 
         withClue(broken.summary) { broken.status shouldBe ActionStatus.FAILED }
         broken.summary shouldContain "The list of /issues, seen twice each: "
+        // The reports read what follows a problem as a part of it.
+        broken.summary shouldNotContain "instead"
         kept.summary shouldNotContain "instead"
+    }
+
+    @Test
+    fun `a bot check before another list ends the step as one, and nothing more is opened behind it`() {
+        val opened = CopyOnWriteArrayList<String>()
+        val guarded: (BrowserSession) -> BrowserSession = { real ->
+            object : BrowserSession by real {
+                override suspend fun navigate(pathOrUrl: String) {
+                    opened += pathOrUrl
+                    if ("guarded" in pathOrUrl) throw RunFailure(FailureReason.BOT_CHECK, "a bot check stays")
+                    real.navigate(pathOrUrl)
+                }
+            }
+        }
+        val outcome = within(ListSite(), "/plain", "counts", around = guarded, others = "/guarded,/issues")!!
+
+        outcome.failureReason shouldBe FailureReason.BOT_CHECK
+        opened.none { "issues" in it } shouldBe true
+    }
+
+    @Test
+    fun `another list that does not open is passed over, and none is begun without time for it`() {
+        val broken: (BrowserSession) -> BrowserSession = { real ->
+            object : BrowserSession by real {
+                override suspend fun navigate(pathOrUrl: String) {
+                    if ("broken" in pathOrUrl) throw BrowserActionException("the connection was reset")
+                    real.navigate(pathOrUrl)
+                }
+            }
+        }
+        val passed = within(ListSite(), "/plain", "counts", around = broken, others = "/broken,/issues")!!
+        val late = within(ListSite(), "/plain", "counts", others = "/issues", timeout = 90.seconds)!!
+
+        passed.summary shouldContain "/broken could not be worked with"
+        passed.judged shouldBe true
+        late.summary shouldBe "could not judge the list: /plain shows no list."
     }
 
     @Test

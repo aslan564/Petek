@@ -52,6 +52,21 @@ class ListPagesTest {
     }
 
     @Test
+    fun `an object's page is opened through no list that is closed to its testers`() {
+        val order = Models.page("/orders/{id}", reachableBy = setOf("employee")).copy(table = true)
+
+        fun list(
+            address: String,
+            role: String,
+        ) = Models.page(address, reachableBy = setOf(role)).copy(lists = mapOf("/orders/{id}" to 9))
+
+        of(list("/admin/orders", "employee"), order).shouldBeEmpty()
+        of(list("/orders", "manager"), order) shouldContainExactly listOf("/orders")
+        of(list("/orders", "manager"), list("/mine", "employee"), order) shouldContainExactly
+            listOf("/mine>/orders/*", "/orders", "/mine")
+    }
+
+    @Test
     fun `rows without a table are a list, and the page the owner asked about comes first`() {
         val model = Models.model(listOf(Models.page("/users").copy(table = true), Models.page("/labels").copy(rows = true)), emptyList())
 

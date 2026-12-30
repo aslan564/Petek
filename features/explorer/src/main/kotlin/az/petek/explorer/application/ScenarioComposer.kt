@@ -146,7 +146,7 @@ internal class ScenarioComposer(
     /** What the drafted `record_checks` make, as [ListPages.listedAs] calls it. */
     private val recorded = HashSet<String>()
 
-    val mainSteps get() = SpareLists(settings.setup.listChecks, model, area, recorded).given(listed + steps + edits + last)
+    val mainSteps: List<ScenarioStep> get() = listed + steps + edits + last
 
     private val leftAside = LinkedHashMap<String, MutableList<String>>()
 
@@ -507,8 +507,8 @@ internal class ScenarioComposer(
                 if (fits) left -= minutesOf(step)
                 !fits
             }
-        steps.removeAll(dropped)
-        listed.removeAll(dropped)
+        listOf(steps, listed).forEach { it.removeAll(dropped) }
+        SpareLists(settings.setup.listChecks, model, area, recorded).give(listed, steps)
         dropped.forEach { leaveOut("a run takes at most ${ScenarioSettings.LONGEST_RUN} minutes", it.id) }
     }
 

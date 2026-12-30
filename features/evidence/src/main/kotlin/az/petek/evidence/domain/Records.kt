@@ -111,6 +111,9 @@ const val WAVE_COVERAGE_ACTION = "coverage"
  */
 const val PAGE_ERRORS_ACTION = "page_errors"
 
+/** How such a record begins to quote an uncaught error of the page's own code; the judge says what that means for a reader. */
+const val PAGE_CODE_FAILED = "the page's own code failed: "
+
 /**
  * The action of the runner's harness step (SKIPPED) for someone a step began without: a tester out since an earlier
  * failure (its agent id, detail [SkipDetail.failedEarlier]), or every actor when nobody active matched (agent id null,

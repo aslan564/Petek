@@ -263,10 +263,15 @@ internal class SiteHealthRunFunction(
                 val more = if (alike.isEmpty()) "" else ", and so in ${alike.size} more places"
                 problems += "$where: the texts '${one.name}' and '${one.over}' lie over each other on a ${screen}px screen$more"
             }
-            // One problem a page and screen, however many texts: they are mostly cut off by the same box.
-            val cut = facts.clippedTexts.filter { it in stayed.clippedTexts }.map { "'$it'" }
+            // One problem a page and screen, however many texts: they are mostly cut off by the same box. A problem is kept
+            // short, as the reports leave out one they have to cut, so the others are named in a record of their own.
+            val cut = facts.clippedTexts.filter { it in stayed.clippedTexts }
             if (cut.isNotEmpty()) {
-                val which = if (cut.size == 1) "${cut.single()} is" else "${cut.size} texts (${cut.joinToString()}) are"
+                val first = "'${cut.first().let { if (cut.size > 1) it.take(MAX_CUT_TEXT).trimEnd() else it }}'"
+                val which = if (cut.size == 1) "$first is" else "$first and ${cut.size - 1} more text(s) are"
+                if (cut.size > 1) {
+                    note("texts cut off on $where at ${screen}px", StepStatus.SKIPPED, cut.joinToString("; ") { "'$it'" })
+                }
                 problems += "$where: $which cut off on a ${screen}px screen, with no sign of the rest and no way to scroll to it"
             }
         } finally {
@@ -389,6 +394,7 @@ internal class SiteHealthRunFunction(
         private val STAYS = 1.seconds
         private const val BROKEN = 400
         private const val MAX_LISTED = 15
+        private const val MAX_CUT_TEXT = 40
 
         /** Shorter than the longest detail a step record keeps, so no page of a message is cut off. */
         private const val MAX_KEPT = 1_800

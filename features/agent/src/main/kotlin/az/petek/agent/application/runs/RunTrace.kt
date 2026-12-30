@@ -487,11 +487,11 @@ internal class RunTrace(
                 judged = result.judged,
             )
         evidence.capture(runtime, stepId, screenshot = true, accessibility = !result.succeeded)
-        val told = result.summary.clip(StepEvidence.MAX_DETAIL_CHARS)
-        if (problems.any { runtime.redact(it) !in told }) {
+        val told = runtime.redact(detail.orEmpty()).clip(StepEvidence.MAX_DETAIL_CHARS)
+        if (runtime.redact(problems.joinToString(PageProblems.SEPARATOR)) !in told) {
             val all = problems.withIndex().joinToString("\n") { (index, problem) -> "${index + 1}. $problem" }
             evidence.text(runtime, stepId, "All ${problems.size} problem(s) that $function found:\n$all\n")
-        } else if (told != result.summary) {
+        } else if (result.summary !in told) {
             evidence.text(runtime, stepId, result.summary)
         }
         return result

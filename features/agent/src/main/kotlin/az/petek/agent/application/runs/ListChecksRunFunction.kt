@@ -77,7 +77,7 @@ internal class ListChecksRunFunction(
                     .orEmpty()
                     .split(',')
                     .map { it.trim() }
-                    .filter { it.startsWith("/") && it != page }
+                    .filter { it.startsWith("/") && !it.startsWith("//") && it != page }
             val limit = minOf(timeLimit, step.timeout / 2)
             val started = now()
             val outcome = checkList(page, args["list"]?.trim()?.ifEmpty { null }, checks, limit)
@@ -103,6 +103,8 @@ internal class ListChecksRunFunction(
                 try {
                     checkList(other, null, checks, limit)
                 } catch (e: RunFailure) {
+                    // The next page would stand behind the same check.
+                    if (e.reason == FailureReason.BOT_CHECK) throw e
                     notJudged("${addressOf(other)} did not open (${e.message.trimEnd('.')})")
                 } catch (e: BrowserContextLostException) {
                     throw e
@@ -110,8 +112,10 @@ internal class ListChecksRunFunction(
                     notJudged("${addressOf(other)} could not be worked with (${e.message?.trimEnd('.')})")
                 }
             if (then.judged) {
-                val why = tried.joinToString(" ").trimEnd('.')
-                return then.copy(summary = "${then.summary} It was looked at instead of ${addressOf(page)}: $why.")
+                val why = "It was looked at instead of ${addressOf(page)}: ${tried.joinToString(" ").trimEnd('.')}."
+                note("look at the list of $other instead", StepStatus.PASSED, why)
+                // A found problem stands alone: the reports would read these words as a part of it.
+                return if (then.succeeded) then.copy(summary = "${then.summary} $why") else then
             }
             tried += then.summary.substringAfter(": ")
         }
@@ -166,12 +170,18 @@ internal class ListChecksRunFunction(
                 note("compare the list with its first look", StepStatus.SKIPPED, e.message)
                 journal.changed = true
                 break
+            } catch (e: RunFailure) {
+                // The page can no longer be worked with (a bot check stays); what was found before was seen twice all the same.
+                if (journal.findings.isEmpty()) throw e
+                note(trial.name, StepStatus.SKIPPED, e.message)
+                left += all.drop(all.indexOf(trial)).map { it.name }
+                break
             } catch (e: BrowserActionException) {
                 note(trial.name, StepStatus.SKIPPED, e.message)
             }
         }
         val rest =
-            (if (left.isEmpty()) "" else " No time was left for: ${left.joinToString()}.") +
+            (if (left.isEmpty()) "" else " Not tried to the end: ${left.joinToString()}.") +
                 if (journal.changed) " Then the list changed on its own, so the rest was not judged." else ""
         val where = journal.page
         if (journal.findings.isNotEmpty()) {

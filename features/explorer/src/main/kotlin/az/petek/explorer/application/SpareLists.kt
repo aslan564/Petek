@@ -29,14 +29,15 @@ internal class SpareLists(
     private val area: AskedArea,
     private val filled: Set<String>,
 ) {
-    fun given(steps: List<ScenarioStep>): List<ScenarioStep> {
-        val checks = steps.filter { pageOf(it) != null }
-        if (checks.isEmpty()) return steps
+    /** Puts the spare lists into the checks among [drafted], each a part of the draft. */
+    fun give(vararg drafted: MutableList<ScenarioStep>) {
+        val checks = drafted.flatMap { part -> part.filter { pageOf(it) != null } }
+        if (checks.isEmpty()) return
         val worked = checks.map(::pageOf).toSet()
         // The run function reads a comma between two pages, and a scenario reads braces as a placeholder.
         val left =
             ListPages
-                .of(model, area, filled, most = Int.MAX_VALUE)
+                .of(model, area, most = Int.MAX_VALUE)
                 .filter { ListPages.listedAs(it.urlPattern) !in filled && it.open !in worked && it.open.none { sign -> sign in ",{}" } }
                 .toMutableList()
         val given = checks.associate { it.id to mutableListOf<String>() }
@@ -47,7 +48,7 @@ internal class SpareLists(
                 given.getValue(step.id) += spare.open
             }
         }
-        return steps.map { step -> given[step.id]?.ifEmpty { null }?.let { with(step, it) } ?: step }
+        drafted.forEach { part -> part.replaceAll { step -> given[step.id]?.ifEmpty { null }?.let { with(step, it) } ?: step } }
     }
 
     private fun with(

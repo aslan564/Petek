@@ -86,7 +86,8 @@ class SiteHealthMessagesTest {
             browser.factsInTurn += listOf(cut, cut)
 
             fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/")).summary shouldContain
-                "1 problem(s): /: 2 texts ('Weekly report', 'Accounts') are cut off on a 375px screen"
+                "1 problem(s): /: 'Weekly report' and 1 more text(s) are cut off on a 375px screen"
+            fixture.steps.single { "texts cut off" in it.action }.detail shouldBe "'Weekly report'; 'Accounts'"
         }
 
     @Test

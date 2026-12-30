@@ -96,6 +96,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   qaytarır.
 - **Saxlanan sorğuların xırdaları:** `HeldSockets` çərçivələri növbə ilə soruşur: 30 boş çərçivəli səhifədə saxlamaq və
   buraxmaq təxminən 9 saniyə çəkə bilər (ümumi hədd lazımdır); `site_health` menyunu açanda çıxan skript xətası deyilmir.
+- **`list_checks` başqa siyahıya keçəndə müqayisə:** `petek compare` addımları yalnız adına görə tutuşdurur. Bir işləmədə bir siyahı,
+  o birində onun əvəzinə (`instead`) başqası yoxlanıbsa, addım səhvən "ləngiyib" və ya "yeni xəta" görünə bilər.
 - **Səhifənin proqram xətasından sonra nə dayanır:** hesabat xətanın oxuyan üçün mənasını yazır, amma dayanan hissəni (məsələn,
   yenilənməyən sayğacı) özü tapmır. Bunun üçün səhifə dəyişəndən sonra yenidən yüklənib əvvəlki hal ilə tutuşdurulmalıdır.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
