@@ -37,7 +37,7 @@ internal class TesterLimit(
         if (!instructions.testersChosen) return instructions.copy(testers = capacity.maxTesters)
         val why =
             "Bu maşının yaddaşı eyni anda $memory testerə çatır, ${instructions.testers} yox (petek capacity). Tester sayını azaldın və " +
-                "ya icazə verin: --over-capacity (PETEK_OVER_CAPACITY=true). Sayt hələ öyrənilməyib, heç nə run olunmayıb."
+                "ya icazə verin: --over-capacity (PETEK_OVER_CAPACITY=true). Sayt hələ öyrənilməyib, heç nə işə salınmayıb."
         throw PanelRequestException(listOf(FieldProblem(PanelInstructions.TESTERS, why)))
     }
 

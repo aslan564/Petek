@@ -56,6 +56,8 @@ internal class FlowRunner(
     private val flows: TargetFlows,
     private val settings: RunFunctionSettings,
 ) {
+    private val openSession = OpenSession(flows)
+
     /**
      * Runs the profile's flow [name]. [defaultReason] files a failing step that names no reason of its own;
      * [company] is `{campaign.company}`; [args] are a brick's `{args.<param>}`. The `login` flow gets past a session
@@ -81,8 +83,8 @@ internal class FlowRunner(
                 execution.steps(flow.steps)
             } catch (e: Exception) {
                 val beforeTheForm = trace.typed == typedBefore && trace.subActions > doneBefore
-                if (name != FlowNames.LOGIN || !beforeTheForm || !missesForm(trace, e)) throw e
-                if (!ownSessionCounts || !showsOwnSession(trace)) signInAfresh(trace, execution, flow)
+                if (name != FlowNames.LOGIN || !beforeTheForm || !openSession.hidesForm(trace, e)) throw e
+                if (!ownSessionCounts || !openSession.isOwn(trace)) signInAfresh(trace, execution, flow)
             }
         } catch (e: CancellationException) {
             throw e
@@ -90,37 +92,6 @@ internal class FlowRunner(
             trace.captureScreenshot()
             throw e
         }
-    }
-
-    /**
-     * Whether a sign-in stopped with [e] because the site showed no form at all: on a page inside the site a session is
-     * still open, on an empty one the site was slow. Asked once per run function: a site without the form stays without it.
-     */
-    private suspend fun missesForm(
-        trace: RunTrace,
-        e: Exception,
-    ): Boolean {
-        if (trace.signedInAfresh) return false
-        val formMissing = (e is RunFailure && e.reason == FailureReason.LOGIN_FAILED) || e is BrowserActionException
-        if (!formMissing || e is BrowserContextLostException) return false
-        return try {
-            !flows.asksWho(trace)
-        } catch (_: BrowserActionException) {
-            false
-        }
-    }
-
-    /**
-     * Whether the open session is this tester's own: only what the page shows as its signed-in user says so. The name or
-     * address anywhere else on the page may be a row of a list somebody else looks at.
-     */
-    private suspend fun showsOwnSession(trace: RunTrace): Boolean {
-        if (!trace.isVisible(TargetFlows.USER_NAME)) return false
-        val identity = trace.runtime.identity
-        val shown = trace.readText(TargetFlows.USER_NAME)?.let(TargetFlows::normalizeName) ?: return false
-        val own = shown == TargetFlows.normalizeName(identity.displayName) || shown.equals(identity.email, ignoreCase = true)
-        if (own) trace.note("already signed in as '$shown' (${trace.currentUrl()})", StepStatus.PASSED)
-        return own
     }
 
     private suspend fun signInAfresh(
