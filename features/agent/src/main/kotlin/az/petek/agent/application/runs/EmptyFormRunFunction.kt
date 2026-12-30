@@ -87,9 +87,6 @@ internal class EmptyFormRunFunction(
             }
         }
 
-    private suspend fun RunTrace.signedIn(): Boolean =
-        isVisible(TargetFlows.USER_NAME) || visibleLines(runtime.session).any(SiteWords.SIGN_OUT::containsMatchIn)
-
     /** The form under test; a form that [signsUp] is sent by a signed-out browser, each time for a new account. */
     private class Form(
         val page: String,

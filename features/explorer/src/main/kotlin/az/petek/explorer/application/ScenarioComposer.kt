@@ -22,6 +22,7 @@ import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.domain.Tenant
+import az.petek.campaign.domain.TrialValue
 import az.petek.campaign.domain.WaitForSpec
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
@@ -331,7 +332,7 @@ internal class ScenarioComposer(
 
     /** `valid` and `trial_1`, … as the run function reads them; a trial with braces is left out ([literal]). */
     private fun trialArgs(trials: FormTrials): Map<String, String> {
-        fun values(values: Map<String, String>) = values.map { (selector, value) -> "$selector = $value" }
+        fun values(values: Map<String, String>) = values.map { (selector, value) -> "$selector = ${TrialValue.write(value)}" }
         val valid = values(trials.valid).joinToString(TRIAL_PARTS)
         if (!literal(valid)) return emptyMap()
         val written =

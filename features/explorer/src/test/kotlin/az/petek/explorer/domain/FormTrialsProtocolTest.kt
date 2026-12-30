@@ -68,7 +68,8 @@ class FormTrialsProtocolTest {
                     TrialExpectation.ACCEPTED,
                     mapOf("#amount" to "20", "#cur" to "EUR"),
                     shows = listOf("20.40"),
-                    hides = listOf("Old row"),
+                    // What is not there now may come up with the result: the run judges it there.
+                    hides = listOf("Old row", "never there"),
                     changes = listOf(ExpectedChange("Balance", "-20.4")),
                 ),
             )

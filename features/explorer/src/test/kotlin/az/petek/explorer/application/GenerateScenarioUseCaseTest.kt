@@ -512,6 +512,52 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `the blanks of a trial's values stay in the draft and in the file the owner gets`() {
+        val portal = Models.portal()
+        val values = mapOf("#name" to "   ", "#age" to " 7")
+        val trials =
+            FormTrials(mapOf("#name" to "Bakı"), listOf(values, mapOf("#name" to "")).map { FormTrial(TrialExpectation.REFUSED, it) })
+        val form = Models.form(ActionKind.SUBMIT, "last", null, Models.field("name")).copy(trials = trials)
+        val pages = portal.pages.map { if (it.urlPattern == "/tickets") it.copy(forms = it.forms + form) else it }
+
+        val composed = useCase().compose(portal.copy(pages = pages), request(maxIdeas = 50))
+
+        // FormTrialsTraceTest reads the same words back.
+        for (campaign in listOf(composed.campaign, reload(composed.yaml))) {
+            val args =
+                campaign.steps
+                    .mapNotNull { it.action as? StepAction.Run }
+                    .single { it.function == "form_trials" }
+                    .args
+            args["valid"] shouldBe "#name = Bakı"
+            args["trial_1"] shouldBe "refused | #name = \"   \" | #age = \" 7\""
+            args["trial_2"] shouldBe "refused | #name = "
+        }
+    }
+
+    @Test
+    fun `a button that only changes what the page shows is pressed by a tester, not taken for an edit of somebody's text`() {
+        val portal = Models.portal()
+        val note = Models.form(ActionKind.CREATE, "save-note", null, Models.field("note"))
+        val refresh = Models.action("refresh-rates", ActionKind.UPDATE, "/rates")
+
+        fun steps(onlyShows: Boolean) =
+            useCase()
+                .compose(
+                    portal.copy(
+                        pages = portal.pages + Models.page("/rates", note),
+                        actions = portal.actions + refresh.copy(onlyShows = onlyShows),
+                    ),
+                    request(maxIdeas = 50),
+                ).campaign.steps
+                .map { it.id }
+                .filter { "refresh-rates" in it }
+
+        steps(onlyShows = true) shouldBe listOf("refresh-rates-happy")
+        steps(onlyShows = false) shouldBe listOf("refresh-rates-edit")
+    }
+
+    @Test
     fun `the time of a run grows with its steps, up to an hour, and a small draft keeps the usual time`() {
         val settings = ScenarioSettings()
 

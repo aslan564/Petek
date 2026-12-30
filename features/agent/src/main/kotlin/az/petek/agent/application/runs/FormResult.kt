@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.PageSnapshot
 import kotlin.time.Duration.Companion.seconds
 
 private const val INVALID_FIELD = "[aria-invalid=\"true\"]"
@@ -20,7 +21,7 @@ private const val INVALID_FIELD = "[aria-invalid=\"true\"]"
 /** A message the page itself marks as good news, in whatever language it is. */
 private const val PRAISE = ".success, .alert-success, .is-success, [class*=\"success-\"], [class*=\"-success\"], [class*=\"_success\"]"
 private val SUCCESS = 200..299
-private const val REFUSED_FROM = 400
+internal const val REFUSED_FROM = 400
 private const val MIN_TYPED = 3
 private const val MAX_LINE = 80
 internal val FORM_WAIT = 10.seconds
@@ -34,6 +35,13 @@ private val REFUSAL_WORDS =
         RegexOption.IGNORE_CASE,
     )
 private val PENDING = Regex("pending|approv|confirm your|will be confirmed|təsdiq|gözləyir|ожида|подтвержд", RegexOption.IGNORE_CASE)
+
+/** What a visitor types into or chooses from, as the accessibility tree calls it. */
+private val FIELD_ROLES = setOf("textbox", "spinbutton", "combobox", "searchbox", "checkbox", "radio", "listbox")
+
+/** Whether somebody is signed in: the page names them, or offers to sign out. */
+internal suspend fun RunTrace.signedIn(): Boolean =
+    isVisible(TargetFlows.USER_NAME) || visibleLines(runtime.session).any(SiteWords.SIGN_OUT::containsMatchIn)
 
 /** Opens [page] and reads the fields of the form [submit] sends; null when the button does not show up. */
 internal suspend fun RunTrace.formOn(
@@ -64,6 +72,12 @@ internal class FormResult(
     val praised: Boolean,
     /** The form led to an address with a question in it, as a form that only reads does. */
     val searched: Boolean,
+    /** Every line of the page right before the form was sent and at the end, and those that came up meanwhile. */
+    val before: List<String> = emptyList(),
+    val after: List<String> = emptyList(),
+    val shown: Set<String> = emptySet(),
+    /** The form's own fields are gone and others stand there: the page went on to a next step. */
+    val asksMore: Boolean = false,
 ) {
     /** What was sent is to be confirmed first, so nothing is taken yet. */
     val waits get() = lines.any { PENDING.containsMatchIn(it.text) }
@@ -71,10 +85,10 @@ internal class FormResult(
 
     /** A refusal, or nothing at all: the browser itself or the page kept the form back. */
     val turnedDown get() = refused || (writes.isEmpty() && !moved && lines.isEmpty())
-    val accepted get() = !refused && (writes.isNotEmpty() || shown)
+    val accepted get() = !refused && (writes.isNotEmpty() || showed)
 
     /** Nothing was sent, but the page shows it did something; a search in the address (`?q=`) did nothing but read. */
-    private val shown get() = writes.isEmpty() && !searched && (moved || lines.isNotEmpty())
+    private val showed get() = writes.isEmpty() && !searched && (moved || lines.isNotEmpty())
 
     /**
      * Accepted beyond doubt: a site that sends the browser back to the same page without a word of what was typed
@@ -83,7 +97,7 @@ internal class FormResult(
     val confirmed get() = accepted && (lines.any { it.typed } || (moved && writes.isNotEmpty()) || writes.any { it.status in SUCCESS })
 
     /** Nothing was sent, and the page says that it is done. */
-    val done get() = shown && !refused && (praised || lines.any { SiteWords.DONE.containsMatchIn(it.text) })
+    val done get() = showed && !refused && (praised || lines.any { SiteWords.DONE.containsMatchIn(it.text) })
 
     fun describe(): String =
         listOfNotNull(
@@ -127,6 +141,7 @@ internal suspend fun RunTrace.sendForm(
     values: Map<String, String>,
 ): FormResult {
     FormValues.fill(this, fields, values)
+    val filled = runtime.session.snapshot()
     val before = visibleLines(runtime.session)
     val praisedBefore = runtime.session.isSelectorVisible(PRAISE)
     val address = currentUrl()
@@ -144,6 +159,7 @@ internal suspend fun RunTrace.sendForm(
                 FormLine(typed.fold(line) { text, value -> text.replace(value, "") }.withoutNumbers(), typed.any { it in line })
             }.toSet()
     val landed = currentUrl()
+    val now = runtime.session.snapshot()
     return FormResult(
         writes,
         landed != address,
@@ -153,5 +169,30 @@ internal suspend fun RunTrace.sendForm(
         runtime.session.isSelectorVisible(INVALID_FIELD),
         !praisedBefore && runtime.session.isSelectorVisible(PRAISE),
         landed != address && '?' in landed,
+        linesOf(filled),
+        linesOf(now),
+        shown,
+        asksMore(fieldNames(filled), fieldNames(now), fields),
     )
+}
+
+internal fun linesOf(page: PageSnapshot): List<String> =
+    page.visibleText
+        .lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+private fun fieldNames(page: PageSnapshot): Set<String> =
+    page.elements
+        .filter { it.role in FIELD_ROLES }
+        .map { it.name }
+        .toSet()
+
+private fun asksMore(
+    before: Set<String>,
+    now: Set<String>,
+    fields: List<FormField>,
+): Boolean {
+    val own = fields.flatMap { listOf(it.label, it.example) }.filter { it.isNotEmpty() && it in before }
+    return own.isNotEmpty() && own.none { it in now } && (now - before).isNotEmpty()
 }
