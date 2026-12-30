@@ -26,6 +26,8 @@ must be able to register, read the OTP, and fall back to provided credentials if
   (`TestApiProbe`, Faza 25.2); drafts write oracle checks only for resources proven so. An exploration may go on
   from an earlier model (`ExplorationRequest.seed`, Faza 18: "Test et" does so while its run goes): the model's pages
   are opened for their links but not asked about again, and the page budget counts only pages new to it.
+- Every rule that goes by words of the site holds them in English, Azerbaijani, Russian and Turkish, also in capitals and in
+  escaped addresses (`FourLanguagesTest`, `SiteWordsTest`); words that end something stand once, in `EndingWords`.
 - `SiteModel` with `Provenance` (observed/inferred), versioned per target, event-logged; `CompareExplorationsUseCase`
   diffs versions. `TestPatterns` derive ideas; `GenerateScenarioUseCase` drafts a campaign the validator accepts,
   named once per site (`explorer-<host>`: every exploration's draft is the next version, so versions compare) and with
