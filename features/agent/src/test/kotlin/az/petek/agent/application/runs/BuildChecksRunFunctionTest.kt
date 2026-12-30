@@ -103,6 +103,18 @@ class BuildChecksRunFunctionTest {
     private val onlySends = check(new, WorkDefect.ONLY_SENDS)
     private val deleteLink = check(new, WorkDefect.DELETE_LINK_OF_OTHERS)
 
+    private val opensOnProject = check(new, WorkDefect.OPENS_ON_PROJECT)
+    private val isARow = check(new, WorkDefect.IS_A_ROW)
+    private val notifies = check(new, WorkDefect.NAME_BEHIND_BUTTON, WorkDefect.NAME_NOTIFIES)
+    private val deleteLater = check(new, WorkDefect.DELETE_OF_OTHERS_LATER)
+    private val sideFails = check(new, WorkDefect.SIDE_CALL_FAILS)
+    private val sideFailsAndRefused = check(new, WorkDefect.SIDE_CALL_FAILS, WorkDefect.REFUSES_NEW)
+    private val inWords = check(new, WorkDefect.REFUSES_FIELDS_IN_WORDS, fields = true)
+    private val marks = check(new, WorkDefect.MARKS_LINKS_ONLY, fields = true)
+    private val untitled = check(new, WorkDefect.TAKES_BLANKS, WorkDefect.BLANKS_ARE_UNTITLED)
+    private val namesLater = check(new, WorkDefect.NAMES_LATER)
+    private val covered = check(new, WorkDefect.CREATE_IS_COVERED)
+
     @BeforeAll
     fun startEngine() =
         runBlocking<Unit> {
@@ -351,6 +363,61 @@ class BuildChecksRunFunctionTest {
         val (outcome, _) = outcomeOf(deleteLink)
         outcome.shouldBeClean()
         outcome.summary shouldContain "its page offers no way"
+    }
+
+    @Test
+    fun `a project a new board is opened on, or is a row of, is not taken for the board`() {
+        for (check in listOf(opensOnProject, isARow)) {
+            val (outcome, site) = outcomeOf(check)
+            outcome.summary shouldContain "no page about it alone was found"
+            site.writes.filterNot { it == "POST /api/board" } shouldBe emptyList()
+        }
+    }
+
+    @Test
+    fun `a name is left as it is where keeping it may tell others`() {
+        val (outcome, site) = outcomeOf(notifies)
+        outcome.shouldBeClean()
+        outcome.summary shouldContain "beside its name stands 'Save and notify'"
+        site.things.single { it.id > 1 }.thrownAway shouldBe true
+    }
+
+    @Test
+    fun `a deletion that was not tried is not pressed when it comes up later`() {
+        val (outcome, _) = outcomeOf(deleteLater)
+        outcome.shouldBeClean()
+        outcome.summary shouldContain "offered another way than before"
+    }
+
+    @Test
+    fun `another request that fails first is not the answer to the new thing`() {
+        val (outcome, site) = outcomeOf(sideFails)
+        outcome.shouldBeClean()
+        site.things.single { it.id > 1 }.thrownAway shouldBe true
+        outcomeOf(sideFailsAndRefused).outcome.summary shouldContain "nothing was saved"
+        outcomeOf(sideFailsAndRefused).outcome.summary shouldContain "could not judge"
+    }
+
+    @Test
+    fun `a value the site calls wrong, or only marks as wrong, is no finding`() {
+        outcomeOf(inWords).outcome.shouldBeClean()
+        outcomeOf(marks).outcome.shouldBeClean()
+    }
+
+    @Test
+    fun `a site that has a word for a missing name may take blanks`() = outcomeOf(untitled).outcome.shouldBeClean()
+
+    @Test
+    fun `a name taken for later is not called lost`() {
+        outcomeOf(namesLater).outcome.shouldBeClean()
+        outcomeOf(namesLater).outcome.summary shouldContain "Not tried"
+    }
+
+    @Test
+    fun `a button that cannot be pressed ends one thing and not the check`() {
+        val (outcome, site) = outcomeOf(covered)
+        outcome.summary shouldContain "could not judge"
+        site.writes shouldBe emptyList()
     }
 
     @Test

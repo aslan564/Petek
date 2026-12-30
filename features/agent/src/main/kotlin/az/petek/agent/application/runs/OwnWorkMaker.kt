@@ -13,6 +13,8 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.FailureReason
 import az.petek.browser.domain.AboutOthers
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.RecordCandidate
@@ -94,10 +96,18 @@ internal class OwnWorkMaker(
     suspend fun make(kind: String?): Built {
         if (!begun) begin()
         begun = false
-        val built = lead(kind)
+        val built =
+            try {
+                lead(kind)
+            } catch (e: BrowserContextLostException) {
+                throw e
+            } catch (e: BrowserActionException) {
+                // A button that went away or lies under something: what cannot be pressed is not built.
+                Built.Not(firstLine(e))
+            }
         noteAnswers()
-        if (built !is Built.Not || built.broke || !unnamed) return built
-        return Built.Not("${built.why}; something without a name may have stayed on the site")
+        if (built !is Built.Not || !unnamed) return built
+        return Built.Not("${built.why}; something without a name may have stayed on the site", built.broke)
     }
 
     private suspend fun lead(kind: String?): Built {
@@ -206,6 +216,8 @@ internal class OwnWorkMaker(
                 return Built.Not("beside its name stands '${it.name}', which may do more than keep it")
             }
         }
+        // Where the way led through something, as a project with a form for its card, that is not what was made.
+        known = known + OwnWork.thingsIn(session.currentUrl(), within = true)
         val needsName = save != null && holdsBack(field, save, "")
         val name = name()
         type(field, name.whole)
@@ -222,14 +234,26 @@ internal class OwnWorkMaker(
             press(button)
         }
         val answers = answered(since, kind)
-        answers.firstOrNull { it.status >= SERVER_ERROR }?.let { return Built.Not("the site answered ${it.describe()}", broke = true) }
-        if (answers.none { it.status < REFUSED_FROM }) {
-            return Built.Not("nothing was saved" + answers.firstOrNull()?.let { " (${it.describe()})" }.orEmpty())
+        val taken = answers.filter { it.status < REFUSED_FROM }
+        if (taken.isEmpty()) {
+            val told = answers.joinToString { it.describe() }
+            // Another refusal beside it may be the answer, and the error that of something else.
+            return if (answers.isNotEmpty() && answers.all { it.status >= SERVER_ERROR }) {
+                Built.Not("the site answered $told", broke = true)
+            } else {
+                Built.Not("nothing was saved" + if (told.isEmpty()) "" else " ($told)")
+            }
         }
         unnamed = false
         marked = trace.now()
         val address = find(name) ?: return Built.Not("no page about it alone was found after it was saved as '${name.whole}'")
-        val called = answers.firstOrNull { it.method == "POST" && it.status < REFUSED_FROM }?.let { OwnWork.calledIn(it.path) }
+        val called =
+            taken
+                .filter { it.method == "POST" }
+                .map { it.path }
+                .distinct()
+                .singleOrNull()
+                ?.let(OwnWork::calledIn)
         return Built.Made(OwnWork(trace, name, kind, address, needsName, called))
     }
 
@@ -270,14 +294,15 @@ internal class OwnWorkMaker(
             delay(FIND_GAP)
             session.awaitDrawn()
             val here = session.currentUrl()
-            val links = pages.ownLinks(name.code).filterNot(UnsafeLinks::looksUnsafe).map(::plain)
+            // `/projects/12?task=7` opens the project with the task on it: cut to its path it would be the project's address.
+            val links = pages.ownLinks(name.code).filter { plain(it) == it && !UnsafeLinks.looksUnsafe(it) }
             val called =
                 session
                     .pageFacts()
                     ?.links
                     .orEmpty()
                     .filter { it.text.trim() == name.whole }
-                    .map { plain(it.url) }
+                    .map { it.url }
             val places = (links + plain(here)).distinct().filter(::isNew)
             for (place in places) {
                 trace.openUrl(place)
@@ -297,19 +322,24 @@ internal class OwnWorkMaker(
     private suspend fun isCalled(name: RecordText): Boolean {
         val facts = session.pageFacts()
         if ((facts?.headings.orEmpty() + facts?.title.orEmpty()).any { it.contains(name.code, ignoreCase = true) }) return true
-        return session.snapshot().elements.any { it.value.orEmpty().trim() == name.whole && BuildWords.isText(it) }
+        // Of rows that are filled in where they stand each has such a field.
+        val boxes = session.snapshot().elements.filter(BuildWords::isText)
+        val own = boxes.singleOrNull { it.value.orEmpty().trim() == name.whole } ?: return false
+        return boxes.count { it.name == own.name } == 1
     }
 
+    /** What the site answered until it took something; a side request that is refused, or fails, may be answered first. */
     private suspend fun answered(
         since: HarnessTimestamp,
         kind: String,
     ): List<ObservedMutation> {
+        var answers = emptyList<ObservedMutation>()
         repeat(ANSWER_LOOKS) {
             delay(LOOK_GAP)
-            val answers = session.mutations(since).filter { BuildWords.mayWrite(it, kind) }
-            if (answers.isNotEmpty()) return answers
+            answers = session.mutations(since).filter { BuildWords.mayWrite(it, kind) }
+            if (answers.any { it.status < REFUSED_FROM }) return answers
         }
-        return emptyList()
+        return answers
     }
 
     private suspend fun press(element: PageElement) {

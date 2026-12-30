@@ -15,19 +15,27 @@ package az.petek.browser.infrastructure
 internal object NamedIds {
     /** Beyond that a body is a file rather than an order. */
     private const val MOST = 65_536
+    private const val MOST_LISTED = 2_000
     private val LONG = Regex("(?<![0-9a-fA-F-])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![0-9a-fA-F-])")
 
-    /** `"id": 3`, `"ids": [4, 5]`, `ids=4,5`, `id%5B%5D=4`. */
+    /** `"id": 3`, `"boardIds": [4, 5]`, `project_id=4`, `ids%5B%5D=4`; "paid" and "width" end in no id. */
     private val GIVEN =
         Regex(
-            "(?<![\\p{L}\\p{N}_])ids?(?:%5B%5D|\\[\\])?\\\\?[\"']?\\s{0,5}[:=]\\s{0,5}([\\[\\d,\\s\"'\\\\]{1,2000})",
-            RegexOption.IGNORE_CASE,
+            "(?<![\\p{L}\\p{N}_])(?:(?i:ids?)|[\\p{L}\\p{N}_]{1,40}?(?:_(?i:ids?)|I[dD][sS]?))" +
+                "(?:%5B%5D|\\[])?\\\\?[\"']?\\s{0,5}[:=]\\s{0,5}" +
+                "(\\[[^\\]]{0,$MOST_LISTED}(?:]|$)|\\\\?[\"'][^\"']{0,100}|[\\w,-]{1,$MOST_LISTED})",
         )
-    private val NUMBER = Regex("\\d+")
+    private val VALUE = Regex("[\\p{L}\\p{N}_=-]+")
+    private val NOTHING = setOf("null", "true", "false", "undefined")
+
+    /** Whether [text] is short enough to be read to its end. */
+    fun readsWhole(text: String): Boolean = text.length <= MOST
 
     fun of(text: String): Set<String> {
         val read = text.take(MOST)
         return LONG.findAll(read).map { it.value.lowercase() }.toSet() +
-            GIVEN.findAll(read).flatMap { given -> NUMBER.findAll(given.groupValues[1]).map { it.value } }
+            GIVEN.findAll(read).flatMap { given ->
+                VALUE.findAll(given.groupValues[1]).map { it.value.lowercase() }.filter { it !in NOTHING }
+            }
     }
 }

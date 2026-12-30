@@ -46,6 +46,25 @@ class OwnWorkTest {
         OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3", setOf("4", "5"))) shouldBe false
         OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://elsewhere.test/api/board/3")) shouldBe false
         OwnWork.isAbout("https://app.portal.example/board/3", "DELETE https://api.portal.example/board/3") shouldBe true
+        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3", known = false)) shouldBe false
+    }
+
+    @Test
+    fun `two sites under one ending are not the same site`() {
+        for (other in listOf("https://other.example", "https://shop.co.uk", "https://10.0.0.7")) {
+            OwnWork.isAbout("https://portal.example/board/3", "DELETE $other/board/3") shouldBe false
+        }
+        OwnWork.isAbout("https://portal.co.uk/board/3", "DELETE https://shop.co.uk/board/3") shouldBe false
+        OwnWork.isAbout("https://portal.co.uk/board/3", "DELETE https://api.portal.co.uk/board/3") shouldBe true
+    }
+
+    @Test
+    fun `what sends or makes something besides changes more than the thing`() {
+        val work = "https://portal.example/object/company/$long"
+        val write = StoppedWrite("POST https://portal.example/graphql", setOf(long), byBody = true)
+        OwnWork.changes(work, write) shouldBe true
+        OwnWork.changes(work, write.copy(makes = true)) shouldBe false
+        OwnWork.changes(work, write.copy(known = false)) shouldBe false
     }
 
     @Test
@@ -58,6 +77,7 @@ class OwnWorkTest {
         OwnWork.isAbout(question, "PUT https://portal.example/api/card/41", called = "card") shouldBe true
         OwnWork.isAbout(question, "PUT https://portal.example/api/card/42", called = "card") shouldBe false
         OwnWork.isAbout(question, "PUT https://portal.example/api/table/41", called = "card") shouldBe false
+        OwnWork.isAbout(question, "PUT https://portal.example/api/question/41", called = "card") shouldBe false
     }
 
     @Test

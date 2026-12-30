@@ -15,6 +15,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.browser.domain.PageElement
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * What is typed into a field and left with Escape is not to be kept. Where it is, something else is typed and the page left as long
@@ -38,19 +39,23 @@ internal class EscapeCheck(
     ) {
         val (left, kept) = values
         val box = type(left) ?: return untried(what)
+        val typed = TimeSource.Monotonic.markNow()
         delay(TYPED)
         val since = trace.now()
         // The box may have been drawn anew since, and one that is gone has been left already.
-        val now = session.snapshot().elements.firstOrNull { BuildWords.isText(it) && it.value == left } ?: return untried(what)
+        val now = session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.value == left } ?: return untried(what)
         trace.paced("press Escape in '${box.name}'") { session.press(now.ref, "Escape") }
         delay(LEFT)
         val answer = session.mutations(since).firstOrNull { BuildWords.mayWrite(it) }
-        if (!stands(left) || !stands(left)) {
+        val first = stands(left)
+        // Until the page was opened anew, which a pause between actions may have put off.
+        val took = typed.elapsedNow()
+        if (!first || !stands(left)) {
             findings.judged++
             return
         }
         type(kept) ?: return untried(what)
-        delay(TYPED + LEFT + SPARE)
+        delay(took + SPARE)
         findings.judged++
         if (stands(kept)) return
         findings.found(

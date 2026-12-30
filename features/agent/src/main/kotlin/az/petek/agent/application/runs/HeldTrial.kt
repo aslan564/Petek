@@ -12,6 +12,9 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.StoppedWrite
+import az.petek.browser.domain.VisitCounters
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -46,3 +49,42 @@ internal suspend fun <T : Any> RunTrace.whileNothingIsSent(
         }
     }
 }
+
+/** What a page wanted to send while it was held, without what its opening alone sends and what only asks or counts visits. */
+internal class HeldPage(
+    private val trace: RunTrace,
+    private val opening: Set<String>,
+) {
+    /** What was stopped since this was last asked. */
+    suspend fun wanted(): List<StoppedWrite> =
+        trace.runtime.session.stoppedRequests().filterNot {
+            it.name in opening || BuildWords.asks(it.name) || VisitCounters.covers(it.name.substringAfter(' '))
+        }
+}
+
+/** Opens [work] and runs [trial] on its page while nothing that writes can leave it; null when that is not possible, or [trial] says so. */
+internal suspend fun <T : Any> RunTrace.tryOut(
+    work: OwnWork,
+    trial: suspend (HeldPage) -> T?,
+): T? {
+    val session = runtime.session
+    val asked = openingOf(work) ?: return null
+    return whileNothingIsSent(asked) {
+        if (!work.open() || !session.stillHoldsWrites()) return@whileNothingIsSent null
+        trial(HeldPage(this, session.stoppedRequests().map { it.name }.toSet()))
+    }
+}
+
+/** What the page of [work] sends by only being opened, as `PUT /api/board/3`; null when it does not open. */
+internal suspend fun RunTrace.openingOf(work: OwnWork): Set<String>? {
+    runtime.session.mutations(now())
+    val before = now()
+    if (!work.open()) return null
+    return runtime.session
+        .mutations(before)
+        .map(::requestOf)
+        .toSet()
+}
+
+/** The request [answer] is to, as [az.petek.browser.domain.BrowserSession.holdWrites] takes it. */
+internal fun requestOf(answer: ObservedMutation): String = "${answer.method} ${answer.origin.orEmpty()}${answer.path}"

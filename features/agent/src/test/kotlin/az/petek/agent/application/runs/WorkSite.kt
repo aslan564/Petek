@@ -107,6 +107,39 @@ internal enum class WorkDefect {
 
     /** No defect: a deletion is by a link, and the only one on the page is of somebody else's board. */
     DELETE_LINK_OF_OTHERS,
+
+    /** No defect: a new board opens on top of its project (`/project/12?board=3`), whose list links there by the board's name. */
+    OPENS_ON_PROJECT,
+
+    /** No defect: a new board is a row of its project, where every name is filled in where it stands. */
+    IS_A_ROW,
+
+    /** No defect: beside the field of a name stands "Save and notify", which tells everybody. */
+    NAME_NOTIFIES,
+
+    /** No defect: a "Delete" of somebody else's record comes up on a page only when nothing holds its requests back. */
+    DELETE_OF_OTHERS_LATER,
+
+    /** No defect: another request, sent before a new board is, is answered with 500. */
+    SIDE_CALL_FAILS,
+
+    /** No defect: a new board is refused with 422. */
+    REFUSES_NEW,
+
+    /** No defect: a value is answered with 200, not kept, and told to be wrong. */
+    REFUSES_FIELDS_IN_WORDS,
+
+    /** No defect: a link that is none is only marked as invalid. */
+    MARKS_LINKS_ONLY,
+
+    /** No defect: a board without a name is shown as "Untitled". */
+    BLANKS_ARE_UNTITLED,
+
+    /** No defect: a new name is taken for later (202). */
+    NAMES_LATER,
+
+    /** "Create" of a new board lies under something else. */
+    CREATE_IS_COVERED,
 }
 
 /**
@@ -205,7 +238,7 @@ internal class WorkSite(
     ) {
         val kind = parts[1]
         when {
-            kind == "project" || kind == "row" -> {
+            kind == "project" || kind == "row" || (exchange.requestMethod == "DELETE" && has(WorkDefect.DELETE_OF_OTHERS_LATER)) -> {
                 othersChanged.incrementAndGet()
                 exchange.send(200, "application/json", "{}")
             }
@@ -222,7 +255,8 @@ internal class WorkSite(
 
             exchange.requestMethod == "POST" -> {
                 val breaks = has(WorkDefect.MAKING_BREAKS) || (has(WorkDefect.MAKING_BREAKS_ONCE) && broken.getAndIncrement() == 0)
-                if (breaks) return exchange.send(500, "application/json", "{}")
+                if (breaks || parts.last() == "check") return exchange.send(500, "application/json", "{}")
+                if (has(WorkDefect.REFUSES_NEW)) return exchange.send(422, "application/json", "{}")
                 val thing = Thing(ids.incrementAndGet(), kind, body)
                 things += thing
                 exchange.send(200, "application/json", json(thing))
@@ -234,10 +268,12 @@ internal class WorkSite(
                     if (!has(WorkDefect.TRASH_KEEPS) && !has(WorkDefect.TRASH_KEEPS_BESIDE_TRASH)) thing.thrownAway = true
                 } else if (body.startsWith("field:")) {
                     if (has(WorkDefect.REFUSES_FIELDS_LOUDLY)) return exchange.send(422, "application/json", "{}")
+                    if (has(WorkDefect.REFUSES_FIELDS_IN_WORDS)) return exchange.send(200, "application/json", json(thing))
                     val (field, value) = body.removePrefix("field:").split('=', limit = 2)
                     if (!(field == "Website" && has(WorkDefect.LOSES_LINKS))) thing.fields[field] = value
                 } else {
                     if (has(WorkDefect.REFUSES_NAMES)) return exchange.send(400, "application/json", "{}")
+                    if (has(WorkDefect.NAMES_LATER)) return exchange.send(202, "application/json", json(thing))
                     if (!has(WorkDefect.LOSES_NAMES) && !has(WorkDefect.ONE_ONLY)) {
                         thing.name = if (body.isBlank() && has(WorkDefect.NAMES_BLANKS_ITSELF)) "Untitled" else body
                     }
@@ -310,8 +346,9 @@ internal class WorkSite(
               ok.onclick = () => act(given.value).catch(() => document.getElementById('said').textContent = 'That did not work.');
             };
             if (has('TRASH_KEEPS_BESIDE_TRASH')) document.querySelector('header').append(make('a', 'Trash', {href: '/trash'}));
-            const keep = kind => name => { if (has('COUNTER_FAILS')) fetch('/api/track', {method: 'POST', body: 'x'}); return new Promise(r => setTimeout(r, has('COUNTER_FAILS') ? 400 : 0)).then(() => send('POST', '/api/' + kind, name)).then(t => location.href = has('LANDS_ON_PROJECT') ? '/project/12' : '/' + kind + '/' + t.id + '-own'); };
-            const board = () => has('ONLY_SENDS') ? dialog('New board', 'Name', 'Launch', name => send('POST', '/api/invite', name)) || (document.getElementById('given').onkeydown = e => { if (e.key === 'Enter') document.getElementById('ok').click(); }) : dialog('New board', 'Name', 'Create', keep('board'));
+            const keep = kind => name => { if (has('SIDE_CALL_FAILS')) return send('POST', '/api/' + kind + '/check', name).catch(() => {}).then(() => new Promise(r => setTimeout(r, 900))).then(() => made(kind)(name)); return made(kind)(name); };
+            const made = kind => name => { if (has('COUNTER_FAILS')) fetch('/api/track', {method: 'POST', body: 'x'}); return new Promise(r => setTimeout(r, has('COUNTER_FAILS') ? 400 : 0)).then(() => send('POST', '/api/' + kind, name)).then(t => location.href = has('LANDS_ON_PROJECT') || has('IS_A_ROW') ? '/project/12' : has('OPENS_ON_PROJECT') ? '/project/12?board=' + t.id : '/' + kind + '/' + t.id + '-own'); };
+            const board = () => has('ONLY_SENDS') ? dialog('New board', 'Name', 'Launch', name => send('POST', '/api/invite', name)) || (document.getElementById('given').onkeydown = e => { if (e.key === 'Enter') document.getElementById('ok').click(); }) : dialog('New board', 'Name', 'Create', keep('board')) || (has('CREATE_IS_COVERED') && over.append(make('div', 'Cookies', {style: 'position: fixed; inset: 0; z-index: 9; background: white'})) || document.getElementById('given').focus());
             const question = () => {
               main.innerHTML = '<h1>Pick your data</h1>'; const list = make('div'); list.setAttribute('role', 'listbox');
               ['Browse all', 'Orders', 'People'].forEach(n => { const o = make('div', n, {tabIndex: 0, onclick: () => {
@@ -338,14 +375,18 @@ internal class WorkSite(
               const goal = make('div', 'Goal', {style: 'cursor: pointer'});
               goal.onclick = () => { if (goal.querySelector('input')) return; const g = make('input', '', {placeholder: 'Goal value'}); goal.innerHTML = ''; goal.append(g); g.focus(); g.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/project/12/field', g.value).then(() => goal.textContent = 'Goal ' + g.value); }; };
               main.append(i, goal, make('button', 'Delete project', {onclick: () => send('DELETE', '/api/project/12')}), make('button', 'Delete', {onclick: () => send('DELETE', '/api/project/12')}));
-              all.forEach(t => main.append(make('div', t.name, {style: 'cursor: pointer'})));
+              all.forEach(t => {
+                const row = make('input', '', {value: t.name}); row.setAttribute('aria-label', 'Row');
+                row.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/row/' + t.id, row.value); };
+                main.append(has('IS_A_ROW') ? row : has('OPENS_ON_PROJECT') ? make('a', t.name, {href: '/project/12?board=' + t.id}) : make('div', t.name, {style: 'cursor: pointer'}));
+              });
             });
             const own = () => kind === 'project' ? project() : send('GET', '/api/' + kind + '/' + parseInt(slug)).then(t => {
               const at = '/api/' + kind + '/' + t.id; main.innerHTML = '';
               if (t.gone && has('TRASH_LEADS_HOME')) { location.href = '/home'; return; }
               if (t.gone) { main.append(make('h1', t.name), make('p', 'This is in the trash.'), make('button', 'Restore')); return; }
               const field = () => {
-                const i = make('input', '', {id: 'title', value: t.name}); i.setAttribute('aria-label', 'Name');
+                const i = make('input', '', {id: 'title', value: t.name}); i.setAttribute('aria-label', 'Name'); if (has('BLANKS_ARE_UNTITLED')) i.placeholder = 'Untitled';
                 const save = () => { if (i.value === t.name) return; if (!i.value.trim() && !has('TAKES_BLANKS') && !has('NAMES_BLANKS_ITSELF')) { i.value = t.name; return; } t.name = i.value; send('PUT', at, i.value).catch(() => { document.getElementById('note').textContent = 'That name cannot be used.'; }); };
                 i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { if (!has('ESCAPE_SAVES')) i.value = t.name; i.blur(); } };
                 if (has('SAVES_LATE')) { let wait; i.oninput = () => { clearTimeout(wait); const v = i.value; wait = setTimeout(() => { if (v.trim()) send('PUT', at, v); }, 2000); }; i.onkeydown = null; return i; }
@@ -359,7 +400,8 @@ internal class WorkSite(
                 over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?</p></div>';
                 over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { over.innerHTML = ''; trash(); }}));
               }]];
-              if (has('NAME_BEHIND_BUTTON')) items.unshift(['Rename', () => { h.replaceWith(field()); document.getElementById('title').focus(); }]);
+              if (has('NAME_BEHIND_BUTTON')) items.unshift(['Rename', () => { h.replaceWith(field()); const i = document.getElementById('title'); i.focus(); if (has('NAME_NOTIFIES')) { i.onkeydown = i.onblur = null; i.after(make('button', 'Save and notify', {onclick: () => send('POST', '/api/invite', i.value).then(() => send('PUT', at, i.value))})); } }]);
+              if (has('DELETE_OF_OTHERS_LATER')) { try { new WebSocket('ws://' + location.host + '/live'); main.append(make('button', 'Delete', {onclick: () => send('DELETE', '/api/row/77')})); } catch (e) { } }
               dots.onclick = () => showMenu(at2, items);
               main.append(has('NAME_BEHIND_BUTTON') ? h : field(), dots, at2, make('p', '', {id: 'note'}));
               const said = make('p', '', {id: 'said'});
@@ -374,10 +416,11 @@ internal class WorkSite(
                   if (has('WARNS_WHILE_TYPING') && f === 'Website') i.oninput = () => said.textContent = i.value.startsWith('http') ? '' : 'Enter a valid link.';
                   if (has('REFUSES_FIELDS_LOUDLY')) { i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; show(v); keep(v).catch(() => said.textContent = 'Not saved.'); } }; return; }
                   if (has('FIELDS_SAVE_WHILE_TYPING')) i.oninput = () => keep(i.value);
+                  if (has('REFUSES_FIELDS_IN_WORDS')) { i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; show(v); keep(v).then(() => said.textContent = 'This value is invalid.'); } }; return; }
                   i.onkeydown = e => {
                     if (e.key === 'Escape') { if (has('FIELD_ESCAPE_SAVES') && f === 'Budget') { keep(i.value); show(i.value); } else show(old); }
                     if (e.key !== 'Enter') return;
-                    if (f === 'Website' && !i.value.startsWith('http')) { if (!has('REFUSES_LINKS_SILENTLY') && !has('WARNS_WHILE_TYPING')) said.textContent = 'That is no link.'; return; }
+                    if (f === 'Website' && !i.value.startsWith('http')) { if (has('MARKS_LINKS_ONLY')) { i.setAttribute('aria-invalid', 'true'); return; } if (!has('REFUSES_LINKS_SILENTLY') && !has('WARNS_WHILE_TYPING')) said.textContent = 'That is no link.'; return; }
                     keep(i.value); show(i.value);
                   };
                 };

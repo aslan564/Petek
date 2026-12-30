@@ -88,6 +88,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   qaytarır.
 - **Saxlanan sorğuların xırdaları:** `HeldSockets` çərçivələri növbə ilə soruşur: 30 boş çərçivəli səhifədə saxlamaq və
   buraxmaq təxminən 9 saniyə çəkə bilər (ümumi hədd lazımdır); `site_health` menyunu açanda çıxan skript xətası deyilmir.
+- **`build_checks`-in xırdaları:** saxlanan sorğulardan sonra həm səhifəni yeniləmək, həm də `about:blank` alınmasa, səhifə
+  buraxılmamış sorğular açılır; səhifə göndərə bilmədiyini `localStorage`-də saxlayıb sonra göndərsə, bu görünmür; adi ünvan
+  sorğusu ilə (GET) nəsə dəyişən düymə saxlanmır, yalnız `href`-i olan düymə link sayılır (`OwnWorkRemoval.leads`).
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
   bunu ayırmaq üçün səhifə yenidən açılıb sahə bir də oxunmalıdır. `/.well-known` və `/-admin` ünvanı göstərişdən oxunmur,
   `/{id}/admin` isə `/admin` kimi oxunur; cəm qeyd adları ("Qeydlərinizi yazın") tanınmır. `double_click`: məbləğli forma

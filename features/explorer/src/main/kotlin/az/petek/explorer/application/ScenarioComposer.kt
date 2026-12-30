@@ -324,7 +324,8 @@ internal class ScenarioComposer(
         Makers.leftAlone(model, area).forEach { (maker, reason) ->
             leaveOut("nothing is built with it: $reason", "${site(maker.action.name)} of ${maker.page.urlPattern}")
         }
-        val makers = Makers.of(model, area).filter { literal(it.action.selector) }
+        val (makers, unnamed) = Makers.of(model, area).partition { literal(it.action.selector) }
+        unnamed.forEach { leaveOut("its button cannot be named in a step", "${site(it.action.name)} of ${it.page.urlPattern}") }
         makers.drop(MAX_MAKERS).forEach {
             leaveOut("a draft builds with $MAX_MAKERS buttons at most", "${site(it.action.name)} of ${it.page.urlPattern}")
         }

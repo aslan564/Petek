@@ -664,10 +664,14 @@ data class PageFacts(
  */
 data class StoppedWrite(
     val name: String,
-    /** The numbers given as an `id` or `ids`, and every long id wherever it stands. */
+    /** What is given under a name that ends in `id` or `ids`, and every long id wherever it stands. */
     val ids: Set<String> = emptySet(),
+    /** The whole request could be read; else it may name more than [ids]. */
+    val known: Boolean = true,
     /** One address takes all orders there (GraphQL): what is changed is said in the body alone. */
     val byBody: Boolean = false,
+    /** Such a body makes, adds or sends something, whatever it names besides. */
+    val makes: Boolean = false,
 )
 
 /** The control (or text) [name] lies under the control (or text) [over]. */
@@ -1112,7 +1116,7 @@ interface BrowserSession {
     suspend fun stoppedWrites(): List<String> = emptyList()
 
     /** The same as [stoppedWrites], and takes them like it, with the things each request names. */
-    suspend fun stoppedRequests(): List<StoppedWrite> = stoppedWrites().map { StoppedWrite(it) }
+    suspend fun stoppedRequests(): List<StoppedWrite> = stoppedWrites().map { StoppedWrite(it, known = false) }
 
     suspend fun releaseWrites() {}
 

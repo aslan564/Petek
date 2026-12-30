@@ -79,8 +79,8 @@ internal object BuildWords {
         )
     private val GONE =
         word(
-            "trash|bin|archived|deleted|removed|restore|put back|not found|no longer|doesn.?t exist|does not exist|" +
-                "silinib|silindi|silinmiş\\p{L}*|zibil\\p{L}*|arxiv\\p{L}*|bərpa(?: et)?|geri qaytar|tapılmadı|" +
+            "trash|bin|archived|deletion|deleted|removed|restore|put back|not found|no longer|doesn.?t exist|does not exist|" +
+                "silinib|silindi|silinmiş\\p{L}*|silin[əe]c[əe]k\\p{L}*|zibil\\p{L}*|arxiv\\p{L}*|bərpa(?: et)?|geri qaytar|tapılmadı|" +
                 "удал[её]н\\p{L}*|корзин\\p{L}*|архив\\p{L}*|восстановить|вернуть|не найден\\p{L}*|" +
                 "çöp\\p{L}*|arşiv\\p{L}*|geri (?:yükle|al)|bulunamadı",
         )
@@ -88,7 +88,7 @@ internal object BuildWords {
     /** Does more with a thing than keep it. */
     private val DOES_MORE =
         word(
-            "launch|start|run|submit|order|go live|activate|deploy|execute|schedule|share|post|" +
+            "launch|start|run|submit|order|go live|activate|deploy|execute|schedule|share|post|send|notify|invite|" +
                 "başlat|işə sal|göndər|sifariş\\p{L}*|paylaş|запустить|начать|отправить|поделиться|çalıştır|gönder|yayına al",
         )
 
@@ -100,13 +100,16 @@ internal object BuildWords {
                 "atanan\\p{L}*|üye\\p{L}*|kullanıcı\\p{L}*",
         )
 
+    private val NO_NAME = word("untitled|unnamed|no name|adsız|без названия|isimsiz|başlıqsız|başlıksız")
     private val PRESSED = setOf("button", "link", "menuitem", "option", "clickable")
 
     /** A link is a question to the server, which nothing holds back: one that deletes would do so while it is only tried. */
     private val DELETERS = setOf("button", "menuitem")
     private val CHOICES = setOf("menuitem", "option")
 
-    fun saves(element: PageElement): Boolean = element.role == "button" && SAVES.matches(element.name.trim())
+    /** Keeps the thing and does nothing more with it: "Save and share" is not one. */
+    fun saves(element: PageElement): Boolean =
+        element.role == "button" && SAVES.matches(element.name.trim()) && !DOES_MORE.containsMatchIn(element.name)
 
     fun leadsOn(element: PageElement): Boolean = element.role == "button" && LEADS_ON.matches(element.name.trim())
 
@@ -131,6 +134,14 @@ internal object BuildWords {
         isText(element) && NAMES.containsMatchIn(element.name) && !NOT_ITS_NAME.containsMatchIn(element.name)
 
     fun isText(element: PageElement): Boolean = element.role == "textbox" && element.enabled
+
+    /** A box for a text or for a number. */
+    fun takesText(element: PageElement): Boolean = isText(element) || (element.role == "spinbutton" && element.enabled)
+
+    fun namesSomebody(words: String): Boolean = SOMEBODY.containsMatchIn(words)
+
+    /** What sites show in place of a name that is not there. */
+    fun isNoName(words: String): Boolean = NO_NAME.containsMatchIn(words)
 
     /** One of several to choose from: what the new thing is made of. */
     fun isChoice(element: PageElement): Boolean =

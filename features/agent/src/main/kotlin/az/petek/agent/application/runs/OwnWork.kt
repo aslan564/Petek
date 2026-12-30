@@ -83,7 +83,12 @@ internal class OwnWork(
     fun isAbout(answer: ObservedMutation): Boolean =
         isAbout(address, "${answer.method} ${answer.origin ?: originOf(address)}${answer.path}", called)
 
+    /** Whether [answer] says that the site took a change of this thing now; 202 means later, or never. */
+    fun tookNow(answer: ObservedMutation): Boolean = answer.status < REFUSED_FROM && answer.status != LATER && isAbout(answer)
+
     internal companion object {
+        private const val LATER = 202
+
         val SHOWN_WAIT = 5.seconds
 
         /** From here on an id is one of its own on the whole site, not a number each kind of thing counts by itself. */
@@ -92,12 +97,15 @@ internal class OwnWork(
 
         /** What may follow the id in the address of a thing's own page; any other word there names a part of it, or something it holds. */
         private val VIEWS = setOf("edit", "show", "view", "details", "detail", "overview")
+
+        /** `co.uk` belongs to nobody. */
+        private val SHARED_ENDS = setOf("co", "com", "net", "org", "gov", "edu", "ac")
         private val NUMBERED = Regex("(\\d+)(?:-.*)?")
         private val LONG = Regex("(?=.*\\d)(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-zA-Z]{$LONG_ID,})")
 
         /**
          * Whether [write] (`PUT https://site.example/api/dashboard/3`) is about the thing of [address] alone: it goes to the same site, and
-         * its address ends in the same number after the same word (or after [called], what the site's requests call it), or in the same long id; a word for taking it away may follow
+         * its address ends in the same number after the same word (or after [called], when it is known what the site's requests call it), or in the same long id; a word for taking it away may follow
          * (`/api/dashboard/3/trash`). `/api/dashboard/3/cards` and `/api/card/3` are not.
          */
         fun isAbout(
@@ -111,7 +119,7 @@ internal class OwnWork(
             if (parts.lastOrNull()?.equals(own, ignoreCase = true) != true) return false
             if (own.length >= LONG_ID) return true
             val kindOf = segments(address).let { at -> at.getOrNull(at.indexOfLast { numberOf(it) == own } - 1) } ?: return false
-            return parts.size > 1 && singular(parts[parts.lastIndex - 1]) in listOfNotNull(kindOf, called).map(::singular)
+            return parts.size > 1 && singular(parts[parts.lastIndex - 1]) == singular(called ?: kindOf)
         }
 
         /**
@@ -124,7 +132,8 @@ internal class OwnWork(
             called: String? = null,
         ): Boolean =
             if (write.byBody) {
-                idIn(address)?.takeIf { it.length >= LONG_ID }?.let { write.ids == setOf(it.lowercase()) } == true
+                idIn(address)?.takeIf { it.length >= LONG_ID }?.let { write.known && !write.makes && write.ids == setOf(it.lowercase()) } ==
+                    true
             } else {
                 isAbout(address, write.name, called)
             }
@@ -134,7 +143,9 @@ internal class OwnWork(
             address: String,
             write: StoppedWrite,
             called: String? = null,
-        ): Boolean = !write.byBody && isAbout(address, write.name, called) && write.ids.all { it.equals(idIn(address), ignoreCase = true) }
+        ): Boolean =
+            write.known && !write.byBody && isAbout(address, write.name, called) &&
+                write.ids.all { it.equals(idIn(address), ignoreCase = true) }
 
         /** The id of the one thing the page [address] is about; null when its last part names none. */
         fun idIn(address: String): String? =
@@ -176,7 +187,10 @@ internal class OwnWork(
         ): Boolean {
             fun hostOf(url: String) = originOf(url).substringAfter("://").substringBefore(':').lowercase()
             val (a, b) = hostOf(one) to hostOf(other)
-            return a == b || (a.any(Char::isLetter) && a.split('.').takeLast(2).let { it.size == 2 && it == b.split('.').takeLast(2) })
+
+            fun parentOf(host: String) =
+                host.substringAfter('.', "").takeIf { it.any(Char::isLetter) && '.' in it && it.substringBefore('.') !in SHARED_ENDS }
+            return a == b || parentOf(a) == b || parentOf(b) == a || (parentOf(a) != null && parentOf(a) == parentOf(b))
         }
 
         private fun segments(address: String): List<String> =

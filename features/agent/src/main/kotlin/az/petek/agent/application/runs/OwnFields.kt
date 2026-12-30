@@ -85,74 +85,73 @@ internal class OwnFields(
     // --- which fields there are -----------------------------------------------------------------------------------------
 
     private suspend fun find(): List<Field> {
-        session.mutations(trace.now())
-        val before = trace.now()
-        if (!work.open()) return emptyList()
-        val asked = session.mutations(before).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
         val fields = mutableListOf<Field>()
-        val tried = trace.whileNothingIsSent(asked) { fields.also { look(it) } }
-        if (tried == null) findings.untried += "the fields of ${work.kind} (the browser cannot keep its page from changing something)"
+        val tried = trace.tryOut(work) { page -> fields.also { look(page, it) } }
+        if (tried == null) untried("the fields of ${work.kind}", "its page could not be tried without changing something")
         return fields
     }
 
-    private suspend fun look(fields: MutableList<Field>) {
-        if (!work.open()) return
-        val opening = session.stoppedRequests().map { it.name }.toSet()
+    private suspend fun look(
+        page: HeldPage,
+        fields: MutableList<Field>,
+    ) {
+        val all = "the other fields of ${work.kind}"
         val here = session.currentUrl()
         val parts = parts()
         var unreached = 0
         var idle = 0
         for ((place, part) in parts.withIndex()) {
             // Fields stand together; a long row of parts that are none is a table or a list.
-            if (fields.size >= MOST_FIELDS || idle >= MOST_IDLE || late()) return
+            if (fields.size >= MOST_FIELDS || idle >= MOST_IDLE) return
+            if (late()) return untried(all, "no time was left")
             if (work.name.code in part.name || UnsafeLinks.looksUnsafe(part.name) || part.name.length >= LONGEST_NAME) continue
             // A page opened since may have found a way past what holds it.
-            if (!session.stillHoldsWrites()) return
+            if (!session.stillHoldsWrites()) return untried(all, "the browser could no longer keep the page from changing something")
             var touched = true
             try {
                 val box = opened(place, part.name)
+                unreached = 0
                 idle = if (box == null) idle + 1 else 0
-                val sent = session.stoppedRequests().any { it.name !in opening }
+                val sent = page.wanted().isNotEmpty()
                 val offers = session.snapshot().elements.any { it.role == "option" }
                 touched = box != null || sent || session.currentUrl() != here
-                val kind = box?.let { kindOf("${part.name} ${it.name}") }
+                val kind = box?.let { kindOf("${part.name} ${it.name}", it.role) }
                 if (box != null && kind != null && !sent && !offers && session.currentUrl() == here) {
                     val label = labelOf(part.name)
-                    taken(box, label, kind, opening)?.let { fields += Field(place, parts.size, part.name, label, box.name, kind, it) }
+                    taken(page, box, label, kind)?.let { fields += Field(place, parts.size, part.name, label, box.name, kind, it) }
                 }
             } catch (e: BrowserContextLostException) {
                 throw e
             } catch (e: BrowserActionException) {
                 // Something lies over it, or it went away: no field a person could press.
                 logger.debug { "'${part.name}' could not be pressed: ${e.message}" }
-                if (++unreached >= MOST_UNREACHED) return
+                if (++unreached >= MOST_UNREACHED) return untried(all, "something lies over them")
             }
             if (touched) {
-                if (!work.open()) return
-                session.stoppedRequests()
+                if (!work.open()) return untried(all, "its page did not open again")
+                page.wanted()
             }
         }
     }
 
     /** The value [box] would send, when that would change [work] and nothing else; null when it sends none, or anything besides. */
     private suspend fun taken(
+        page: HeldPage,
         box: PageElement,
         label: String,
         kind: Kind,
-        opening: Set<String>,
     ): Typed? {
         for (value in values(label, kind)) {
-            val now = session.snapshot().elements.firstOrNull { takesText(it) && it.name == box.name } ?: return null
+            val now = session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.name == box.name } ?: return null
             trace.act("fill '${box.name}' '${value.whole}'") { session.fill(now.ref, value.whole) }
             trace.paced("press Enter in '${box.name}'") { session.press(now.ref, "Enter") }
             repeat(SENT_LOOKS) {
                 delay(LOOK_GAP)
-                val sent = session.stoppedRequests().filterNot { it.name in opening || BuildWords.asks(it.name) }
+                val sent = page.wanted()
                 if (sent.isNotEmpty()) {
                     // What follows the first request belongs to it as well.
                     delay(LOOK_GAP)
-                    val all = sent + session.stoppedRequests().filterNot { it.name in opening || BuildWords.asks(it.name) }
-                    return value.takeIf { all.all(work::changes) }
+                    return value.takeIf { (sent + page.wanted()).all(work::changes) }
                 }
             }
         }
@@ -161,8 +160,6 @@ internal class OwnFields(
 
     private suspend fun parts(): List<PageElement> =
         session.snapshot().elements.filter { it.role == "clickable" && it.enabled && !it.inDialog }
-
-    private fun takesText(element: PageElement) = BuildWords.isText(element) || (element.role == "spinbutton" && element.enabled)
 
     /**
      * Presses the [place]th part, called [label] now, and gives the box that comes up. Where a part only changes under the mouse, what it
@@ -173,7 +170,7 @@ internal class OwnFields(
         label: String,
     ): PageElement? {
         val before = session.snapshot().elements
-        val standing = before.filter(::takesText).map { it.name }
+        val standing = before.filter(BuildWords::takesText).map { it.name }
         val part = parts().getOrNull(place)?.takeIf { it.name == label } ?: return null
         trace.paced("press '${shortOf(label)}'") { session.click(part.ref) }
         delay(LOOK_GAP)
@@ -187,7 +184,7 @@ internal class OwnFields(
     }
 
     private suspend fun fresh(standing: List<String>): PageElement? =
-        session.snapshot().elements.filter(::takesText).let { boxes ->
+        session.snapshot().elements.filter(BuildWords::takesText).let { boxes ->
             val left = standing.toMutableList()
             boxes.firstOrNull { !left.remove(it.name) }
         }
@@ -198,20 +195,17 @@ internal class OwnFields(
         val what = "'${field.label}' of ${work.kind}"
         val silent = field.kind == Kind.LINK && refusesSilently(field)
         val answers = enter(field, field.value)
-        if (answers == null) {
-            findings.untried += "$what (it did not take what was typed)"
-            return
-        }
+        if (answers == null) return untried(what, "it did not take what was typed")
+        val refused = answers.any { it.status >= REFUSED_FROM } || isRefused(told)
         if (silent) {
             findings.found(
                 FailureReason.UNEXPECTED_RESULT,
                 "$what did not take '$NO_LINK' and no word on the page says why",
             )
         }
-        if (late()) return
-        if (!keeps(field, answers)) return
+        if (!keeps(field, answers.takeUnless { refused }.orEmpty())) return
         if (late()) {
-            findings.untried += "Escape in $what"
+            untried("Escape in $what", "no time was left")
             return
         }
         // What the field holds now, so that its own part of the page is known again.
@@ -229,12 +223,16 @@ internal class OwnFields(
         )
     }
 
+    /** How often the page told that something is wrong before a value was typed into it. */
+    private var told = 0
+
     /** Types [value] and presses Enter; what the site answered when the page took it: the box is gone and the value stands in its place. */
     private suspend fun enter(
         field: Field,
         value: Typed,
     ): List<ObservedMutation>? {
         val box = open(field, null) ?: return null
+        told = refusals()
         session.mutations(trace.now())
         val since = trace.now()
         trace.act("fill '${box.name}' '${value.whole}'") { session.fill(box.ref, value.whole) }
@@ -254,7 +252,7 @@ internal class OwnFields(
         val value = field.value
         for (wait in LOST_LOOKS) {
             delay(wait)
-            if (!work.open()) return false
+            if (!work.open()) return false.also { untried("'${field.label}' of ${work.kind}", "its page did not open again") }
             if (shows(field, value)) {
                 findings.judged++
                 return true
@@ -263,8 +261,8 @@ internal class OwnFields(
         val own = answers.filter(work::isAbout)
         val before = parts().getOrNull(field.place)?.name == field.words
         val elsewhere = session.showsWithin(value.seen, LOOK_GAP) || words().contains(value.seen, ignoreCase = true)
-        if (!before || elsewhere || own.isEmpty() || own.any { it.status >= REFUSED_FROM }) {
-            findings.untried += "'${field.label}' of ${work.kind} (it was not sure that the site had taken it)"
+        if (!before || elsewhere || own.none(work::tookNow)) {
+            untried("'${field.label}' of ${work.kind}", "it was not sure that the site had taken it")
             return false
         }
         findings.judged++
@@ -285,7 +283,7 @@ internal class OwnFields(
         trace.act("fill '${box.name}' '$NO_LINK'") { session.fill(box.ref, NO_LINK) }
         var said = false
         repeat(2) {
-            val now = session.snapshot().elements.firstOrNull { takesText(it) && it.value == NO_LINK } ?: return false
+            val now = session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.value == NO_LINK } ?: return false
             trace.paced("press Enter in '${now.name}'") { session.press(now.ref, "Enter") }
             // A word that goes again after a moment was said all the same.
             repeat(SAID_LOOKS) {
@@ -293,9 +291,29 @@ internal class OwnFields(
                 said = said || words() != before || session.isSelectorVisible(REFUSED)
             }
         }
-        val stays = session.snapshot().elements.firstOrNull { takesText(it) && it.value == NO_LINK } ?: return false
+        val stays = session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.value == NO_LINK } ?: return false
+        // An answer that is still on its way may bring the word.
+        if (session.networkObservation().pendingCalls > 0) return false
         findings.judged++
         return !said && stays.description == box.description && session.mutations(since).none { BuildWords.mayWrite(it) }
+    }
+
+    /** Whether the page tells soon that something is wrong, which it did only [before] times when it was opened. */
+    private suspend fun isRefused(before: Int): Boolean {
+        repeat(SAID_LOOKS) {
+            if (session.isSelectorVisible(REFUSED) || refusals() > before) return true
+            delay(SAID_GAP)
+        }
+        return false
+    }
+
+    private suspend fun refusals(): Int = SiteWords.REFUSAL.findAll(session.snapshot().visibleText).count()
+
+    private fun untried(
+        what: String,
+        why: String,
+    ) {
+        findings.untried += "$what ($why)"
     }
 
     private suspend fun words(): String =
@@ -322,7 +340,7 @@ internal class OwnFields(
     }
 
     private suspend fun isOpen(field: Field): Boolean {
-        val boxes = session.snapshot().elements.filter(::takesText)
+        val boxes = session.snapshot().elements.filter(BuildWords::takesText)
         return boxes.any { it.name == field.box && !it.value.isNullOrBlank() }
     }
 
@@ -362,9 +380,13 @@ internal class OwnFields(
             Kind.TEXT -> name("sahə").let { Typed(it.whole, it.code) }
         }
 
-    private fun kindOf(words: String): Kind? =
+    private fun kindOf(
+        words: String,
+        role: String,
+    ): Kind? =
         when {
-            LEFT_ALONE.containsMatchIn(words) || toOthers(words) -> null
+            LEFT_ALONE.containsMatchIn(words) || BuildWords.namesSomebody(words) || toOthers(words) -> null
+            role == "spinbutton" -> Kind.NUMBER
             LINKS.containsMatchIn(words) -> Kind.LINK
             NUMBER_WORDS.containsMatchIn(words) -> Kind.NUMBER
             else -> Kind.TEXT

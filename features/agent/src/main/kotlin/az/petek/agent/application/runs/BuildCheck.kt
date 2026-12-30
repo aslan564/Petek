@@ -88,7 +88,10 @@ internal class BuildCheck(
 
                 is OwnWorkMaker.Built.Not -> {
                     if (result.broke && attempt == 0) return@repeat
-                    if (result.broke) findings.found(FailureReason.UNHEALTHY_PAGE, "making $said broke the site twice: ${result.why}")
+                    if (result.broke) {
+                        findings.judged++
+                        findings.found(FailureReason.UNHEALTHY_PAGE, "making $said broke the site twice: ${result.why}")
+                    }
                     notBuilt += "$said (${result.why})"
                     return null
                 }

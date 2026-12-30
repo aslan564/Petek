@@ -78,6 +78,8 @@ internal class HeldWrites(
 
     /** Lets writes through again; what was stopped meanwhile. */
     fun release(): List<String> {
+        // What a tab opened meanwhile wants to send again would go out now.
+        context.pages().filterNot { it in tabs }.forEach { tab -> runCatching { tab.close() } }
         context.unroute(EVERYTHING, handler)
         sockets?.release()
         return stopped.map { it.name }
@@ -85,8 +87,17 @@ internal class HeldWrites(
 
     private fun told(request: Request): StoppedWrite {
         val name = PageWrites.nameOf(request)
-        val body = PageWrites.bodyOf(request).orEmpty()
-        return StoppedWrite(name, NamedIds.of(request.url().substringAfter('?', "")) + NamedIds.of(body), isGraphQl(name, body))
+        val body = PageWrites.bodyOf(request)
+        val query = request.url().substringAfter('?', "")
+        val said = body.orEmpty()
+        val byBody = isGraphQl(name, said)
+        return StoppedWrite(
+            name = name,
+            ids = NamedIds.of(query) + NamedIds.of(said),
+            known = body != null && NamedIds.readsWhole(said) && NamedIds.readsWhole(query),
+            byBody = byBody,
+            makes = byBody && MAKES.containsMatchIn(said),
+        )
     }
 
     /** One address may answer questions and take orders, so what is sent there is compared as well; GraphQL queries are read apart. */
@@ -115,6 +126,9 @@ internal class HeldWrites(
         // "query" is a word, GraphQL's opens a brace or says that it is a query.
         private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
+
+        /** `mutation { createComment(…) }`; `createdAt` is a field. */
+        private val MAKES = Regex("\\b(?i:create|add|send|invite|comment|notify|share|post|publish)[A-Z_]?\\w{0,80}\\s{0,5}\\(")
 
         private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")

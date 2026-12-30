@@ -13,8 +13,6 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.FailureReason
 import az.petek.browser.domain.PageElement
-import az.petek.browser.domain.StoppedWrite
-import az.petek.browser.domain.VisitCounters
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -31,30 +29,23 @@ internal class OwnWorkRemoval(
     private val session get() = trace.runtime.session
 
     suspend fun check() {
-        session.mutations(trace.now())
-        val before = trace.now()
-        if (!work.open()) return untried("its page did not open")
-        val asked = session.mutations(before).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
-        var offered = false
-        val stopped =
-            trace.whileNothingIsSent(asked) {
-                if (!work.open() || !session.stillHoldsWrites()) return@whileNothingIsSent null
-                val opening = session.stoppedRequests().map { it.name }.toSet()
-                offered = pressDelete()
-                session.stoppedRequests().filterNot { it.name in opening }
+        var way: List<String>? = null
+        val changes =
+            trace.tryOut(work) { page ->
+                way = pressDelete(null)
+                page.wanted()
             }
-        if (stopped != null && !offered) return untried("its page offers no way")
-        val changes = stopped.orEmpty().filterNot { BuildWords.asks(it.name) || isCounter(it) }
+        if (changes == null) return untried("its page could not be tried without changing something")
+        val tried = way ?: return untried("its page offers no way")
         if (changes.isEmpty() || !changes.all(work::takesAwayAlone)) return untried("it was not sure that only it would go")
         if (!work.open()) return untried("its page did not open")
         val said = BuildWords.goneIn(session.snapshot().visibleText)
         session.mutations(trace.now())
         val since = trace.now()
-        if (!pressDelete()) return untried("its page offers no way now")
+        pressDelete(tried) ?: return untried("its page offered another way than before")
         val answers = session.mutations(since).filter(work::isAbout)
         val told = answers.joinToString { it.describe() }.ifEmpty { "no answer was seen" }
-        // Taken for later (202) says nothing about now.
-        if (answers.none { it.status < REFUSED_FROM } || answers.any { it.status == LATER }) return untried(told)
+        if (answers.none(work::tookNow)) return untried(told)
         findings.judged++
         for (wait in LOOKS) {
             delay(wait)
@@ -70,37 +61,50 @@ internal class OwnWorkRemoval(
     private suspend fun saysGone(before: Map<String, Int>) =
         BuildWords.goneIn(session.snapshot().visibleText).any { (word, times) -> times > (before[word] ?: 0) }
 
-    private fun isCounter(write: StoppedWrite) = VisitCounters.covers(write.name.substringAfter(' '))
+    /**
+     * Presses "Delete" of the open page, in its menu when it stands there, and says yes when it asks; what was pressed on the way, or null
+     * when there is none. With [known], what a trial pressed, nothing else is: a list that loads late may bring a "Delete" of its own.
+     */
+    private suspend fun pressDelete(known: List<String>?): List<String>? {
+        val way = mutableListOf<String>()
 
-    /** Presses "Delete" of the open page, in its menu when it stands there, and says yes when it asks. */
-    private suspend fun pressDelete(): Boolean {
+        fun isKnown(step: String): Boolean {
+            way += step
+            return known == null || known.getOrNull(way.lastIndex) == step
+        }
         val before = session.snapshot().elements
         val direct = before.filter { it.enabled && BuildWords.deletes(it) }
-        val button =
-            when (direct.size) {
-                1 -> direct.single()
-                0 -> trace.inMenu(before, BuildWords::deletes)
-                else -> null
-            } ?: return false
+        val button = if (direct.isEmpty()) trace.inMenu(before, BuildWords::deletes) else direct.singleOrNull()
+        if (button == null || leads(button)) return null
+        if (!isKnown(
+                "${if (direct.isEmpty()) "menu" else "page"} ${button.role} '${button.name}' under '${button.section.orEmpty()}'",
+            )
+        ) {
+            return null
+        }
         val standing = session.snapshot().elements
         trace.paced("press '${button.name}'") { session.click(button.ref) }
         delay(ANSWERED)
         val fresh = Confirmation.fresh(standing, session.snapshot().elements).filter { it.inDialog && it.enabled }
-        val yes = fresh.filter { it.role != "link" && (BuildWords.deletes(it) || Confirmation.says(it)) }
+        val yes = fresh.filter { BuildWords.deletes(it) || Confirmation.says(it) }
         if (yes.isNotEmpty()) {
-            val one = yes.singleOrNull() ?: return false
+            val one = yes.singleOrNull()?.takeUnless { leads(it) } ?: return null
+            if (!isKnown("yes ${one.role} '${one.name}'")) return null
             trace.paced("press '${one.name}'") { session.click(one.ref) }
             delay(ANSWERED)
         }
-        return true
+        return way
     }
+
+    /** A link is a question to the server, which nothing holds back, also when it is called an entry of a menu. */
+    private suspend fun leads(element: PageElement) =
+        element.role == "link" || session.readAttribute("[data-petek-ref=\"${element.ref}\"]", "href") != null
 
     private fun untried(why: String) {
         findings.untried += "deleting ${work.kind} ($why)"
     }
 
     private companion object {
-        const val LATER = 202
         val ANSWERED = 1500.milliseconds
         val LOOKS = listOf(0.seconds, 2.seconds, 4.seconds)
     }
