@@ -191,7 +191,8 @@ object AboutOthers {
     /** "Book room" books and "Add book" does not. */
     private val TAKES_PART =
         Regex(
-            "^\\W*book\\b(?! (?:title|name))|(?<!\\p{L})(?:enrol|join(?!\\p{L})|attend(?!\\p{L})|bron(?!z)|qoşul|yazıl(?!\\p{L})|" +
+            "^[^\\p{L}]*book(?!\\p{L})(?! (?:title|name))|" +
+                "(?<!\\p{L})(?:enrol|join(?!\\p{L})|attend(?!\\p{L})|bron(?!z)|qoşul|yazıl(?!\\p{L})|" +
                 "вступить|присоедин|записаться|участвовать|katıl(?!\\p{L})|kayıt ol)",
             RegexOption.IGNORE_CASE,
         )

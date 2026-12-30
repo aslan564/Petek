@@ -55,7 +55,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Siyahı və qeyd yoxlamalarının xırdaları:** şərh yazılan forma siyahılı səhifədə qeyd sayılır; «Check-in/Check-out» və «End date
   (optional)» dövr kimi oxunmur; ilk sahə «Yer/Место» ad kimi götürülür; «Günel», «Sabahat» kimi adlar vaxt sözü sayılıb sütun
   yoxlanmır; «Shipping cost: low to high» qiymətə görə yoxlanır; «Sent EUR 2000» tarix kimi oxunur; «Downgrade», «Void invoice»,
-  «Aboneliği bitir» ləğv sayılmır; yaratma sözləri iki siyahıdadır (`AboutOthers.MAKING`, `Resources.VERB_SEGMENTS`).
+  «Aboneliği bitir» ləğv sayılmır; «Reply & close», «Müdirə göndər», «Ответить и решить», «Yöneticiye gönder» qeydi dəyişən düymə
+  kimi tanınmır, «Fayl yüklə», «Прикрепить файл» isə tanınmadığı üçün basılmır (`MaySend`); yaratma sözləri iki siyahıdadır (`AboutOthers.MAKING`, `Resources.VERB_SEGMENTS`).
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
   (`DiskGuard` yalnız `RunCommand.checkDisk`-dən çağırılır); ortaq başlanğıc yoluna keçməlidir.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və
