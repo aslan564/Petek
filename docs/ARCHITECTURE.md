@@ -149,12 +149,14 @@ sequenceDiagram
    without it (out since its gate or browser failed) keeps the runner's `skip` record, which the report reads the same
    way. A step no tester ran in any pass gets an `uncovered` record (FAILED, `not_covered`, so the run cannot pass),
    unless a pass the run stopped before (a wave that never began) would have given it to someone: that pass's
-   `not_reached` records name those testers instead. An early stop gets an `abort` record (steps not run per wave), and
+   `not_reached` records name those testers instead. An early stop gets an `abort` record (steps not run and steps cut short,
+   per wave), and
    the closed roll call a `roll_call` record. A crashed
    browser context is restored with the storage state saved since. So is one that gave no answer: a browser call that runs
    `EngineSettings.hungAfter` (150 s) longer than it waits by itself has its session's own driver process ended
    (`ConfinedThread.breakOff`), and a call left behind by a cancelled step holds up closing the session for 10 s at most.
-   The report's "Testerlərin yoxlaması" sets the
+   When an agent says that it sent, saved or created something and its browser saw no writing request, the harness adds that
+   to the step's summary (`NothingSent`); the outcome stays what it was. The report's "Testerlərin yoxlaması" sets the
    planned testers against who acted and lists who did not get to which step and why; it says nobody is missing only
    when the roll call was closed, so a process killed before its end leaves a report that says the roll call is
    missing, never that everyone finished.

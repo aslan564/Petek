@@ -726,7 +726,8 @@ internal class StepExecutor(
         val started = clock.now()
         val outcome = if (action is StepAction.None) NOTHING_TO_DO else execute(actor, action, templates)
         val limited = rateLimited(actor, outcome, started)
-        val answered = botCheck(actor, limited) ?: siteAnswers(actor, limited, started)
+        val told = if (action is StepAction.Do) NothingSent.note(actor.session, limited, started) else limited
+        val answered = botCheck(actor, told) ?: siteAnswers(actor, told, started)
         val checked = refusalBreached(actor, answered, forbidden, watchStart)
         return Performed(action, description, started, clock.now(), judgeRefusal(actor.step, checked))
     }

@@ -128,8 +128,9 @@ class RunnerRollCallTest {
                     Triple("check", "a07", "wave_not_started: wave 3 of 3 never began; run aborted: $budget"),
                 )
             f.system(NOT_REACHED_ACTION).map { it.status }.toSet() shouldBe setOf(StepStatus.SKIPPED)
-            // Wave 2's `check` began; only wave 3's steps never did, although wave 1 ran them all.
-            f.system(ABORT_ACTION).single().detail shouldBe "run aborted: $budget; steps not run: wave 3: read, check"
+            // Wave 2's `check` was cut short; only wave 3's steps never did, although wave 1 ran them all.
+            f.system(ABORT_ACTION).single().detail shouldBe
+                "run aborted: $budget; steps not run: wave 3: read, check; cut short: wave 2: check"
             // Every planned tester × step has a final record: its own action, or why it had none.
             val accounted =
                 f.evidence.stepList
@@ -416,7 +417,8 @@ class RunnerRollCallTest {
 
             summary.outcome shouldBe RunOutcome.ABORTED
             val budget = "time budget of 1 min exceeded"
-            f.system(ABORT_ACTION).single().detail shouldBe "run aborted: $budget; steps not run: wave 3: read, approve"
+            f.system(ABORT_ACTION).single().detail shouldBe
+                "run aborted: $budget; steps not run: wave 3: read, approve; cut short: wave 2: read"
             // Wave 1 began `approve` with nobody, but wave 3 would have given it to a04: the abort, not the scenario, cut it.
             f.rollCall() shouldContainExactly
                 listOf(
