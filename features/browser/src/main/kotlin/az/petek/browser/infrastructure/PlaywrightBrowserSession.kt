@@ -32,7 +32,6 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
-import az.petek.browser.domain.RangeFilter
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TargetPaths
@@ -766,20 +765,7 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun listFacts(wanted: String?): ListFacts? =
         perform("read the page's list") { facts(BundledScripts.listFacts, { raw, redact -> ListFactsReading(redact).of(raw) }, wanted) }
 
-    override suspend fun rangeFilters(): List<RangeFilter> =
-        perform("read the page's ranges") {
-            facts(BundledScripts.rangeFilters, { raw, redact ->
-                (raw["ranges"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { range ->
-                    RangeFilter(
-                        name = redact(range["name"] as? String ?: ""),
-                        least = range["least"] as? String ?: return@mapNotNull null,
-                        most = range["most"] as? String ?: return@mapNotNull null,
-                        submit = range["submit"] as? String,
-                        takesText = range["takesText"] == true,
-                    )
-                }
-            }).orEmpty()
-        }
+    override suspend fun rangeFilters() = perform("read the ranges") { facts(BundledScripts.rangeFilters, RangesReading::of).orEmpty() }
 
     override suspend fun holdWrites(asked: Set<String>): Boolean =
         perform("let nothing out that could change the site") {
