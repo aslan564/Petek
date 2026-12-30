@@ -44,6 +44,18 @@ class NotOursTest {
     }
 
     @Test
+    fun `a webhook and an integration are not left behind`() {
+        val target = Models.field("target", "url")
+        NotOurs.reason(form(ActionKind.CREATE, target), "/user/settings/hooks/chat/new").orEmpty() shouldContain "outside address"
+        NotOurs.reason(form(ActionKind.CREATE, target.copy(label = "Webhook URL")), "/notify").orEmpty() shouldContain "outside address"
+        NotOurs.reason(form(ActionKind.CREATE, target), "/apps/{id}/webhooks").orEmpty() shouldContain "outside address"
+        // Somebody's web address, a coat hook in a shop, and a page of integrations without a form of its own.
+        NotOurs.reason(form(ActionKind.CREATE, target), "/profile/new").shouldBeNull()
+        NotOurs.reason(form(ActionKind.CREATE, title), "/shop/coat-hook").shouldBeNull()
+        NotOurs.reason(form(ActionKind.CREATE, Models.field("on", "checkbox")), "/integrations").shouldBeNull()
+    }
+
+    @Test
     fun `the settings of the whole site are not saved`() {
         NotOurs.reason(form(ActionKind.UPDATE, title), "/admin/config/settings").orEmpty() shouldContain "whole site"
         NotOurs.reason(form(ActionKind.CREATE, title), "/admin/users").shouldBeNull()

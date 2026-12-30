@@ -138,7 +138,8 @@ petek run suite.yaml
   For a sign-in add `run: {function: wrong_login, args: {page: /login, submit: "#in"}}`: it fails when somebody gets in
   with nothing typed or with a wrong password. For a button that saves a change add
   `run: {function: edit_form, args: {page: /orders, submit: "#save"}}`: it fails when the change is gone after a reload.
-  The old value is put back afterwards; with `fields: numbers` only a number is ever changed, never a text.
+  The old value is put back afterwards; with `fields: numbers` only a number is ever changed, never a text;
+  with `fields: own` only a record Pətək itself wrote is.
   For a search, a filter or a sorting add `run: {function: search_form, args: {page: /orders, submit: "#find"}}`:
   it fails when the list stays the same whatever is asked, or prices are in the wrong order. For a form that creates something add
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two.

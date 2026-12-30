@@ -26,6 +26,8 @@ data class ScannedDocument(
      * an element without a ref was not visible.
      */
     val hasRefs: Boolean,
+    /** A table with headings over at least three rows of cells: a list of things. */
+    val hasTable: Boolean = false,
 ) {
     companion object {
         val EMPTY = ScannedDocument(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 0, false)
@@ -94,6 +96,8 @@ data class ScannedButton(
     val formAction: String? = null,
     val formMethod: String? = null,
     val place: DomPlace? = null,
+    /** Chooses what the page shows (a tab, a switch, a button that stays pressed or opens a menu) instead of sending something. */
+    val chooses: Boolean = false,
 )
 
 /**
@@ -105,6 +109,10 @@ data class ScannedButton(
 object HtmlScanner {
     const val REF_ATTRIBUTE = "data-petek-ref"
     private const val METHOD_OVERRIDE = "_method"
+    private const val MIN_HEADINGS = 2
+    private const val MIN_ROWS = 3
+    private val CHOOSING_ROLES = setOf("tab", "switch", "menuitem", "option", "radio", "checkbox")
+    private val CHOOSING_STATES = setOf("aria-pressed", "aria-selected", "aria-haspopup")
 
     private val TAG =
         Regex("""<!--[\s\S]*?-->|<![^>]*>|<(/?)([A-Za-z][A-Za-z0-9:_-]*)((?:[^>"']++|"[^"]*"|'[^']*')*+)>""")
@@ -223,6 +231,12 @@ object HtmlScanner {
         private var imagesWithoutAlt = 0
         private var hasRefs = false
 
+        /** The headings and the rows of the table that is open, and whether the last row has cells. */
+        private var headings = 0
+        private var rows = 0
+        private var newRow = false
+        private var hasTable = false
+
         /** The open elements, outermost first, each with the number it got when it was opened. */
         private val around = ArrayDeque<Pair<String, Int>>()
         private var elements = 0
@@ -252,6 +266,7 @@ object HtmlScanner {
             if (REF_ATTRIBUTE in attributes) hasRefs = true
             elements++
             if (name !in VOID) around.addLast(name to elements)
+            table(name, attributes["role"])
             when (name) {
                 "form" -> {
                     closeForm()
@@ -310,6 +325,32 @@ object HtmlScanner {
             if (at >= 0) while (around.size > at) around.removeLast()
         }
 
+        private fun table(
+            name: String,
+            role: String?,
+        ) {
+            when {
+                name == "table" || role == "table" || role == "grid" -> {
+                    headings = 0
+                    rows = 0
+                }
+
+                name == "tr" || role == "row" -> {
+                    newRow = true
+                }
+
+                name == "th" || role == "columnheader" -> {
+                    headings++
+                }
+
+                newRow && (name == "td" || role == "cell" || role == "gridcell") -> {
+                    newRow = false
+                    rows++
+                    if (headings >= MIN_HEADINGS && rows >= MIN_ROWS) hasTable = true
+                }
+            }
+        }
+
         private fun input(attributes: Map<String, String>) {
             val type =
                 attributes["type"]
@@ -362,6 +403,7 @@ object HtmlScanner {
             ref = attributes[REF_ATTRIBUTE]?.toIntOrNull(),
             formAction = attributes["formaction"]?.trim()?.takeIf { it.isNotEmpty() },
             formMethod = attributes["formmethod"]?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
+            chooses = attributes["role"]?.trim()?.lowercase() in CHOOSING_ROLES || CHOOSING_STATES.any { it in attributes },
         )
 
         private fun closeForm() {
@@ -443,6 +485,7 @@ object HtmlScanner {
                 testIds = testIds.toList(),
                 imagesWithoutAlt = imagesWithoutAlt,
                 hasRefs = hasRefs,
+                hasTable = hasTable,
             )
         }
     }

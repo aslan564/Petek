@@ -22,7 +22,6 @@ class RobotsRules private constructor(
     private data class Rule(
         val allow: Boolean,
         val path: String,
-        val regex: Regex,
     )
 
     /** Number of disallow rules in effect (for the owner: "robots.txt kept N paths out"). */
@@ -33,7 +32,7 @@ class RobotsRules private constructor(
         val target = path.ifEmpty { "/" }
         val winner =
             rules
-                .filter { it.regex.matchesAt(target, 0) }
+                .filter { covers(it.path, target) }
                 .maxWithOrNull(compareBy<Rule> { it.path.length }.thenBy { it.allow })
         return winner?.allow ?: true
     }
@@ -75,7 +74,7 @@ class RobotsRules private constructor(
 
                     "allow", "disallow" -> {
                         readingAgents = false
-                        if (value.isNotEmpty()) current?.rules?.add(Rule(key == "allow", value, toRegex(value)))
+                        if (value.isNotEmpty()) current?.rules?.add(Rule(key == "allow", value))
                     }
 
                     else -> {
@@ -86,11 +85,21 @@ class RobotsRules private constructor(
             return groups
         }
 
-        private fun toRegex(path: String): Regex {
-            val anchored = path.endsWith("$")
-            val body = if (anchored) path.dropLast(1) else path
-            val pattern = body.split('*').joinToString(".*") { Regex.escape(it) }
-            return Regex(if (anchored) "$pattern$" else pattern)
+        /** Each part between two `*` is looked for once, from left to right, so no rule of a site can keep this busy. */
+        private fun covers(
+            rule: String,
+            path: String,
+        ): Boolean {
+            val anchored = rule.endsWith("$")
+            val parts = rule.removeSuffix("$").split('*')
+            if (!path.startsWith(parts.first())) return false
+            var at = parts.first().length
+            for (part in parts.drop(1).dropLast(1)) {
+                at = path.indexOf(part, at).takeIf { it >= 0 }?.plus(part.length) ?: return false
+            }
+            if (parts.size == 1) return !anchored || at == path.length
+            val last = parts.last()
+            return if (anchored) path.length - last.length >= at && path.endsWith(last) else path.indexOf(last, at) >= 0
         }
     }
 }

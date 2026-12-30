@@ -74,6 +74,7 @@ class PlaceholderResolverTest {
         message shouldContain "{self.email}"
         message shouldContain "{self.password}"
         unresolved("{email_code}") shouldContain "Unknown placeholder {email_code}."
+        unresolved("{url}") shouldContain "To type this text itself, write {{url}}."
         unresolved("{foo.bar}") shouldContain "Unknown placeholder {foo.bar}."
         unresolved("{shared.invite_link}") shouldContain "Unknown placeholder {shared.invite_link}."
     }

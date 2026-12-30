@@ -10,7 +10,8 @@
  */
 
 // The visible, editable fields of the form a button belongs to: its <form>, or the nearest part of the page around it
-// that has fields. Reads only.
+// that has fields. An entry of a list, where every entry has a button of the same name, has the fields in the entry or none:
+// the ones around the list (its search, its filter) are not what the button sends. Reads only.
 (button) => {
   const FIELDS = 'input, textarea, select';
   const SKIPPED = ['hidden', 'submit', 'button', 'reset', 'image', 'file'];
@@ -26,11 +27,20 @@
   };
   const usable = (el) => !picksRows(el) && !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
   let fields = button.form ? Array.from(button.form.elements).filter((el) => el.matches(FIELDS) && usable(el)) : [];
-  for (let part = button.parentElement; fields.length === 0 && part && part !== document.body; part = part.parentElement) {
-    fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
+  const called = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  const PRESSED = 'button, a, [role="button"], input[type="submit"], input[type="button"]';
+  // Whether the next part is one of several of its kind that all have such a button, with no field in any of them.
+  const isEntry = (part) => Array.from(part.parentElement.children).some((other) => other !== part &&
+    other.tagName === part.tagName && other.className === part.className && called(button) !== '' &&
+    [other, ...other.querySelectorAll(PRESSED)].some((el) => el.matches(PRESSED) && called(el) === called(button)));
+  let entry = false;
+  for (let part = button; fields.length === 0 && !entry && part.parentElement && part !== document.body; part = part.parentElement) {
+    if (part !== button) fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
+    if (fields.length > 0) break;
+    entry = isEntry(part) && !Array.from(part.parentElement.querySelectorAll(FIELDS)).some(usable);
   }
   // Nothing around both but the page itself: its fields, without those of its frame (a search, a menu) and other forms.
-  if (fields.length === 0) {
+  if (fields.length === 0 && !entry) {
     const elsewhere = 'header, nav, footer, aside, form, dialog';
     fields = Array.from(document.body.querySelectorAll(FIELDS)).filter((el) => usable(el) && !el.closest(elsewhere));
   }
@@ -82,6 +92,14 @@
     if (el.tagName !== 'INPUT') return el.tagName.toLowerCase();
     return el.type === 'text' && PASSWORD.test(says) ? 'password' : el.type;
   };
+  // The row, card or form a field stands in, in words. One that holds the same field twice is a list of several things.
+  const besideOf = (el, label) => {
+    const part = el.closest('tr, li, article, fieldset, dialog, [role="row"], [role="listitem"], [role="dialog"], form');
+    if (!part) return '';
+    const inside = Array.from(part.querySelectorAll(FIELDS)).filter((other) => usable(other) && other.type !== 'password');
+    if (inside.filter((other) => other.type === el.type && labelOf(other) === label).length > 1) return '';
+    return [part.innerText, ...inside.map((other) => other.value)].join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  };
   const chosen = new Set();
   return fields.filter((el) => {
     if (el.type !== 'radio') return true;
@@ -112,6 +130,8 @@
       min: el.min || '',
       max: el.max || '',
       length: el.maxLength > 0 ? el.maxLength : 0,
+      exact: type === 'password' || el.value === text(el.value),
+      beside: besideOf(el, label),
     };
   });
 }

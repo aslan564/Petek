@@ -1,0 +1,212 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.browser.domain.ListCell
+import az.petek.browser.domain.ListControl
+import az.petek.browser.domain.ListFacts
+import az.petek.browser.domain.ListRow
+
+/** What a page says about the number of its rows: how many it shows now, and how many there are. */
+internal data class Stated(
+    val sentence: String,
+    val shown: Int?,
+    val total: Int?,
+)
+
+/** One look at a list, with the address it was seen at. Every question it cannot answer without a guess is answered with null. */
+internal class ListView(
+    val facts: ListFacts,
+    val address: String,
+) {
+    /** The rows that move with the order: a pinned one keeps its place whatever is chosen. */
+    val rows: List<ListRow> = facts.rows.filterNot { it.pinned }
+
+    /** What tells the rows apart, in page order: their address, else all they say. */
+    val ids: List<String> = facts.rows.map(::idOf)
+
+    val stated: Stated? = statedIn(facts.lines)
+
+    /** Whether it is known that the rows are all there is: a list seen with [most] rows elsewhere shows less than it could. */
+    fun isWhole(most: Int): Boolean =
+        !facts.partial && facts.paging.next == null && facts.paging.previous == null && facts.paging.lastNumber <= 1 &&
+            (stated?.total == ids.size || ids.size < most) && (ids.isNotEmpty() || facts.saysNone || !facts.lost)
+
+    /** How many things the choice made here has, by the page's own total or by its rows. */
+    fun size(most: Int): Int? = stated?.total ?: ids.size.takeIf { isWhole(most) }
+
+    /** The cells of column [index]; null when the rows do not line up with the headings, or have an order in each group only. */
+    fun column(index: Int): List<ListCell>? {
+        if (facts.grouped || rows.any { it.nested } || facts.columns.any { it.wide }) return null
+        return rows.map { row -> row.cells.takeIf { it.size == facts.columns.size }?.get(index) ?: return null }
+    }
+
+    /** What is wrong with the numbers the page gives for its rows; [most] as in [isWhole]. */
+    fun wrongCount(most: Int): String? {
+        val (sentence, shown, total) = stated ?: return null
+        if (facts.partial || facts.lost || facts.rows.isEmpty() || facts.rows.any { it.pinned || it.nested }) return null
+        val rows = ids.size
+        val wrong =
+            when {
+                shown != null -> shown != rows
+                total == null -> false
+                else -> total < rows || (total > rows && rows < most && isWhole(most))
+            }
+        return "says \"$sentence\", but shows $rows rows".takeIf { wrong }
+    }
+
+    companion object {
+        private val AGE =
+            Regex("\\b\\d+ ?(?:s|sec|m|min|h|d|seconds?|minutes?|hours?) ago\\b|just now|\\bindicə\\b|только что", RegexOption.IGNORE_CASE)
+        private const val NUMBER = "(\\d{1,3}(?:[., ]\\d{3})+|\\d+)"
+        private const val THINGS =
+            "(?:results?|matches|items?|entries|records?|rows?|nəticə\\p{L}*|qeyd|sətir|element|" +
+                "результат\\p{L}*|запис\\p{L}*|элемент\\p{L}*)"
+        private val RANGE =
+            Regex("$NUMBER\\s*(?:-|–|—|to|до|through)\\s*$NUMBER\\s*(?:of|out of|из|/|\\|)\\s*$NUMBER(?![\\d/.-])", RegexOption.IGNORE_CASE)
+        private val RANGE_AFTER = Regex("$NUMBER\\s*\\p{L}*(?:dən|dan)\\s+$NUMBER\\s*[-–—]\\s*$NUMBER", RegexOption.IGNORE_CASE)
+        private val SHOWN_OF = Regex("(?<!page )$NUMBER\\s*(?:of|out of|из|/)\\s*$NUMBER\\s+$THINGS\\b", RegexOption.IGNORE_CASE)
+        private val TOTAL =
+            Regex(
+                "(?:showing|found|total(?: of)?|all|there (?:are|is)|cəmi|tapıldı|всего|найдено)?[:\\s]*$NUMBER\\s+$THINGS" +
+                    "(?:\\s+(?:found|total|in total|tapıldı|tapılıb|найдено|всего))?[.:!]?",
+                RegexOption.IGNORE_CASE,
+            )
+
+        private val LEADING_ZERO = Regex("(?<![\\d.,])0\\d")
+
+        fun idOf(row: ListRow): String = row.key.ifEmpty { row.text.replace(AGE, "").replace(Regex("\\s+"), " ") }
+
+        /** What [lines] say about the number of rows; null when none says it or two disagree. */
+        fun statedIn(lines: List<String>): Stated? {
+            val ranges = lines.mapNotNull(::range).distinctBy { it.shown to it.total }
+            if (ranges.isNotEmpty()) return ranges.singleOrNull()
+            return lines
+                .mapNotNull { line -> TOTAL.matchEntire(line.trim())?.let { Stated(line.trim(), null, it.number(1)) } }
+                .distinctBy { it.total }
+                .singleOrNull()
+        }
+
+        private fun range(line: String): Stated? {
+            val said = line.trim()
+            val (from, to, total) =
+                RANGE.find(said)?.let { Triple(it.number(1), it.number(2), it.number(3)) }
+                    ?: RANGE_AFTER.find(said)?.let { Triple(it.number(2), it.number(3), it.number(1)) }
+                    ?: return SHOWN_OF.find(said)?.let { Stated(said, it.number(1), it.number(2)) }
+            // `01-02 / 2025` is a date.
+            if (LEADING_ZERO.containsMatchIn(said)) return null
+            if (from == null || to == null || total == null || from !in 1..to || to > total) return null
+            return Stated(said, to - from + 1, total)
+        }
+
+        private fun MatchResult.number(group: Int): Int? = groupValues[group].filter(Char::isDigit).toIntOrNull()
+    }
+}
+
+/** One thing a filter offers: `Closed (12)` is `Closed` with 12 rows promised. */
+internal data class Choice(
+    val control: ListControl,
+    val name: String,
+    val count: Int?,
+    /** For a select, the option's value. */
+    val value: String? = null,
+    val chosen: Boolean = false,
+) {
+    val isAll: Boolean get() = name.isBlank() || ALL.containsMatchIn(name)
+    val plain: String get() = name.plain()
+
+    companion object {
+        private val ALL =
+            Regex(
+                "^(?:all|any|every\\p{L}*|no filter|none|hamısı|bütün\\p{L}*|" +
+                    "все|всё|любо\\p{L}*|-+|–|—|select|choose|seçin|выберите)(?!\\p{L})",
+                RegexOption.IGNORE_CASE,
+            )
+        private val COUNTED = Regex("^(.*\\p{L}.*?)[\\s(\\[·:]*(?<![\\d.,])(\\d{1,3}(?:[., ]\\d{3})+|\\d+)[)\\]]?$")
+
+        fun of(
+            control: ListControl,
+            label: String,
+            value: String? = null,
+            chosen: Boolean = control.chosen,
+        ): Choice {
+            val counted = COUNTED.matchEntire(label.trim())
+            val name = counted?.groupValues?.get(1) ?: label
+            return Choice(
+                control,
+                name.trim(' ', '(', '[', ':', '·'),
+                counted
+                    ?.groupValues
+                    ?.get(2)
+                    ?.filter(Char::isDigit)
+                    ?.toIntOrNull(),
+                value,
+                chosen,
+            )
+        }
+
+        /** Letters and digits alone: `in_progress` and "In progress" are one. */
+        fun String.plain(): String = lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    }
+}
+
+/** Where the rows of a list show what a filter chooses by: a column, or the badge of each card. */
+internal class Attribute private constructor(
+    private val names: Set<String>,
+    private val column: Int?,
+) {
+    /** Which of the filter's choices [row] shows; null when it shows none, or more than one. */
+    fun of(row: ListRow): String? {
+        val said = if (column == null) row.leaves else listOfNotNull(row.cells.getOrNull(column)?.text)
+        return said
+            .map { with(Choice) { it.plain() } }
+            .filter { it in names }
+            .distinct()
+            .singleOrNull()
+    }
+
+    companion object {
+        /** The attribute the [choices] of the filter called [name] are about; null when no part of every row of [view] is one of them. */
+        fun of(
+            view: ListView,
+            choices: List<Choice>,
+            name: String,
+        ): Attribute? {
+            val names = choices.filterNot { it.isAll }.map { it.plain }.toSet()
+            if (names.size < 2 || view.rows.size < 2) return null
+            if (view.facts.columns.isEmpty()) {
+                return Attribute(names, null).takeIf { cards -> view.rows.all { cards.of(it) != null } }
+            }
+            val fitting =
+                view.facts.columns.indices.filter { index ->
+                    val cells =
+                        view
+                            .column(index)
+                            .orEmpty()
+                            .map { it.text }
+                            .filterNot(ListValues::isBlank)
+                    cells.size >= 2 && cells.all { with(Choice) { it.plain() } in names }
+                }
+            val called = with(Choice) { name.plain() }
+            val index =
+                fitting.singleOrNull() ?: fitting.singleOrNull {
+                    with(Choice) {
+                        view.facts.columns[it]
+                            .text
+                            .plain()
+                    } in called
+                }
+                    ?: return null
+            return Attribute(names, index)
+        }
+    }
+}

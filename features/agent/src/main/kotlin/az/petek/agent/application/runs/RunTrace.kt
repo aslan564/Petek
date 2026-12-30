@@ -26,9 +26,12 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShotKind
+import az.petek.browser.domain.OwnNetwork
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
 import az.petek.browser.domain.awaitDrawn
+import az.petek.browser.domain.isBotCheck
+import az.petek.browser.domain.staysOnBotCheck
 import az.petek.core.ids.StepId
 import az.petek.core.model.PathSegments
 import az.petek.core.time.HarnessTimestamp
@@ -73,6 +76,9 @@ internal class RunTrace(
 
     /** The most recently recorded sub-action, for evidence captured about it afterwards ([captureScreenshot]). */
     private var lastStepId: StepId? = null
+
+    /** When a bot check last passed by itself ([pageSince]). */
+    private var checkPassed: HarnessTimestamp? = null
 
     /** Recorded sub-actions so far (reported as [ActionOutcome.stepsTaken]). */
     var subActions: Int = 0
@@ -206,6 +212,8 @@ internal class RunTrace(
             open(pathRef)
             true
         } catch (e: RunFailure) {
+            // The next page would stand behind the same check: skipping them one by one would look like a check that was made.
+            if (e.reason == FailureReason.BOT_CHECK) throw e
             note("open $pathRef", StepStatus.SKIPPED, e.message)
             false
         } catch (e: ClosedPageException) {
@@ -218,9 +226,41 @@ internal class RunTrace(
 
     /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
     suspend fun openUrl(url: String) {
-        paced("open $url") { session.navigate(url) }
+        try {
+            paced("open $url") { session.navigate(url) }
+        } catch (e: BrowserActionException) {
+            // One slow answer, or a network that changed under the browser, says nothing about the page yet.
+            val message = e.message.orEmpty()
+            if (!OwnNetwork.failed(message) && !OPENED_BADLY.containsMatchIn(message)) throw e
+            paced("open $url again") { session.navigate(url) }
+        }
+        waitUntilDrawn(url)
+        waitOutBotCheck(url)
+    }
+
+    /** A bot check is waited for, never answered; one that does not pass by itself ends the function ([FailureReason.BOT_CHECK]). */
+    private suspend fun waitOutBotCheck(url: String) {
+        val started = evidence.now()
+        val stays =
+            try {
+                if (!session.snapshot().isBotCheck) return
+                session.staysOnBotCheck()
+            } catch (e: BrowserActionException) {
+                logger.debug { "Could not look for a bot check on $url: ${e.message}" }
+                return
+            }
+        subActions++
+        if (stays) {
+            record("wait for the bot check of $url", started, StepStatus.SKIPPED, "it did not pass by itself")
+            throw RunFailure(FailureReason.BOT_CHECK, "$url shows a bot check that did not pass by itself; nothing behind it was tested")
+        }
+        checkPassed = now()
+        record("wait for the bot check of $url", started, StepStatus.PASSED, "it passed by itself")
         waitUntilDrawn(url)
     }
+
+    /** [since], or the moment the last bot check passed when that is later: what a check answered (`403`) is not the site's page. */
+    fun pageSince(since: HarnessTimestamp): HarnessTimestamp = checkPassed?.takeIf { it.monotonicNanos > since.monotonicNanos } ?: since
 
     private suspend fun waitUntilDrawn(what: String) {
         try {
@@ -414,6 +454,7 @@ internal class RunTrace(
     companion object {
         /** Between a list and the kind of object to open from it ([open]). */
         const val LISTED = '>'
+        private val OPENED_BADLY = Regex("Timeout \\d+ ?ms|timed out", RegexOption.IGNORE_CASE)
 
         /** Between a page and the button that shows a form on it ([open]). */
         const val PRESSED = " press "

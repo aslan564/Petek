@@ -221,6 +221,29 @@ class CiReportWritersTest {
     }
 
     @Test
+    fun `two messages one tester met in a step are two SARIF results a tool can tell apart`() {
+        val base = SampleReport.model()
+        val messages =
+            listOf("GET /api/news -> 500", "GET /api/me -> 403").mapIndexed { index, request ->
+                ReportTestData.finding(
+                    "fnd_m$index",
+                    "pages",
+                    "a01",
+                    FindingClass.SITE_CHECK,
+                    a = null,
+                    b = "unhealthy_page: 1 problem(s): request failed on 2 pages (/a, /b): $request",
+                    c = null,
+                    note = "The site failed a check.",
+                )
+            }
+
+        val sarif = Json.parseToJsonElement(SarifReportWriter().render(base.copy(findings = messages))).jsonObject
+
+        val results = sarif["runs"]!!.jsonArray.single().jsonObject["results"] as JsonArray
+        results.map { it.jsonObject["partialFingerprints"]!!.jsonObject["petekFinding/v1"] }.distinct().size shouldBe 2
+    }
+
+    @Test
     fun `checks that could not decide are a JUnit property, a SARIF note and a tool gap in every summary`() {
         val base = SampleReport.model()
         val undecided =

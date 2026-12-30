@@ -206,9 +206,26 @@ class SqliteExplorationRepository(
                         it[detail] = finding.detail
                         it[role] = finding.role
                         it[evidenceJson] = ExplorationJsonMapper.encodeIds(finding.evidence)
+                        it[otherPagesJson] = ExplorationJsonMapper.encodePages(finding.otherPages)
                     }.insertedCount
             }
         require(inserted == 1) { "Finding ${finding.id} already exists" }
+    }
+
+    override suspend fun updateFinding(
+        explorationId: ExplorationId,
+        finding: ExplorationFinding,
+    ) {
+        val updated =
+            db.write {
+                FindingTable.update({
+                    (FindingTable.explorationId eq explorationId.value) and (FindingTable.findingId eq finding.id.value)
+                }) {
+                    it[detail] = finding.detail
+                    it[otherPagesJson] = ExplorationJsonMapper.encodePages(finding.otherPages)
+                }
+            }
+        require(updated == 1) { "Finding ${finding.id} does not exist" }
     }
 
     override suspend fun findings(explorationId: ExplorationId): List<ExplorationFinding> =
@@ -359,6 +376,7 @@ private fun ResultRow.toFinding(): ExplorationFinding =
         detail = this[FindingTable.detail],
         role = this[FindingTable.role],
         evidence = ExplorationJsonMapper.decodeIds(this[FindingTable.evidenceJson]),
+        otherPages = this[FindingTable.otherPagesJson]?.let(ExplorationJsonMapper::decodePages).orEmpty(),
     )
 
 private fun ResultRow.toArtifact(): ArtifactRecord =

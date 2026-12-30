@@ -1,0 +1,173 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.browser.domain.ListCell
+import java.math.BigDecimal
+
+/** Whether the prices go [way] all through; equal ones may stand next to each other. */
+internal fun List<BigDecimal>.follow(way: Way): Boolean =
+    zipWithNext().all { (first, next) -> if (way == Way.UP) first <= next else first >= next }
+
+/** What a sorting ("Price: low to high", "Newest", "Name A-Z", "Stock") promises: by what, and which way when it says so. */
+internal data class SortWish(
+    val by: By,
+    val way: Way?,
+    /** The words of the option, to find its column by. */
+    val label: String,
+) {
+    enum class By { DATE, PRICE, NAME, COLUMN }
+
+    /** What [view]'s rows show of what they are sorted by; null when that cannot be told without a guess. */
+    fun column(view: ListView): List<ListCell>? {
+        val columns = view.facts.columns
+        if (columns.isEmpty()) return view.rows.map { ofCard(it.title, it.text, it.times, it.leaves) ?: return null }
+        val cells = columns.indices.associateWith { view.column(it) ?: return null }
+        val index =
+            when (by) {
+                By.DATE -> {
+                    cells.keys.filter { isDates(cells.getValue(it)) }.let { all ->
+                        all.singleOrNull()
+                            ?: all.singleOrNull { names(columns[it].text) }
+                    }
+                }
+
+                By.PRICE -> {
+                    columns.indices.singleOrNull { PRICE.containsMatchIn(columns[it].text) }
+                }
+
+                By.NAME -> {
+                    columns.indices.singleOrNull { NAME.matches(columns[it].text.trim()) }
+                }
+
+                By.COLUMN -> {
+                    columns.indices.singleOrNull { names(columns[it].text) }
+                }
+            }
+        return index?.let(cells::get)
+    }
+
+    private fun isDates(cells: List<ListCell>): Boolean {
+        val shown = cells.filterNot { ListValues.isBlank(it.text) && it.exact.isBlank() }
+        return shown.isNotEmpty() && ListValues.dates(shown.map { it.exact.ifBlank { it.text } }).isNotEmpty()
+    }
+
+    private fun names(heading: String): Boolean {
+        val asked = stems(label)
+        val said = stems(heading)
+        return said.isNotEmpty() && said.all { it in asked }
+    }
+
+    private fun ofCard(
+        title: String,
+        text: String,
+        times: List<String>,
+        leaves: List<String>,
+    ): ListCell? =
+        when (by) {
+            By.NAME -> {
+                title.takeIf { it.isNotBlank() }?.let { ListCell(it) }
+            }
+
+            By.PRICE -> {
+                text.takeIf { PageTotals.amounts(it).size == 1 }?.let { ListCell(PageTotals.plain(PageTotals.amounts(it).single())) }
+            }
+
+            By.DATE -> {
+                times.singleOrNull()?.let { ListCell(it, it) }
+                    ?: leaves.singleOrNull { ListValues.dates(listOf(it)).isNotEmpty() }?.takeIf { times.isEmpty() }?.let { ListCell(it) }
+            }
+
+            By.COLUMN -> {
+                null
+            }
+        }
+
+    companion object {
+        private val PRICE_UP =
+            Regex(
+                "low(?:est)?\\b.{0,12}\\bhigh|cheap(?:est)?\\b|price.{0,3}(?:asc|↑)|ucuz\\p{L}*.{0,6}baha|əvvəl\\p{L}* ucuz|" +
+                    "ucuzlar əvvəl|" +
+                    "qiymət.{0,12}(?:artan|↑)|сначала (?:дешев|недорог)|возрастани\\p{L}* цен|цен.{0,12}возраст",
+                RegexOption.IGNORE_CASE,
+            )
+        private val PRICE_DOWN =
+            Regex(
+                "high(?:est)?\\b.{0,12}\\blow|expensive\\b|price.{0,3}(?:desc|↓)|baha\\p{L}*.{0,6}ucuz|əvvəl\\p{L}* baha|" +
+                    "qiymət.{0,12}(?:azalan|↓)|сначала дорог|убывани\\p{L}* цен|цен.{0,12}убыв",
+                RegexOption.IGNORE_CASE,
+            )
+        private val PRICE = Regex("\\b(?:price|cost|amount)|qiymət|məbləğ|цена|стоимость|сумма", RegexOption.IGNORE_CASE)
+        private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|başlıq|имя|название|наименование)", RegexOption.IGNORE_CASE)
+        private val NEWEST =
+            Regex("\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|ən yeni|yenilər|əvvəlcə yeni|новые|недавн", RegexOption.IGNORE_CASE)
+        private val OLDEST =
+            Regex("\\b(?:oldest|least recent(?:ly)?|earliest)\\b|ən köhnə|köhnələr|əvvəlcə köhnə|старые", RegexOption.IGNORE_CASE)
+        private val A_TO_Z = Regex("(?<!\\p{L})[aа]\\s*(?:-|–|—|→|to|>)\\s*[zя](?!\\p{L})", RegexOption.IGNORE_CASE)
+        private val Z_TO_A = Regex("(?<!\\p{L})[zя]\\s*(?:-|–|—|→|to|>)\\s*[aа](?!\\p{L})", RegexOption.IGNORE_CASE)
+        private val RISING = Regex("low(?:est)? (?:to|-|–|→) high|\\basc(?:ending)?\\b|↑|\\bartan|по возраст", RegexOption.IGNORE_CASE)
+        private val FALLING =
+            Regex(
+                "high(?:est)? (?:to|-|–|→) low|\\bdesc(?:ending)?\\b|↓|\\bazalan|по убыв|^most (?!recent|relevant|popular)",
+                RegexOption.IGNORE_CASE,
+            )
+        private val WORDS = Regex("\\p{L}{3,}")
+        private const val STEM = 5
+        private val FILLER = setOf("sort", "order", "date", "tarix", "first", "highe", "lowes", "ascen", "desce", "most")
+
+        private fun stems(text: String): Set<String> =
+            WORDS
+                .findAll(text.lowercase())
+                .map { it.value.take(STEM).removeSuffix("s") }
+                .filter { it !in FILLER }
+                .toSet()
+
+        /** Which way a sorting by price goes, by what its option says; null for any other. */
+        fun priceWay(label: String): Way? = one(PRICE_UP.containsMatchIn(label), PRICE_DOWN.containsMatchIn(label))
+
+        private fun one(
+            up: Boolean,
+            down: Boolean,
+        ): Way? =
+            when {
+                up && !down -> Way.UP
+                down && !up -> Way.DOWN
+                else -> null
+            }
+
+        /** What the option [label] promises of a list with [headings]; null when it is no sorting that can be judged. */
+        fun of(
+            label: String,
+            headings: List<String> = emptyList(),
+        ): SortWish? {
+            val price = priceWay(label)
+            val time = one(OLDEST.containsMatchIn(label), NEWEST.containsMatchIn(label))
+            val alphabet = one(A_TO_Z.containsMatchIn(label), Z_TO_A.containsMatchIn(label))
+            val way = one(RISING.containsMatchIn(label), FALLING.containsMatchIn(label))
+            val heading = headings.count { heading -> stems(heading).let { it.isNotEmpty() && stems(label).containsAll(it) } } == 1
+            return when {
+                time != null -> SortWish(By.DATE, time, label)
+
+                alphabet != null -> SortWish(By.NAME, alphabet, label)
+
+                // "Stock: low to high" is no price.
+                price != null && (PRICE.containsMatchIn(label) || way == null || !heading) -> SortWish(By.PRICE, price, label)
+
+                way != null && heading -> SortWish(By.COLUMN, way, label)
+
+                heading && stems(label).size <= 2 -> SortWish(By.COLUMN, null, label)
+
+                else -> null
+            }
+        }
+    }
+}

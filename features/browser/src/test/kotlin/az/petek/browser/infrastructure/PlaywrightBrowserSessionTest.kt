@@ -1925,6 +1925,22 @@ class PlaywrightBrowserSessionTest {
     }
 
     @Test
+    fun `while writes are held nothing a page sends reaches the site, and it is told what was stopped`() =
+        withSession { session ->
+            val writes = site.writes.get()
+            session.navigate("/")
+            session.holdWrites(emptySet()) shouldBe true
+
+            session.navigate("/write-elsewhere?to=/api/write")
+            session.waitForText("blocked", 5.seconds).found shouldBe true
+
+            site.writes.get() shouldBe writes
+            session.stoppedWrites().single() shouldContain "/api/write"
+            session.stoppedWrites() shouldBe emptyList()
+            session.releaseWrites()
+        }
+
+    @Test
     fun `a dialog opened at the end of a very long page is in the snapshot and shown first`() =
         withSession { session ->
             session.navigate("/long")

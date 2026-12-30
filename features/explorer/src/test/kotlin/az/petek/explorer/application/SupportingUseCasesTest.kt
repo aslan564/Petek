@@ -185,7 +185,10 @@ class CampaignYamlWriterTest {
             steps:
               - id: read
                 actor: user
+                screen: 390x844
                 assert:
+                  - in_view: "#save"
+                  - in_view: {text: "#12", within_s: 2}
                   - visible_text: {text: "Satış \"şöbəsi\"", exact: true}
                     known_issue: {id: "https://tracker.test/12", reason: "Ad: nömrə çıxır", until: 2027-01-31}
             """.trimIndent(),
@@ -194,15 +197,11 @@ class CampaignYamlWriterTest {
 
         Files.writeString(file, CampaignYamlWriter.write(read).yaml)
 
-        YamlCampaignSource()
-            .load(file)
-            .steps
-            .single()
-            .assertions shouldBe read.steps.single().assertions
-        read.steps
-            .single()
-            .assertions
-            .single()
+        val again = YamlCampaignSource().load(file).steps.single()
+        again.assertions shouldBe read.steps.single().assertions
+        again.screen.toString() shouldBe "390x844"
+        again.assertions
+            .last()
             .knownIssue
             ?.id shouldBe "https://tracker.test/12"
     }

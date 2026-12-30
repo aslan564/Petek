@@ -52,6 +52,21 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "1g"
     // sqlite-jdbc and Playwright load native code; JDK 25 warns unless native access is granted explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // A test that hangs fails with the stack of every thread instead of holding the job until CI kills it without a word.
+    // In a thread of its own, since a blocked browser call does not react to an interrupt.
+    val limit =
+        when (name) {
+            "test" -> "5 m"
+
+            // Opt-in runs of many testers or of a real AI.
+            "scaleTest", "liveTest" -> "60 m"
+
+            // End to end: below the 30 minutes of the CI job, so the job still tells where it hung.
+            else -> "15 m"
+        }
+    systemProperty("junit.jupiter.execution.timeout.default", limit)
+    systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
+    systemProperty("junit.jupiter.execution.timeout.threaddump.enabled", "true")
     testLogging {
         events("failed", "skipped")
         exceptionFormat = TestExceptionFormat.FULL

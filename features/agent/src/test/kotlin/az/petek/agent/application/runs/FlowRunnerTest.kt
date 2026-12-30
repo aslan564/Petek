@@ -826,6 +826,18 @@ class FlowRunnerTest {
         }
 
     @Test
+    fun `a name in two pairs of braces is typed with one, also from the step's args`() =
+        runTest {
+            val steps = listOf(Fill("#a", "Hi {{url}}"), Fill("#b", "{args.text}"))
+            val (fixture, _) = fixture(employee, "write_template" to Flow(steps, params = listOf("text")))
+
+            fixture.run("write_template", args = mapOf("text" to "{name}"))
+
+            fixture.lastFill("#a") shouldBe "Hi {url}"
+            fixture.lastFill("#b") shouldBe "{name}"
+        }
+
+    @Test
     fun `an error text beside the sign a brick waited for is told although the brick leaves the page and passes`() =
         runTest {
             val brick = Flow(listOf(Goto("/tickets/new"), WaitFor(listOf(TICKET_SAVE), null, 2.seconds), Goto("/tickets")))

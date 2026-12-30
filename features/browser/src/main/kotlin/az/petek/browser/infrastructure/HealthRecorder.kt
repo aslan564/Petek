@@ -12,6 +12,7 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.ErrorElsewhere
+import az.petek.browser.domain.OwnNetwork
 import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.SlowResponse
@@ -39,6 +40,9 @@ internal class HealthRecorder(
 
     private val pages = ArrayDeque<Timed<PageAnswer>>()
 
+    /** When a request failed because the tester's own network was away ([OwnNetwork]). */
+    private val ownNetwork = ArrayDeque<Timed<Unit>>()
+
     /** The session is opening an address itself. Session thread only, like the browser's own events. */
     private var opening = false
 
@@ -56,6 +60,10 @@ internal class HealthRecorder(
         at: HarnessTimestamp,
         source: String? = null,
     ) {
+        if (message.startsWith(FAILED_RESOURCE) && OwnNetwork.failed(message)) {
+            add(ownNetwork, Timed(at, Unit))
+            return
+        }
         // The tester's own way out (its proxy) refused the address: nothing the site did or can mend.
         if (message.startsWith(FAILED_RESOURCE) && OWN_PROXY.any { it in message }) return
         val address = source?.takeIf { message.startsWith(FAILED_RESOURCE) }?.let(SiteOrigins::addressOf)
@@ -129,6 +137,10 @@ internal class HealthRecorder(
         if (answered != null && answered >= FIRST_ERROR) return
         // The browser or the page itself called the request off, mostly because another page was opened: no fault of the site.
         if (error == CALLED_OFF) return
+        if (OwnNetwork.failed(error.orEmpty())) {
+            add(ownNetwork, Timed(at, Unit))
+            return
+        }
         val request = requestOnSite(method, url) ?: return
         if (error == HIDDEN_FAILURE && synchronized(lock) { hidden.remove(request) }) return
         add(failures, Timed(at, "$request -> ${error?.take(MAX_TEXT) ?: "no answer"}"))
@@ -152,8 +164,10 @@ internal class HealthRecorder(
     ): PageHealth =
         synchronized(lock) {
             fun <T> ArrayDeque<Timed<T>>.after() = filter { it.at.monotonicNanos >= since.monotonicNanos }.map { it.value }
+            // The page's own words for a call that did not get through: with the tester's network away, they are about that.
+            val cutOff = ownNetwork.after().isNotEmpty()
             PageHealth(
-                consoleErrors = console.after().map(redact),
+                consoleErrors = console.after().filterNot { cutOff && UNREACHED.containsMatchIn(it) }.map(redact),
                 failedRequests = failures.after().map(redact),
                 slowResponses = timings.after().filter { it.millis >= slowAfter.inWholeMilliseconds },
                 errorsElsewhere = errorsElsewhere.map { it.copy(address = redact(it.address)) },
@@ -181,6 +195,8 @@ internal class HealthRecorder(
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
         const val CALLED_OFF = "net::ERR_ABORTED"
         const val MAX_TEXT = 300
+
+        val UNREACHED = Regex("Failed to fetch|NetworkError|Network Error|Load failed|Loading (CSS )?chunk|dynamically imported module")
 
         /** How Chromium starts the console error of a resource that did not load. */
         val OWN_PROXY = listOf("ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED")

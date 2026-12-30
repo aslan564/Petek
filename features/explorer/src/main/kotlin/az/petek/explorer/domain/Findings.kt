@@ -54,7 +54,8 @@ enum class Severity { LOW, MEDIUM, HIGH }
 /**
  * A problem the explorer noticed while learning the site. Findings are recorded by code from observations, never
  * judged by the LLM (only [FindingKind.AI_NOTICED] is the LLM's own hint, and says so); [evidence] links the screenshot, DOM or HTTP answer they are based on. [role] is the viewpoint
- * (`anonymous` or a role name) and [pageUrl] the page without query string.
+ * (`anonymous` or a role name) and [pageUrl] the page without query string. A message many pages share (a script error, a
+ * failed request) is one finding: [pageUrl] is the first page that showed it, [otherPages] every other one, each once.
  */
 data class ExplorationFinding(
     val id: FindingId,
@@ -64,4 +65,8 @@ data class ExplorationFinding(
     val detail: String,
     val role: String,
     val evidence: List<ArtifactId>,
-)
+    val otherPages: List<String> = emptyList(),
+) {
+    /** Every page that showed it, the first one first. */
+    val pages: List<String> get() = listOf(pageUrl) + otherPages
+}

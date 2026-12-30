@@ -91,6 +91,54 @@ sealed interface Placeholder {
         val NAME_PATTERN: Regex = Regex("[a-z_][a-z0-9_.]*")
 
         /**
+         * A name in two pairs of braces: the text itself in one pair, never a placeholder (`{{url}}` is `{url}`,
+         * `{{{name}}}` is `{{name}}`). Braces around anything else are no escape and stay as written, so JSON
+         * (`{"a":{"b":1}}`) and a quantifier need none. Group 1 is the text it stands for.
+         */
+        const val ESCAPED: String = """\{(\{\s*[A-Za-z_][A-Za-z0-9_.\-]*\s*\})\}"""
+        private val ESCAPED_NAME = Regex(ESCAPED)
+
+        /** [template] without its [ESCAPED] texts: what is left holds the real placeholders only. */
+        fun withoutEscaped(template: String): String = if ("{{" in template) ESCAPED_NAME.replace(template, "") else template
+
+        /**
+         * [template] with each match of [placeholder] replaced by [value] of it and each [ESCAPED] text by what it stands
+         * for, in one pass: a value put in is never read again.
+         */
+        inline fun render(
+            template: String,
+            placeholder: Regex,
+            value: (MatchResult) -> String,
+        ): String {
+            val rendered = StringBuilder()
+            var from = 0
+            escapedOr(placeholder).findAll(template).forEach { match ->
+                val escaped = match.groups[ESCAPED_GROUP]?.value
+                rendered.append(template, from, match.range.first)
+                rendered.append(escaped ?: value(requireNotNull(placeholder.matchAt(template, match.range.first))))
+                from = match.range.last + 1
+            }
+            return rendered.append(template, from, template.length).toString()
+        }
+
+        /** `{[name]}` replaced by [value] before the text is rendered: its [ESCAPED] texts stay as written until then. */
+        fun replaceAhead(
+            template: String,
+            name: String,
+            value: String,
+        ): String =
+            if ("{$name}" !in template) {
+                template
+            } else {
+                escapedOr(Regex(Regex.escape("{$name}"))).replace(template) { if (it.value == "{$name}") value else it.value }
+            }
+
+        /** [ESCAPED], whose text is group [ESCAPED_GROUP], or [placeholder]. */
+        fun escapedOr(placeholder: Regex): Regex = Regex("$ESCAPED|(?:${placeholder.pattern})")
+
+        const val ESCAPED_GROUP: Int = 1
+
+        /**
          * `self` fields campaign files may use. The password is absent on purpose: secrets reach the page only when the
          * harness types them (AGENTS.md rule 10), never through rendered prompts, URLs or assertions.
          */

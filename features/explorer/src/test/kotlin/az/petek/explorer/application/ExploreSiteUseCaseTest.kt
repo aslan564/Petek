@@ -11,6 +11,7 @@
 
 package az.petek.explorer.application
 
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.security.TargetPolicy
@@ -324,6 +325,52 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a page behind a bot check is noted, not learned and no finding`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Səbət", "/cart")
+                link("Kataloq", "/catalog")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            site.botCheck("/catalog")
+            site.botCheck("/cart", looks = 5)
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/cart")
+            result.record.summary!!
+                .notes
+                .count { "/catalog" in it && "bot check" in it } shouldBe 1
+            llm.requests.size shouldBe 2
+        }
+
+    @Test
+    fun `a page that did not load because the tester's own network was away is opened again, and is no finding`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Kataloq", "/catalog")
+                link("Səbət", "/cart")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            var opened = 0
+            site.onNavigate = {
+                if ("/catalog" in it && ++opened == 1) throw BrowserActionException("navigate failed: net::ERR_NETWORK_CHANGED")
+                if ("/cart" in it) throw BrowserActionException("navigate failed: net::ERR_INTERNET_DISCONNECTED")
+            }
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/catalog")
+            result.record.summary!!
+                .notes
+                .count { "/cart" in it && "network" in it } shouldBe 1
+        }
+
+    @Test
     fun `a site that shows its first page at every address has no sign-in page to learn`() =
         runTest {
             val home: FakeSite.PageBuilder.() -> Unit = { link("Səbət", "/cart") }
@@ -470,9 +517,12 @@ class ExploreSiteUseCaseTest {
             console.pageUrl shouldBe "https://portal.test/about"
             console.detail shouldContain "TypeError: x is undefined"
             console.evidence.shouldNotBeEmpty()
-            val failed = result.findings.single { it.kind == FindingKind.FAILED_REQUEST }
-            failed.severity shouldBe Severity.HIGH
-            failed.detail shouldContain "GET /api/news -> 500"
+            // One finding a message: what failed on the server's side is graver than a missing picture.
+            val (server, missing) = result.findings.filter { it.kind == FindingKind.FAILED_REQUEST }
+            server.severity shouldBe Severity.HIGH
+            server.detail shouldContain "GET /api/news -> 500"
+            missing.severity shouldBe Severity.MEDIUM
+            missing.detail shouldContain "GET /img/a.png -> 404"
             val mobile = result.findings.single { it.kind == FindingKind.MOBILE_OVERFLOW }
             mobile.detail shouldContain "120 px wider"
             result.findings.none { it.pageUrl == "https://portal.test/" && it.kind == FindingKind.MOBILE_OVERFLOW } shouldBe true
@@ -1277,14 +1327,12 @@ class ExploreSiteUseCaseTest {
             site.opens += mapOf("[data-testid=\"pay\"]" to "/paying", "[data-testid=\"refresh\"]" to "/paying")
             site.writes += "[data-testid=\"refresh\"]"
 
-            val home =
-                useCase()
-                    .execute(request())
-                    .model.pages
-                    .first { it.urlPattern == "/" }
+            val result = useCase().execute(request())
+            val home = result.model.pages.first { it.urlPattern == "/" }
 
             home.forms.single().opener shouldBe "[data-testid=\"pay\"]"
             home.forms.single().submitSelector shouldBe "[data-testid=\"confirm\"]"
+            result.model.actions.none { it.onlyShows } shouldBe true
             site.sessions.flatMap { it.actions }.filter { it.startsWith("lookBehind") } shouldContainExactlyInAnyOrder
                 listOf("[data-testid=\"pay\"]", "[data-testid=\"refresh\"]", ":text-is(\"Plătește\")").map { "lookBehind $it" }
             site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true

@@ -13,8 +13,10 @@ package az.petek.explorer.application
 
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.IdGenerator
+import az.petek.core.model.MessageKeys
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
+import az.petek.explorer.domain.ExplorationBudget
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationFinding
 import az.petek.explorer.domain.ExplorationFindings
@@ -47,6 +49,10 @@ internal class FindingRecorder(
     private val recorded = mutableListOf<ExplorationFinding>()
     private val keys = HashSet<String>()
 
+    /** Where each message stands in [recorded], by what makes it the same message ([recordMessage]). */
+    private val messages = HashMap<String, Int>()
+    private val spread = LinkedHashSet<Int>()
+
     val all: List<ExplorationFinding> get() = recorded.toList()
 
     val count: Int get() = recorded.size
@@ -68,6 +74,40 @@ internal class FindingRecorder(
         }
         emitter.emit { ExplorationEvent.FindingRecorded(it, finding) }
         return finding
+    }
+
+    /**
+     * Records the [message] of the browser as one finding, however many pages repeat it and whoever looks: the first page
+     * makes the finding, every other one is added to it, stored and announced by [settleMessages].
+     */
+    suspend fun recordMessage(
+        kind: FindingKind,
+        severity: Severity,
+        pageUrl: String,
+        message: String,
+        detail: String,
+        role: String,
+        evidence: List<ArtifactId>,
+    ) {
+        val key = "$kind|${MessageKeys.of(message)}"
+        val at = messages[key]
+        if (at == null) {
+            if (record(kind, severity, pageUrl, detail, role, evidence, key) != null) messages[key] = recorded.lastIndex
+            return
+        }
+        val known = recorded[at]
+        if (pageUrl in known.pages) return
+        recorded[at] = known.copy(otherPages = known.otherPages + pageUrl)
+        spread += at
+    }
+
+    /** Stores and announces on which pages the messages were in the end; before the exploration ends, however it does. */
+    suspend fun settleMessages() {
+        spread.map(recorded::get).forEach { finding ->
+            store.updateFinding(explorationId, finding)
+            emitter.emit { ExplorationEvent.FindingRecorded(it, finding) }
+        }
+        spread.clear()
     }
 }
 
@@ -93,6 +133,15 @@ internal class ExplorationContext(
     val lookedBehind = LinkedHashMap<String, Int>()
     val pagesVisitedByRole = LinkedHashMap<String, Int>()
     var pageBudgetReached = false
+
+    /** Patterns of the pages read so far, whoever read them: what a limit of the whole run counts ([ExplorationBudget.wholeRun]). */
+    val readPages = HashSet<String>()
+
+    /** Patterns of the pages somebody was shown a link to; under such a limit a role first reads what nobody else was shown. */
+    val offeredPages = HashSet<String>()
+
+    /** How many more pages the whole run may read. */
+    val pagesLeft: Int get() = (request.budget.maxPages - readPages.size).coerceAtLeast(0)
     var timedOut = false
         private set
     val phasesRun = mutableListOf<ExplorationPhase>()

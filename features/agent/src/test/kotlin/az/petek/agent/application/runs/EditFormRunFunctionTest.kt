@@ -137,6 +137,27 @@ class EditFormRunFunctionTest {
             browser.actions.none { it.startsWith("fill") } shouldBe true
         }
 
+    @Test
+    fun `with own only what the run wrote is changed`() =
+        runTest {
+            val args = mapOf("page" to "/orders", "submit" to SAVE, "fields" to "own")
+            val theirs = FormField("#a", "number", "Pieces", optional = false, value = "4", beside = "Mary's order Pieces 4")
+            val ours = theirs.copy(selector = "#b", beside = "Pətək yoxlaması 1 Pieces 4")
+            browser.visibleSelectors += SAVE
+            browser.forms[SAVE] = listOf(theirs)
+
+            val left = fixture.run("edit_form", args)
+
+            left.summary shouldContain "could not judge the change: /orders shows no field with something this run wrote beside"
+            browser.actions.none { it.startsWith("fill") } shouldBe true
+
+            browser.forms[SAVE] = listOf(theirs, ours)
+            fixture.run("edit_form", args)
+
+            browser.actions.filter { it.startsWith("fill") }.all { it.startsWith("fillSelector #b=") } shouldBe true
+            browser.actions.any { it.startsWith("fillSelector #b=") } shouldBe true
+        }
+
     private companion object {
         const val SAVE = "#save"
     }

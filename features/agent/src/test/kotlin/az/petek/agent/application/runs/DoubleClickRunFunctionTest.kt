@@ -126,6 +126,20 @@ class DoubleClickRunFunctionTest {
         }
 
     @Test
+    fun `a button that goes away while the form is filled in is not waited for`() =
+        runTest {
+            site(TextRows(rows = 1, alike = 1, view = ""))
+            val before = browser.onAction
+            browser.onAction = { action ->
+                before(action)
+                if (action.startsWith("fillSelector #title=")) browser.visibleSelectors -= SEND
+            }
+
+            run().summary shouldContain "went away when the form was filled in"
+            browser.actions.none { it.startsWith("doubleClick") } shouldBe true
+        }
+
+    @Test
     fun `an amount gets a number the field takes, and a slider is left alone`() =
         runTest {
             site(TextRows(rows = 2, alike = 2, view = ""))

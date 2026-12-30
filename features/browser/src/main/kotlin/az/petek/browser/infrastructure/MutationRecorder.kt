@@ -60,8 +60,14 @@ internal class MutationRecorder(
     private companion object {
         const val DEFAULT_CAPACITY = 500
 
-        /** A path segment of a visit counter a site serves itself: it says what the visitor did, not what the site saved. */
+        /**
+         * The address of a visit counter a site serves itself: it says what the visitor did, not what the site saved. Only
+         * what ends there counts: `/analytics/reports/7/approve` is the site's own business.
+         */
         val TELEMETRY =
-            Regex("(?i)/(track-?_?events?|analytics|telemetry|beacon|page-?_?views?|web-?vitals|g/collect|rum)(/|$)")
+            Regex(
+                "(?i)/(track-?_?events?|analytics|telemetry|beacon|page-?_?views?|web-?vitals|g/collect|rum)" +
+                    "(/(events?|track|collect|batch|page-?_?views?|vitals|v\\d+))*/?$",
+            )
     }
 }

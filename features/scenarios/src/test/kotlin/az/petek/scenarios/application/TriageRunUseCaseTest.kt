@@ -530,6 +530,18 @@ class TriageRunUseCaseTest {
         }
 
     @Test
+    fun `a site check whose only message is another tester's finding is decided by code too`() =
+        runTest {
+            givenRun(RunStories.siteCheckFailed("a05").copy(findings = emptyList()))
+            val llm = ScriptedLlmClient { throw LlmException.Unavailable("no model configured") }
+
+            val item = useCase(llm).execute(RUN).items.single { it.surprise.id == srp("read_announce", "a05") }
+
+            item.verdict.shouldNotBeNull().model shouldBe CodeTriage.MODEL
+            llm.requests.shouldBeEmpty()
+        }
+
+    @Test
     fun `once the model is unavailable no further question is sent`() =
         runTest {
             givenRun(RunStories.problemReported("a03"), RunStories.failedJoin("a04"), RunStories.expectedRefusal(statusFails = true))

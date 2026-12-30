@@ -502,7 +502,7 @@ class YamlCampaignSourceTest {
             val issue = issue(withSteps("steps:\n  - actor: admin\n    do: x\n    wait_fr: created"), "unknown key")
             issue.line shouldBe 11
             issue.message shouldContain "unknown key 'wait_fr' in 'steps[0]'"
-            issue.message shouldContain "allowed: id, actor, do, run, emits, wait_for, parallel, on_fail, assert"
+            issue.message shouldContain "allowed: id, actor, do, run, emits, wait_for, parallel, on_fail, screen, assert"
         }
 
         @Test

@@ -22,8 +22,6 @@ import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.collections.shouldContain
-import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.delay
@@ -70,8 +68,9 @@ class SeparateApiTest {
                     .trim('/')
                     .split('/')
             val preflight = exchange.requestMethod == "OPTIONS"
-            if (how == "slow") held.await(10, TimeUnit.SECONDS)
-            if (how == "farewell") left.await(10, TimeUnit.SECONDS)
+            if (how == "slow") held.await(PATIENCE.inWholeSeconds, TimeUnit.SECONDS)
+            // Longer than a test waits, so a call that still counts is seen.
+            if (how == "farewell") left.await(2 * PATIENCE.inWholeSeconds, TimeUnit.SECONDS)
             if (how == "cors" || how == "cut" || (preflight && how == "plain")) {
                 listOf("Origin", "Headers", "Methods").forEach { exchange.responseHeaders.add("Access-Control-Allow-$it", "*") }
             }
@@ -127,16 +126,28 @@ class SeparateApiTest {
         declared: Boolean = true,
         check: suspend (BrowserSession, HarnessTimestamp) -> Unit,
     ) = runBlocking<Unit> {
-        val options = SessionOptions("tester", siteUrl, defaultTimeout = 5.seconds, observedApi = apiUrl.takeIf { declared })
+        val options = SessionOptions("tester", siteUrl, defaultTimeout = PATIENCE, observedApi = apiUrl.takeIf { declared })
         val session = sessions.open(options)
         try {
             val since = clock.now()
             session.navigate("/?to=$apiUrl$path")
-            session.waitForText("finished", 5.seconds).found shouldBe true
+            session.waitForText("finished", PATIENCE).found shouldBe true
             check(session, since)
         } finally {
             session.close()
         }
+    }
+
+    /**
+     * Reads until [read] gives [expected], and is told at the end what it gives. The browser reports a call in events apart from
+     * the page's own end of it, a moment later on a busy machine; what it reports in the end must be exactly this.
+     */
+    private suspend fun <T> comesTo(
+        expected: T,
+        read: suspend () -> T,
+    ) {
+        withTimeoutOrNull(PATIENCE) { while (read() != expected) delay(POLL) }
+        read() shouldBe expected
     }
 
     private suspend fun BrowserSession.failed(since: HarnessTimestamp) = health(since, Duration.INFINITE).failedRequests
@@ -146,57 +157,52 @@ class SeparateApiTest {
     @Test
     fun `an answer of the declared API counts as the site's own`() =
         afterPosting("/cors/429") { session, since ->
-            session.failed(since) shouldContainExactly listOf("POST $apiUrl/cors/429 -> 429")
-            session.written(since) shouldContainExactly listOf("POST $apiUrl/cors/429 -> 429")
+            comesTo(listOf("POST $apiUrl/cors/429 -> 429")) { session.failed(since) }
+            comesTo(listOf("POST $apiUrl/cors/429 -> 429")) { session.written(since) }
             session.mutations(since).single().let { it.origin to it.path } shouldBe (apiUrl.toString() to "/cors/429")
         }
 
     @Test
     fun `an answer the browser hides for its missing CORS headers is still read, once`() =
         afterPosting("/plain/429") { session, since ->
-            session.failed(since) shouldContainExactly listOf("POST $apiUrl/plain/429 -> 429")
-            session.written(since) shouldContainExactly listOf("POST $apiUrl/plain/429 -> 429")
+            comesTo(listOf("POST $apiUrl/plain/429 -> 429")) { session.failed(since) }
+            comesTo(listOf("POST $apiUrl/plain/429 -> 429")) { session.written(since) }
         }
 
     @Test
     fun `a refused preflight is read, and the write that was never sent is no write`() =
         afterPosting("/preflight/429") { session, since ->
-            // The browser tells of its own question in an event apart from the page's call, a moment later on a busy machine.
-            withTimeoutOrNull(5.seconds) {
-                while (session.failed(since).none { it.startsWith("OPTIONS") }) delay(50)
-            }
-            session.failed(since) shouldContain "OPTIONS $apiUrl/preflight/429 -> 429"
+            comesTo(true) { "OPTIONS $apiUrl/preflight/429 -> 429" in session.failed(since) }
             session.written(since).shouldBeEmpty()
         }
 
     @Test
     fun `a write the API accepted counts although the page could not read the answer`() =
         afterPosting("/plain/200") { session, since ->
-            session.written(since) shouldContainExactly listOf("POST $apiUrl/plain/200 -> 200")
+            comesTo(listOf("POST $apiUrl/plain/200 -> 200")) { session.written(since) }
             // For the page the call failed all the same.
-            session.failed(since) shouldContainExactly listOf("POST $apiUrl/plain/200 -> net::ERR_FAILED")
+            comesTo(listOf("POST $apiUrl/plain/200 -> net::ERR_FAILED")) { session.failed(since) }
         }
 
     @Test
     fun `another origin that nobody declared is named but never counts as the site`() {
         for (path in listOf("/cors/500", "/plain/500")) {
             afterPosting(path, declared = false) { session, since ->
-                val health = session.health(since, Duration.INFINITE)
-                health.failedRequests.shouldBeEmpty()
+                comesTo(listOf(ErrorElsewhere("POST", "$apiUrl$path", 500))) { session.health(since, Duration.INFINITE).errorsElsewhere }
+                comesTo(listOf(apiUrl.toString())) { session.networkObservation().otherOrigins.toList() }
+                session.failed(since).shouldBeEmpty()
                 session.written(since).shouldBeEmpty()
-                health.errorsElsewhere shouldContainExactly listOf(ErrorElsewhere("POST", "$apiUrl$path", 500))
-                session.networkObservation().otherOrigins shouldContainExactly listOf(apiUrl.toString())
             }
         }
     }
 
     @Test
     fun `an error whose body broke off after its status is one failed request, a good answer cut short is a failure`() {
-        suspend fun BrowserSession.ended() = withTimeout(5.seconds) { while (networkObservation().pendingCalls > 0) delay(20.milliseconds) }
+        suspend fun BrowserSession.ended() = withTimeout(PATIENCE) { while (networkObservation().pendingCalls > 0) delay(POLL) }
 
         afterPosting("/cut/429") { session, since ->
             session.ended()
-            session.failed(since) shouldContainExactly listOf("POST $apiUrl/cut/429 -> 429")
+            comesTo(listOf("POST $apiUrl/cut/429 -> 429")) { session.failed(since) }
         }
         afterPosting("/cut/200") { session, since ->
             session.ended()
@@ -207,6 +213,7 @@ class SeparateApiTest {
     @Test
     fun `the declared API is no other origin`() =
         afterPosting("/cors/500") { session, since ->
+            comesTo(listOf("POST $apiUrl/cors/500 -> 500")) { session.failed(since) }
             session.networkObservation().otherOrigins.shouldBeEmpty()
             session.health(since, Duration.INFINITE).errorsElsewhere.shouldBeEmpty()
         }
@@ -214,13 +221,13 @@ class SeparateApiTest {
     @Test
     fun `a call without an answer yet is pending, and no longer once it is answered`() =
         runBlocking<Unit> {
-            val session = sessions.open(SessionOptions("tester", siteUrl, defaultTimeout = 5.seconds))
+            val session = sessions.open(SessionOptions("tester", siteUrl, defaultTimeout = PATIENCE))
             try {
                 session.navigate("/?to=$apiUrl/slow/200")
-                session.networkObservation().pendingCalls shouldBe 1
+                comesTo(1) { session.networkObservation().pendingCalls }
                 held.countDown()
-                session.waitForText("finished", 5.seconds).found shouldBe true
-                session.networkObservation().pendingCalls shouldBe 0
+                session.waitForText("finished", PATIENCE).found shouldBe true
+                comesTo(0) { session.networkObservation().pendingCalls }
             } finally {
                 session.close()
             }
@@ -229,12 +236,12 @@ class SeparateApiTest {
     @Test
     fun `a call the page sent on its way out is not waited for on the next page`() =
         runBlocking<Unit> {
-            val session = sessions.open(SessionOptions("tester", siteUrl, defaultTimeout = 5.seconds))
+            val session = sessions.open(SessionOptions("tester", siteUrl, defaultTimeout = PATIENCE))
             try {
                 session.navigate("/leaving?to=$apiUrl/farewell/200")
                 session.navigate("/?to=$apiUrl/cors/200")
-                session.waitForText("finished", 5.seconds).found shouldBe true
-                session.networkObservation().pendingCalls shouldBe 0
+                session.waitForText("finished", PATIENCE).found shouldBe true
+                comesTo(0) { session.networkObservation().pendingCalls }
             } finally {
                 left.countDown()
                 session.close()
@@ -242,6 +249,10 @@ class SeparateApiTest {
         }
 
     private companion object {
+        /** What a loaded machine may take; only a call that never comes is waited for this long. */
+        val PATIENCE = 30.seconds
+        val POLL = 20.milliseconds
+
         /** Reports its end to the address in `to`, as a visitor counter does. */
         val LEAVING =
             """

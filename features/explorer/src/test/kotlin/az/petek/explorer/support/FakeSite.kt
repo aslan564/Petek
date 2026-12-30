@@ -129,6 +129,15 @@ class FakeSite(
         lateRenders[path] = emptySnapshots
     }
 
+    /** The page at [path] stands behind a guard's bot check, which passes by itself after [looks] looks at it. */
+    fun botCheck(
+        path: String,
+        looks: Int = Int.MAX_VALUE,
+    ) {
+        checks[path] = looks
+    }
+
+    private val checks = HashMap<String, Int>()
     private val lateRenders = HashMap<String, Int>()
     private val pendingEmptySnapshots = HashMap<String, Int>()
 
@@ -202,6 +211,10 @@ class FakeSite(
                 clock.advance(EMPTY_SNAPSHOT)
                 return PageSnapshot(current.toString(), "", emptyList(), "")
             }
+            checks[pathOf(current)]?.takeIf { it > 0 }?.let {
+                checks[pathOf(current)] = it - 1
+                return PageSnapshot(current.toString(), CHECK, emptyList(), "Please wait while your request is being verified...")
+            }
             val page = currentPage()
             val text = (listOf(page?.text ?: "Səhifə tapılmadı.") + liveTexts).joinToString("\n")
             return PageSnapshot(current.toString(), page?.title ?: "Not found", page?.elements.orEmpty(), text)
@@ -221,6 +234,7 @@ class FakeSite(
             val uri = resolve(path)
             val key = pathOf(uri)
             if (key == "/robots.txt") robotsTxt?.let { return HttpProbeResult(200, it) }
+            if ((checks[key] ?: 0) > 0) return HttpProbeResult(403, "<!DOCTYPE html><title>$CHECK</title><body>Verify you are human</body>")
             lookup(statuses, key, view)?.let { return HttpProbeResult(it, "status $it for $key") }
             if (lookup(redirects, key, view) != null) return HttpProbeResult(303, "")
             val page = lookup(pages, key, view) ?: return HttpProbeResult(404, "Səhifə tapılmadı.")
@@ -463,5 +477,6 @@ class FakeSite(
         /** How much time each look at a page that has not drawn anything yet takes (the explorer's poll). */
         val EMPTY_SNAPSHOT = 250.milliseconds
         const val MAX_REDIRECTS = 5
+        const val CHECK = "Just a moment..."
     }
 }

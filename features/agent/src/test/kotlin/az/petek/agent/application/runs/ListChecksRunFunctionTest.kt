@@ -1,0 +1,195 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.ActionStatus
+import az.petek.agent.domain.FailureReason
+import az.petek.agent.testing.AgentTestData
+import az.petek.agent.testing.ListSite
+import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.browser.domain.SessionOptions
+import az.petek.browser.infrastructure.PlaywrightBrowserEngine
+import az.petek.core.time.SystemHarnessClock
+import io.kotest.assertions.withClue
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import kotlin.time.Duration.Companion.seconds
+
+/** `list_checks` with real Chromium on [ListSite]: nothing on a healthy list, and each planted defect by its own words. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class ListChecksRunFunctionTest {
+    private val site = ListSite()
+    private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
+    private lateinit var sessions: BrowserSessionFactory
+
+    @BeforeAll
+    fun startEngine() = runBlocking<Unit> { sessions = engine.start(BrowserEngineConfig()) }
+
+    @AfterAll
+    fun stopEngine() {
+        runBlocking { engine.stop() }
+        site.close()
+    }
+
+    private fun check(
+        page: String,
+        checks: String = "",
+        vararg defects: String,
+    ): ActionOutcome =
+        runBlocking {
+            site.defects = defects.toSet()
+            val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
+            try {
+                val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
+                fixture.run("list_checks", mapOf("page" to page, "checks" to checks))
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `a healthy list made on the server has nothing wrong, and everything about it is judged`() {
+        val outcome = check("/issues")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        for (judged in listOf(
+            "its count",
+            "the filter 'Open'",
+            "the counters",
+            "taking a filter back",
+            "the filter 'Open' after a reload",
+            "after going back",
+            "sorting by 'Title'",
+            "sorting by 'Cost'",
+            "sorting by 'Created'",
+            "its pages",
+            "page 2 after a reload",
+            "the search",
+        )) {
+            outcome.summary shouldContain judged
+        }
+        site.writes.get() shouldBe 0
+    }
+
+    @Test
+    fun `a healthy list made in the browser has nothing wrong`() {
+        val outcome = check("/app")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        for (judged in listOf(
+            "the filter 'Open'",
+            "'Newest first'",
+            "'Title Z-A'",
+            "sorting by 'Title'",
+            "sorting by 'Cost'",
+            "the search",
+        )) {
+            outcome.summary shouldContain judged
+        }
+    }
+
+    @Test
+    fun `healthy cards with a sponsored one on top have nothing wrong`() {
+        val outcome = check("/shop")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        for (judged in listOf("the filter 'Tea'", "taking a filter back", "'Price: low to high'", "'Newest'", "after going back")) {
+            outcome.summary shouldContain judged
+        }
+    }
+
+    @ParameterizedTest(name = "{2} on {0}")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '`',
+        textBlock = """
+            /issues | sort   | numbers as words    | sorted by 'Cost' (descending, as the page says) it shows
+            /issues | sort   | never descending    | sorted by 'Title' (descending, as the page says) it shows
+            /app    | sort   | sorts nothing       | sorted by 'Cost' it shows
+            /app    | sort   | newest is oldest    | sorted by 'Newest first' it shows
+            /app    | sort   | sorting loses a row | it leaves out 1 of its 23 rows
+            /shop   | sort   | prices as words     | sorted by 'Price: low to high' it shows
+            /issues | filter | filter keeps others | it still shows
+            /issues | filter | filter loses rows   | 'Closed'
+            /issues | filter | wrong counter       | 'Closed' promises
+            /app    | filter | count stays         | says "23 results", but shows
+            /app    | filter | filter needs all    | chosen and taken back it shows
+            /issues | counts | wrong total         | but its pages have 23 rows together
+            /issues | paging | page overlaps       | again, which was on page 1
+            /issues | paging | same page           | shows the same 7 rows as page 1
+            /issues | paging | previous stays      | back to the page before shows other rows
+            /shop   | filter | address is not read | but after a reload it shows other rows""",
+    )
+    fun `a planted defect is found`(
+        page: String,
+        check: String,
+        defect: String,
+        said: String,
+    ) {
+        val checks = mapOf("counts" to "counts,paging", "filter" to "filter,state").getOrDefault(check, check)
+        val outcome = check(page, checks, defect)
+
+        outcome.summary shouldContain said
+        outcome.status shouldBe ActionStatus.FAILED
+    }
+
+    @Test
+    fun `a search that misses a shown row, or depends on capitals, is for a person to look at`() {
+        val missed = check("/issues", "search", "search misses")
+        missed.summary shouldContain "does not find"
+        missed.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+
+        val capitals = check("/issues", "search", "search by case")
+        capitals.summary shouldContain "searching for"
+        capitals.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+    }
+
+    @Test
+    fun `a list that differs between two loads, or a page without one, is not judged`() {
+        val live = check("/issues", "", "live list")
+        live.summary shouldContain "not the same on two loads"
+        live.judged shouldBe false
+
+        val plain = check("/plain")
+        plain.summary shouldContain "shows no list"
+        plain.judged shouldBe false
+    }
+
+    @Test
+    fun `nothing that writes gets out, and what needed it is not judged`() {
+        val before = site.writes.get()
+
+        val saving = check("/app", "filter", "saves the filter")
+        withClue(saving.summary) { saving.status shouldBe ActionStatus.SUCCEEDED }
+        saving.summary shouldNotContain "'Open'"
+
+        check("/admin").status shouldBe ActionStatus.SUCCEEDED
+        site.writes.get() shouldBe before
+    }
+
+    @Test
+    fun `an unknown check or a missing page is told`() {
+        check("/issues", "colour").summary shouldContain "list_checks knows counts, sort, filter, search, paging, state, not colour"
+        check("issues").failureReason shouldBe FailureReason.MISSING_PREREQUISITE
+    }
+}

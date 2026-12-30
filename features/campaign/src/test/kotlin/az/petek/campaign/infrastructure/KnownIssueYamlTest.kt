@@ -58,6 +58,7 @@ class KnownIssueYamlTest {
                 "saved_once: {text: x, within_s: 5}",
                 "download: {name_matches: 'x$', min_bytes: 1}",
                 "download: {}",
+                "in_view: {text: x}",
                 "latency_max: {ms: 100}",
                 "only_one_succeeds: {request: \"POST /x\"}",
                 "sql: {query: \"select 1\", equals: 1}",

@@ -152,6 +152,7 @@ class ExplorerNotesSiteIntegrationTest {
                             "direct_url",
                             "empty_form",
                             "search_form",
+                            "list_checks",
                             "double_click",
                             "wrong_login",
                         ),

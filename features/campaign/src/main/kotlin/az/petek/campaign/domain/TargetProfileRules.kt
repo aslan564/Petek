@@ -461,11 +461,12 @@ internal class TargetProfileRules(
         at: String,
         kind: TextKind,
     ) {
-        PLACEHOLDER.findAll(text).map { it.groupValues[1] }.distinct().forEach { name ->
+        val live = Placeholder.withoutEscaped(text)
+        PLACEHOLDER.findAll(live).map { it.groupValues[1] }.distinct().forEach { name ->
             placeholderProblem(name, kind)?.let { report(at, "$at: $it") }
         }
         LOOKALIKE
-            .findAll(text)
+            .findAll(live)
             .map { it.value }
             .filterNot { Placeholder.NAME_PATTERN.matches(it.drop(1).dropLast(1)) }
             .forEach {
@@ -510,7 +511,7 @@ internal class TargetProfileRules(
             }
 
             name == URL -> {
-                "{url} is only available in failure messages".takeIf { kind != TextKind.MESSAGE }
+                "{url} is only available in failure messages; to type the text itself, write {{url}}".takeIf { kind != TextKind.MESSAGE }
             }
 
             else -> {

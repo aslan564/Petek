@@ -653,6 +653,24 @@ class BuildReportUseCaseTest {
         }
 
     @Test
+    fun `the words of a failed site check's own note are no failure of the tester`() =
+        runTest {
+            evidence.create(run())
+            val told = "/: console error: Refused to run an inline handler. The action has been blocked."
+            val whole = "unhealthy_page: 1 problem(s): $told"
+            evidence.step(
+                step("pages", "a01", StepStatus.FAILED, StepKind.RUN, told, "site_health: problems found", "h1", correlation = "cor_h"),
+            )
+            evidence.step(step("pages", "a01", StepStatus.FAILED, StepKind.RUN, whole, "run site_health", "h2", correlation = "cor_h"))
+
+            useCase
+                .build(RUN_ID)
+                .failedAgents
+                .single()
+                .site shouldBe true
+        }
+
+    @Test
     fun `a forbidden action the target refused counts as passed and is no failed agent`() =
         runTest {
             evidence.create(run())

@@ -15,9 +15,12 @@ import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.BrowserTopology
+import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.SessionOptions
+import az.petek.browser.domain.TextWatch
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
+import io.kotest.assertions.withClue
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
@@ -42,7 +45,7 @@ class PageReadingTest {
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
             createContext("/") { exchange ->
-                val body = PAGES.getValue(exchange.requestURI.path).toByteArray()
+                val body = (PAGES + MEANT_TO_OVERLAP).getValue(exchange.requestURI.path).toByteArray()
                 exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
                 exchange.sendResponseHeaders(200, body.size.toLong())
                 exchange.responseBody.write(body)
@@ -147,6 +150,74 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a field tells whose row it stands in, and nothing when its form holds several things`() =
+        opened("/owned") { session ->
+            session.formFields("#save")!!.map { it.beside } shouldBe listOf("Tea 2", "3 Pətək yoxlaması")
+            session.formFields("#all")!!.map { it.beside } shouldBe listOf("", "")
+        }
+
+    @Test
+    fun `a button is found by the name the page shows, whatever an icon font and capitals make of it`() =
+        opened("/icons") { session ->
+            val shown = session.snapshot().elements.map { it.name }
+            shown.map { it.filter { char -> char.code !in 0xE000..0xF8FF }.trim() } shouldBe
+                listOf("ADD TO CART", "INİTİALİZE", "a/b (c)", "Add to cart now")
+
+            shown.forEach { session.count("role=button[name=\"$it\"]") shouldBe 1 }
+            session.count("role=button[name=\"Add to\"]") shouldBe 0
+            session.clickSelector("role=button[name=\"add to cart\"]")
+            session.waitForText("Taken", 2.seconds).found shouldBe true
+        }
+
+    /** The style shows "Initialize" as "INİTİALİZE" and "Qızıl" as "QIZIL": the browser follows the page's language. */
+    @Test
+    fun `words a style shows in Azerbaijani capitals are the words they were written as`() =
+        opened("/capitals") { session ->
+            session.snapshot().visibleText shouldContain "INİTİALİZE THE QIZIL PRİNTER"
+            for (text in listOf("Initialize the qızıl printer", "INITIALIZE THE QIZIL PRINTER", "İNİTİALİZE")) {
+                session.isTextVisible(text) shouldBe true
+                session.isTextVisible(text, exact = true) shouldBe true
+                session.waitForText(text, 1.seconds).found shouldBe true
+                session.watchText("watch", text) shouldBe TextWatch.WasThere
+            }
+            session.isTextVisible("Initialize the printer") shouldBe false
+            session.rowsWith("Qızıl sikkə")?.rows shouldBe 1
+            session.snapshot().matching("initialize").map { it.name } shouldBe listOf("INİTİALİZE")
+            // What the explorer writes down of the page is found again.
+            for (selector in listOf("role=button[name=\"İNİTİALİZE\"]", ":text-is(\"QIZIL SİKKƏ\")", ":text-is(\"Qızıl sikkə\")")) {
+                session.isSelectorVisible(selector) shouldBe true
+            }
+            session.isSelectorVisible(":text-is(\"Qızıl\")") shouldBe false
+        }
+
+    @Test
+    fun `an entry of a list of equal buttons has no form, and takes no field of the page around it`() =
+        opened("/shop") { session ->
+            session.formFields("role=button[name=\"Add to cart\"]").orEmpty().map { it.label } shouldBe emptyList()
+            // Two buttons of one form, above and below its fields, are no list.
+            session.formFields("role=button[name=\"Save\"]").orEmpty().map { it.label } shouldBe listOf("Title")
+            // The button a visitor sees, not a hidden twin of it.
+            session.formFields(".send").orEmpty().map { it.label } shouldBe listOf("Shown")
+            session.readAttribute(".send", "disabled") shouldBe null
+        }
+
+    @Test
+    fun `a button without a box of its own and one far down the page are listed by their names`() =
+        opened("/unboxed") { session ->
+            session.snapshot().elements.map { "${it.role} ${it.name}" } shouldBe
+                listOf("textbox Amount", "button Count", "button Count all")
+
+            session.click(
+                session
+                    .snapshot()
+                    .elements
+                    .first { it.name == "Count" }
+                    .ref,
+            )
+            session.waitForText("Counted", 2.seconds).found shouldBe true
+        }
+
+    @Test
     fun `a button shown only under the pointer can be pressed after a hover`() =
         opened("/hover") { session ->
             session.isSelectorVisible("#read") shouldBe false
@@ -167,6 +238,25 @@ class PageReadingTest {
         }
 
     @Test
+    fun `two controls lying over each other on a phone are told, and only while the screen is narrow`() =
+        opened("/overlap") { session ->
+            session.pageFacts()?.overlaps shouldBe emptyList()
+
+            session.resizeViewport(375, 812)
+            session.pageFacts()?.overlaps shouldBe listOf(OverlapFact("Buy", "Search"), OverlapFact("Code", "Send"))
+        }
+
+    @Test
+    fun `controls that are meant to lie over each other are not told as overlapping`() {
+        MEANT_TO_OVERLAP.keys.forEach { path ->
+            opened(path) { session ->
+                session.resizeViewport(375, 812)
+                withClue(path) { session.pageFacts()?.overlaps shouldBe emptyList() }
+            }
+        }
+    }
+
+    @Test
     fun `a field called a password is one whatever its type, and tells its names and example`() =
         opened("/plain-password") { session ->
             val (user, password) = session.formFields("#send")!!
@@ -181,6 +271,16 @@ class PageReadingTest {
     private companion object {
         val PAGES =
             mapOf(
+                "/capitals" to
+                    "<!doctype html><html lang=az><style>button, main, li { text-transform: uppercase }</style>" +
+                    "<button>Initialize</button><main>Initialize the qızıl printer</main><ul><li>Qızıl sikkə</li></ul></html>",
+                "/shop" to
+                    "<!doctype html><main><label>Find <input id=q name=q></label><div class=grid>" +
+                    "<div class=card><b>Tea</b><button>Add to cart</button></div>".repeat(3) + "</div></main>" +
+                    "<section><div class=bar><button>Save</button></div><label>Title <input name=title></label>" +
+                    "<div class=bar><button>Save</button></div></section>" +
+                    "<div style='display:none'><label>Hidden <input></label><button class=send disabled>Send</button></div>" +
+                    "<div><label>Shown <input></label><button class=send>Send</button></div>",
                 "/hover" to
                     "<style>#read{display:none}#row:hover #read{display:inline}</style>" +
                     "<div id=row>Message <button id=read onclick=\"document.body.append('Marked')\">Mark as read</button></div>",
@@ -196,6 +296,9 @@ class PageReadingTest {
                 "/bar" to
                     "<button>Buy</button><p style='height:3000px'></p><button style='margin-bottom:120px'>End</button>" +
                     "<div style='position:fixed;bottom:0;left:0;right:0;height:90px;background:red'></div>",
+                "/overlap" to
+                    "$ROW$TWO<style>@media(min-width:600px){.b{left:300px}}</style><p style='height:2000px'></p>" +
+                    "<div class=row><input class=a aria-label=Code><button class=b>Send</button></div>",
                 "/dialog" to
                     "<button>Buy</button><div role=dialog style='position:fixed;top:0;left:0;right:0;height:60%;background:red'>Hi</div>",
                 "/live" to
@@ -214,10 +317,54 @@ class PageReadingTest {
                     "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
                     "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
                     "</table><button id=send>Send</button></form>",
+                "/owned" to
+                    "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
+                    "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +
+                    "<form><p>Tea <input name=n type=number value=2><p>Pətək <input name=n type=number value=3><button id=all>Save</button></form>",
+                "/icons" to
+                    "<html lang=az><style>.u{text-transform:uppercase}.i:before{content:'\\e547'}</style>" +
+                    "<button class=u onclick=\"o.textContent='Taken'\"><i>\uE547</i> Add to cart</button>" +
+                    "<button class='u i'>Initialize</button><button>a/b (c)</button><button>Add to cart now</button><p id=o></p>",
+                "/unboxed" to
+                    "<label>Amount <input></label>" +
+                    "<button style='display:contents' onclick=\"o.textContent='Counted'\">Count</button><p id=o></p>" +
+                    "<div style='height:9000px'></div><div style='content-visibility:auto'><button>Count all</button></div>",
                 "/fields" to
                     "<form><label>Kind <select name=k><option value=''>All" +
                     "<option value=l>Light<option value=w selected>Wood</select></label>" +
                     "<input name=n type=number value=2><input name=p type=password value=secret><button id=send>Send</button></form>",
+            )
+
+        /** Two buttons of one row: the second lies over the middle of the first, whose left end is still seen. */
+        private const val ROW =
+            "<meta name=viewport content='width=device-width'><style>.row{position:relative;height:60px}.row>*{position:absolute;top:0;" +
+                "height:40px}.a{left:0;width:120px}.b{left:40px;width:200px}</style>"
+        private const val TWO = "<div class=row><button class=a>Buy</button><button class=b>Search</button></div>"
+
+        /** Pages where the same two controls lie like that on purpose, or where nobody can tell. */
+        private val MEANT_TO_OVERLAP =
+            mapOf(
+                "/side" to "$ROW<style>.b{left:130px}</style>$TWO",
+                "/edge" to "$ROW<style>.b{left:90px}</style>$TWO",
+                "/menu-shut" to "$ROW<style>.a{opacity:0}</style>$TWO",
+                "/menu-under" to "$ROW<style>.a{z-index:-1}</style>$TWO",
+                "/hidden-whole" to "$ROW<style>.a{left:60px}</style>$TWO",
+                "/off-screen" to "$ROW<style>.row{left:-400px}</style>$TWO",
+                "/sticky" to "$ROW<style>.b{position:sticky}</style>$TWO",
+                "/fixed" to "$ROW<style>.b{position:fixed}</style>$TWO",
+                "/layer" to "$ROW<div class=row><button class=a>Buy</button><div role=dialog class=b><button>Search</button></div></div>",
+                "/moves" to "$ROW<style>@keyframes m{to{margin-left:300px}}.b{animation:m 60s infinite}</style>$TWO",
+                "/by-script" to "$ROW<div class=row><button class=a>Buy</button><button class=b style='left:40px'>Search</button></div>",
+                "/one-aim" to "$ROW<div class=row><a class=a href=/x>Buy</a><a class=b href=/x>Search</a></div>",
+                "/carousel" to
+                    "$ROW<style>.s{overflow-x:auto;width:300px;height:60px}.w{width:900px}</style><div class=row><div class=s>" +
+                    "<div class=w><button style='width:120px;height:40px'>Buy</button></div></div><button class=b>Search</button></div>",
+                "/file" to "$ROW<div class=row><button class=a>Buy</button><input type=file class=b aria-label=Search></div>",
+                "/see-through" to "$ROW<style>.b{pointer-events:none}</style>$TWO",
+                "/cards" to "$ROW<style>.row{height:300px}.row>*{height:240px}</style>$TWO",
+                "/wrapped" to
+                    "<meta name=viewport content='width=device-width'><p style='width:200px'>Read " +
+                    "<a href=/a>the long terms of the shop and</a> then <a href=/b>the rules of delivery and return of goods</a> first</p>",
             )
     }
 }

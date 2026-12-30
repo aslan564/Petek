@@ -204,6 +204,10 @@ internal class HarnessEvidence(
                     "download ${spec.nameMatches ?: "of any name"}, at least ${spec.minBytes} bytes, within ${spec.within}"
                 }
 
+                is AssertionSpec.InView -> {
+                    "in_view ${spec.target}"
+                }
+
                 is AssertionSpec.Count -> {
                     "count ${spec.selector} == ${spec.equals}"
                 }

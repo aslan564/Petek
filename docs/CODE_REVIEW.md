@@ -106,6 +106,14 @@ moved to `docs/TECH_DEBT.md`; `open` while it is not answered). The same text go
 is written out too. `scripts/gate.sh review` refuses a record with a reviewer missing or not run, an unknown severity, or
 a finding whose outcome is not `fixed in <commit>` or `not confirmed: <why>` (for a minor one also `moved to docs/TECH_DEBT.md`).
 
+## What a new version must not make worse
+
+`ReleaseGuardEndToEndTest` (part of `e2eTest`, so of the gate) runs `petek test` without a scenario on a small site of
+our own whose records belong to everybody. It fails when anything others wrote there is changed afterwards, when a
+planted defect found before is missed, and when a correct site gets a new false alarm. It fails on better results too:
+raise `FOUND` or shorten `FALSE_ALARMS` in the same commit. Never lower them to get a green build; that is the owner's
+decision. The scores on real sites are measured separately before a release.
+
 ## Lessons
 
 A serious mistake that got past a review is written here with what would have caught it. If it has a shape a machine can
@@ -116,6 +124,7 @@ see, it becomes a rule in `CodeRulesTest` instead of one more thing to remember.
 | 0.12.0: `\b` and `\W` next to Azerbaijani or Cyrillic letters: "Загрузка документов" counted as a page still loading | `CodeRulesTest` |
 | 0.12.0: a form behind a button skipped the "deletes for good" check, because that check hung on data only ordinary forms have | C: follow every new way to reach a write back to each existing refusal |
 | 0.12.0: a product name with a number in it was read as the price, so a correct shop failed | B: try each new verdict on ten *correct* pages with awkward names, numbers and languages |
+| 0.12.0: a run without a scenario renamed the site it tested and left it so | `ReleaseGuardEndToEndTest` |
 | 0.12.0: a changed value stayed on the site when the step failed before putting it back | C: what is put back is put back in `finally`, or the result names it |
 | 0.12.0: the same protocol copied into a second class lost one of its conditions | A: a copied rule is a finding |
 | 0.12.0: a request timeout that ended with the headers, while the body could take for ever | B: every read from outside has a limit on size and on the whole time |
