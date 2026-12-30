@@ -275,9 +275,14 @@ internal class ListDriver(
         if (submit != null && (submit.isEmpty() || !trace.isVisible(submit) || isAct(submit, "", sends = true))) return null
         trace.fill(range.least, least)
         trace.fill(range.most, most)
-        if (submit != null) return if (trace.isHeldBack(submit)) null else press(submit, from, sends = true)
-        val seen = settled(from)
-        if (seen == null || !seen.sameAs(from)) return seen
+        if (submit != null) {
+            // Where typing draws the form anew, the same place may hold another button now.
+            if (trace.isHeldBack(submit) || ranges().none { it.submit == submit }) return null
+            return press(submit, from, sends = true)
+        }
+        settled(from)
+        // A page that applies each field once it is left has the first one alone by now, and may have been opened anew.
+        if (typedIn(range.most) != most) trace.fill(range.most, most)
         trace.press(range.most, "Enter")
         return settled(from).after(from)
     }

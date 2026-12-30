@@ -346,36 +346,46 @@ class ListSite : AutoCloseable {
         val planted = defects.joinToString(",", "[", "]") { "'$it'" }
         val type = if (has("plain number fields")) "number" else "text"
         val legend = if (has("a range of dates")) "Weight date" else "Price"
-        val apply = if (has("applies while typing")) "" else "<button>Apply</button>"
-        val cards = has("cards on sale") || has("cards")
+        val commits = if (has("sends the form on change")) "onchange=form.submit()" else ""
+        val apply = if (has("applies while typing") || has("applies on change") || commits.isNotEmpty()) "" else "<button>Apply</button>"
+        val cards = has("cards on sale") || has("cards") || has("cards from a price")
+        // Fields beside the first pair, for a number the table does not show.
+        val metre = "<fieldset><legend>Price per m²</legend><input placeholder=Min><input placeholder=Max></fieldset>"
+        val another = if (has("a price per metre too")) metre else ""
         val head = "<tr><th>#</th><th>Name</th><th>Price</th><th>Weight</th></tr>"
         return """<h1>Stock</h1>
-            <form id=prices><fieldset><legend>$legend</legend><input name=min type=$type step=any placeholder=Min><input name=max type=$type step=any placeholder=Max>
-              $apply</fieldset></form>
+            <form id=prices><fieldset><legend>$legend</legend><input name=min type=$type step=any placeholder=Min $commits><input name=max type=$type step=any placeholder=Max $commits>
+              $apply <span id=count></span> <a href="/stock">Clear</a></fieldset></form>$another
             <p id=said role=alert></p>
             ${if (cards) "<div id=rows></div>" else "<table><thead>$head</thead><tbody id=rows></tbody></table>"}
             <script>
             const data = $data, planted = $planted, has = (d) => planted.includes(d), form = document.getElementById('prices');
             const said = document.getElementById('said');
             const read = (text) => has('stops at the comma') ? parseFloat(text) : has('fields that keep digits') ? Number(text.replace(/[^0-9]/g, '')) : Number(text.replace(/[^0-9.]/g, ''));
-            const price = (r) => '$' + (has('prices by the thousand') ? r.p + 'K' : r.p.toFixed(Number.isInteger(r.p) ? 0 : 2));
-            const card = (r) => '<div class=card><h3><a href="/issues/' + r.id + '">' + r.n + '</a></h3><p>' + (has('cards') ? '<span>' + price(r) + '</span>' : price(r) + ' <del>$' + r.p * 3 + '</del>') + '</p></div>';
+            let filtered = false;
+            const price = (r) => '$' + (has('writes prices shorter at first') && !filtered ? r.p : has('prices by the thousand') ? r.p + 'K' : r.p.toFixed(Number.isInteger(r.p) ? 0 : 2));
+            const card = (r) => '<div class=card><h3><a href="/issues/' + r.id + '">' + r.n + '</a></h3><p>' + (has('cards from a price') ? 'From <span>' + price(r) + '</span>' : has('cards') ? '<span>' + price(r) + '</span>' : price(r) + ' <del>$' + r.p * 3 + '</del>') + '</p></div>';
             const row = (r, i) => '<tr><td>' + (i + 1) + '</td><td>' + (has('rows without links') ? r.n : '<a href="/issues/' + r.id + '">' + r.n + '</a>') + '</td><td>' + price(r) + '</td><td>' + r.w + '</td></tr>';
             const none = $cards ? '<p>No results found</p>' : '<tr><td colspan=4>No results found</td></tr>';
-            const draw = (rows) => { document.getElementById('rows').innerHTML = rows.map($cards ? card : row).join('') || none; };
+            const draw = (rows) => { document.getElementById('count').textContent = rows.length + ' results'; document.getElementById('rows').innerHTML = rows.map($cards ? card : row).join('') || none; };
             const apply = () => {
               said.textContent = '';
+              filtered = true;
               let least = form.min.value ? read(form.min.value) : -Infinity, most = form.max.value ? read(form.max.value) : Infinity;
               if (has('prices by the thousand')) { least /= 1000; most /= 1000; }
               if (has('fields that snap to tens')) { least = Math.floor(least / 10) * 10; most = Math.ceil(most / 10) * 10; form.min.value = least; form.max.value = most; }
               if (least > most && has('refuses turned ranges')) { said.textContent = 'The least is more than the most'; return; }
               if (least > most && (has('turns ranges') || has('shows the range turned'))) [least, most] = [most, least];
               if (has('shows the range turned')) { form.min.value = '$' + least; form.max.value = '$' + most; }
-              draw(data.filter((r) => r.p >= least && (r.p <= most || has('knows no most')) && !(has('range loses rows') && r.id % 3 === 0)));
+              if (least > most && has('turns ranges with a word')) { said.textContent = 'The two were turned round'; [least, most] = [most, least]; }
+              draw(data.filter((r) => (r.p >= least || (has('cards from a price') && r.p * 2 >= least)) && (r.p <= most || has('knows no most')) && !(has('range loses rows') && r.id % 3 === 0)));
             };
             form.onsubmit = (event) => { event.preventDefault(); apply(); };
             if (has('applies while typing')) form.oninput = apply;
+            if (has('applies on change')) form.min.onchange = form.max.onchange = apply;
             draw(data);
+            const asked = new URLSearchParams(location.search);
+            if (has('sends the form on change') && asked.has('min')) { form.min.value = asked.get('min'); form.max.value = asked.get('max'); apply(); }
             </script>"""
     }
 

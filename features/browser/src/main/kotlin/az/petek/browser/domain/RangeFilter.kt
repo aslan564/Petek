@@ -16,7 +16,10 @@ package az.petek.browser.domain
  * "Price from" and "to". Read by code only.
  */
 data class RangeFilter(
-    /** The words the pair stands with: its labels, its heading, the button it was opened by. */
+    /**
+     * What the two are for, in small letters and without the words for the ends: "price" of "Price from" and "to". Empty when the
+     * page does not say it, or says two things.
+     */
     val name: String,
     /** The selector of the field for the least number, and of the one for the most. */
     val least: String,

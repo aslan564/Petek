@@ -64,7 +64,12 @@ class ListRangesTest {
         }
 
     @ParameterizedTest
-    @ValueSource(strings = ["", "plain number fields", "applies while typing", "rows without links", "fields that keep digits", "cards"])
+    @ValueSource(
+        strings = [
+            "", "plain number fields", "applies while typing", "rows without links", "fields that keep digits", "cards",
+            "applies on change", "sends the form on change", "a price per metre too", "writes prices shorter at first",
+        ],
+    )
     fun `a list that obeys its range has nothing wrong`(kind: String) {
         val outcome = check(kind)
 
@@ -74,7 +79,7 @@ class ListRangesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["refuses turned ranges", "shows the range turned"])
+    @ValueSource(strings = ["refuses turned ranges", "shows the range turned", "turns ranges with a word"])
     fun `a range the wrong way round that is refused, or shown the right way, is taken with a word`(kind: String) {
         val outcome = check(kind)
 
@@ -83,7 +88,9 @@ class ListRangesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["cards on sale", "prices by the thousand", "a range of dates", "fields that snap to tens"])
+    @ValueSource(
+        strings = ["cards on sale", "prices by the thousand", "a range of dates", "fields that snap to tens", "cards from a price"],
+    )
     fun `numbers that may mean something else than the fields do are not judged`(kind: String) {
         val outcome = check(kind)
 

@@ -309,6 +309,9 @@ internal class RecordPages(
     suspend fun saysItCloses(): Boolean =
         session.isSelectorVisible(MODAL) || elements().any { it.inDialog && it.role == "button" && CLOSE.matches(it.name.trim()) }
 
+    /** Whether a dialog stands over the page. */
+    suspend fun isCovered(): Boolean = session.isSelectorVisible(MODAL)
+
     private suspend fun elements(): List<PageElement> = session.snapshot().elements
 
     private companion object {

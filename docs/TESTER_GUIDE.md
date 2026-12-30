@@ -150,8 +150,8 @@ petek run suite.yaml
   it fails when the list stays the same whatever is asked, or prices are in the wrong order.
   For a list or a table add `run: {function: list_checks, args: {page: /orders}}`: it sorts, filters, searches and pages the
   list and fails when the rows contradict what the page says (a wrong order, another status under a filter, a wrong counter
-  or total, the same row on two pages, a filter lost after a reload, a row outside a range of prices). What a person should
-  look at is told apart: Back that leaves the rows of the filter, a search that finds one word of a name but not all of it,
+  or total, the same row on two pages, a filter lost after a reload). What a person should
+  look at is told apart: a row outside the least and the most typed beside the list, Back that leaves the rows of the filter, a search that finds one word of a name but not all of it,
   "50,000" read as 50. It changes nothing on the site and presses
   no link that deletes, archives or empties something. A row is opened only by its name or a "View" link; a page with a live
   connection is tried without it. With several lists on the

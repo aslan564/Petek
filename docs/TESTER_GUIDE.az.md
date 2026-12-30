@@ -176,8 +176,8 @@ sonrakıların hamısını sındırır.
   yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir.
   Siyahı və ya cədvəl üçün `run: {function: list_checks, args: {page: /orders}}` yazın: siyahını sıralayır, süzür, axtarır və
   vərəqləyir; sətirlər səhifənin dediyi ilə düz gəlməyəndə keçmir (səhv sıra, süzgəcdə başqa status, səhv sayğac və ya cəm,
-  iki səhifədə eyni sətir, səhifə yenilənəndə itən süzgəc, qiymət aralığından kənarda qalan sətir). İnsanın baxmalı olduğu
-  şeyləri ayrıca deyir: Geri düyməsindən sonra süzgəcin sətirləri qalır, axtarış adın bir sözünü tapır, bütün adı tapmır,
+  iki səhifədə eyni sətir, səhifə yenilənəndə itən süzgəc). İnsanın baxmalı olduğu
+  şeyləri ayrıca deyir: siyahının yanında yazılan ən az və ən çoxdan kənarda qalan sətir, Geri düyməsindən sonra süzgəcin sətirləri qalır, axtarış adın bir sözünü tapır, bütün adı tapmır,
   «50,000» 50 kimi oxunur. Saytda heç nəyi dəyişmir, silən, arxivləyən
   və ya boşaldan linkə basmır. Sətri yalnız öz adı və ya "Bax" linki ilə açır; canlı bağlantısı olan səhifəni bağlantısız
   yoxlayır. Səhifədə bir neçə siyahı varsa,

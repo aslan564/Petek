@@ -76,6 +76,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `/settings/rules` ünvanını istəsə, belə düymə qayda kimi sınanır.
 - **Siyahı axtarışının köməkçiləri təkrarlanır:** `lookFor`, `isHere` və `words` həm `ListTrials`/`ListAddressTrials`-da, həm
   `ListOddTrials`/`ListReturnTrials`-dadır; bir yerə (`ListDriver`) yığmaq lazımdır.
+- **«Tətbiq et» düyməsinin sözləri iki yerdədir:** `range-filters.js` və `list-facts.js` öz siyahılarını saxlayır; birləşdirmək
+  lazımdır. `list-facts.js` formanın gizli `action` sahəsinə baxmır və ünvanı `<base>`-ə görə oxumur, `range-filters.js` baxır.
+- **Daim görünən `role="alert"` bildirişi** olan səhifədə `list_checks` aralıqları (ən az, ən çox) yoxlamır və bunu nəticədə demir.
 - **Sətirdə «Sil» düyməsi «⋯» menyusunun arxasındadırsa,** `record_checks` silməni sınamır və bunu nəticədə demir.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
   deyə bilər; hakim onları birləşdirmir.

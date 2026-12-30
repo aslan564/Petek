@@ -33,14 +33,23 @@
   const MOST = /^(max|maximum|maksimum|maksimal|to|most|highest|lte|under|below|up to|ən çox|dək|qədər|до|макс|en çok|en yüksek)$/i;
   // "priceMin", "price_min" and "Price: min" hold the same words.
   const wordsOf = (text) => flat(text).replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').split(/[^\p{L}\p{N}]+/u).filter((word) => word);
+  // Words that say nothing about what the pair is for, beside those that name its ends.
+  const EMPTY = /^(filter|filters|range|between|and|usd|eur|azn|gbp|rub|try|tl|manat|руб|aralıq|aralığı|arası|фильтр|между|диапазон|aralık|filtre)$/i;
+  /** What [text] is about: "price" of "Price from ($)". */
+  const about = (text) => {
+    const words = wordsOf(text).filter((word) => !/^\d+$/.test(word) && !EMPTY.test(word));
+    const left = words.filter((word, i) => !LEAST.test(word) && !MOST.test(word) &&
+      !(i > 0 && has(words[i - 1] + ' ' + word, TWO)) && !(i + 1 < words.length && has(word + ' ' + words[i + 1], TWO)));
+    return left.join(' ').toLowerCase();
+  };
   const has = (text, end) => {
     const words = wordsOf(text);
     return words.some((word, i) => end.test(word) || (i > 0 && end.test(words[i - 1] + ' ' + word)));
   };
+  const TWO = /^(up to|ən az|ən çox|en az|en çok|en düşük|en yüksek)$/i;
   const labelOf = (el) => (el.labels && el.labels[0] ? flat(el.labels[0].innerText) : '');
-  const signs = (el) => [labelOf(el), flat(el.getAttribute('aria-label')), flat(el.placeholder), flat(el.name), flat(el.id)].filter((said) => said);
-  // An id may be another one each time the field is drawn, so it only speaks where nothing else does.
-  const saidBy = (el) => { const all = signs(el); return all.length > 1 && all[all.length - 1] === flat(el.id) ? all.slice(0, -1) : all; };
+  const shown = (el) => [labelOf(el), flat(el.getAttribute('aria-label')), flat(el.placeholder)];
+  const signs = (el) => shown(el).concat(flat(el.name), flat(el.id)).filter((said) => said);
   // The first of its signs that names an end decides: a label counts more than a name in the code.
   const endOf = (el) => {
     for (const said of signs(el)) {
@@ -51,14 +60,59 @@
     return '';
   };
   const MOST_FIELDS = 300;
-  const here = (address) => { const to = new URL(address, location.href); return to.origin === location.origin && to.pathname === location.pathname; };
+  const here = (address) => { const to = new URL(address || location.href, document.baseURI); return to.origin === location.origin && to.pathname === location.pathname; };
   // `form.action` may be a field of that name.
-  const staysHere = (form) => { try { return here(form.getAttribute('action') || location.href); } catch (e) { return false; } };
-  const posts = (form) => (form.getAttribute('method') || '').toLowerCase() === 'post';
+  const staysHere = (form) => { try { return here(form.getAttribute('action')); } catch (e) { return false; } };
+  // A form may name what it does in a hidden field, and then it is no filter.
+  const DEED = /^_?(method|action|do|cmd|command|op|operation)$/i;
+  const posts = (form) => (form.getAttribute('method') || '').toLowerCase() === 'post' ||
+    Array.from(form.querySelectorAll('input[type="hidden"]')).some((el) => DEED.test(el.name));
   const fields = Array.from(document.querySelectorAll('input')).slice(0, MOST_FIELDS).filter((el) =>
     ['text', 'number', 'tel'].includes(el.type) && !el.disabled && !el.readOnly && visible(el) &&
     !(el.form && (posts(el.form) || !staysHere(el.form))) && !el.closest('td, [role="gridcell"]'));
   const APPLY = /^((apply|show|search|filter|find)( (now|filters?|results?))?|go|tətbiq et|göstər|axtar|tap|süz|filtrlə|применить( фильтры?)?|показать|найти|искать|поиск|фильтровать|uygula|filtrele|göster|ara|bul|süzgeçle|listele)[\s.…:!]*$/i;
+  const CLEAR = /^(clear|reset)( (all|filters?))?$|^(sıfırla|təmizlə|очистить|сбросить|temizle|[×✕✖x])$/i;
+  const namedBy = (el) => flat(el.innerText || el.value || el.getAttribute('aria-label') || el.title);
+  const PRESSED = 'a, button, select, [role="button"], input[type="button"], input[type="submit"]';
+  const blockOf = (el) => { let at = el; while (at.parentElement && getComputedStyle(at).display.startsWith('inline')) at = at.parentElement; return at; };
+  // The lines of [around] that stand before the field [least], and what stands behind [most] up to the first thing to press.
+  const linesOf = (around, least, most) => {
+    const before = [];
+    let behind = '';
+    let last = null;
+    const walk = document.createTreeWalker(around, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const el = node.parentElement;
+      if (!flat(node.data) || !visible(el) || el.closest('script, style')) continue;
+      const place = most.compareDocumentPosition(node);
+      if (place & Node.DOCUMENT_POSITION_FOLLOWING) {
+        if (el.closest(PRESSED)) break;
+        behind += ' ' + flat(node.data);
+      } else if (least.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING && !el.closest(PRESSED)) {
+        const block = blockOf(el);
+        if (block === last) before[before.length - 1] += node.data; else before.push(node.data);
+        last = block;
+      }
+    }
+    return { before: before.map(flat), behind: flat(behind) };
+  };
+  const COUNT = /^\d/;
+  /**
+   * What the pair is for: its own words, else the nearest line before it, else its name in the code; empty when they do not
+   * agree. "Price" with "per night" behind the fields is about something else than a price.
+   */
+  const subjectOf = (around, least, most) => {
+    const own = (el) => shown(el).map(about).find((said) => said) || '';
+    const ends = Array.from(new Set([own(least), own(most)].filter((said) => said)));
+    const lines = linesOf(around, least, most);
+    const near = lines.before.filter((line) => !COUNT.test(line)).map(about).filter((said) => said).pop() || '';
+    const behind = COUNT.test(lines.behind) ? '' : about(lines.behind);
+    const coded = Array.from(new Set([about(least.name), about(most.name)].filter((said) => said)));
+    if (ends.length > 1 || behind) return '';
+    if (ends.length) return ends[0];
+    if (near) return coded.length === 0 || (coded.length === 1 && coded[0].split(' ').includes(near)) || coded.every((said) => /^\S{1,2}$/.test(said)) ? near : '';
+    return coded.length === 1 ? coded[0] : '';
+  };
   const MOST_WORDS = 160;
   const MOST_PARENTS = 8;
   const MOST_RANGES = 6;
@@ -77,14 +131,15 @@
     let around = box;
     const alone = (el) => !Array.from(el.querySelectorAll('input, select, textarea, table, [role="grid"]')).some((it) => it !== least && it !== most && it.type !== 'hidden' && visible(it));
     for (let up = 0; up < MOST_PARENTS && around.parentElement && around.parentElement !== document.body && flat(around.parentElement.innerText).length <= MOST_WORDS && alone(around.parentElement); up++) around = around.parentElement;
-    const name = Array.from(new Set(saidBy(least).concat(saidBy(most), flat(around.innerText)))).join(' ').slice(0, 400);
+    const name = subjectOf(around, least, most).slice(0, 80);
     // Every button that sends the form counts, a hidden one, a picture and one outside of it too: Enter would press it.
     const form = least.form;
-    const buttons = Array.from(form ? document.querySelectorAll('button, input[type="submit"], input[type="image"]') : around.querySelectorAll('button'))
+    const buttons = Array.from(form ? document.querySelectorAll('button, input[type="submit"], input[type="image"]') : around.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"]'))
       .filter((el) => !form || el.form === form || form.contains(el));
-    const applies = buttons.filter((el) => visible(el) && APPLY.test(flat(el.innerText || el.value)) &&
+    const applies = buttons.filter((el) => visible(el) && APPLY.test(namedBy(el)) &&
       !(el.getAttribute('formmethod') || '').match(/post/i) && (!el.hasAttribute('formaction') || here(el.getAttribute('formaction'))));
-    const sends = form ? buttons.filter((el) => el.type === 'submit' || el.type === 'image') : [];
+    // A script may answer Enter as if a button beside the fields were pressed.
+    const sends = buttons.filter((el) => (form && (el.type === 'submit' || el.type === 'image')) || (visible(el) && !CLEAR.test(namedBy(el))));
     const submit = applies.length === 1 ? selectorOf(applies[0]) : applies.length + sends.length > 0 ? '' : null;
     found.push({
       name, least: selectorOf(least), most: selectorOf(most),

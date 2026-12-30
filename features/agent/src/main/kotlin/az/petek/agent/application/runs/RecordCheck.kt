@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import kotlinx.coroutines.delay
@@ -315,9 +316,16 @@ internal class RecordCheck(
         here: String,
     ): Boolean {
         suspend fun holds() = name.code in session.fieldValue(field.selector).orEmpty().lowercase()
-        // A form that did not close, as one that asks whether to discard it, holds what was typed all along.
-        if (session.isSelectorVisible(field.selector)) return false
-        pages.editHere(record)
+        // A form that did not close, or that asks whether to discard it, holds what was typed all along.
+        if (trace.currentUrl() != here || session.isSelectorVisible(field.selector) || pages.isCovered()) return false
+        try {
+            pages.editHere(record)
+        } catch (e: ClosedPageException) {
+            throw e
+        } catch (_: BrowserActionException) {
+            // Something stands over the page; the next check opens it anew.
+            return false
+        }
         if (trace.currentUrl() != here || !session.isSelectorVisible(field.selector) || !holds()) return false
         // It may be filled a moment after it opened.
         delay(LOOK_AGAIN)
