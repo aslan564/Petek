@@ -48,6 +48,7 @@ import kotlin.time.Duration.Companion.seconds
  */
 internal class EmptyFormRunFunction(
     private val engine: RunEngine,
+    private val accounts: AccountForms,
 ) : RunFunction {
     override val name: String = RunFunctions.EMPTY_FORM
 
@@ -66,7 +67,7 @@ internal class EmptyFormRunFunction(
 
             val fields = formOn(page, submit) ?: return@execute notJudged("$submit was not shown on ${addressOf(page)}")
             // Whoever is signed in already opens no account of its own: a form that adds one, or a secret, is the site's.
-            val signsUp = FormValues.signsUp(fields) && !signedIn()
+            val signsUp = accounts.opens(this, page, fields)
             val asked = fields.filter { !it.optional }
             // A form of numbers alone (a limit, an amount) is empty without its numbers.
             val texts = asked.filter { it.type in TEXT_TYPES }.ifEmpty { asked.filter { it.type == "number" } }
@@ -78,12 +79,7 @@ internal class EmptyFormRunFunction(
                     FormValues.of(fields, runtime.identity, now(), "Pətək & ${step.templates.pass ?: step.scenarioStep}", signsUp),
                     signsUp,
                 )
-            try {
-                judge(form, fields, texts)
-            } finally {
-                // The last form taken may have signed this browser in as somebody the run does not know.
-                if (signsUp) runtime.session.forgetSignIn()
-            }
+            accounts.around(this, signsUp) { judge(form, fields, texts) }
         }
 
     /** The form under test; a form that [signsUp] is sent by a signed-out browser, each time for a new account. */

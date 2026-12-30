@@ -126,6 +126,13 @@ internal class CrawlPass(
     private val budget = context.request.budget
     private var share = budget.maxPages
     private val openedForms = OpenedForms(context, session, role)
+    private val pageFindings = PageFindings(context, role)
+    private val robots =
+        RobotsFileReader(context.origin::contains) { file ->
+            // An address that gave no answer is asked again, not remembered.
+            if (probes[file] == null) probes.remove(file)
+            probe(file)
+        }
     private val viewer = if (anonymous) "an anonymous visitor (not logged in)" else "a logged-in user with the role '$role'"
 
     /** Crawls from the target; under a limit of the whole run it reads at most [pages] pages nobody read before. */
@@ -216,7 +223,7 @@ internal class CrawlPass(
         context.robotsChecked = true
         val rules =
             try {
-                robotsRules(context.request.target.resolve("/robots.txt"))
+                robots.rules(context.request.target.resolve("/robots.txt"))
             } catch (e: RobotsUnknownException) {
                 context.robotsUnknown = true
                 context.notes += "${e.message}, so it is not known which pages robots.txt closes to automated visitors: " +
@@ -228,38 +235,6 @@ internal class CrawlPass(
         if (rules.disallowCount > 0) {
             context.notes += "robots.txt keeps ${rules.disallowCount} path rule(s) out of the exploration"
         }
-    }
-
-    private class RobotsUnknownException(
-        what: String,
-    ) : Exception(what)
-
-    private suspend fun robotsRules(first: URI): RobotsRules {
-        var file = first
-        repeat(MAX_REDIRECTS + 1) {
-            val answer =
-                probe(file) ?: probes.remove(file).let { probe(file) }
-                    ?: throw RobotsUnknownException("${UrlPatterns.display(file)} cannot be read")
-            when (answer.status) {
-                OK -> {
-                    return RobotsRules.parse(answer.body)
-                }
-
-                in CLIENT_ERRORS -> {
-                    return RobotsRules.NONE
-                }
-
-                in REDIRECTS -> {
-                    file = answer.location?.let { UrlPatterns.resolve(file, it) }?.takeIf(context.origin::contains)
-                        ?: throw RobotsUnknownException("${UrlPatterns.display(file)} sends to no address of this site")
-                }
-
-                else -> {
-                    throw RobotsUnknownException("${UrlPatterns.display(file)} answers HTTP ${answer.status}")
-                }
-            }
-        }
-        throw RobotsUnknownException("${UrlPatterns.display(first)} needs more than $MAX_REDIRECTS redirects")
     }
 
     private suspend fun seedGuesses(target: URI) {
@@ -513,9 +488,9 @@ internal class CrawlPass(
         analysis?.unknowns?.forEach { context.raiseUnknown(it.question, it.context, pageId, Provenance.INFERRED, evidence) }
         val health = healthOf(load.since)
         val findings: suspend () -> Unit = {
-            recordFindings(url, facts, load, evidence)
+            pageFindings.record(url, facts, load, evidence)
             recordNoticed(url, analysis, evidence)
-            recordBrowserHealth(url, health, evidence)
+            pageFindings.recordHealth(url, health, evidence)
         }
         // What breaks at an address nobody links to may break only because the explorer made it up.
         if (madeUp) unlinked[pattern] = findings else findings()
@@ -555,7 +530,7 @@ internal class CrawlPass(
     ) {
         val looked =
             openedForms.of(url, page, known, context.accumulator.selectorsOf(pageId, ActionKind.UPDATE)) { button, on ->
-                candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
+                PageActions.candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
             }
         looked.onlyShow.forEach { context.accumulator.recordOnlyShows(pageId, it) }
         looked.opened.forEach {
@@ -578,175 +553,15 @@ internal class CrawlPass(
     ) {
         val proposed =
             analysis?.actions.orEmpty().mapNotNull { proposal ->
-                candidateOf(proposal.ref, proposal.name, proposal.kind, snapshot, document)?.let {
-                    it to selectorsOf(proposal.ref, snapshot, document)
+                PageActions.candidateOf(proposal.ref, proposal.name, proposal.kind, snapshot, document)?.let {
+                    it to PageActions.selectorsOf(proposal.ref, snapshot, document)
                 }
             }
-        actionsOf(facts.actions, proposed).forEach { candidate ->
+        PageActions.actionsOf(facts.actions, proposed).forEach { candidate ->
             val discovered = context.accumulator.recordAction(role, pageId, candidate, evidence) ?: return@forEach
             context.emitter.emit { ExplorationEvent.ActionDiscovered(it, discovered) }
         }
     }
-
-    /**
-     * The page's actions, each control once: what code found and what the model proposed for the same button is one
-     * action, whatever selector each names it by. Code's stays, as it was observed; where code only knows that a form
-     * is sent, the model says what sending it does (creates an order, approves a request).
-     */
-    private fun actionsOf(
-        found: List<ActionCandidate>,
-        proposed: List<Pair<ActionCandidate, Set<String>>>,
-    ): List<ActionCandidate> {
-        val same = found.associateWith { action -> proposed.firstOrNull { (_, selectors) -> action.selector in selectors }?.first }
-        val merged =
-            found.map { action ->
-                val said = same[action]?.kind
-                if (action.kind == ActionKind.SUBMIT && said != null && said !in GENERAL_KINDS) action.copy(kind = said) else action
-            }
-        val known = found.map { it.selector }.toSet()
-        return merged + proposed.filter { (_, selectors) -> selectors.none { it in known } }.map { it.first }
-    }
-
-    /** Every selector the element with snapshot [ref] may be named by. */
-    private fun selectorsOf(
-        ref: Int,
-        snapshot: PageSnapshot,
-        document: ScannedDocument,
-    ): Set<String> {
-        val element = snapshot.elements.firstOrNull { it.ref == ref } ?: return emptySet()
-        return setOfNotNull(
-            element.testId?.let(Selectors::testId),
-            domIdOf(document, ref)?.let(Selectors::id),
-            element.name.takeIf { it.isNotBlank() }?.let { Selectors.role(element.role, it) },
-        )
-    }
-
-    /**
-     * An LLM-proposed action as a candidate; plain navigation links are left to the page list. A proposal that points
-     * at a field one fills in (an input, select or textarea, not a button) cannot be what creates, changes or approves
-     * anything, whatever kind the model gave it: what sends the form does. It is kept as [ActionKind.OTHER], so no test
-     * idea and no trial touch is built on "create with the title field".
-     */
-    private fun candidateOf(
-        ref: Int,
-        name: String,
-        kind: ActionKind,
-        snapshot: PageSnapshot,
-        document: ScannedDocument,
-    ): ActionCandidate? {
-        val element = snapshot.elements.firstOrNull { it.ref == ref } ?: return null
-        if (kind == ActionKind.NAVIGATE && element.role == "link") return null
-        val selector =
-            element.testId?.let(Selectors::testId)
-                ?: domIdOf(document, ref)?.let(Selectors::id)
-                ?: element.name.takeIf { it.isNotBlank() && element.role !in PageSnapshot.OWN_ROLES }?.let {
-                    Selectors.role(
-                        element.role,
-                        it,
-                    )
-                }
-                ?: return null
-        val field = (document.forms.flatMap { it.fields } + document.looseFields).any { it.ref == ref }
-        val settled = if (field && kind !in FIELD_KINDS) ActionKind.OTHER else kind
-        return ActionCandidate(name, settled, selector, null, null, Provenance.INFERRED)
-    }
-
-    /** The DOM `id` of the field or button with snapshot [ref], if it has one. */
-    private fun domIdOf(
-        document: ScannedDocument,
-        ref: Int,
-    ): String? {
-        val fields = document.forms.flatMap { it.fields } + document.looseFields
-        val buttons = document.forms.flatMap { it.buttons } + document.looseButtons
-        return fields.firstOrNull { it.ref == ref }?.id ?: buttons.firstOrNull { it.ref == ref }?.id
-    }
-
-    private suspend fun recordFindings(
-        url: URI,
-        facts: PageFacts,
-        load: PageLoad,
-        evidence: List<ArtifactId>,
-    ) {
-        val page = UrlPatterns.display(url)
-        val settings = context.settings
-        val loadMs = load.millis
-        if (!load.shown) {
-            context.findings.record(
-                FindingKind.UNEXPECTED_UI,
-                Severity.MEDIUM,
-                page,
-                "The page loaded and stayed empty: no element and no text within ${settings.pageSettleTimeout} after it.",
-                role,
-                evidence,
-            )
-        }
-        if (loadMs >= settings.slowPageMs) {
-            val severity = if (loadMs >= settings.verySlowPageMs) Severity.HIGH else Severity.MEDIUM
-            context.findings.record(
-                FindingKind.SLOW_PAGE,
-                severity,
-                page,
-                "The page took $loadMs ms to load (threshold ${settings.slowPageMs} ms), measured by the harness.",
-                role,
-                evidence,
-            )
-        }
-        if (facts.accessibilityIssues.isNotEmpty()) {
-            val severity = if (PageHeuristics.hasUnnamedFields(facts.accessibilityIssues)) Severity.MEDIUM else Severity.LOW
-            context.findings.record(FindingKind.ACCESSIBILITY, severity, page, facts.accessibilityIssues.joinToString("; "), role, evidence)
-        }
-        if (facts.anomalies.isNotEmpty()) {
-            context.findings.record(
-                FindingKind.UNEXPECTED_UI,
-                Severity.MEDIUM,
-                page,
-                "The page shows text that looks like a leaked error: " + facts.anomalies.joinToString(" | "),
-                role,
-                evidence,
-            )
-        }
-    }
-
-    /**
-     * What the browser itself saw go wrong since the page started loading (script errors, failed requests to the site)
-     * and whether the page fits a phone's screen. A message other pages repeat is one finding with all of them.
-     * A session that cannot tell reports nothing, never a problem.
-     */
-    private suspend fun recordBrowserHealth(
-        url: URI,
-        seen: SeenHealth,
-        evidence: List<ArtifactId>,
-    ) {
-        val page = UrlPatterns.display(url)
-        val settings = context.settings
-        val (health, overflow) = seen
-        health?.consoleErrors.orEmpty().forEach {
-            val detail = "The page reported a script error: $it"
-            context.findings.recordMessage(FindingKind.CONSOLE_ERROR, Severity.MEDIUM, page, it, detail, role, evidence)
-        }
-        health?.failedRequests.orEmpty().forEach {
-            val severity = if (serverError(it)) Severity.HIGH else Severity.MEDIUM
-            val detail = "A request of the page to the site failed: $it"
-            context.findings.recordMessage(FindingKind.FAILED_REQUEST, severity, page, it, detail, role, evidence)
-        }
-        if (overflow != null && overflow > settings.mobileTolerancePx) {
-            context.findings.record(
-                FindingKind.MOBILE_OVERFLOW,
-                Severity.MEDIUM,
-                page,
-                "At ${settings.phoneWidth}x${settings.phoneHeight} (a phone) the page is $overflow px wider than the screen: " +
-                    "part of it is cut off or scrolls sideways.",
-                role,
-                evidence,
-            )
-        }
-    }
-
-    /** What the browser saw while the page was open: read at once, since the next page takes its place. */
-    private data class SeenHealth(
-        val page: PageHealth?,
-        val overflow: Int?,
-    )
 
     private suspend fun healthOf(since: HarnessTimestamp): SeenHealth {
         val settings = context.settings
@@ -769,14 +584,6 @@ internal class CrawlPass(
             logger.debug { "Reading $what as $role failed: ${e.message}" }
             null
         }
-
-    /** `GET /api/x -> 500`: the site itself failed, not the request. */
-    private fun serverError(request: String): Boolean =
-        request
-            .substringAfterLast("-> ", "")
-            .trim()
-            .toIntOrNull()
-            ?.let { it >= SERVER_ERROR } == true
 
     private suspend fun observeRealtime(
         pageId: String,
@@ -918,12 +725,6 @@ internal class CrawlPass(
     private fun looksLikeSignIn(pattern: String): Boolean = Keywords.containsStem(pattern, SIGN_IN_WORDS)
 
     private companion object {
-        /** The kinds a field one fills in may keep when the model proposes it as an action. */
-        val FIELD_KINDS = setOf(ActionKind.NAVIGATE, ActionKind.SUBMIT, ActionKind.OTHER)
-
-        /** Kinds that do not say what an action does to the site's data. */
-        val GENERAL_KINDS = setOf(ActionKind.SUBMIT, ActionKind.NAVIGATE, ActionKind.OTHER)
-
         val WEB_SCHEMES = setOf("http", "https")
         val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil", "giriş", "войти", "вход", "vhod", "oturum")
 
@@ -932,13 +733,6 @@ internal class CrawlPass(
 
         /** The fewest objects a page shows for them to count as a list ([PageModel.lists]). */
         const val MIN_LIST = 2
-        const val SERVER_ERROR = 500
-        const val OK = 200
-        val REDIRECTS = setOf(301, 302, 303, 307, 308)
-        val CLIENT_ERRORS = 400..499
-
-        /** How often `robots.txt` may send on, as RFC 9309 asks. */
-        const val MAX_REDIRECTS = 5
 
         /** How the browser adapter labels each transport in its details. */
         val DETAIL_PREFIX =

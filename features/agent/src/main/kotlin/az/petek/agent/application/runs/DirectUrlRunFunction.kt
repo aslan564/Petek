@@ -20,7 +20,6 @@ import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LinkFact
 import az.petek.browser.domain.isBotCheck
 import az.petek.core.model.PathSegments
-import az.petek.evidence.domain.NOT_JUDGED
 
 /**
  * `direct_url`: a tester opens the address of an object that is not theirs (`path`, usually `/notes/{event.x.id}`)
@@ -72,7 +71,7 @@ internal class DirectUrlRunFunction(
             )
         }
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED whether the object is kept from others: $why.")
+    private fun notJudged(why: String) = couldNotJudge("whether the object is kept from others", "$why.")
 
     private suspend fun RunTrace.ask(path: String): HttpProbeResult =
         probe("GET $path as ${runtime.identity.agentId}", { runtime.session.request("GET", path) }) { true }

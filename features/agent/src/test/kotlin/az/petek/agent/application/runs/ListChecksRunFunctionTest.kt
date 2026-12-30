@@ -165,6 +165,13 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `a search that knows titles only misses nothing when it does not find an owner`() {
+        val outcome = check("/issues", "search", "owner first")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+    }
+
+    @Test
     fun `a list that differs between two loads, or a page without one, is not judged`() {
         val live = check("/issues", "", "live list")
         live.summary shouldContain "not the same on two loads"

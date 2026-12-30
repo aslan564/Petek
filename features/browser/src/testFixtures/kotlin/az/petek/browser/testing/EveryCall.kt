@@ -12,6 +12,7 @@
 package az.petek.browser.testing
 
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.PageSnapshot
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -91,6 +92,7 @@ object EveryCall {
             List::class.java -> emptyList<Any>()
             Set::class.java -> emptySet<Any>()
             Unit::class.java -> Unit
+            PageSnapshot::class.java -> PageSnapshot("/x", "", emptyList(), "")
             Function1::class.java -> { _: Any? -> false }
             else -> null
         }

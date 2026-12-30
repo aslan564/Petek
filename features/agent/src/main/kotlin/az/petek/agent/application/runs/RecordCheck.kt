@@ -353,6 +353,8 @@ internal class RecordCheck(
             if (text != null) {
                 val fault = RecordTexts.inField(value, text) ?: continue
                 val lost = fault == TextFault.CHANGED && value.isBlank()
+                // A note about one change is asked for anew each time.
+                if (lost && RecordForm.isAboutTheChange(field)) continue
                 val reason = if (lost) FailureReason.RECORD_WRONG else reasonFor(fault, field, onOwnPage = true) ?: continue
                 wrong[label] = reason to "holds '${short(value)}' in '$label' where '${short(text.whole)}' was typed"
             } else if (!sameValue(field, value, typed.stood)) {

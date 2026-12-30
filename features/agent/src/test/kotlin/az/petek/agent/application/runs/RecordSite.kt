@@ -290,6 +290,7 @@ internal class RecordSite(
             "<label>Amount <input name=amount type=number min=0 step=0.01 value=\"${value("amount")}\"></label>" +
             "<label>Kind <select name=kind>$kinds</select></label>" +
             "<label>Notes <textarea name=notes>\n${value("notes")}</textarea></label>" +
+            "<label>Write a note about this page update (optional) <input name=summary></label>" +
             "<label>Start date <input name=start type=date value=\"${value("start")}\"></label>" +
             "<label>End date <input name=end type=date value=\"${value("end")}\"></label>" +
             "<button id=save>Save</button>${if (values.isEmpty()) "" else "<button name=cancel value=1>Cancel</button>"}</form>"

@@ -50,6 +50,7 @@ import java.time.ZoneOffset
  */
 internal class FormTrialsRunFunction(
     private val engine: RunEngine,
+    private val accounts: AccountForms,
 ) : RunFunction {
     override val name: String = RunFunctions.FORM_TRIALS
 
@@ -66,14 +67,9 @@ internal class FormTrialsRunFunction(
             val fields =
                 formOn(page, submit) ?: return@execute couldNotJudge("the form", "$submit was not shown on ${addressOf(page)}.")
             // Whoever is signed in stays so: a form that adds an account is then the site's own.
-            val signsUp = FormValues.signsUp(fields) && !signedIn()
+            val signsUp = accounts.opens(this, page, fields)
             val form = Form(page, submit, FormTrial.values(args["valid"].orEmpty()), signsUp)
-            try {
-                judge(form, trials)
-            } finally {
-                // The last form taken may have signed this browser in as somebody the run does not know.
-                if (signsUp) runtime.session.forgetSignIn()
-            }
+            accounts.around(this, signsUp) { judge(form, trials) }
         }
 
     private class Form(

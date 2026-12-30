@@ -13,6 +13,7 @@ package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ListFacts
@@ -61,6 +62,13 @@ internal class ProgressReportingSession(
 
     // A look waits for the page to settle, seconds at a time: a sign of life when it starts and when it ends.
     override suspend fun look(request: LookRequest): PageLook? = tracked { delegate.look(request) }
+
+    // A large file is waited for.
+    override suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+        named: Regex?,
+    ): List<DownloadedFile> = tracked { delegate.downloads(since, patience, named) }
 
     override suspend fun click(ref: Int) = tracked { delegate.click(ref) }
 

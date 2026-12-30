@@ -163,7 +163,9 @@ class ListSite : AutoCloseable {
                         .split('-')
                         .reversed()
                         .joinToString(".")
-                "<tr><td><a href='/issues/${it.id}'>${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty { "—" }}</td>" +
+                // The site's search knows titles only.
+                val owner = if (has("owner first")) "<a href='/people/${it.id % 2}'>someone</a> / " else ""
+                "<tr><td>$owner<a href='/issues/${it.id}'>${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty { "—" }}</td>" +
                     "<td>$cost</td><td>$created</td></tr>"
             }
         val range = if (total == 0) "No results found" else "Showing ${from + 1}–${from + shown.size} of $total"

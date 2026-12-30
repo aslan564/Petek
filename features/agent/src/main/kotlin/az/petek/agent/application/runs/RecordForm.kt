@@ -69,6 +69,25 @@ internal class RecordForm private constructor(
                 RegexOption.IGNORE_CASE,
             )
 
+        /** "Voucher name", "Channel title": of any kind of thing, but not of a person, a file or a machine. */
+        private val CALLED_OF_ITS_KIND =
+            Regex(
+                "^(?!(?:user|login|nick|account|sender|contact|owner|company|legal|billing|shipping|card|file|host|server|domain|" +
+                    "branch|tag)(?!\\p{L}))\\p{L}+[ _-]?(?:name|title)$",
+                RegexOption.IGNORE_CASE,
+            )
+
+        private val ABOUT_THE_CHANGE =
+            Regex(
+                "(about|of|for|describe) (this|the|your) (\\p{L}+ )?(change|update|edit|revision)|(commit|change|edit|update|revision) ?" +
+                    "(note|message|summary|comment|reason)|dəyişiklik\\p{L}* (haqqında|barədə|səbəb)|(описание|причина|комментарий к) " +
+                    "(правк|изменени)|değişiklik\\p{L}* (hakkında|açıklama|nedeni|notu)",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** Whether [field] asks for words about one change of the record, not about the record itself. */
+        fun isAboutTheChange(field: FormField): Boolean = ABOUT_THE_CHANGE.containsMatchIn(words(field))
+
         /** Texts of one kind only, which free words would break. */
         private val SHAPED =
             Regex(
@@ -186,6 +205,7 @@ internal class RecordForm private constructor(
             val lines = fields.filter { it.type == "text" && FormValues.kindOf(it) == "text" && !SHAPED.containsMatchIn(it.label) }
             val name =
                 lines.firstOrNull { CALLED.matches(it.label.trim(' ', '*', ':')) }
+                    ?: lines.firstOrNull { CALLED_OF_ITS_KIND.matches(it.label.trim(' ', '*', ':')) }
                     ?: lines.firstOrNull { it.required }
                     ?: lines.firstOrNull { !it.optional }
                     ?: fields.firstOrNull { it.type == "textarea" }

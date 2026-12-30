@@ -21,7 +21,7 @@ internal object CounterText {
     private const val NOUNS =
         "items|results|comments|messages|products|orders|reviews|users|members|files|documents|photos|images|records|entries|" +
             "tasks|tickets|notifications|customers|articles|replies|votes|followers|invoices|bookings|projects|events|jobs|pages|" +
-            "minutes|hours|days|weeks|months|years|people|persons"
+            "minutes|hours|days|weeks|months|years|people|persons|tags|commits|branches|releases|issues|labels|milestones"
     private const val BEFORE = "(?:Showing|Found|Total:?|You have|There are) "
     private const val KIND = "(?:new|unread|open|active|selected|matching|total|unique|available|pending) "
     private const val AFTER =

@@ -199,6 +199,7 @@ class ClosedPathsBrowserSessionTest {
                 "pageTiming",
                 "takeOpenedPages",
                 "stoppedWrites",
+                "downloads",
             )
 
         /** The address that is asked for is checked, not the page the tester comes from. */

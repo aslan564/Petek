@@ -515,8 +515,12 @@ internal class ListTrials(
                 else -> return emptyList()
             }
         }
-        if (missed.isNotEmpty()) {
-            val (row, word) = missed.first()
+        for ((row, word) in missed.take(1)) {
+            // The site may search names only, and the word may be an owner's: then another word of the row does find it.
+            for (other in otherWords(row, word)) {
+                val view = lookFor(other) ?: return emptyList()
+                if (ListView.idOf(row) in view.ids || !(view.isWhole(driver.most) || view.facts.saysNone)) return emptyList()
+            }
             journal.judged += "the search"
             return listOf(ListFinding("search", "searching for '$word' does not find ${named(row)}", ruled = false))
         }
@@ -542,6 +546,18 @@ internal class ListTrials(
         val start = driver.start()
         return driver.search(word, start)?.takeIf { ShownList.pathOf(it.address) == ShownList.pathOf(start.address) }
     }
+
+    private fun otherWords(
+        row: ListRow,
+        tried: String,
+    ): List<String> =
+        WORD
+            .findAll(row.text)
+            .map { it.value }
+            .filter { isPlain(it) && !it.equals(tried, ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .take(OTHER_WORDS)
+            .toList()
 
     private fun wordOf(
         row: ListRow,
@@ -590,6 +606,7 @@ internal class ListTrials(
         val DESCENDING = Regex("(?:=|[-_:. ]|%20)desc(?:ending)?\\b|=-\\p{L}", RegexOption.IGNORE_CASE)
         val ASCENDING = Regex("(?:=|[-_:. ]|%20)asc(?:ending)?\\b", RegexOption.IGNORE_CASE)
         val WORD = Regex("\\p{L}{4,}")
+        const val OTHER_WORDS = 3
         val PLAIN_LETTERS = ('a'..'z').toSet() - 'i'
     }
 }

@@ -20,8 +20,12 @@ import az.petek.browser.domain.PageHealth
 import az.petek.evidence.domain.PageMessage
 import az.petek.evidence.domain.StepStatus
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 
 /** `site_health` over many pages: what every page repeats is one problem; a control under another one on a phone. */
 class SiteHealthMessagesTest {
@@ -63,6 +67,21 @@ class SiteHealthMessagesTest {
                 .single()
                 .pages shouldBe many
         }
+
+    @Test
+    fun `a page that sends a tester who signed in to the sign-in page is not judged as itself`(
+        @TempDir folder: Path,
+    ) = runTest {
+        val saved = Files.writeString(folder.resolve("session.json"), "{}")
+        val signedIn = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, savedSession = saved)
+        signedIn.browser.onAction = { if (it.startsWith("navigate")) signedIn.browser.url = "https://site.test/auth/login" }
+        signedIn.browser.pageHealth = PageHealth(emptyList(), listOf("GET /api/user -> 401"), emptyList())
+
+        val outcome = signedIn.run("site_health", mapOf("checks" to "console", "pages" to "/admin"))
+
+        outcome.judged shouldBe false
+        outcome.summary shouldContain "led to the sign-in page"
+    }
 
     private fun facts(vararg overlaps: OverlapFact) =
         PageFacts("Shop", listOf("Shop"), "A shop", "en", emptyList(), emptyList(), emptyList(), overlaps = overlaps.toList())
