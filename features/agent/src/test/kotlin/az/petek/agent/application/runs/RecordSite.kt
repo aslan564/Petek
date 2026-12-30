@@ -98,6 +98,12 @@ internal enum class Defect {
     /** No defect: the form asks for a name and an amount alone, and the very same sent again leads to the one that is there. */
     SAME_AGAIN_IS_ONE,
 
+    /** Like [SAME_AGAIN_IS_ONE], but the second takes the place of the first: only the number in the address tells. */
+    SAME_AGAIN_REPLACES,
+
+    /** A second thing of a name leads to the first one, whose other values it wrote over. */
+    SAME_NAME_WRITES_OVER,
+
     /** No defect: each thing needs a tag no other has, and a refusal is answered with 200. */
     NEEDS_OWN_TAG,
 }
@@ -159,13 +165,27 @@ internal class RecordSite(
 
     private val takesLong = has(Defect.BREAKS_ON_LONG) || has(Defect.CUTS_NAMES) || has(Defect.NEVER_WRAPS)
 
-    private val saysNoRule = listOf(Defect.SAYS_NO_RULE, Defect.SAME_NAME_REPLACES, Defect.SAME_AGAIN_IS_ONE).any(::has)
+    private val saysNoRule =
+        listOf(
+            Defect.SAYS_NO_RULE,
+            Defect.SAME_NAME_REPLACES,
+            Defect.SAME_NAME_WRITES_OVER,
+            Defect.SAME_AGAIN_IS_ONE,
+            Defect.SAME_AGAIN_REPLACES,
+        ).any(::has)
+
+    private fun ownAddress(thing: Thing) = if (has(Defect.SAME_AGAIN_REPLACES)) "/things/view?id=${thing.id}" else "/things/${thing.id}"
 
     private fun answer(exchange: HttpExchange) {
         val path = exchange.requestURI.rawPath
         val form = if (exchange.requestMethod == "POST") read(exchange) else emptyMap()
         val thing =
-            path.split('/').firstNotNullOfOrNull { it.toIntOrNull() }?.let { id ->
+            (
+                path + "/" +
+                    exchange.requestURI.rawQuery.orEmpty().removePrefix(
+                        "id=",
+                    )
+            ).split('/').firstNotNullOfOrNull { it.toIntOrNull() }?.let { id ->
                 (
                     things +
                         deleted.filter { has(Defect.DELETE_LEAVES_PAGE) }
@@ -312,10 +332,15 @@ internal class RecordSite(
         if (has(Defect.SAME_AGAIN_IS_ONE)) {
             things.firstOrNull { it.name == thing.name && it.amount == thing.amount }?.let { return redirect(exchange, "/things/${it.id}") }
         }
+        val first = things.firstOrNull { it.name == thing.name }
+        if (first != null && has(Defect.SAME_NAME_WRITES_OVER)) {
+            put(first, form)
+            return redirect(exchange, ownAddress(first))
+        }
         thing.listedAs = thing.name
         thing.tag = form["tag"].orEmpty()
         if (has(Defect.KEEPS_ANOTHER_NUMBER)) thing.amount = thing.amount.dropLast(2)
-        if (has(Defect.SAME_NAME_REPLACES)) things.removeIf { it.name == thing.name }
+        if (has(Defect.SAME_NAME_REPLACES) || has(Defect.SAME_AGAIN_REPLACES)) things.removeIf { it.name == thing.name }
         if (!has(Defect.WAITS_FOR_APPROVAL)) things += thing
         if (script) return json(exchange, 202, if (has(Defect.SAVES_ELSEWHERE)) "{\"open\":\"/things/${thing.id}\"}" else "{}")
         redirect(
@@ -325,7 +350,7 @@ internal class RecordSite(
             ) {
                 "/things"
             } else {
-                "/things/${thing.id}${if (has(Defect.SAYS_WHAT_MUST_BE)) "?new" else ""}"
+                "${ownAddress(thing)}${if (has(Defect.SAYS_WHAT_MUST_BE)) "?new" else ""}"
             },
         )
     }
@@ -437,7 +462,7 @@ internal class RecordSite(
                         it.listedAs,
                     )
                 } else {
-                    "<a href='/things/${it.id}'>${shown(it.listedAs)}</a>"
+                    "<a href='${ownAddress(it)}'>${shown(it.listedAs)}</a>"
                 }} <a href='/things/${it.id}/edit'>${editWord()}</a> " +
                     "<button onclick=\"ask('/things/${it.id}/delete?$query')\">Delete</button></li>"
             } +
@@ -485,7 +510,7 @@ internal class RecordSite(
             "<label>Name * <input name=name id=thing_name $locked value=\"${value("name")}\"></label>" +
             (if (has(Defect.NEEDS_OWN_TAG)) "<label>Tag * <input name=tag required value=\"${value("tag")}\"></label>" else "") +
             "<label>Amount <input name=amount type=number min=0 step=0.01 value=\"${value("amount")}\"></label>" +
-            (if (has(Defect.SAME_AGAIN_IS_ONE)) "" else furtherFields(kinds, ::value)) +
+            (if (has(Defect.SAME_AGAIN_IS_ONE) || has(Defect.SAME_AGAIN_REPLACES)) "" else furtherFields(kinds, ::value)) +
             "<button id=save>Save</button>${if (values.isEmpty()) "" else "<button name=cancel value=1>Cancel</button>"}</form>"
     }
 

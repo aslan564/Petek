@@ -192,7 +192,7 @@ object NewRecordForms {
                         submit,
                     ),
                 opener = form.opener.orEmpty(),
-                fields = form.fields.map { RecordCandidate.Asked("${it.label} ${it.name}", it.type) },
+                fields = form.fields.map { RecordCandidate.Asked("${it.label} ${it.name}", it.type, it.label) },
                 listed = rule || list != null,
             ),
         )

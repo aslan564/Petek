@@ -218,7 +218,7 @@ internal class RecordForm private constructor(
         ): String? {
             val path = page.substringBefore(RunTrace.PRESSED).substringBefore(RunTrace.PASSED).substringBefore('?')
             val opener = page.substringAfter(RunTrace.PRESSED, "")
-            val asked = fields.map { RecordCandidate.Asked("${it.label} ${it.names}", it.type) }
+            val asked = fields.map { RecordCandidate.Asked("${it.label} ${it.names}", it.type, it.label) }
             return when {
                 fields.any { it.type == "password" } -> {
                     "its form asks for a password"

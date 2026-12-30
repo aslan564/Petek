@@ -138,10 +138,15 @@ class RecordFormTest {
     @ParameterizedTest
     @CsvSource(
         "Write a note about this page update (optional).,true",
-        "Commit message,true",
+        "Commit message,false",
         "Message,false",
         "Note for the team,false",
         "Message for the change manager,false",
+        "Message about this update,false",
+        "Send followers a note about this update,false",
+        "Note about this update,false",
+        "Note about this page update for your manager,false",
+        "Message to customers: a note about this edit,false",
     )
     fun `a note kept with the change is no message to somebody`(
         says: String,
@@ -153,6 +158,9 @@ class RecordFormTest {
 
         (RecordForm.refusal("/things/new", "#go", listOf(title, text, note), "Save page") == null) shouldBe kept
         RecordForm.refusal("/things/new", "#go", listOf(note), "Save page") shouldBe "its form writes to somebody"
+        for (beside in listOf(FormField("#n", "checkbox", "Notify followers", optional = true), title.copy(label = "Recipients"))) {
+            RecordForm.refusal("/things/new", "#go", listOf(title, note, beside), "Save page") shouldBe "its form writes to somebody"
+        }
     }
 
     @ParameterizedTest

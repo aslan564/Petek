@@ -576,7 +576,7 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   the scenario writes into the lists. `NewRecordForms` picks the forms that make a record (kind CREATE, a text to name it by, not
   `NotOurs`, and passed by `AboutOthers` in the browser's domain, the one rule `record_checks` asks at run time too). `AboutOthers`
   refuses what is about people, money, messages, bookings or connections by its page, its button or its fields (a message, but not
-  a note about the change beside other fields; any e-mail, phone or user name), and then wants evidence that a record is made: a button that saves or adds, an address with a
+  "a note about this page update" beside other fields; any e-mail, phone or user name), and then wants evidence that a record is made: a button that saves or adds, an address with a
   word for making, or a list of such things. What it refuses is named in the draft's `coverage`. One form is taken for each action
   path and set of fields; an address that says nothing (`/`, none) is told apart by the things of the page. A form whose address goes
   on after the word for making (`/new/main`, `/new/docs`) is one form in many places. Those under the target's path, on or behind a

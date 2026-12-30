@@ -141,6 +141,7 @@ internal class ScenarioComposer(
 
     /** The lists of the site the draft makes no records for, worked before it writes anything. */
     private val listed = mutableListOf<ScenarioStep>()
+    private val lists = mutableListOf<ScenarioStep>() // every check of a list, wherever it stands, the most telling first
 
     /** What the drafted `record_checks` make, as [ListPages.listedAs] calls it. */
     private val recorded = HashSet<String>()
@@ -486,7 +487,9 @@ internal class ScenarioComposer(
             val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-list") { it !in stepIds }
             // A list of one row or none has nothing to sort, search or turn: one the draft fills is worked once it did.
             val place = if (ListPages.listedAs(page.urlPattern) in recorded) steps else listed
-            place += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
+            val check = step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
+            place += check
+            lists += check
         }
     }
 
@@ -495,8 +498,8 @@ internal class ScenarioComposer(
      * others keep their time whatever a site lists. What does not fit is named.
      */
     private fun fitLongChecks() {
-        val records = steps.filter { minutesOf(it) > 0 }
-        val byTurns = (0 until maxOf(records.size, listed.size)).flatMap { listOfNotNull(records.getOrNull(it), listed.getOrNull(it)) }
+        val records = steps.filter { minutesOf(it) > 0 && it !in lists }
+        val byTurns = (0 until maxOf(records.size, lists.size)).flatMap { listOfNotNull(records.getOrNull(it), lists.getOrNull(it)) }
         var left = ScenarioSettings.longMinutesBeside(shortSteps)
         val dropped =
             byTurns.filter { step ->

@@ -69,6 +69,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   istənilən formanı yol sayır; bir ünvan qadağan olanda öz ünvanı açıq qalan sonrakı hissəyə görə də `form_parts` yazılmır.
 - **Köhnə adın qaytarılması (`edit_form`):** addım yeni ünvandakı forma açıqkən kəsilsə, sayt köhnə adı rədd etsə və köhnə ünvanda
   boş forma göstərsə, «geri qayıtdı» sayılır; ad ünvanın sorğu hissəsindədirsə, yazı axtarılmır, adama deyilir.
+- **Eyni formanın ikinci göndərilməsi və açar düymə.** Siyahı birinci yazıya `?page=1` kimi sorğulu link verirsə və ya sətir linksiz,
+  skriptlə açılırsa, eyni yazını qaytaran sayt `record_checks`-də hələ «birini itirdi» sayılır (`RecordCheck.isAgain`).
+  `role="switch"` düyməsi («Notify followers») formanın sahəsi kimi oxunmur, ona görə qərara da təsir etmir (`form-fields.js`).
 - **Sətirdə «Sil» düyməsi «⋯» menyusunun arxasındadırsa,** `record_checks` silməni sınamır və bunu nəticədə demir.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
   deyə bilər; hakim onları birləşdirmir.

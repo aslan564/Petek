@@ -1425,9 +1425,21 @@ class GenerateScenarioUseCaseTest {
                 )
             }
 
-        val composed = useCase().compose(portal.copy(pages = portal.pages + lists + makes), request(maxIdeas = 50))
+        // A list the draft fills itself is more telling than one it only finds.
+        val filled =
+            listOf(
+                Models.page("/things", reachableBy = setOf("manager")).copy(table = true),
+                Models.page(
+                    "/things/new",
+                    Models.form(ActionKind.CREATE, "make-thing", "/things/new", Models.field("title")),
+                    reachableBy = setOf("manager"),
+                ),
+            )
+
+        val composed = useCase().compose(portal.copy(pages = portal.pages + filled + lists + makes), request(maxIdeas = 50))
 
         val campaign = composed.campaign
+        campaign.steps.map { it.id }.filter { "things" in it && "list" in it } shouldBe listOf("things-list")
         val runs = campaign.steps.mapNotNull { (it.action as? StepAction.Run)?.function }
         val listed = runs.count { it == "list_checks" }
         val followed = runs.count { it == "record_checks" }

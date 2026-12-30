@@ -118,6 +118,9 @@ class RecordChecksRunFunctionTest {
     private val takesTwice = check(things, Defect.SAYS_NO_RULE)
     private val replaces = check(things, Defect.SAME_NAME_REPLACES)
     private val sameAgainIsOne = check(things, Defect.SAME_AGAIN_IS_ONE)
+    private val sameAgainReplaces = check(things, Defect.SAME_AGAIN_REPLACES)
+    private val sameNameWritesOver = check(things, Defect.SAME_NAME_WRITES_OVER)
+    private val sameAgainLeadsToList = check(things, Defect.SAME_AGAIN_REPLACES, Defect.LEADS_TO_LIST)
     private val breaksOnBrackets = check(things, Defect.BREAKS_ON_BRACKETS)
     private val editTakesBlanks = check(things, Defect.EDIT_TAKES_BLANKS)
     private val editTakesPlace = check(things, Defect.EDIT_TAKES_PLACE)
@@ -367,6 +370,9 @@ class RecordChecksRunFunctionTest {
         outcomeOf(replaces).shouldTell(FailureReason.UNEXPECTED_RESULT, "the list shows one of the two")
         // The very same sent again is a second press of the button to the site: nothing is lost.
         outcomeOf(sameAgainIsOne).shouldBeClean()
+        for (loses in listOf(sameAgainReplaces, sameNameWritesOver, sameAgainLeadsToList)) {
+            outcomeOf(loses).shouldTell(FailureReason.UNEXPECTED_RESULT, "the list shows one of the two")
+        }
         // "Too many requests" and a page that says what "must" be done are no rule against a name.
         outcomeOf(asksToWait).shouldBeClean()
         outcomeOf(saysMust).shouldBeClean()

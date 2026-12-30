@@ -600,9 +600,9 @@ internal class RecordCheck(
         )
     }
 
-    /** The very same was sent and the site leads to [first] itself: it took a second press of the button for one, and nothing is lost. */
+    /** The very same was sent and the site leads to the page the list links [first] to: a second press of the button, nothing is lost. */
     private fun MadeRecord.isAgain(first: MadeRecord): Boolean =
-        result.moved && !pages.isList(landed) && NewAddress.pathOf(landed) == NewAddress.pathOf(first.landed) &&
+        first.linked && first.own in listOf(landed, landed.substringBefore('?')) &&
             typed.map { it.field.selector to it.stood } == first.typed.map { it.field.selector to it.stood }
 
     private companion object {
