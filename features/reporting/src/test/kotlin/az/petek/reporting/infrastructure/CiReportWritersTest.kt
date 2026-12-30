@@ -12,6 +12,7 @@
 package az.petek.reporting.infrastructure
 
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
 import az.petek.evidence.testing.InMemoryArtifactStore
 import az.petek.evidence.testing.InMemoryEvidence
@@ -127,6 +128,42 @@ class CiReportWritersTest {
             failure.textContent shouldBe "problem_reported: no button\nERROR: gone"
             // One failed action is one failure, however many of its calls failed with it.
             causeTally(model.steps).line() shouldBe "sayt 0 · agent 1 · mühit 0"
+        }
+
+    @Test
+    fun `an action that could not judge is a skipped case with its own words, whatever its calls did`() =
+        runTest {
+            val evidence = InMemoryEvidence()
+            evidence.create(ReportTestData.run())
+            val why = "could not judge the form: no list shows what was sent"
+            listOf(
+                step("trial", "a02", action = "form_trials: open /pay", kind = StepKind.RUN, stepId = "s1", correlation = "c2"),
+                step(
+                    "trial",
+                    "a02",
+                    StepStatus.SKIPPED,
+                    kind = StepKind.RUN,
+                    detail = why,
+                    action = "run form_trials",
+                    stepId = "s2",
+                    correlation = "c2",
+                ),
+            ).forEach { evidence.step(it) }
+            val model =
+                BuildReportUseCase(evidence, evidence, InMemoryArtifactStore(Path.of("/evidence")), AgentDirectory { emptyMap() })
+                    .build(ReportTestData.RUN_ID)
+
+            val xml = JUnitReportWriter().render(model)
+
+            val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+            val suite = document.getElementsByTagName("testsuite").item(0)
+            suite.attributes.getNamedItem("skipped").nodeValue shouldBe "1"
+            document
+                .getElementsByTagName("skipped")
+                .item(0)
+                .attributes
+                .getNamedItem("message")
+                .nodeValue shouldBe why
         }
 
     @Test

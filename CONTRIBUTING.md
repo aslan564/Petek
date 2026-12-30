@@ -25,13 +25,17 @@ welcome under the terms below; the same rules apply to people and to AI coding a
    document in `docs/requirements/` before writing code. If your change alters architecture, write or amend an ADR in
    `docs/adr/` first and wait for the owner's approval.
 3. Small, logical commits; each commit must pass `./gradlew spotlessApply build` (compile with warnings as errors,
-   unit tests, ktlint, licence headers, Konsist architecture tests, coverage). Run `./gradlew e2eTest` (the panel end
-   to end in real Chromium, the e2e module, the 30-session isolation proof) when you touch the browser, the agent
-   loop, flows or the panel.
-4. Open a pull request against `develop` (the default branch) using the template. Anyone may open one; only the
+   unit tests, ktlint, licence headers, Konsist architecture and code rules). The end-to-end
+   tests (the panel in real Chromium, the e2e module, the 30-session isolation proof) are part of step 4;
+   `./gradlew e2eTest` runs them alone.
+4. Before you push, the change passes the review of [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md): architecture, correctness
+   and security, read by three reviewers who did not write it, every serious finding proved by a test and fixed. The
+   pre-push hook (copied into your clone by `./gradlew build`) refuses code without `scripts/gate.sh check` and
+   `scripts/gate.sh review <file>`. Documentation alone needs one reader.
+5. Open a pull request against `develop` (the default branch) using the template. Anyone may open one; only the
    owner merges, into `develop` and into `main`. Both branches are protected: no direct pushes from anyone, the owner
    included, no force pushes, no deletion, open review conversations block a merge.
-   Actions run only by hand, so the local `./gradlew spotlessApply build` is the gate a maintainer re-runs before merging.
+   Actions run only by hand, so a maintainer re-runs `scripts/gate.sh check` before merging what others send.
 
 ## Rules the build enforces
 
@@ -41,13 +45,17 @@ welcome under the terms below; the same rules apply to people and to AI coding a
 - Konsist (`e2e/src/test/kotlin/az/petek/architecture/ArchitectureTest.kt`): `domain` imports no framework and no
   `application`/`infrastructure`; `application` never imports `infrastructure`; `infrastructure` imports only its own
   feature's `infrastructure`; nothing outside `app` imports `az.petek.app`; every layer sits under its feature root.
-- Kover coverage verification per module.
+- `CodeRulesTest`, beside it: nothing blocks a thread or leaves its scope, no pattern relies on `\b`, `\w` or `\W` next to
+  letters outside a to z, no further file grows beyond 800 lines.
+- Kover measures coverage (`./gradlew koverHtmlReport`); no threshold is set (the owner's decision, 2026-12-21).
 
 ## Rules reviewers enforce
 
+What each of the three reviewers looks for is in [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md); these are the standing rules.
+
 - Feature-based clean architecture: `features/<name>/{domain,application,infrastructure}`; ports in `domain`,
   constructor injection, no DI framework, wiring only in `app/`. Infrastructure classes are `internal` where possible.
-- The eleven "never break" rules of `AGENTS.md`: the harness measures time; code evaluates assertions; agents act only
+- The thirteen "never break" rules of `AGENTS.md`: the harness measures time; code evaluates assertions; agents act only
   through the `AgentAction` whitelist; everything has an id; no verdict without evidence; deterministic work is a
   `run` step; identities are created only by the orchestrator; oracle/teardown only on `is_test`; one Playwright per
   session on its own dispatcher; secrets travel as `Secret`; ask before adding a library.

@@ -19,6 +19,7 @@ dependencies {
     api(project(":core:domain"))
     api(libs.kotlinx.serialization.json)
     implementation(libs.anthropic.java)
+    implementation(platform(libs.jackson.bom))
     implementation(libs.kotlin.logging)
     // The OpenAI-compatible adapter (one HTTP client for OpenAI, Ollama, Groq, Mistral, OpenRouter, LM Studio...).
     implementation(libs.ktor.client.core)
