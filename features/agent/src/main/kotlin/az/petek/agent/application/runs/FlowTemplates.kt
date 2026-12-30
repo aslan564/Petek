@@ -13,12 +13,13 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.SharedRunState
+import az.petek.campaign.domain.Placeholder
 
 /**
  * Renders the templates of one flow execution right before their step (see [az.petek.campaign.domain.Flow]):
  * `{self.<field>}` from the agent's identity, `{shared.<key>}` from the run, `{vars.<key>}` from the agent's own values,
  * `{campaign.company}`, a brick's `{args.<param>}` and, in failure messages, `{url}`. Substituted values are inserted verbatim and never rendered
- * again, so a value containing braces cannot inject a placeholder.
+ * again, so a value containing braces cannot inject a placeholder. `{{url}}` is the text `{url}` ([Placeholder.ESCAPED]).
  *
  * A shared value that is not published yet is awaited up to [RunFunctionSettings.companyCodeTimeout], recorded as
  * `wait for the company code`: testers read what the admin publishes while the admin may still be working on it. A
@@ -40,13 +41,7 @@ internal class FlowTemplates(
         allowUrl: Boolean = false,
     ): String {
         if ('{' !in template) return template
-        val rendered = StringBuilder()
-        var from = 0
-        PLACEHOLDER.findAll(template).forEach { match ->
-            rendered.append(template, from, match.range.first).append(resolve(match.groupValues[1], allowUrl))
-            from = match.range.last + 1
-        }
-        return rendered.append(template, from, template.length).toString()
+        return Placeholder.render(template, PLACEHOLDER) { resolve(it.groupValues[1], allowUrl) }
     }
 
     private suspend fun resolve(

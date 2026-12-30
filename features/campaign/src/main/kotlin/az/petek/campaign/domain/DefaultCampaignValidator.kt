@@ -923,14 +923,19 @@ class DefaultCampaignValidator(
             templates.placeholders(text).forEach { name ->
                 placeholderProblem(name, scope)?.let { report(path, "$context: $it", fallbackLine) }
             }
-            LOOKALIKE.findAll(text).map { it.value }.filterNot { Placeholder.NAME_PATTERN.matches(it.drop(1).dropLast(1)) }.forEach {
-                report(
-                    path,
-                    "$context: '$it' looks like a placeholder but would stay literal; placeholder names use only " +
-                        "lower-case letters, digits, '_' and '.', without spaces",
-                    fallbackLine,
-                )
-            }
+            LOOKALIKE
+                .findAll(Placeholder.withoutEscaped(text))
+                .map {
+                    it.value
+                }.filterNot { Placeholder.NAME_PATTERN.matches(it.drop(1).dropLast(1)) }
+                .forEach {
+                    report(
+                        path,
+                        "$context: '$it' looks like a placeholder but would stay literal; placeholder names use only " +
+                            "lower-case letters, digits, '_' and '.', without spaces",
+                        fallbackLine,
+                    )
+                }
         }
 
         private fun placeholderProblem(
