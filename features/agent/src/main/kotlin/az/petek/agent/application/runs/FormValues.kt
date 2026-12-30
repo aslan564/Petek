@@ -141,8 +141,7 @@ internal object FormValues {
         return fields.filter(::namesAccount).associate { it.selector to if (kindOf(it) == "email") address else "petek$mark" }
     }
 
-    private fun namesAccount(field: FormField): Boolean =
-        saidKindOf(field) == "email" || (field.type == "text" && ACCOUNT.containsMatchIn(field.label))
+    private fun namesAccount(field: FormField): Boolean = saidKindOf(field) == "email" || (field.type == "text" && says(field, ACCOUNT))
 
     /** The field that says how many are taken, when the form has exactly one of them. */
     fun quantity(fields: List<FormField>): FormField? =

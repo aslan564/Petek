@@ -42,5 +42,7 @@ class WrongValueTest {
         ) shouldBe
             false
         FormValues.signsUp(listOf(FormField("#to", "text", "E-mail", optional = false), password)) shouldBe true
+        val unlabelled = FormField("#u", "text", "jane@site.example", optional = false, example = "jane@site.example", names = "username")
+        FormValues.signsUp(listOf(unlabelled, password)) shouldBe true
     }
 }

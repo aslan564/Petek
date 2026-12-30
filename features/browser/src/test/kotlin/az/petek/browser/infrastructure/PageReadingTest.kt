@@ -170,6 +170,7 @@ class PageReadingTest {
             session.formFields("#in")!!.map { it.label } shouldBe listOf("Mail", "Password")
             session.formFields("#verify")!!.map { it.label } shouldBe listOf("Code")
             // Headings inside one form split nothing, nor does a button that only helps to fill it in.
+            session.formFields("#post")!!.map { it.label } shouldBe listOf("Post")
             session.formFields("#order")!!.map { it.label } shouldBe listOf("Name", "City", "Street")
         }
 
@@ -611,8 +612,9 @@ class PageReadingTest {
                     "<div><h2>Sign in</h2><input aria-label=Mail><input aria-label=Password type=password><button id=in>Log in</button>" +
                     "<hr><h3>Second step</h3><input aria-label=Code><button id=verify>Verify</button></div>" +
                     "<div><h3>Who</h3><input aria-label=Name><button aria-pressed=false>Company</button><button>+</button>" +
-                    "<button>Change photo</button><button>Remove</button><button>Send code</button>" +
-                    "<h3>Where</h3><input aria-label=City><input aria-label=Street><button id=order>Order</button></div>",
+                    "<button>Change photo</button><button>Remove</button><button>Send code</button><button>Verify your phone</button>" +
+                    "<h3>Where</h3><input aria-label=City><input aria-label=Street><button id=order>Order</button></div>" +
+                    "<div><h3>Name</h3><input aria-label=Nick><button>Save phone</button><h3>Mail</h3><input aria-label=Post><button id=post>Save mail</button></div>",
                 "/owned" to
                     "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
                     "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +
