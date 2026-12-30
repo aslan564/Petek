@@ -83,8 +83,8 @@ internal class ListDriver(
 
     private suspend fun collect(): List<String> = session.stoppedWrites().also { pending += it }
 
-    /** Tells what the page just opened wants by itself: a socket for that is no trial's. */
-    private suspend fun noteOpening() {
+    /** Tells what the page just opened wants by itself: a socket for that is no trial's. For who opens the page by itself, too. */
+    suspend fun noteOpening() {
         usual = usual + collect().filter { it.startsWith(SOCKET) }
     }
 
@@ -110,6 +110,15 @@ internal class ListDriver(
         val same = this?.sameAs(from) == true
         if (same) stoodStill = true
         return takeUnless { usual.isNotEmpty() && same }
+    }
+
+    /**
+     * For who presses by itself: the list is the same after a choice as before it. Whether it may have asked for its rows by the
+     * connection that is held back; what looks like a counter only counts as one no more ([stopped]).
+     */
+    fun stoodStill(): Boolean {
+        stoodStill = true
+        return usual.isNotEmpty()
     }
 
     /** Lets the tester's browser write again, whatever ended the checks: the steps after this one need it. */

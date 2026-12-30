@@ -14,12 +14,17 @@ package az.petek.agent.application.runs
 import az.petek.agent.application.AgentLoop
 import az.petek.agent.application.RunFunction
 import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
-import java.net.URI
+import az.petek.browser.domain.BrowserActionException
+import az.petek.core.security.ProductionHosts
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+
+private val logger = KotlinLogging.logger {}
 
 /**
  * `suspicions`: a tester works with `page` on its own and says what looks wrong; code tries each suspicion ([ClaimCheck]) and
@@ -51,7 +56,11 @@ internal class SuspicionsRunFunction(
             val here = currentUrl()
             var looking = true
             // Whatever leads there, a page whose address does something is not even asked for: no hold on writing stops a plain link.
-            URI(here).host?.let { host -> runtime.session.keepOff(host) { looking && ListActs.asksForDeed(it, here) } }
+            val hosts = (runtime.siteHosts.map { ProductionHosts.hostOf("https://$it") } + ProductionHosts.hostOf(here)).filterNotNull()
+            if (hosts.isEmpty()) return@execute couldNotJudge(addressOf(page), "its address names no site.")
+            hosts.distinct().forEach { host ->
+                runtime.session.keepOff(host, frames = true) { looking && ListActs.asksForDeed(it, here) }
+            }
             try {
                 driver.hold()?.let { return@execute couldNotJudge(addressOf(page), "$it.") }
                 val desk = ClaimCheck(this, page, driver)
@@ -63,10 +72,17 @@ internal class SuspicionsRunFunction(
                     } catch (e: RunFailure) {
                         // What was confirmed before stays.
                         ActionOutcome(e.status, e.message, failureReason = e.reason)
+                    } catch (e: BrowserActionException) {
+                        ActionOutcome(ActionStatus.ERROR, e.message.orEmpty(), failureReason = FailureReason.BROWSER_ERROR)
                     }
                 conclude(addressOf(page), ended, desk)
             } finally {
-                driver.release()
+                try {
+                    driver.release()
+                } catch (e: BrowserActionException) {
+                    // It is the browser that is gone, which the next step tells; what was found here stays.
+                    logger.warn { "The browser was not let write again: ${e.message}" }
+                }
                 looking = false
             }
         }

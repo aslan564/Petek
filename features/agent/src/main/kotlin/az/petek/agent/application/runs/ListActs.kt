@@ -81,6 +81,7 @@ internal object ListActs {
     /** `page=2` turns a page, `page=delete` opens one. */
     private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
     private val HOST = Regex("^https?://[^/?#]*", RegexOption.IGNORE_CASE)
+    private val LED_TO = Regex("^(?:https?:/)?/", RegexOption.IGNORE_CASE)
     private val CAMEL = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
 
     /** Whether a control that says [label] does something. */
@@ -124,9 +125,15 @@ internal object ListActs {
     ): Boolean {
         val (path, query, _) = partsOf(address)
         val (herePath, hereQuery, _) = partsOf(here)
-        return pathAsks(path.split('/').filter { it.isNotEmpty() }, herePath.split('/').filter { it.isNotEmpty() }) ||
-            (query.split('&', ';') - hereQuery.split('&', ';').toSet()).filter { it.isNotEmpty() }.any(::queryAsks)
+        val folders = path.split('/').filter { it.isNotEmpty() }
+        val asked = (query.split('&', ';') - hereQuery.split('&', ';').toSet()).filter { it.isNotEmpty() }
+        return pathAsks(folders, herePath.split('/').filter { it.isNotEmpty() }) || asked.any(::queryAsks) ||
+            // `/tasks/promote?id=5` names the thing behind the word, `/r?to=/tasks/5/complete` the page it leads on to.
+            (path != herePath && folders.lastOrNull()?.let(::isNoun) == false && asked.any { ID_KEY.matches(it.substringBefore('=')) }) ||
+            asked.any { part -> part.substringAfter('=', "").let(::unescaped).let { LED_TO.containsMatchIn(it) && asksForDeed(it, here) } }
     }
+
+    private fun unescaped(value: String): String = value.replace("%2F", "/", true).replace("%3A", ":", true).replace("%3F", "?", true)
 
     private fun pathAsks(
         parts: List<String>,
@@ -138,7 +145,7 @@ internal object ListActs {
         if (rest.any { part -> acts(part) || foldedWords(part.replace(CAMEL, " ")).any { it in ROW_ACTS } }) return true
         return rest.indices.any { at ->
             val isId = rest[at].any(Char::isDigit)
-            val before = rest.getOrNull(at - 1)
+            val before = if (at == 0) parts.getOrNull(shared - 1) else rest[at - 1]
             val behind = rest.getOrNull(at + 1)
             isId && listOfNotNull(before, behind).any { word -> word.none(Char::isDigit) && !isNoun(word) }
         } || (rest.size == 1 && here.lastOrNull()?.any(Char::isDigit) == true && shared == here.size && !isNoun(rest.single()))

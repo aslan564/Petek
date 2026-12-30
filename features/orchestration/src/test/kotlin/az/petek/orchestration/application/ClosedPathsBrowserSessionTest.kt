@@ -172,6 +172,7 @@ class ClosedPathsBrowserSessionTest {
                 object : BrowserSession by page {
                     override suspend fun keepOff(
                         host: String,
+                        frames: Boolean,
                         closed: (pathAndQuery: String) -> Boolean,
                     ) = throw BrowserActionException("the browser is gone")
                 }

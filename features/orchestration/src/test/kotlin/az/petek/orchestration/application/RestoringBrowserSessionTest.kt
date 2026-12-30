@@ -226,10 +226,11 @@ class RestoringBrowserSessionTest {
                 object : BrowserSession by fresh {
                     override suspend fun keepOff(
                         host: String,
+                        frames: Boolean,
                         closed: (pathAndQuery: String) -> Boolean,
                     ) {
                         opened += fresh.actions.isNotEmpty()
-                        fresh.keepOff(host, closed)
+                        fresh.keepOff(host, frames, closed)
                     }
                 }
             val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, clock, maxRestores = 1)

@@ -16,14 +16,16 @@ fault, and a testing tool that reports what a model believes reports faults that
   "cannot tell". Wrong twice with the same reading is a finding, `unexpected_result`, for a person to look at. Everything else
   the model says or concludes, a `report_problem` or `done(success=false)` included, is no finding.
 - **The page says what a choice means, not the model.** The value of a claim is one the tester typed or chose, whole, and still in
-  force; for `rows_obey` a control that was used names the column and the comparison ("at least", "is not"; `ClaimWords`). A page
-  that never said it is not judged.
+  force; for `rows_obey` the control the value was chosen with names one column of the list and the comparison ("at least", "is
+  not"; `ClaimWords`). A page that never said it is not judged. Whether "min" leaves out the very value is never guessed.
 - **Every other reason goes first.** Numbers with units, days near midnight, cut texts, more pages, tax beside a total, results
-  drawn elsewhere, fields the browser fills in again on the way back: none of them is a finding. `finds` also needs a part of the
+  drawn elsewhere, a second tick in the same filter, a choice not applied yet, a category that holds others, rows that come by a
+  connection that is held back, fields the browser fills in again on the way back: none of them is a finding. `finds` also needs a part of the
   text to find the row, which shows that the search looks there at all.
 - **It only looks.** Writing requests are held back in the browser as for `list_checks`, and a claim whose replay wanted to send one
   is not judged. No hold stops a plain link, so a page whose address may do something (`/tasks/5/complete`, `?do=…`,
-  `ListActs.asksForDeed`) is not even asked for, whatever leads there. When the hold is lost (a service worker), the step ends and
+  `ListActs.asksForDeed`) is not even asked for on any host of the site, in a frame neither. A redirect the server answers with is
+  followed by the browser before anybody is asked, and an address whose words nobody knows as a deed is opened. When the hold is lost (a service worker), the step ends and
   keeps what was confirmed. Trying records Pətək made itself is left for later.
 - **One loop.** `DefaultAgentLoop` runs it with its guards, limits and evidence; the step brings a `SuspicionDesk`.
 
@@ -36,6 +38,7 @@ fault, and a testing tool that reports what a model believes reports faults that
 ## Consequences
 - A suspicion costs AI answers and a few page loads; a step has a time limit and takes no time from other checks.
 - What a relation means still comes from the model ("this filter means at least"), so a finding asks for a person's look.
+- A filter that does nothing at all, and leaves no trace in the address, is not told apart from one that still has to be applied.
 - What code cannot tell for sure is lost: a filter whose controls do not say what they do is never a finding.
 - A button that changes something by a GET request of a script, and says nothing of it in its name, is still pressed, as in
   `list_checks`; `docs/TECH_DEBT.md` names it.

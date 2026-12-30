@@ -100,6 +100,11 @@ class ListActsTest {
             )
         for (address in acting) withClue(address) { ListActs.asksForDeed(address, "/tasks") shouldBe true }
         ListActs.asksForDeed("/tasks/5/archive", "/tasks/archive") shouldBe true
+        ListActs.asksForDeed("/tasks/archive/5", "/tasks/archive") shouldBe true
+        ListActs.asksForDeed("/jobs/trigger/5", "/jobs/trigger") shouldBe true
+        ListActs.asksForDeed("/tasks/promote?id=5", "/tasks") shouldBe true
+        ListActs.asksForDeed("/r?to=%2Ftasks%2F5%2Fcomplete", "/tasks") shouldBe true
+        ListActs.asksForDeed("/tasks/5/complete?next=a|b", "/tasks") shouldBe true
         ListActs.asksForDeed("/orders/5/delete", "/orders/delete") shouldBe true
         ListActs.asksForDeed("http://site.test/tasks/5/complete", "http://site.test/tasks/5") shouldBe true
     }
@@ -114,6 +119,9 @@ class ListActsTest {
                 "/tasks?q=delete",
                 "/tasks/5",
                 "/tasks/5/details",
+                "/tasks?id=5",
+                "/tasks?price_min=100",
+                "/login?next=/tasks",
                 "/search?q=anna",
                 "/reports",
                 "/",

@@ -61,8 +61,7 @@ class RowClaimsTest {
     ) = RowClaims.rowsObey(
         Claim(Relation.ROWS_OBEY, "n", column = column, comparison = comparison, value = value),
         view(rows, "/jobs?x=1"),
-        used,
-        listOf(value).filter { it.isNotEmpty() },
+        RowClaims.Choosing(used),
     )
 
     /** One column "Cost" with [cells]. */
@@ -111,6 +110,9 @@ class RowClaimsTest {
             "AT_LEAST   | 100          | 80 AZN;\$90",
             "AT_LEAST   | 1000         | 1.2k",
             "MORE       | 100          | 1.500;2.500",
+            "IS         | Bug          | Bug;UI +2",
+            "CONTAINS   | Bug          | Bug;UI +2 more",
+            "CONTAINS   | Bug          | Bug;UI and 2 others",
         ],
     )
     fun `a page that is right is never called wrong`(
@@ -134,6 +136,53 @@ class RowClaimsTest {
         cost(Comparison.EMPTY, "", "Unassigned", "Unassigned").shouldBeInstanceOf<Answer.Untold>()
         // A search in all columns finds a row by what another column says.
         cost(Comparison.CONTAINS, "Anna", "Boris", "Anna", used = listOf("Search")).shouldBeInstanceOf<Answer.Untold>()
+    }
+
+    @Test
+    fun `whether the very value is left out is the page's to say`() {
+        cost(Comparison.MORE, "100", "100", "200", used = listOf("Min cost")).shouldBeInstanceOf<Answer.Untold>()
+        cost(Comparison.LESS, "100", "100", "50", used = listOf("Max cost")).shouldBeInstanceOf<Answer.Untold>()
+        cost(Comparison.MORE, "100", "100", "200", used = listOf("Cost greater than or equal to")).shouldBeInstanceOf<Answer.Untold>()
+        cost(Comparison.MORE, "100", "100", "200", used = listOf("Cost >")).shouldBeInstanceOf<Answer.Wrong>()
+        cost(Comparison.AT_LEAST, "100", "80", "200", used = listOf("Min cost")).shouldBeInstanceOf<Answer.Wrong>()
+    }
+
+    @Test
+    fun `what else was chosen, or a part of what was, may bring a row`() {
+        fun chosen(
+            heading: String,
+            choosing: RowClaims.Choosing,
+        ) = RowClaims.rowsObey(
+            Claim(Relation.ROWS_OBEY, "n", column = heading, comparison = Comparison.IS, value = "Failed"),
+            view(listOf(listOf("a", "Failed", "x"), listOf("b", "Done", "x"))) { facts ->
+                facts.copy(columns = listOf("Name", heading, "Created").map { ListColumn(it) })
+            },
+            choosing,
+        )
+        chosen("Status", RowClaims.Choosing(listOf("Status"))).shouldBeInstanceOf<Answer.Wrong>()
+        chosen("Status", RowClaims.Choosing(listOf("Status"), others = listOf("Done"))).shouldBeInstanceOf<Answer.Untold>()
+        chosen("Status", RowClaims.Choosing(listOf("Status"), comparing = listOf("is not"))).shouldBeInstanceOf<Answer.Untold>()
+        chosen("Category", RowClaims.Choosing(listOf("Category"))).shouldBeInstanceOf<Answer.Untold>()
+        withClue("the nearest control that names a column") {
+            chosen("Status", RowClaims.Choosing(listOf("Pick", "Status", "Name"))).shouldBeInstanceOf<Answer.Wrong>()
+            chosen("Status", RowClaims.Choosing(listOf("Pick", "Name", "Status"))).shouldBeInstanceOf<Answer.Untold>()
+        }
+    }
+
+    @Test
+    fun `a part of a name that stands elsewhere in the row proves nothing, unless the row is called so`() {
+        val view = view(listOf(listOf("Maya Chen", "Maya Chen's boss", "maya@x.example"), listOf("Boris Ivanov", "Boris Petrov", "x")))
+
+        fun other(
+            sought: String,
+            row: Int,
+            field: String = "Search",
+        ) = RowClaims.mayLookElsewhere(sought, sought.substringBefore(' '), view.rows[row], view, field)
+        other("Maya Chen", 0) shouldBe null
+        other("Maya Chen", 0, "Search by name") shouldBe null
+        (other("Maya Chen", 0, "Search by e-mail") == null) shouldBe false
+        (other("Boris Petrov", 1) == null) shouldBe false
+        (other("Boris Petrov", 1, "Search by name") == null) shouldBe false
     }
 
     @Test
@@ -188,6 +237,13 @@ class RowClaimsTest {
         withClue("the latest rows only") { sum("Total: 9,000.00", most = 3).shouldBeInstanceOf<Answer.Untold>() }
         withClue("another currency") { sum("Total: 850 AZN", priced("$300", "$200")).shouldBeInstanceOf<Answer.Untold>() }
         withClue("no total") { sum("Average: 431.00").shouldBeInstanceOf<Answer.Untold>() }
+        withClue("something else") { sum("Total revenue: 9,000.00").shouldBeInstanceOf<Answer.Untold>() }
+        withClue("the number of rows") { sum("Total: 3").shouldBeInstanceOf<Answer.Untold>() }
+        withClue("another column") {
+            RowClaims
+                .sum("Total: 40", "Cost", view(listOf(listOf("a", "100", "15"), listOf("b", "200", "25"))), 4, listOf("Total: 40"))
+                .shouldBeInstanceOf<Answer.Untold>()
+        }
         withClue("two numbers") { sum("3 rows, total 1,290.00").shouldBeInstanceOf<Answer.Untold>() }
     }
 

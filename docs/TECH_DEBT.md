@@ -65,7 +65,12 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   səhifədə vaxtla məhdud deyil.
 - **Skriptin GET sorğusu ilə dəyişiklik (`suspicions`, `list_checks`):** düymə saytı `fetch` ilə göndərilən GET sorğusu vasitəsilə
   dəyişirsə və adında bunu demirsə (GET adətən yalnız oxuyur), sorğu saxlanmır: `HeldWrites` GET-i buraxır, `ListActs.asksForDeed`
-  yalnız açılan səhifənin ünvanına baxır.
+  yalnız açılan səhifənin ünvanına baxır. Eyni kökdən: serverin yönləndirməsi (`/go` ünvanından `/tasks/5/complete` ünvanına)
+  dayandırılmır, rəqəmsiz adla iş görən ünvan (`/users/anna/promote`) və naməlum açar (`?promote=5`) iş sayılmır (əks halda yolla
+  və ya `?price_min=100` ilə işləyən süzgəclər bağlanardı), «Complete» adlı link və ya tab basılır, çünki o, süzgəc də ola bilər.
+- **`suspicions` nəyi deyə bilmir:** seçimdən sonra nə sətirlər, nə də ünvan dəyişirsə, süzgəcin tam işləmədiyi, yoxsa hələ tətbiq
+  olunmadığı bilinmir; «Category», «Folder», «Department» sütunları alt bölmələrə görə mühakimə olunmur; süzgəcdən sonra dəyişməyən
+  cəm bütün siyahınınkı sayılır.
 - **«Toxunma» cümlələrinin xırdaları (`Instructions`):** söz siyahısı bitmir: «Closed: /x», «Protected/Internal/Hidden pages: /x»,
   «Şəxsi səhifələr: /x», «/x только для чтения» hələ qadağan sayılmır; əksinə «Проверь закрытие заявки на /x», «Test the restricted
   role on /x» sahibin istədiyi səhifəni bağlayır (kəşfiyyat qeydində adı çəkilir). `AskedArea.knowsTheWay` düymənin arxasındakı

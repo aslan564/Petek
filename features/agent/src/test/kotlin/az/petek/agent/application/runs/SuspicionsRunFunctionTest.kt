@@ -54,8 +54,8 @@ import kotlin.time.Duration.Companion.seconds
  * `suspicions` with real Chromium on [ChoiceSite]. The scripted model claims the same mistake on the healthy and on the broken
  * page: only code tells them apart.
  */
-@Execution(ExecutionMode.CONCURRENT)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Execution(ExecutionMode.CONCURRENT)
 class SuspicionsRunFunctionTest {
     private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
     private lateinit var sessions: BrowserSessionFactory
@@ -105,7 +105,7 @@ class SuspicionsRunFunctionTest {
                 val fixture =
                     RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = {
                         session
-                    }, hunter = { it.hunter(llm) }, siteHosts = setOf("127.0.0.1"), timedBy = SystemHarnessClock())
+                    }, hunter = { it.hunter(llm) }, siteHosts = setOf("127.0.0.1", "localhost"), timedBy = SystemHarnessClock())
                 val outcome = fixture.run("suspicions", mapOf("page" to page))
                 Ran(outcome, llm.requests, fixture.steps.map { "${it.status} ${it.action} ${it.detail}" }, 0)
             } finally {
@@ -294,7 +294,7 @@ class SuspicionsRunFunctionTest {
                 try {
                     RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = {
                         session
-                    }, hunter = { it.hunter(llm) }, siteHosts = setOf("127.0.0.1"), timedBy = SystemHarnessClock())
+                    }, hunter = { it.hunter(llm) }, siteHosts = setOf("127.0.0.1", "localhost"), timedBy = SystemHarnessClock())
                         .run("suspicions", mapOf("page" to "/jobs"))
                 } finally {
                     session.close()
@@ -342,8 +342,14 @@ class SuspicionsRunFunctionTest {
 
     private val people = listOf(listOf("Boris Ivanov", "120.50"), listOf("Anna Petrova", "80.00"), listOf("Clara Bow", "15.25"))
 
+    /** For tests written as one expression: a test that returns something is not run. */
+    private fun PlainSite.tried(look: (PlainSite) -> Unit) = use(look)
+
     /** Nothing may be said against a page that is right, whatever the model claims. */
-    private fun Ran.saysNothingWrong() = withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+    private fun Ran.saysNothingWrong(why: String = "") {
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        withClue(steps) { steps.any { why in it } shouldBe true }
+    }
 
     @Test
     fun `fields the browser fills in again on the way back, and a search that looks at names only, are no mistakes`() =
@@ -354,7 +360,7 @@ class SuspicionsRunFunctionTest {
                 "<form action=/jobs><label>Search <input type=search name=q></label></form>" +
                     if (found.isEmpty()) "<p>No results</p>" else table(*found.toTypedArray()),
             ).takeIf { path == "/jobs" }
-        }.use { site ->
+        }.tried { site ->
             on(site.baseUrl, type("Search", "Boris"), suspect("back", "Boris")).saysNothingWrong()
             on(site.baseUrl, type("Search", "120.50"), suspect("finds", "120.50")).saysNothingWrong()
             on(site.baseUrl, type("Search", "Boris Ivanov"), suspect("finds", "Boris Ivanov")).saysNothingWrong()
@@ -382,7 +388,7 @@ class SuspicionsRunFunctionTest {
                     null
                 }
             }
-        }.use { site ->
+        }.tried { site ->
             on(site.baseUrl, type("Search", "Boris Ivanov"), suspect("finds", "Boris Ivanov")).saysNothingWrong()
             on(site.baseUrl, suspect("count", "Total orders: 57")).saysNothingWrong()
             on(site.baseUrl, suspect("sum", "Total: 254.57", ""","column":"Cost"""")).saysNothingWrong()
@@ -404,7 +410,7 @@ class SuspicionsRunFunctionTest {
                 "/api/figures" -> PlainAnswer("boom", 500, "text/plain")
                 else -> null
             }
-        }.use { site ->
+        }.tried { site ->
             val outcome = on(site.baseUrl, suspect("breaks")).outcome
             withClue(outcome.summary) { outcome.status shouldBe ActionStatus.FAILED }
             outcome.summary shouldContain "/api/figures"
@@ -420,7 +426,7 @@ class SuspicionsRunFunctionTest {
                     "document.getElementById('q').onkeydown = e => { if (e.key === 'Enter') " +
                     "fetch('/api/rows', {method: 'POST', body: e.target.value}).catch(none); };</script>",
             ).takeIf { path == "/jobs" && query.size < 2 }
-        }.use { site ->
+        }.tried { site ->
             on(site.baseUrl, type("Search", "Boris Ivanov"), suspect("finds", "Boris Ivanov")).saysNothingWrong()
         }
 
@@ -434,7 +440,7 @@ class SuspicionsRunFunctionTest {
                     "<option value=/jobs/8/finish>Eight</select></label>" +
                     "<button onclick=\"location.href='/jobs/9/restart'\">Nine</button>",
             ).takeIf { path == "/jobs" }
-        }.use { site ->
+        }.tried { site ->
             val ran =
                 on(
                     site.baseUrl,
@@ -475,7 +481,7 @@ class SuspicionsRunFunctionTest {
                     null
                 }
             }
-        }.use { site ->
+        }.tried { site ->
             val ran =
                 on(
                     site.baseUrl,
@@ -517,7 +523,7 @@ class SuspicionsRunFunctionTest {
                 val fixture =
                     RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = {
                         session
-                    }, hunter = { it.hunter(llm) }, siteHosts = setOf("127.0.0.1"), timedBy = SystemHarnessClock())
+                    }, hunter = { it.hunter(llm) }, siteHosts = setOf("127.0.0.1", "localhost"), timedBy = SystemHarnessClock())
                 fixture.run("suspicions", mapOf("page" to "/jobs"))
                 fixture.runtime.variables[AgentVariableKeys.LAST_OBJECT_ID] shouldBe null
             } finally {
@@ -530,4 +536,297 @@ class SuspicionsRunFunctionTest {
     private companion object {
         val NAMED = Regex("<([^>]+)>")
     }
+
+    private fun obeyed(
+        column: String,
+        compare: String,
+        value: String = "",
+    ) = suspect("rows_obey", more = ""","column":"$column","compare":"$compare","value":"$value"""")
+
+    private fun pick(
+        name: String,
+        option: String,
+    ) = """{"reason":"r","tool":"select","ref":<$name>,"option":"$option"}"""
+
+    private fun typeOnly(
+        name: String,
+        text: String,
+    ) = """{"reason":"r","tool":"type","ref":<$name>,"text":"$text"}"""
+
+    /**
+     * A page with [controls] above a table of [heads] and [rows]. Its [script] shows the rows for which `show(row => …)` holds;
+     * `cell(row, i)` is the text of a cell and `at(id)` an element.
+     */
+    private fun filtered(
+        controls: String,
+        heads: List<String>,
+        rows: List<List<String>>,
+        script: String,
+    ): PlainSite {
+        val answer =
+            page(
+                controls + "<table><thead><tr>" + heads.joinToString("") { "<th>$it</th>" } + "</tr></thead><tbody id=rows>" +
+                    rows.joinToString("") { row -> row.joinToString("", "<tr>", "</tr>") { "<td>$it</td>" } } +
+                    "</tbody></table><p id=none></p><script>const at = id => document.getElementById(id);" +
+                    "const all = [...at('rows').rows]; const cell = (row, i) => row.cells[i].innerText;" +
+                    "const show = fits => { const kept = all.filter(fits); at('rows').replaceChildren(...kept);" +
+                    "at('none').textContent = kept.length ? '' : 'No results'; };" +
+                    "const has = (text, part) => text.toLowerCase().includes(part.toLowerCase());" +
+                    "const entered = (id, then) => at(id).onkeydown = e => { if (e.key === 'Enter') then(e.target.value) };" +
+                    "$script</script>",
+            )
+        return PlainSite { path, _ -> answer.takeIf { path == "/jobs" } }
+    }
+
+    private val states = listOf(listOf("a1", "Failed"), listOf("b1", "Done"), listOf("c1", "Queued"))
+    private val costs = listOf(listOf("c1", "20"), listOf("b1", "200"), listOf("a1", "300"))
+
+    private fun Ran.saysWrong(words: String) {
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.FAILED }
+        outcome.summary shouldContain words
+    }
+
+    @Test
+    fun `a search over several columns finds a row by any of them`() =
+        filtered(
+            "<input type=search id=q placeholder='Search by name or email'>",
+            listOf("Name", "Email"),
+            listOf(listOf("Anna Lee", "lee@x.example"), listOf("A. Petrova", "anna@x.example"), listOf("Dan Fox", "dan@x.example")),
+            "entered('q', word => show(row => has(row.innerText, word)));",
+        ).tried { on(it.baseUrl, type("Search by name", "anna"), obeyed("Name", "contains", "anna")).saysNothingWrong("alone") }
+
+    @Test
+    fun `two ticks in one filter show the rows of both, and a tick taken back shows all`() =
+        filtered(
+            "<h2>Status</h2><label><input type=checkbox id=f>Failed</label><label><input type=checkbox id=d>Done</label>",
+            listOf("Name", "Status"),
+            states,
+            "const go = () => show(row => !at('f').checked && !at('d').checked || at('f').checked && cell(row, 1) === 'Failed' ||" +
+                "at('d').checked && cell(row, 1) === 'Done'); at('f').onchange = go; at('d').onchange = go;",
+        ).tried {
+            val failed = click("\"Failed\"")
+            on(it.baseUrl, failed, click("\"Done\""), obeyed("Status", "is", "Failed")).saysNothingWrong("something else that was chosen")
+            on(it.baseUrl, failed, failed, obeyed("Status", "is", "Failed")).saysNothingWrong("neither typed nor chosen")
+            on(it.baseUrl, failed, obeyed("Status", "is", "Failed")).outcome.summary shouldContain "None of 1 suspicions"
+        }
+
+    @Test
+    fun `a tick that shows other rows too is told`() =
+        filtered(
+            "<h2>Status</h2><label><input type=checkbox id=f>Failed</label>",
+            listOf("Name", "Status"),
+            states,
+            "at('f').onchange = () => show(row => cell(row, 1) !== 'Done');",
+        ).tried { on(it.baseUrl, click("\"Failed\""), obeyed("Status", "is", "Failed")).saysWrong("\"Queued\"") }
+
+    @Test
+    fun `a button that is out again chooses nothing`() =
+        filtered(
+            "<h2>Status</h2><button type=button id=f>Failed</button>",
+            listOf("Name", "Status"),
+            states,
+            "let on = false; at('f').onclick = () => { on = !on; show(row => !on || cell(row, 1) === 'Failed');" +
+                "history.replaceState(null, '', on ? '?s=1' : '?s=0'); };",
+        ).tried {
+            on(
+                it.baseUrl,
+                click("\"Failed\""),
+                click("\"Failed\""),
+                obeyed("Status", "is", "Failed"),
+            ).saysNothingWrong("neither typed")
+        }
+
+    @Test
+    fun `a least cost may be the very cost of a row, and is nothing before it is applied`() =
+        filtered(
+            "<label>Min cost <input id=m></label><button type=button id=a>Apply</button><button type=button id=s>Sort by name</button>",
+            listOf("Name", "Cost"),
+            costs,
+            "at('a').onclick = () => show(row => Number(cell(row, 1)) >= Number(at('m').value));" +
+                "at('s').onclick = () => { show(row => cell(row, 0) !== 'c1' || !at('s').dataset.x); at('rows').append(at('rows').rows[0]); };",
+        ).tried {
+            on(
+                it.baseUrl,
+                typeOnly("Min cost", "200"),
+                click("Apply"),
+                obeyed("Cost", "more", "200"),
+            ).saysNothingWrong("cannot be compared for sure")
+            on(
+                it.baseUrl,
+                typeOnly("Min cost", "100"),
+                click("Sort by name"),
+                obeyed("Cost", "at_least", "100"),
+            ).saysNothingWrong("for another reason")
+            on(it.baseUrl, typeOnly("Min cost", "100"), obeyed("Cost", "at_least", "100")).saysNothingWrong("for another reason")
+        }
+
+    @Test
+    fun `rows that change for another choice say nothing about what was only typed`() =
+        filtered(
+            "<label>Min cost <input id=m></label><button type=button id=n>Newest two</button>",
+            listOf("Name", "Cost"),
+            costs,
+            "at('n').onclick = () => show(row => cell(row, 0) !== 'a1');",
+        ).tried {
+            on(
+                it.baseUrl,
+                typeOnly("Min cost", "100"),
+                click("Newest two"),
+                obeyed("Cost", "at_least", "100"),
+            ).saysNothingWrong("for another reason")
+        }
+
+    @Test
+    fun `a choice that another button took over is judged no more`() =
+        filtered(
+            "<label>Status <select id=m><option>Any<option>Failed<option>Done</select></label><button type=button id=w>Finished work</button>",
+            listOf("Name", "Status"),
+            states,
+            "const go = () => show(row => at('m').value === 'Any' || cell(row, 1) === at('m').value); at('m').onchange = go;" +
+                "at('w').onclick = () => { at('m').value = 'Any'; show(row => cell(row, 1) !== 'Queued'); };",
+        ).tried {
+            on(
+                it.baseUrl,
+                pick("Status", "Failed"),
+                click("Finished work"),
+                obeyed("Status", "is", "Failed"),
+            ).saysNothingWrong("nothing on the page shows")
+        }
+
+    @Test
+    fun `one end of a range is judged by its own field`() =
+        filtered(
+            "<label>Min cost <input id=m></label><label>Max cost <input id=x></label>",
+            listOf("Name", "Cost"),
+            costs + listOf(listOf("d1", "900")),
+            // The upper end lets a little more through than it says.
+            "const go = () => show(row => Number(cell(row, 1)) >= Number(at('m').value || 0) &&" +
+                "Number(cell(row, 1)) <= Number(at('x').value || 9999) + 60); at('m').onchange = go; at('x').onchange = go;",
+        ).tried {
+            val range = arrayOf(type("Min cost", "100"), type("Max cost", "250"))
+            on(it.baseUrl, *range, obeyed("Cost", "at_most", "250")).saysWrong("\"300\"")
+            on(it.baseUrl, *range, obeyed("Cost", "at_least", "100")).outcome.summary shouldContain "None of 1 suspicions"
+        }
+
+    @Test
+    fun `an open connection keeps nothing else from being judged`() =
+        filtered(
+            "<label>Min cost <input id=m></label>",
+            listOf("Name", "Cost"),
+            costs,
+            "try { new WebSocket('ws://' + location.host + '/live') } catch (_) {} at('m').onchange = () => show(row => cell(row, 0) !== 'a1');",
+        ).tried { on(it.baseUrl, type("Min cost", "100"), obeyed("Cost", "at_least", "100")).saysWrong("\"20\"") }
+
+    @Test
+    fun `a filter by one date says nothing about another`() =
+        filtered(
+            "<label>Date from <input id=m></label>",
+            listOf("Name", "Order date", "Delivery date"),
+            listOf(
+                listOf("c1", "2024-05-20", "2024-01-05"),
+                listOf("b1", "2024-06-20", "2024-07-01"),
+                listOf("a1", "2024-01-20", "2024-02-01"),
+            ),
+            "entered('m', day => show(row => cell(row, 1) >= day));",
+        ).tried {
+            on(
+                it.baseUrl,
+                type("Date from", "2024-05-01"),
+                obeyed("Delivery date", "at_least", "2024-05-01"),
+            ).saysNothingWrong("alone")
+        }
+
+    @Test
+    fun `a search by name need not find a manager, though a part of the name finds the row`() =
+        filtered(
+            "<label>Search by name <input type=search id=q></label>",
+            listOf("Name", "Manager"),
+            listOf(listOf("Boris Ivanov", "Boris Petrov"), listOf("Clara Bow", "Anna Lee"), listOf("Dan Fox", "Anna Lee")),
+            "entered('q', word => show(row => has(cell(row, 0), word)));",
+        ).tried {
+            on(
+                it.baseUrl,
+                type("Search", "Boris Petrov"),
+                suspect("finds", "Boris Petrov"),
+            ).saysNothingWrong("looks at something else")
+        }
+
+    @Test
+    fun `a search that asks only from eight letters on does not look at names because it shows all for a short word`() =
+        filtered(
+            "<label>Search <input type=search id=q></label>",
+            listOf("Name", "Code"),
+            listOf(listOf("Boris Ivanov", "AB-1"), listOf("Clara Bow", "AB-2")),
+            "entered('q', word => show(row => word.length < 8 || cell(row, 1) === word));",
+        ).tried { on(it.baseUrl, type("Search", "Boris Ivanov"), suspect("finds", "Boris Ivanov")).saysNothingWrong("may not look at") }
+
+    @Test
+    fun `a total over all there is does not follow a filter`() =
+        filtered(
+            "<p>Total cost: 9,000.00</p><label>Status <select id=m><option>Any<option>Failed</select></label>",
+            listOf("Name", "Status", "Cost"),
+            listOf(listOf("c1", "Failed", "20"), listOf("b1", "Failed", "200"), listOf("a1", "Done", "300")),
+            "at('m').onchange = e => show(row => cell(row, 1) === e.target.value);",
+        ).tried {
+            on(
+                it.baseUrl,
+                pick("Status", "Failed"),
+                suspect("sum", "Total cost: 9,000.00", ""","column":"Cost""""),
+            ).saysNothingWrong("before the choice")
+        }
+
+    @Test
+    fun `a reload may write a number in another way, or keep the rows without the word in the field`() {
+        PlainSite { path, query ->
+            val rows = people.filter { query["q"].orEmpty() in it[0] }
+            page(
+                "<label>Loan <input id=m></label><form action=/jobs><label>Search <input type=search name=q></label></form>" +
+                    "${table(*rows.toTypedArray())}<script>const m = document.getElementById('m');" +
+                    "const said = new URLSearchParams(location.search).get('amount');" +
+                    "if (said) m.value = Number(said).toLocaleString('en-US');" +
+                    "m.onkeydown = e => { if (e.key === 'Enter') history.pushState(null, '', '?amount=' + m.value) };" +
+                    "document.querySelector('[name=q]').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault();" +
+                    "history.pushState(null, '', '?q=' + e.target.value); for (const row of document.querySelectorAll('tbody tr')) " +
+                    "row.hidden = !row.innerText.includes(e.target.value) } };</script>",
+            ).takeIf { path == "/jobs" }
+        }.tried { site ->
+            on(site.baseUrl, type("Loan", "10000"), suspect("reload", "10000")).outcome.summary shouldContain "None of 1 suspicions"
+            on(site.baseUrl, type("Search", "Boris"), suspect("reload", "Boris")).saysNothingWrong("may still go by")
+        }
+    }
+
+    @Test
+    fun `a page of its own whose field is filled in again on the way back is no mistake`() =
+        PlainSite { path, query ->
+            page(
+                "<form action=/found><label>Search <input type=search name=q value='${query["q"].orEmpty()}'></label></form><script>" +
+                    "const q = document.querySelector('[name=q]'); q.oninput = () => { sessionStorage.q = q.value };" +
+                    "if (performance.getEntriesByType('navigation')[0].type === 'back_forward') q.value = sessionStorage.q;</script>",
+            ).takeIf { path == "/jobs" || path == "/found" }
+        }.tried { site -> on(site.baseUrl, type("Search", "Boris"), suspect("back", "Boris")).saysNothingWrong("a page of its own") }
+
+    @Test
+    fun `rows that come by an open connection are not there when it is held back`() =
+        filtered(
+            "<label>Status <select id=m><option>Any<option>Failed</select></label>",
+            listOf("Name", "Status"),
+            states,
+            "try { new WebSocket('ws://' + location.host + '/live') } catch (_) {}" +
+                "at('m').onchange = e => history.pushState(null, '', '?status=' + e.target.value);",
+        ).tried { on(it.baseUrl, pick("Status", "Failed"), obeyed("Status", "is", "Failed")).saysNothingWrong("open connection") }
+
+    @Test
+    fun `an address that does something is not asked for in a frame, on another host of the site, or when it is oddly written`() =
+        PlainSite { path, _ ->
+            page(
+                "<iframe name=part src=/part></iframe><a href=/jobs/5/complete target=part>Five</a>" +
+                    "<a href=\"/jobs/6/complete?next=a|b\">Six</a><a href=\"/jobs/7/complete?note=50%\">Seven</a>" +
+                    "<a id=other>Eight</a><script>document.getElementById('other').href =" +
+                    "location.href.replace('127.0.0.1', 'localhost') + '/8/complete'</script>",
+            ).takeIf { path == "/jobs" } ?: PlainAnswer("<p>Part</p>").takeIf { path == "/part" }
+        }.tried { site ->
+            on(site.baseUrl, click("Five"), click("Six"), click("Seven"), click("Eight"), suspect("breaks")).saysNothingWrong()
+
+            site.asked.filter { "complete" in it } shouldBe emptyList()
+        }
 }

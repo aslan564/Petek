@@ -173,8 +173,7 @@ internal class PlaywrightBrowserSession private constructor(
     /** What the site kept in the browser before the look began. Session thread only. */
     private var kept: KeptState? = null
 
-    /** The closed page the site was not asked for ([keepOff]), until somebody takes it. Session thread only. */
-    private var keptOff: String? = null
+    private val keptOff by lazy { KeptOff(handles.context) }
 
     /** Lets the page's requests through between the calls of a tester that pauses, once this session stands between them and the site. */
     private val answering = RouteAnswering({ thread.run { if (!closed.get()) page.waitForTimeout(ANSWERING_MS) } })
@@ -290,38 +289,14 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun keepOff(
         host: String,
+        frames: Boolean,
         closed: (pathAndQuery: String) -> Boolean,
     ) {
-        perform("keep off the closed pages") {
-            handles.context.route(
-                { url -> closedPathOf(url, host, closed) != null },
-                { route ->
-                    val request = route.request()
-                    // Only what a tester opens: a part of an open page the site fetches itself belongs to that page.
-                    val opens = request.isNavigationRequest && runCatching { request.frame().parentFrame() == null }.getOrDefault(true)
-                    if (opens) {
-                        keptOff = closedPathOf(request.url(), host, closed)
-                        route.fulfill(Route.FulfillOptions().setStatus(HTTP_NO_CONTENT))
-                    } else {
-                        route.fallback()
-                    }
-                },
-            )
-        }
+        perform("keep off the closed pages") { keptOff.add(host, frames, closed) }
         answering.start()
     }
 
-    override suspend fun takeKeptOff(): String? = perform("ask what was closed") { keptOff.also { keptOff = null } }
-
-    private fun closedPathOf(
-        url: String,
-        host: String,
-        closed: (String) -> Boolean,
-    ): String? {
-        val address = runCatching { URI(url) }.getOrNull()?.takeIf { it.host.equals(host, ignoreCase = true) } ?: return null
-        val path = address.rawPath.orEmpty().ifEmpty { "/" }
-        return path.takeIf { closed(path + address.rawQuery?.let { "?$it" }.orEmpty()) }
-    }
+    override suspend fun takeKeptOff(): String? = perform("ask what was closed") { keptOff.take() }
 
     override suspend fun lookBehind(
         selector: String,
@@ -1656,7 +1631,6 @@ internal class PlaywrightBrowserSession private constructor(
         private val URL_SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
         private val WEB_SCHEMES = setOf("http", "https")
         private const val HTTP_OK = 200
-        private const val HTTP_NO_CONTENT = 204
         private const val BLANK_PAGE = "about:blank"
 
         /** How many times an evaluation is tried while navigations keep replacing the document under it. */

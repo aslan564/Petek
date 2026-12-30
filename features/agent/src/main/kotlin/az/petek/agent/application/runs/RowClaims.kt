@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.Claim
 import az.petek.agent.domain.Comparison
+import az.petek.browser.domain.ListCell
 import az.petek.browser.domain.ListRow
 import az.petek.browser.domain.PageSnapshot
 import java.math.BigDecimal
@@ -42,9 +43,17 @@ internal sealed interface Answer {
 internal object RowClaims {
     private val SPACES = Regex("\\s+")
     private val NUMBER = Regex("[-−]?\\d(?:[\\d.,'’\\u00a0\\u202f ]*\\d)?")
-    private val CUT = Regex("(?:…|\\.\\.\\.)\\s*$")
-    private val CURRENCY = Regex("[$€£₼₽₺¥₴₸]|(?:usd|eur|azn|gbp|rub|try|tl|manat|руб)\\.?", RegexOption.IGNORE_CASE)
+
+    /** `Bug +2`, `UI and 2 others`: what is missing may be what is looked for. */
+    private val CUT =
+        Regex(
+            "(?:…|\\.\\.\\.|\\+\\s?\\d+(?:\\s+\\p{L}+)?|(?<!\\p{L})(?:and|və|ve|и)\\s+(?:\\p{L}+\\s+)?\\d+(?:\\s+\\p{L}+)?|" +
+                "(?:ещё|еще|daha)\\s+\\d+|\\d+\\s+(?:more|others?|digər|diğer))\\s*$",
+            RegexOption.IGNORE_CASE,
+        )
+    private val CURRENCY = Regex("[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|tl|manat|руб)(?!\\p{L})\\.?", RegexOption.IGNORE_CASE)
     private val TOTAL = "total sum cəmi yekun məcmu toplam итого всего сумма".split(' ')
+    private val BESIDE_TOTAL = "of the all grand overall in for ümumi общая общий genel".split(' ')
     private val AMOUNT = "qty quantity amount units pcs ədəd say sayı miqdar количество кол шт adet miktar".split(' ')
     private val EXTRA =
         (
@@ -55,28 +64,44 @@ internal object RowClaims {
     private const val MIN_SOUGHT = 4
     private const val MIN_PART = 3
 
-    /** [used] are the names of the controls that made the choice, [chosen] what was chosen with them. */
+    /** How the value of a claim was chosen. */
+    class Choosing(
+        /** What the page calls the control it was chosen with, then what was used before that, the nearest first. */
+        val names: List<String>,
+        /** The words that say how to compare: "is not". */
+        val comparing: List<String> = emptyList(),
+        /** What else is chosen: two ticks in one filter show the rows of both. */
+        val others: List<String> = emptyList(),
+        val typed: Boolean = false,
+        /** The name of the control alone. */
+        val field: String = names.firstOrNull().orEmpty(),
+    )
+
     fun rowsObey(
         claim: Claim,
         after: ListView,
-        used: List<String>,
-        chosen: List<String>,
+        choosing: Choosing,
     ): Answer {
         val comparison = claim.comparison ?: return Answer.Untold("the claim does not say what the cells must be")
         if (after.facts.rows.isEmpty()) return Answer.Untold("no row is shown")
-        if (!ClaimWords.nameColumn(claim.column, used + chosen)) return Answer.Untold("nothing that was used names \"${claim.column}\"")
-        if (!ClaimWords.ask(comparison, used + chosen.filterNot { it.plain() == claim.value.plain() })) {
-            return Answer.Untold("what was used does not say ${comparison.key}")
-        }
+        if (!names(claim.column, after, choosing)) return Answer.Untold("nothing that was used names \"${claim.column}\" alone")
+        val said = choosing.names.take(1) + choosing.comparing
+        if (!ClaimWords.ask(comparison, said, claim.value)) return Answer.Untold("what was used does not say ${comparison.key}")
         val index = after.columnCalled(claim.column) ?: return Answer.Untold("the list has no single column \"${claim.column}\"")
         val cells = after.textsOf(index) ?: return Answer.Untold("the rows do not line up with the headings")
-        val fits = fitting(comparison, cells, ClaimWords.withoutCount(claim.value))
+        val fits = fitting(comparison, cells, ClaimWords.withoutCount(claim.value), ClaimWords.strict(said))
         if (fits.any { it == null }) return Answer.Untold("\"${claim.column}\" cannot be compared for sure")
         val wrong = cells.indices.filter { fits[it] == false }
         val asked = "\"${claim.column}\" ${comparison.key} ${"\"${claim.value}\"".takeIf { comparison.needsValue }.orEmpty()}".trim()
         if (wrong.isEmpty()) return Answer.Right("all ${cells.size} rows have $asked")
         // A column that never says what was chosen says it in other words.
         if (comparison in SAYS_IT && fits.none { it == true }) return Answer.Untold("no row says \"${claim.value}\" at all")
+        if (comparison in SAYS_IT && wrong.any { mayBelong(it, index, cells[it], claim.value, comparison, after, choosing) }) {
+            return Answer.Untold("a row may be there for something else that was chosen, or for another of its cells")
+        }
+        if ((comparison in SAYS_IT || comparison == Comparison.IS_NOT) && ClaimWords.isTree(claim.column)) {
+            return Answer.Untold("what stands in \"${claim.column}\" may be a part of \"${claim.value}\"")
+        }
         val shown = wrong.take(MAX_SHOWN).joinToString { "\"${cells[it].oneLine()}\"" }
         return Answer.Wrong(
             wrong.map { cells[it].plain() }.toString(),
@@ -84,11 +109,54 @@ internal object RowClaims {
         )
     }
 
+    /** Whether the choice was about [column]: the nearest control that names a column of the list names this one and no other. */
+    private fun names(
+        column: String,
+        view: ListView,
+        choosing: Choosing,
+    ): Boolean {
+        val headings = view.facts.columns.map { it.text }
+        if (ClaimWords.joins(choosing.field)) return false
+        // A search looks where it says, whatever was used before it.
+        val sayers = if (choosing.typed && ClaimWords.searches(choosing.field)) choosing.names.take(1) else choosing.names
+        val named = sayers.firstNotNullOfOrNull { said -> ClaimWords.columnsNamed(said, headings).ifEmpty { null } }
+        return named?.singleOrNull()?.let { ClaimWords.same(it, column) } == true
+    }
+
+    /** Whether row [at], whose [cell] does not fit, was asked for all the same. */
+    private fun mayBelong(
+        at: Int,
+        index: Int,
+        cell: String,
+        value: String,
+        comparison: Comparison,
+        view: ListView,
+        choosing: Choosing,
+    ): Boolean {
+        if (choosing.others.any {
+                fitting(
+                    comparison,
+                    listOf(cell),
+                    ClaimWords.withoutCount(it),
+                    strict = false,
+                ).single() == true
+            }
+        ) {
+            return true
+        }
+        return choosing.typed &&
+            view.rows[at]
+                .cells
+                .withIndex()
+                .any { (i, other) -> i != index && ClaimWords.folded(value) in ClaimWords.folded(other.text) }
+    }
+
     /** For each cell whether it is what [comparison] asks; null where that cannot be told without a guess. */
     private fun fitting(
         comparison: Comparison,
         cells: List<String>,
         value: String,
+        strict: Boolean,
     ): List<Boolean?> {
         val places = compared(cells, value)
         return when (comparison) {
@@ -126,7 +194,7 @@ internal object RowClaims {
             }
 
             Comparison.MORE -> {
-                ordered(cells, places.unlessSameDay(value)) { it > 0 }
+                ordered(cells, places.unlessEqual(strict, value)) { it > 0 }
             }
 
             Comparison.AT_LEAST -> {
@@ -134,7 +202,7 @@ internal object RowClaims {
             }
 
             Comparison.LESS -> {
-                ordered(cells, places.unlessSameDay(value)) { it < 0 }
+                ordered(cells, places.unlessEqual(strict, value)) { it < 0 }
             }
 
             Comparison.AT_MOST -> {
@@ -198,9 +266,14 @@ internal object RowClaims {
         }
     }
 
-    /** A moment of the very day asked for is after it or in it, as one counts. */
-    private fun List<Int?>?.unlessSameDay(value: String): List<Int?>? =
-        if (ListValues.dates(listOf(value)).isEmpty()) this else this?.map { at -> at?.takeIf { it != 0 } }
+    /**
+     * "Min cost" may take in the very value, whatever the model says of it; and a moment of the very day asked for is after it or
+     * in it, as one counts.
+     */
+    private fun List<Int?>?.unlessEqual(
+        strict: Boolean,
+        value: String,
+    ): List<Int?>? = if (strict && ListValues.dates(listOf(value)).isEmpty()) this else this?.map { at -> at?.takeIf { it != 0 } }
 
     private fun ordered(
         cells: List<String>,
@@ -280,6 +353,31 @@ internal object RowClaims {
             (row.cells.map { it.text } + row.leaves + row.title).flatMap { it.lines() }.any { it.plain() == sought.plain() }
         }
 
+    /**
+     * Why the search called [field] need not find [row] of [view] by its text [sought], although it finds it by [part]; null when it
+     * has to. "Boris" may have found another cell than the one that says "Boris Petrov".
+     */
+    fun mayLookElsewhere(
+        sought: String,
+        part: String,
+        row: ListRow,
+        view: ListView,
+        field: String,
+    ): String? {
+        fun ListCell.says() = text.lines().any { it.plain() == sought.plain() }
+        val headings = view.facts.columns.map { it.text }
+        val named = ClaimWords.columnsNamed(field, headings)
+        val own = row.cells.indices.filter { row.cells[it].says() }
+        val names = own.mapNotNull(headings::getOrNull).any { it in named }
+        if (!names && (named.isNotEmpty() || ClaimWords.saysWhereItLooks(field))) return "the search says that it looks at something else"
+        val texts = row.cells.map { it.text }.ifEmpty { row.leaves }
+        val others = texts.filterNot { text -> text.lines().any { it.plain() == sought.plain() } }
+        val called = texts.firstOrNull { text -> text.count(Char::isLetter) >= MIN_SOUGHT }?.lines()?.any { it.plain() == sought.plain() }
+        // What a row is called is what people look for, wherever else a part of it stands.
+        if (!names && called != true && others.any { part.plain() in it.plain() }) return "\"$part\" stands elsewhere in the row too"
+        return null
+    }
+
     /** Whether [after], the list once [sought] was searched for on [page], has [row]. */
     fun finds(
         sought: String,
@@ -327,6 +425,9 @@ internal object RowClaims {
         page: List<String>,
     ): Answer {
         val (total, unit) = parted(line) ?: return Answer.Untold("\"$line\" does not have exactly one number")
+        val beside = ClaimWords.folded(CURRENCY.replace(line.replace(total, " "), " ")).split(' ').filter { it.isNotEmpty() }
+        val expected = (TOTAL + BESIDE_TOTAL).map { ClaimWords.folded(it) } + ClaimWords.folded(column).split(' ')
+        if (beside.any { it !in expected }) return Answer.Untold("\"$line\" may be the total of something else")
         if (!says(line, TOTAL)) return Answer.Untold("\"$line\" does not say that it is a total")
         val odd = after.facts.rows.any { it.pinned || it.nested } || after.facts.grouped || after.facts.lost
         if (odd || !after.isWhole(most)) return notAll()
@@ -349,6 +450,12 @@ internal object RowClaims {
         val answers = readings.map { read -> added(read.dropLast(1), read.last()) }
         if (answers.any { it == Added.EQUAL }) return Answer.Right("\"$line\" is the sum of \"$column\"")
         if (answers.any { it != Added.OTHER }) return Answer.Untold("the total may be rounded, or leave out some of the rows")
+        val others =
+            after.facts.columns.indices
+                .filter { it != index }
+        if (isCount(total, cells.size) || others.any { addsUp(after, it, total) }) {
+            return Answer.Untold("\"$line\" may count the rows or add up another column")
+        }
         val sums =
             readings
                 .map {
@@ -362,6 +469,20 @@ internal object RowClaims {
             "sum $total $sums",
             "the page says \"${line.oneLine()}\", but \"$column\" adds up to ${sums.joinToString(" or ")}",
         )
+    }
+
+    private fun isCount(
+        total: String,
+        rows: Int,
+    ): Boolean = ListValues.numbers(listOf(total)).any { it.single().compareTo(rows.toBigDecimal()) == 0 }
+
+    private fun addsUp(
+        view: ListView,
+        column: Int,
+        total: String,
+    ): Boolean {
+        val parts = view.textsOf(column).orEmpty().map { parted(it)?.first ?: return false }
+        return ListValues.numbers(parts + total).any { read -> added(read.dropLast(1), read.last()) != Added.OTHER }
     }
 
     private enum class Added { EQUAL, PERHAPS, OTHER }

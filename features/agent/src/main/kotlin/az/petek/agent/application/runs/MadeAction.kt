@@ -44,11 +44,46 @@ internal class MadeAction private constructor(
     /** What the page calls the thing that was used. */
     val named: String = listOfNotNull(element.name, element.section, element.testId).joinToString(" ")
 
+    /** What the page calls it, without what stands around it. */
+    val field: String = element.name
+
     /** Whether this puts something else into the field [other] used. */
     fun replaces(other: MadeAction): Boolean = (typed != null || selects) && place == other.place && element.isLike(other.element)
 
+    /** Whether this presses what [other] pressed: a box ticked again is not ticked, a button may be out again. */
+    fun repeats(other: MadeAction): Boolean =
+        action is AgentAction.Click && other.action is AgentAction.Click && place == other.place && element.isLike(other.element)
+
+    /** Whether this may make the page go by what [other] typed or chose: "Apply", or Enter in the same field. */
+    fun applies(other: MadeAction): Boolean =
+        when (action) {
+            is AgentAction.Click -> ClaimWords.applies(element.name)
+            is AgentAction.Press -> ClaimWords.applies(element.name) || (place == other.place && element.isLike(other.element))
+            else -> false
+        }
+
+    /** Whether this takes choices away: "Clear filters". */
+    val clears: Boolean get() = action is AgentAction.Click && ClaimWords.clears(element.name)
+
+    /** The words with which this says how to compare; a button "More" says nothing of the kind. */
+    val comparing: List<String>
+        get() =
+            if (typed != null) {
+                emptyList()
+            } else {
+                chosen.filter { text ->
+                    ClaimWords.turnsRound(text) ||
+                        (ClaimWords.compares(text) && (selects || element.role != "button" || text.trim().any { !it.isLetter() }))
+                }
+            }
+
     /** The same with [other] typed instead. */
     fun typing(other: String): MadeAction = MadeAction((action as AgentAction.Type).copy(text = other), element, place, other, said)
+
+    val asksForEmpty: Boolean get() = typed == null && chosen.any(ClaimWords::saysEmpty)
+
+    /** What the thing that was used says on [page]; null when it is not there or says nothing. */
+    fun valueOn(page: PageSnapshot): String? = on(page)?.let { ref -> page.elements.firstOrNull { it.ref == ref }?.value }
 
     /** Its number on [page] now; null when it is not there. */
     fun on(page: PageSnapshot): Int? =

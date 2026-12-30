@@ -76,10 +76,18 @@ internal class ClaimCheck(
         requireHold()
         return when (action) {
             is AgentAction.UploadFile -> "No file is attached while looking for mistakes."
+
             is AgentAction.Navigate -> LOOKING.takeIf { ListActs.asksForDeed(action.url, home) }
+
             is AgentAction.Select -> LOOKING.takeIf { ListActs.does(action.option) }
+
             is AgentAction.Click -> LOOKING.takeIf { snapshot.element(action.ref)?.let(::mayAct) == true }
+
+            // A form filled in at once chooses its options by the same words.
+            is AgentAction.Type -> LOOKING.takeIf { snapshot.element(action.ref)?.tag == "select" && ListActs.does(action.text) }
+
             is AgentAction.Press -> LOOKING.takeIf { snapshot.element(action.ref)?.let(::mayAct) == true }
+
             else -> null
         }
     }
@@ -235,32 +243,51 @@ internal class ClaimCheck(
         val at = chosenAt(text)
         if (at < 0) return notChosen(text)
         made.take(at).forEach { again(it) }
-        val without = standing().url
+        val without = standing()
         val with = again(made[at])
         made.drop(at + 1).forEach { again(it) }
         val before = standing()
-        val asksForIt = with.url != without || ClaimWords.isIn(before.url, text)
+        val asksForIt = with.url != without.url || ClaimWords.isIn(before.url, text)
         if (!asksForIt) return Answer.Untold("the address does not say \"$text\", so a reload may forget it")
         if (before.standing(text) == 0) return Answer.Untold("no control shows \"$text\"")
         val rows = list(null)
+        val empty = made[at].valueOn(without)
         trace.act("reload the page") { session.reload() }
         val after = still()
         if (after.url != before.url) return Answer.Untold("the reload led to another address")
-        if (after.standing(text) > 0) return Answer.Right("\"$text\" is there after a reload")
+        if (after.standing(text) > 0 ||
+            after.elements.any { it.role !in OFFERS && it.value?.let { said -> saysTheSame(said, text) } == true }
+        ) {
+            return Answer.Right("\"$text\" is there after a reload")
+        }
+        val kept = made[at].valueOn(after)
+        if (!kept.isNullOrBlank() && kept != empty) return Answer.Untold("after a reload its field says \"$kept\"")
         // An empty field above rows that are still the chosen ones, or beside words that name the choice, loses nothing.
         val now = list(rows?.facts?.mark)
-        val lost = if (rows == null || now == null) text.plain() !in after.visibleText.plain() else rows.ids != now.ids
+        val lost = if (rows == null || now == null) !ClaimWords.isIn(after.visibleText, text) else rows.ids != now.ids
         if (!lost) return Answer.Untold("the page may still go by \"$text\" after a reload")
         return Answer.Wrong("reload ${text.plain()}", "${ShownList.pathOf(after.url)} opened again does not show \"$text\" any more")
     }
 
+    /** `10,000` is `10000`, and 01.05.2024 is 2024-05-01. */
+    private fun saysTheSame(
+        said: String,
+        text: String,
+    ): Boolean =
+        (ClaimWords.isIn(said, text) && ClaimWords.isIn(text, said)) ||
+            (ListValues.numbers(listOf(said, text)) + ListValues.dates(listOf(said, text)).map { read -> read.map(Long::toBigDecimal) })
+                .any { (one, other) -> one.compareTo(other) == 0 }
+
     private fun notChosen(text: String) = Answer.Untold("\"$text\" was neither typed nor chosen, or something else was in its place later")
 
-    /** The action that chose [text] and was not undone by another one with the same field; -1 for none. */
+    /** The action that chose [text] and still [stands]; -1 for none. */
     private fun chosenAt(text: String): Int =
-        made.indices.lastOrNull { at ->
-            made[at].chosen.any { it.plain() == text.plain() } && made.drop(at + 1).none { it.replaces(made[at]) }
-        } ?: -1
+        made.indices.lastOrNull { at -> made[at].chosen.any { it.plain() == text.plain() } && stands(at) } ?: -1
+
+    /** Whether nothing later took back what action [at] chose: another choice in its field, a second press, "Clear". */
+    private fun stands(at: Int): Boolean =
+        made.take(at).count { made[at].repeats(it) } % 2 == 0 &&
+            made.drop(at + 1).none { it.replaces(made[at]) || it.repeats(made[at]) || it.clears }
 
     private suspend fun breaks(): Answer {
         val onOpening = broken()
@@ -285,22 +312,63 @@ internal class ClaimCheck(
     }
 
     private suspend fun rowsObey(claim: Claim): Answer {
+        val valued = claim.comparison?.needsValue == true
+        val at = if (valued) chosenAt(claim.value) else made.indices.lastOrNull { made[it].asksForEmpty && stands(it) } ?: -1
+        if (at < 0) return if (valued) notChosen(claim.value) else Answer.Untold("nothing that was used asks for what is empty")
         val trail = follow(made) ?: return NO_LIST
         val after = trail.last ?: return Answer.Untold("the list is not there any more")
-        val at = if (claim.comparison?.needsValue == true) chosenAt(claim.value) else 0
-        if (at < 0) return notChosen(claim.value)
-        if (claim.value.isNotEmpty() &&
-            !inForce(claim.value)
-        ) {
-            return Answer.Untold("nothing on the page shows that \"${claim.value}\" is chosen")
-        }
-        val before = trail.before[at]
-        // The same rows at the same address: the choice may still have to be applied.
-        if (before != null && before.ids == after.ids && before.address == after.address) {
-            return Answer.Untold("the list shows the same rows as before the choice")
-        }
-        return RowClaims.rowsObey(claim, after, made.map { it.named }, made.flatMap { it.chosen })
+        if (valued && !inForce(claim.value)) return Answer.Untold("nothing on the page shows that \"${claim.value}\" is chosen")
+        if (!applied(trail, at)) return Answer.Untold("the list shows the same rows as before the choice, or changed for another reason")
+        if (trail.before[at]?.hasRowsOf(after) == true && driver.stoodStill()) return LIVES_ELSEWHERE
+        return RowClaims.rowsObey(claim, after, choosing(at))
     }
+
+    /** Whether the list went by action [at] when it was made, or by a button that applies it. */
+    private fun applied(
+        trail: Trail,
+        at: Int,
+    ): Boolean {
+        val seen = trail.before + trail.last
+
+        fun moved(i: Int): Boolean {
+            val (from, to) = (seen[i] ?: return true) to (seen[i + 1] ?: return true)
+            return !from.hasRowsOf(to) || from.address != to.address
+        }
+        if (moved(at)) return true
+        val next = (at + 1 until made.size).firstOrNull(::moved) ?: return false
+        return made[next].applies(made[at])
+    }
+
+    /** In another order they are the same rows. */
+    private fun ListView.hasRowsOf(other: ListView): Boolean = ids.toSet() == other.ids.toSet()
+
+    private suspend fun choosing(at: Int): RowClaims.Choosing {
+        val chooser = made[at]
+        val now = standing().elements
+        val ticked = now.filter { it.value == CHECKED }.map { it.name }
+        val picked = now.filter { it.role == COMBO }.mapNotNull { it.value }
+        val rest = made.withIndex().filter { (i, _) -> i != at && stands(i) }.map { it.value }
+        return RowClaims.Choosing(
+            names =
+                listOf(chooser.named) +
+                    made
+                        .take(at)
+                        .reversed()
+                        .takeWhile { it.typed == null }
+                        .map { it.named },
+            comparing =
+                rest.flatMap { it.comparing } + picked.filter(ClaimWords::compares) + ticked.filter(ClaimWords::turnsRound) +
+                    if (chooser.asksForEmpty) chooser.chosen else emptyList(),
+            others =
+                (rest.flatMap { it.chosen } + ticked + picked.flatMap { it.split(", ") })
+                    .filterNot { text -> chooser.chosen.any { it.plain() == text.plain() } },
+            typed = chooser.typed != null,
+            field = chooser.field,
+        )
+    }
+
+    /** A box that is not ticked chooses nothing, and the name of a select may hold all it offers. */
+    private val PageElement.saysItsState: Boolean get() = value != UNCHECKED && (role != COMBO || value == null)
 
     /** Whether a control, the address or a mark of the page (`Price ≥ 80`) says [value] now. */
     private suspend fun inForce(value: String): Boolean {
@@ -308,7 +376,7 @@ internal class ClaimCheck(
         return ClaimWords.isIn(now.url, value) ||
             now.elements.any { element ->
                 element.value?.let { ClaimWords.isIn(it, value) } == true ||
-                    (element.role !in OFFERS && ClaimWords.isIn(element.name, value))
+                    (element.role !in OFFERS && element.saysItsState && ClaimWords.isIn(element.name, value))
             }
     }
 
@@ -321,6 +389,7 @@ internal class ClaimCheck(
         val row = RowClaims.rowCalled(text, before) ?: return Answer.Untold("no row had exactly \"$text\" before the search")
         val answer = RowClaims.finds(text, row, trail.last, standing())
         if (answer !is Answer.Wrong) return answer
+        RowClaims.mayLookElsewhere(text, part, row, before, made[at].field)?.let { return Answer.Untold(it) }
         // A search that does not look at this text at all is no mistake: a part of it has to find the row.
         reopen()
         val partly = follow(made.mapIndexed { i, action -> if (i == at) action.typing(part) else action })?.last
@@ -341,11 +410,17 @@ internal class ClaimCheck(
     }
 
     private suspend fun number(claim: Claim): Answer {
+        val opened = standing().visibleText.lines()
         val trail = follow(made) ?: return NO_LIST
         val after = trail.last ?: return Answer.Untold("the list is not there any more")
+        val moved = trail.before.firstOrNull()?.hasRowsOf(after) == false
+        if (made.isNotEmpty() && !moved && driver.stoodStill()) return LIVES_ELSEWHERE
         val now = standing()
         val lines = now.visibleText.lines() + now.dialogText.lines()
         if (lines.none { it.plain() == claim.text.plain() }) return Answer.Untold("no line of the page is \"${claim.text}\"")
+        if (claim.relation == Relation.SUM && moved && opened.any { it.plain() == claim.text.plain() }) {
+            return Answer.Untold("\"${claim.text}\" was there before the choice, so it may be about all there is")
+        }
         return if (claim.relation == Relation.COUNT) {
             RowClaims.count(claim.text, after, trail.most)
         } else {
@@ -376,15 +451,22 @@ internal class ClaimCheck(
     private suspend fun reopen() {
         shown = null
         opened = trace.now()
+        // What the tester was kept off by its own click says nothing about the actions made again.
+        session.takeKeptOff()
         elsewhere?.let { trace.openUrl(it) } ?: trace.open(page)
         requireHold()
         still()
+        driver.noteOpening()
     }
 
     private suspend fun requireHold() {
-        if (!session.stillHoldsWrites()) {
-            throw RunFailure(FailureReason.BROWSER_ERROR, "the browser can no longer keep the page from changing something")
-        }
+        val holds =
+            try {
+                session.stillHoldsWrites()
+            } catch (e: BrowserActionException) {
+                throw RunFailure(FailureReason.BROWSER_ERROR, "the browser was lost: ${e.message}")
+            }
+        if (!holds) throw RunFailure(FailureReason.BROWSER_ERROR, "the browser can no longer keep the page from changing something")
     }
 
     private suspend fun again(action: MadeAction): PageSnapshot {
@@ -413,8 +495,12 @@ internal class ClaimCheck(
             val waiting = now.saysLoading || session.networkObservation().pendingCalls > 0
             calm = if (!waiting && last?.sameAs(now) == true) calm + 1 else 0
             last = now
-            val enough = if (from != null && now.visibleText == from.visibleText && now.dialogText == from.dialogText) LONG_CALM else CALM
-            if (calm >= enough && session.listFacts(null)?.busy != true) return now.also { shown = it }
+            if (calm < CALM) return@repeat
+            val list = session.listFacts(null)
+            // An empty list may be one that has not asked for its rows yet, as for `list_checks`.
+            val maySoonDiffer =
+                (from != null && now.visibleText == from.visibleText && now.dialogText == from.dialogText) || list?.rows?.isEmpty() == true
+            if (list?.busy != true && calm >= (if (maySoonDiffer) LONG_CALM else CALM)) return now.also { shown = it }
         }
         throw Lost("the page never stands still")
     }
@@ -443,8 +529,11 @@ internal class ClaimCheck(
     private companion object {
         const val BUTTON = "button"
         const val COMBO = "combobox"
+        const val CHECKED = "checked"
+        const val UNCHECKED = "unchecked"
         val PRESSED = setOf(BUTTON, PageSnapshot.CLICKABLE)
         const val LOOKING = "It may change or end something. This step only looks: use what shows the page otherwise."
+        val LIVES_ELSEWHERE = Answer.Untold("the page may ask for its rows by its open connection, which this step holds back")
         val NO_LIST = Answer.Untold("the page shows no list that can be read")
 
         /** Claims about the page as it opens, too. */

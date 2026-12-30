@@ -72,7 +72,7 @@ internal class RestoringBrowserSession(
     private var held: Set<String>? = null
 
     /** What the session was told to keep off ([keepOff]); a new context must not open it either. */
-    private val keptOff = CopyOnWriteArrayList<Pair<String, (String) -> Boolean>>()
+    private val keptOff = CopyOnWriteArrayList<Triple<String, Boolean, (String) -> Boolean>>()
 
     /** The window size asked for last: a new context starts with its own. */
     @Volatile
@@ -112,7 +112,7 @@ internal class RestoringBrowserSession(
             screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
             val url = lastUrl
             // Before the page is opened: it may write, or lead to a closed one, as it opens.
-            keptOff.forEach { (host, closed) -> fresh.keepOff(host, closed) }
+            keptOff.forEach { (host, frames, closed) -> fresh.keepOff(host, frames, closed) }
             if (held?.let { fresh.holdWrites(it) } == false) {
                 // What was asked for now might change something; without a page nothing is asked at all.
                 throw BrowserActionException("the browser was opened anew and can no longer keep the page from changing something", cause)
@@ -170,10 +170,11 @@ internal class RestoringBrowserSession(
 
     override suspend fun keepOff(
         host: String,
+        frames: Boolean,
         closed: (pathAndQuery: String) -> Boolean,
     ) {
-        guarded { it.keepOff(host, closed) }
-        keptOff += host to closed
+        guarded { it.keepOff(host, frames, closed) }
+        keptOff += Triple(host, frames, closed)
     }
 
     override suspend fun takeKeptOff(): String? = guarded { it.takeKeptOff() }

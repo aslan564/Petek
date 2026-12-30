@@ -171,8 +171,9 @@ internal class ProgressReportingSession(
 
     override suspend fun keepOff(
         host: String,
+        frames: Boolean,
         closed: (pathAndQuery: String) -> Boolean,
-    ) = tracked { delegate.keepOff(host, closed) }
+    ) = tracked { delegate.keepOff(host, frames, closed) }
 
     override suspend fun takeKeptOff(): String? = tracked { delegate.takeKeptOff() }
 

@@ -589,7 +589,8 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   is done only to an object the draft itself makes. The words of the button and the last part of the address decide
   (`MaySend.decides`), as a comment field beside "Approve" makes a form of kind CREATE of it. On the page of one thing a button is
   pressed only when it adds, sends or answers something (`MaySend.mayChangeTheThing`): "Suspend" and "Check out" are left alone. The draft's `coverage` names such a form with the reason.
-  `ScenarioSettings.forSteps` gives two minutes per step up to 60, plus 5 for each list and 4 for each record check, 90 at most.
+  `ScenarioSettings.forSteps` gives two minutes per step up to 60, plus 5 for each list and 4 for each record check, 90 at most;
+  each `suspicions` step adds 8 minutes of its own to that (`SUSPICION_MINUTES`).
 - **Findings.** `ExplorationFinding` (`FindingKind`, `Severity`) records what the walk itself noticed, e.g. leaked error
   text, and is shown with the model. Messages of the browser are compared by `MessageKeys` (core), and one message is one finding
   with all its pages (`recordMessage`, `ExplorationFinding.otherPages`). `CrawlPass` keeps the findings of a guessed page back until

@@ -841,11 +841,12 @@ interface BrowserSession {
 
     /**
      * From now on a page of [host] whose path (with its query) is [closed] is not even asked for, whatever leads there: a
-     * click, a form, a script, the back button. The page stays where it is and [takeKeptOff] names the path. Adapters that
-     * cannot keep the default.
+     * click, a form, a script, the back button. The page stays where it is and [takeKeptOff] names the path. What a page opens
+     * in a frame of its own is its own business unless [frames] says so. Adapters that cannot keep the default.
      */
     suspend fun keepOff(
         host: String,
+        frames: Boolean = false,
         closed: (pathAndQuery: String) -> Boolean,
     ) {}
 
