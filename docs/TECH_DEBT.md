@@ -63,6 +63,13 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `ValueFormats`), «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), «seçim yoxdur» sözləri iki yerdə (`NO_CHOICE`,
   `NO_FILTER`): yeni dil əlavə olunanda hamısı yenilənməlidir; bir-birinin üstünə düşən yazıların axtarışı (`page-facts.js`) böyük
   səhifədə vaxtla məhdud deyil.
+- **«Toxunma» cümlələrinin xırdaları (`Instructions`):** söz siyahısı bitmir: «Closed: /x», «Protected/Internal/Hidden pages: /x»,
+  «Şəxsi səhifələr: /x», «/x только для чтения» hələ qadağan sayılmır; əksinə «Проверь закрытие заявки на /x», «Test the restricted
+  role on /x» sahibin istədiyi səhifəni bağlayır (kəşfiyyat qeydində adı çəkilir). `AskedArea.knowsTheWay` düymənin arxasındakı
+  istənilən formanı yol sayır; bir ünvan qadağan olanda öz ünvanı açıq qalan sonrakı hissəyə görə də `form_parts` yazılmır.
+- **Köhnə adın qaytarılması (`edit_form`):** addım yeni ünvandakı forma açıqkən kəsilsə, sayt köhnə adı rədd etsə və köhnə ünvanda
+  boş forma göstərsə, «geri qayıtdı» sayılır; ad ünvanın sorğu hissəsindədirsə, yazı axtarılmır, adama deyilir.
+- **Sətirdə «Sil» düyməsi «⋯» menyusunun arxasındadırsa,** `record_checks` silməni sınamır və bunu nəticədə demir.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
   deyə bilər; hakim onları birləşdirmir.
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
