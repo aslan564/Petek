@@ -156,7 +156,6 @@ class ReleaseGuardEndToEndTest {
         /** Of [BoardBug]; not found yet: a lost change of an own record (no draft changes one) and a search without effect. */
         val FOUND = setOf(BoardBug.SAVED_TWICE, BoardBug.EMPTY_ACCEPTED, BoardBug.ANY_PASSWORD, BoardBug.DEAD_LINK)
 
-        /** A record everybody may open is called a hole in the site's permissions. */
-        val FALSE_ALARMS = setOf("item-submit-direct-url access_not_refused")
+        val FALSE_ALARMS = emptySet<String>()
     }
 }

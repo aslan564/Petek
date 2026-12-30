@@ -30,11 +30,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Adi prioritet
 
-- **Köhnə mətn şablonları:** `FormValues.kt`, `PageDrawn.kt`, `PageTotals.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında
-  işlədir (məsələn `100 руб` valyuta sayılmır). `CodeRulesTest` onları hələlik buraxır (`OLD_PATTERNS`); düzələn fayl
-  siyahıdan çıxır.
-- **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
-  dondura bilər. Xətti axtarış lazımdır.
+- **Köhnə mətn şablonu:** `FormValues.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında işlədir. `CodeRulesTest` onu
+  hələlik buraxır (`OLD_PATTERNS`); fayl düzələndə siyahıdan çıxır.
 - **Qapının xırdaları:** `gate.sh review` "docs/TECH_DEBT" sözündən sonrakı mətni oxumur; `pre-push` sonu `/` ilə bitən
   layihə ünvanını tanımır (artıq rədd edir, buraxmır); `CodeRulesTest` `(?:(?:ə|a) fin)\\b` kimi düzgün şablonu da
   qaytarır.

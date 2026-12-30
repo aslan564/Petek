@@ -119,7 +119,7 @@ class CodeRulesTest {
         const val MOST_LINES = 800
 
         /** Written before the rule (docs/TECH_DEBT.md); a file that was put right leaves the list, no new one joins. */
-        val OLD_PATTERNS = setOf("FormValues.kt", "PageDrawn.kt", "PageTotals.kt")
+        val OLD_PATTERNS = setOf("FormValues.kt")
 
         /** Larger than [MOST_LINES] before the rule. A file that got smaller leaves the list; none is added. */
         val LARGE_ALREADY =
