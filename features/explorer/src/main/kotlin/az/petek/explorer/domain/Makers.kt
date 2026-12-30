@@ -91,7 +91,8 @@ object Makers {
     private val NO_THING =
         Regex(
             "(?<!\\p{L})(?:to|from|filters?|sort|columns?|fields?|reactions?|comments?|messages?|updates?|accounts?|orders?|payments?|" +
-                "passwords?|keys?|tokens?|version|releases? notes|what|your|my|" +
+                "passwords?|keys?|tokens?|versions?|versiya\\p{L}*|верси\\p{L}*|sürüm\\p{L}*|deployments?|builds?|runs?|jobs?|" +
+                "releases? notes|what|your|my|" +
                 "süzgəc|sütun|sahə|şərh|mesaj\\p{L}*|hesab|sifariş|parol|фильтр|столбец|поле|комментарий|сообщени\\p{L}*|" +
                 "аккаунт|заказ|пароль|" +
                 "filtre|sütunu?|alan|yorum|hesap|sipariş|şifre)(?!\\p{L})",

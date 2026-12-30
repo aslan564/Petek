@@ -34,6 +34,9 @@ internal class OwnWorkRemoval(
     /** The page said that something is wrong since the last press. */
     private var wrong = false
 
+    /** What the page said is wrong before that, its question included. */
+    private var stood: Map<String, Int> = emptyMap()
+
     suspend fun check() {
         var way: List<String>? = null
         val changes =
@@ -55,10 +58,10 @@ internal class OwnWorkRemoval(
     ) {
         if (!work.open()) return untried("its page did not open")
         val said = BuildWords.goneIn(session.snapshot().visibleText)
-        val refusals = session.refusals()
+        stood = session.refusals()
         val since = guard.begin()
         wrong = false
-        pressDelete(tried, refusals) ?: return untried("its page offered another way than before")
+        pressDelete(tried) ?: return untried("its page offered another way than before")
         var answers = emptyList<ObservedMutation>()
         for (look in 0..ANSWER_LOOKS) {
             answers = session.mutations(since).filter { work.isAbout(it) && work.requestOf(it) in sent }
@@ -68,7 +71,7 @@ internal class OwnWorkRemoval(
         // A word of refusal may be the page's answer to what was held back.
         if (guard.heldBack()) return untried(HELD)
         // "The last one cannot be deleted", said beside an answer that all is well.
-        if (wrong || session.isRefused(refusals)) return untried("the page says that something is wrong")
+        if (wrong || session.isRefused(stood)) return untried("the page says that something is wrong")
         val told = answers.joinToString { it.describe() }.ifEmpty { "no answer was seen" }
         if (answers.none(work::tookNow)) return untried(told)
         for (wait in LOOKS) {
@@ -95,10 +98,7 @@ internal class OwnWorkRemoval(
      * Presses "Delete" of the open page, in its menu when it stands there, and says yes when it asks; what was pressed on the way, or null
      * when there is none. With [known], what a trial pressed, nothing else is: a list that loads late may bring a "Delete" of its own.
      */
-    private suspend fun pressDelete(
-        known: List<String>?,
-        refusals: Map<String, Int>? = null,
-    ): List<String>? {
+    private suspend fun pressDelete(known: List<String>?): List<String>? {
         val way = mutableListOf<String>()
 
         fun isKnown(step: String): Boolean {
@@ -117,7 +117,7 @@ internal class OwnWorkRemoval(
         }
         // No other look at the page since the button was found: each numbers its elements anew.
         trace.paced("press '${button.name}'") { session.click(button.ref) }
-        val heard = hears(refusals)
+        val heard = hears()
         val asked = session.snapshot()
         val fresh = Confirmation.fresh(before, asked.elements).filter { it.inDialog && it.enabled }
         val yes = fresh.filter { BuildWords.deletes(it) || Confirmation.says(it) }
@@ -126,15 +126,8 @@ internal class OwnWorkRemoval(
             if (!isKnown("yes ${one.role} '${one.name}'")) return null
             trace.paced("press '${one.name}'") { session.click(one.ref) }
             // The question may stay until the answer is there.
-            wrong =
-                hears(
-                    refusals?.let {
-                        (refusalsIn(asked.visibleText).toList() + it.toList())
-                            .groupingBy { (word) ->
-                                word
-                            }.fold(0) { most, (_, times) -> maxOf(most, times) }
-                    },
-                )
+            stood = stood + refusalsIn(asked.visibleText).mapValues { (word, times) -> maxOf(times, stood[word] ?: 0) }
+            wrong = hears()
         } else {
             // "This cannot be undone" of a question is no refusal; without one it is.
             wrong = heard
@@ -143,11 +136,11 @@ internal class OwnWorkRemoval(
     }
 
     /** Waits for the answer to a press; whether the page said meanwhile that something is wrong: a word may go again after a moment. */
-    private suspend fun hears(before: Map<String, Int>?): Boolean {
+    private suspend fun hears(): Boolean {
         var said = false
         repeat(ANSWERED_LOOKS) {
             delay(ANSWERED / ANSWERED_LOOKS)
-            said = said || (before != null && session.saysWrong(before))
+            said = said || session.saysWrong(stood)
         }
         return said
     }

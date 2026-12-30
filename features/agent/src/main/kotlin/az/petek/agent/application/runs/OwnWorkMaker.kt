@@ -148,8 +148,8 @@ internal class OwnWorkMaker(
         among.none(BuildWords::asksForSomebody) &&
         refusal("create", among.filter(BuildWords::isText), element) == null
 
-    /** A heading of the page behind a dialog says nothing about what the dialog lists. */
-    private fun isSource(option: PageElement) = BuildWords.isSource(option) && !(option.inDialog && option.section in sections)
+    /** A heading that stood there before says nothing about a list that came up since. */
+    private suspend fun isSource(option: PageElement) = BuildWords.isSource(option) && !(isThere() && option.section in sections)
 
     /** What the page of the button sends by being opened: no answer to a press. */
     private var opening: Set<String> = emptySet()
@@ -181,7 +181,7 @@ internal class OwnWorkMaker(
                 .toSet()
         val stood = session.snapshot().elements
         standing = stood.map(::keyOf).toSet()
-        sections = stood.mapNotNull { it.section }.toSet()
+        sections = stood.mapNotNull { it.section }.toSet() + titles
         pressed.clear()
         way.clear()
         choseElsewhere = false
@@ -439,10 +439,16 @@ internal class OwnWorkMaker(
                 chosenKind,
                 next?.takeIf { it.role == "menuitem" }?.name,
                 field?.name,
-                field?.takeIf { it.inDialog || !isThere() }?.section,
+                field?.takeIf { it.inDialog || !isThere() || it.section !in sections }?.section,
             )
+        val headings =
+            session
+                .pageFacts()
+                ?.headings
+                .orEmpty()
+                .filter { it !in titles }
         val open = listOf(trace.addressOf(page), session.currentUrl()).map(::pathOf)
-        if (open.any { AboutOthers.gathersPeople(it, made.filterNotNull()) }) return "it brings people together, who hear of it"
+        if (open.any { AboutOthers.gathersPeople(it, made.filterNotNull() + headings) }) return "it brings people together, who hear of it"
         val special = if (among.isEmpty()) emptyList() else SOMEBODY.filter { it !in asksAnyway && session.isSelectorVisible(it) }
         if (PASSWORD in special) return "its form asks for a password"
         // An entry of a menu says what is made; what a list offers (a table called "Orders") is only what it is made from.

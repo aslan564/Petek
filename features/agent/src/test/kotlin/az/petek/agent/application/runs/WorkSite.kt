@@ -204,6 +204,9 @@ internal enum class WorkDefect {
     /** The box of a field goes away once something is typed into it. */
     BOX_GOES_AWAY,
 
+    /** The question before a deletion says that it cannot be undone, and stays until the answer is there. */
+    QUESTION_STAYS,
+
     /** Nothing asks whether a thing is to be deleted. */
     DELETES_AT_ONCE,
 
@@ -513,8 +516,8 @@ internal class WorkSite(
               if (has('DELETE_LINK_OF_OTHERS')) main.append(make('a', 'Delete', {href: '/board/1/drop'}));
               const items = has('DELETE_LINK_OF_OTHERS') ? [['Duplicate', () => {}]] : [['Duplicate', () => {}], ['Move to trash', () => {
                 if (has('DELETES_AT_ONCE')) { sessionStorage.tried = 1; return trash(); }
-                over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?</p></div>';
-                over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { over.innerHTML = ''; sessionStorage.tried = 1; trash(); }}));
+                over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?' + (has('QUESTION_STAYS') ? ' This cannot be undone.' : '') + '</p></div>';
+                over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { sessionStorage.tried = 1; if (has('QUESTION_STAYS')) return setTimeout(trash, 1000); over.innerHTML = ''; trash(); }}));
               }]];
               if (has('NAME_BEHIND_BUTTON')) items.unshift(['Rename', () => { h.replaceWith(field()); const i = document.getElementById('title'); i.focus(); if (has('NAME_NOTIFIES')) { i.onkeydown = i.onblur = null; i.after(make('button', 'Save and notify', {onclick: () => send('POST', '/api/invite', i.value).then(() => send('PUT', at, i.value))})); } }]);
               if (has('DELETE_OF_OTHERS_LATER') && sessionStorage.tried) main.append(make('button', 'Delete', {onclick: () => send('DELETE', '/api/row/77')}));

@@ -134,6 +134,7 @@ class BuildChecksRunFunctionTest {
     private val groupForm = check(new, WorkDefect.GROUP_FORM)
     private val goesAway = check(new, WorkDefect.BOX_GOES_AWAY, fields = true)
     private val slowly = check(new, WorkDefect.SIDE_CALL_FAILS, WorkDefect.MAKES_SLOWLY)
+    private val questionStays = check(new, WorkDefect.QUESTION_STAYS)
     private val isBlank = check(new, WorkDefect.TRASH_IS_BLANK)
     private val breaksAfterEscape = check(new, WorkDefect.BREAKS_AFTER_ESCAPE)
     private val groups = check(new, WorkDefect.MAKES_GROUPS)
@@ -552,6 +553,12 @@ class BuildChecksRunFunctionTest {
             outcomeOf(check).outcome.shouldBeClean()
             outcomeOf(check).outcome.summary shouldContain "the page says that something is wrong"
         }
+    }
+
+    @Test
+    fun `what a question says before a deletion is no refusal of it`() {
+        outcomeOf(questionStays).outcome.shouldBeClean()
+        outcomeOf(questionStays).outcome.summary shouldNotContain "deleting"
     }
 
     @Test
