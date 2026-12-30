@@ -11,8 +11,9 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.AboutOthers
 import az.petek.browser.domain.FormField
-import az.petek.campaign.domain.AboutOthers
+import az.petek.browser.domain.RecordCandidate
 import java.time.LocalDate
 
 /**
@@ -136,28 +137,36 @@ internal class RecordForm private constructor(
         private const val LEAST_STEM = 5
         private val OTHER_THAN_LETTERS = Regex("[^\\p{L}]+")
 
-        /** An end is the end of what the start begins; a deadline is only when both name the same thing, or neither names any. */
+        /** An end is the end of what the start begins only when both name the same thing, or neither names any. */
         private fun belongTogether(
             start: FormField,
             end: FormField,
         ): Boolean {
-            if (END.containsMatchIn(words(end))) return true
             val begins = thingsOf(start)
             val limits = thingsOf(end)
-            if (begins.isEmpty() && limits.isEmpty()) return BARE_LIMIT.containsMatchIn(words(end))
-            return begins.any { one -> limits.any { other -> one == other || alike(one, other) || alike(other, one) } }
+            if (begins.isEmpty() && limits.isEmpty()) return listOf(END, BARE_LIMIT).any { it.containsMatchIn(words(end)) }
+            return limits.isNotEmpty() && limits.all { isAmong(it, begins) } && begins.all { isAmong(it, limits) }
         }
+
+        private fun isAmong(
+            word: String,
+            others: List<String>,
+        ): Boolean = others.any { it == word || alike(it, word) || alike(word, it) }
 
         private fun alike(
             stem: String,
             word: String,
         ): Boolean = stem.length >= LEAST_STEM && word.startsWith(stem)
 
-        /** The words of [field] that say of what it is the date. */
-        private fun thingsOf(field: FormField): List<String> =
-            OTHER_THAN_LETTERS.split(words(field).lowercase()).filter {
-                it.length >= LEAST_WORD && it !in DATE_WORDS && !START.containsMatchIn(it) && !LIMIT.containsMatchIn(it)
+        private val SAYS_WHEN = listOf(START, END, LIMIT)
+
+        /** The words of [field] that say of what it is the date; its name in the page's code only when its label tells nothing. */
+        private fun thingsOf(field: FormField): List<String> {
+            val said = field.label.takeIf { label -> SAYS_WHEN.any { it.containsMatchIn(label) } } ?: words(field)
+            return OTHER_THAN_LETTERS.split(said.lowercase()).filter { word ->
+                word.length >= LEAST_WORD && word !in DATE_WORDS && SAYS_WHEN.none { it.containsMatchIn(word) }
             }
+        }
 
         private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
 
@@ -170,21 +179,21 @@ internal class RecordForm private constructor(
                 RegexOption.IGNORE_CASE,
             )
 
-        /** Why the form of [submit], a button that says [button], on [page] is left alone, or null. */
+        /** Why the form of [submit], a button that says [button], on [page] is left alone, or null; [listed]: its list is known. */
         fun refusal(
             page: String,
             submit: String,
             fields: List<FormField>,
             button: String = "",
+            listed: Boolean = false,
         ): String? {
             val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?')
             val opener = page.substringAfter(RunTrace.PRESSED, "")
+            val asked = fields.map { RecordCandidate.Asked("${it.label} ${it.names}", it.type) }
             return when {
                 fields.any { it.type == "password" } -> "its form asks for a password"
                 fields.any { NOT_FOR_TRIALS.containsMatchIn(words(it)) } -> "its form asks for a card, a connection or permissions"
-                AboutOthers.page(path) -> "its page is about people, access, money or messages"
-                AboutOthers.button(submit, button, opener) -> "its button does more than save a record"
-                else -> null
+                else -> AboutOthers.refusal(RecordCandidate(path, "", button, listOf(submit), opener, asked, listed))
             }
         }
 

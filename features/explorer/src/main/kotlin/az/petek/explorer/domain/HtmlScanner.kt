@@ -101,6 +101,8 @@ data class ScannedButton(
     val place: DomPlace? = null,
     /** Chooses what the page shows (a tab, a switch, a button that stays pressed or opens a menu) instead of sending something. */
     val chooses: Boolean = false,
+    /** The page itself marks it as the main button of its form, by a class or a variant called primary. */
+    val primary: Boolean = false,
 )
 
 /**
@@ -112,6 +114,10 @@ data class ScannedButton(
 object HtmlScanner {
     const val REF_ATTRIBUTE = "data-petek-ref"
     private const val METHOD_OVERRIDE = "_method"
+    private val WHITE = Regex("\\s+")
+
+    /** `btn-primary`, `primary`, `bg-primary`; not `btn-outline-primary`, `text-primary` or `hover:bg-primary`. */
+    private val PRIMARY = Regex("(?!.*(?:outline|text|border|ring|non|not|link|secondary|ghost))[a-z0-9_-]*primary")
     private const val MIN_HEADINGS = 2
     private const val MIN_ROWS = 3
     private val CHOOSING_ROLES = setOf("tab", "switch", "menuitem", "option", "radio", "checkbox")
@@ -423,6 +429,9 @@ object HtmlScanner {
             formAction = attributes["formaction"]?.trim()?.takeIf { it.isNotEmpty() },
             formMethod = attributes["formmethod"]?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
             chooses = attributes["role"]?.trim()?.lowercase() in CHOOSING_ROLES || CHOOSING_STATES.any { it in attributes },
+            primary =
+                listOfNotNull(attributes["class"], attributes["data-variant"], attributes["data-type"], attributes["variant"])
+                    .any { words -> words.lowercase().split(WHITE).any { PRIMARY.matches(it) } },
         )
 
         private fun closeForm() {

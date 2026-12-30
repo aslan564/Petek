@@ -217,6 +217,10 @@ internal class TrialToucher(
                 "the form has no field to fill"
             }
 
+            MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), action.name) -> {
+                "it decides about something that was there before"
+            }
+
             else -> {
                 MaySend.refusal(form, page.urlPattern, page.reachableBy, page.urlPattern, action.name)
             }

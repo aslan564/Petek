@@ -11,7 +11,8 @@
 
 package az.petek.explorer.domain
 
-import az.petek.campaign.domain.AboutOthers
+import az.petek.browser.domain.AboutOthers
+import az.petek.browser.domain.RecordCandidate
 
 /** A form that makes a new record, the page it stands on and, when it was seen, the page that lists such records. */
 data class NewRecordForm(
@@ -28,16 +29,18 @@ data class NewRecordForm(
  */
 object NewRecordForms {
     /**
-     * Those first that a tester can follow best: under the target's own path, with a list that leads to the record, on a page of
-     * their own (`/items/new`), near the target, with a field that names the record. More fields only break a tie.
+     * Those first that a tester can follow best: under the target's own path, on or behind a button of the page that lists such
+     * things, with a list elsewhere that leads to the record, on a page of their own (`/items/new`), near the target, with a field
+     * that names the record; more fields only break a tie. A second form of one area of the site waits until every area had one.
      */
     fun of(model: SiteModel): List<NewRecordForm> {
         val target = segments(model.target.path.orEmpty())
         val found =
-            model.pages
-                .flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form) } }
+            candidates(model)
+                .filter { about(model, it) == null }
                 .sortedWith(
                     compareByDescending<NewRecordForm> { segments(it.page.urlPattern).take(target.size) == target }
+                        .thenByDescending { it.form.opener != null || it.page.table || listsItself(model, it.page) }
                         .thenByDescending { it.list != null || it.page.lists.isNotEmpty() }
                         .thenByDescending { segments(it.page.urlPattern).lastOrNull()?.let(::isVerb) == true }
                         .thenBy { distance(segments(it.page.urlPattern), target) }
@@ -46,8 +49,19 @@ object NewRecordForms {
                 )
         val kinds = mutableListOf<NewRecordForm>()
         for (form in found) if (kinds.none { sameKind(it, form) }) kinds += form
-        return kinds
+        val firsts = kinds.distinctBy { resourceOf(it.page) }
+        return firsts + (kinds - firsts.toSet())
     }
+
+    /** The forms that look like one for a new record but are none to try things on, with the reason ([AboutOthers]). */
+    fun leftAlone(model: SiteModel): List<Pair<NewRecordForm, String>> =
+        candidates(model).mapNotNull { form -> about(model, form)?.let { form to it } }
+
+    private fun candidates(model: SiteModel): List<NewRecordForm> =
+        model.pages.flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form) } }
+
+    /** What the things of [page] are, by its address without the word for making and what follows it. */
+    private fun resourceOf(page: PageModel): List<String> = segments(page.urlPattern).takeWhile { !isVerb(it) && !it.startsWith('_') }
 
     private fun segments(path: String): List<String> = path.split('/', '#').filter { it.isNotEmpty() }
 
@@ -58,8 +72,9 @@ object NewRecordForms {
 
     /**
      * Whether two forms make the same kind of record. The address alone does not say so, as every form of an app drawn by a script
-     * may have the same one: the fields of one must be among the other's. A form whose address goes on after the word for making
-     * (`/files/new/main`, `/files/new/docs/readme`) is one form in many places.
+     * may have the same one, or none that is known: such forms are one only on pages of the same things, or when no page is for
+     * making and all else is the same (a small form every page shows). Else the fields of one must be among the other's. A form
+     * whose address goes on after the word for making (`/files/new/main`, `/files/new/docs/readme`) is one form in many places.
      */
     private fun sameKind(
         one: NewRecordForm,
@@ -75,11 +90,23 @@ object NewRecordForms {
                 .toSet()
         val path = one.form.actionPath
         val otherPath = other.form.actionPath
-        if (path == otherPath) return if (path == null) fields == others else fields.containsAll(others) || others.containsAll(fields)
+        if (path == otherPath) {
+            val alike = if (path == null) fields == others else fields.containsAll(others) || others.containsAll(fields)
+            val saysNothing = path == null || path == "/"
+            return alike && (!saysNothing || resourceOf(one.page) == resourceOf(other.page) || isEverywhere(one, other, fields == others))
+        }
         if (path == null || otherPath == null || fields != others || one.submit != other.submit) return false
         val made = madeUnder(path)
         return made != null && made == madeUnder(otherPath)
     }
+
+    private fun isEverywhere(
+        one: NewRecordForm,
+        other: NewRecordForm,
+        sameFields: Boolean,
+    ): Boolean =
+        sameFields && one.submit == other.submit && one.form.opener == other.form.opener &&
+            listOf(one, other).none { form -> segments(form.page.urlPattern).any(::isVerb) }
 
     /** The part of [path] up to its word for making, when it goes on after it. */
     private fun madeUnder(path: String): List<String>? {
@@ -102,10 +129,44 @@ object NewRecordForms {
             form.kind != ActionKind.CREATE || LinkPolicy.isAdminPage(page.urlPattern) ||
                 MaySend.refusal(form, page.urlPattern, page.reachableBy, name, action?.httpPath.orEmpty()) != null ||
                 FormClassifier.READING_FORMS.any { form.purpose.startsWith(it) } ||
-                form.fields.any { it.type == "password" || (it.type == "file" && it.required) } || form.fields.none(::names) ||
-                AboutOthers.page(page.urlPattern) || AboutOthers.page(form.actionPath.orEmpty()) ||
-                AboutOthers.button(form.purpose, name, submit, form.opener.orEmpty())
+                form.fields.any { it.type == "password" || (it.type == "file" && it.required) } || form.fields.none(::names)
         return if (leftAlone) null else NewRecordForm(page, form, submit, listing(model, page, form))
+    }
+
+    /** What `record_checks` asks of the page itself before it sends anything, asked of the model. */
+    private fun about(
+        model: SiteModel,
+        candidate: NewRecordForm,
+    ): String? {
+        val (page, form, submit, list) = candidate
+        val name = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }?.name
+        return AboutOthers.refusal(
+            RecordCandidate(
+                page = page.urlPattern,
+                action = form.actionPath.orEmpty(),
+                button = name.orEmpty(),
+                says =
+                    listOfNotNull(
+                        form.purpose
+                            .substringAfter(' ', "")
+                            .removePrefix("form")
+                            .ifBlank { null },
+                        submit,
+                    ),
+                opener = form.opener.orEmpty(),
+                fields = form.fields.map { RecordCandidate.Asked("${it.label} ${it.name}", it.type) },
+                listed = list != null,
+            ),
+        )
+    }
+
+    /** Whether [page] itself lists the things it makes: a page of one such thing stands under it. */
+    private fun listsItself(
+        model: SiteModel,
+        page: PageModel,
+    ): Boolean {
+        val one = "${page.urlPattern.trimEnd('/', '#')}/${UrlPatterns.ID}"
+        return segments(page.urlPattern).isNotEmpty() && (one in page.lists || model.pages.any { it.urlPattern == one })
     }
 
     /** A line of text somebody could call the record by; an address or a number is none. */
@@ -124,9 +185,10 @@ object NewRecordForms {
                 .trimEnd('/')
                 .removeSuffix("/new")
                 .removeSuffix("/create")
+        if (segments(records).isEmpty()) return null
         val plain = model.pages.filter { UrlPatterns.ID !in it.urlPattern && '{' !in it.urlPattern && it.id != page.id }
         val lists = plain.firstOrNull { "$records/${UrlPatterns.ID}" in it.lists } ?: plain.firstOrNull { it.urlPattern == records }
-        return lists?.address
+        return lists?.address ?: page.address.takeIf { listsItself(model, page) && !UrlPatterns.hasId(page.urlPattern) }
     }
 
     /** What a thing is called by, in the words forms use for it. */

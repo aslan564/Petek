@@ -1943,10 +1943,22 @@ class GenerateScenarioUseCaseTest {
 
     @Test
     fun `what somebody ordered or subscribed to is cancelled by no step, and the draft says why`() {
-        listOf("Cancel subscription", "Cancel order", "Siparişi iptal et", "Abunəliyi dayandır", "Отменить заказ").forEach { name ->
-            val composed = useCase().compose(oneForm("/plan", ActionKind.SUBMIT, name), request(maxIdeas = 50))
+        val pressed =
+            listOf(
+                "Cancel subscription",
+                "Cancel order",
+                "Siparişi iptal et",
+                "Abunəliyi dayandır",
+                "Отменить заказ",
+            ).map { "/plan" to it } +
+                listOf("/subscription" to "Cancel", "/orders" to "Cancel", "/orders" to "Ləğv et", "/orders" to "Отменить") +
+                listOf("Cancel plan", "End subscription", "Stop subscription", "Cancel renewal", "Refund").map { "/billing" to it } +
+                listOf("appointment", "ticket", "trial", "registration", "event", "request").map { "/mine" to "Cancel $it" } +
+                listOf("İptal et", "Randevuyu iptal et", "Отменить запись", "Bileti ləğv et").map { "/bookings" to it }
+        pressed.forEach { (path, name) ->
+            val composed = useCase().compose(oneForm(path, ActionKind.SUBMIT, name), request(maxIdeas = 50))
 
-            withClue(name) {
+            withClue("$path $name") {
                 composed.campaign.steps
                     .map { it.id }
                     .filter { it.startsWith("go-") }
@@ -1961,7 +1973,11 @@ class GenerateScenarioUseCaseTest {
         val cases =
             listOf("/requests", "/requests/{id}").flatMap { path ->
                 listOf(ActionKind.REJECT to "Reject", ActionKind.APPROVE to "Təsdiqlə", ActionKind.ASSIGN to "Assign").map { path to it }
-            } + ("/tickets" to (ActionKind.UPDATE to "Close ticket"))
+            } + ("/tickets" to (ActionKind.UPDATE to "Close ticket")) +
+                // A comment field beside the button makes a form of another kind of it.
+                listOf("/requests", "/requests/{id}").flatMap { path ->
+                    listOf("Approve", "Təsdiqlə", "Одобрить", "Accept", "Onayla", "Rədd et").map { path to (ActionKind.CREATE to it) }
+                }
         cases.forEach { (path, action) ->
             val site = oneForm(path, action.first, action.second, Models.field("days", "number"))
             // The list a visitor sees leads to objects no step makes.

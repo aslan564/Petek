@@ -544,6 +544,8 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   site in the app's `AnswerBook` and ground the next exploration and the drafts.
 - **Forms and addresses.** `DomPlace` counts the headings and lines before an element (`section`) and names the test ids and ids
   around it (`within`): `LooseForms` splits forms by the first, `PageHeuristics` tells equal names apart by the second.
+  Of several buttons `FormClassifier.mainButton` takes the one the page marks primary, else the first that is not for less than the
+  form ("draft", "preview", "only", "another") and does not cancel.
   `PageModel.example` keeps a concrete address with its query when no link without one was seen, never one with a secret in it;
   `PageModel.address` is what drafts open, `urlPattern` stays the page's identity. `FormModel.seenBy` holds the roles that were
   shown a form.
@@ -566,14 +568,19 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   those with a filter, a search or a button that sorts first, then tables (`PageModel.table`, seen by `HtmlScanner`), then plain
   lists; `/projects/{id}` with a table is opened through the list that leads to it. They come first among the main steps, before
   the scenario writes into the lists. `NewRecordForms` picks the forms that make a record (kind CREATE, a text to name it by, not
-  `NotOurs`, not about people, money, messages or connections by its page or its button: `AboutOthers` in the campaign's domain,
-  the one list `record_checks` asks too), one for each action path and set of fields. A form whose address goes on after the
-  word for making (`/new/main`, `/new/docs`) is one form in many places. Those under the target's path, with a list that leads to
-  the record and on a page of their own come first; more fields only break a tie. Up to five get a `record_checks`
+  `NotOurs`, and passed by `AboutOthers` in the browser's domain, the one rule `record_checks` asks at run time too). `AboutOthers`
+  refuses what is about people, money, messages or connections by its page, its button or its fields (a message, an address to
+  answer to beside a free text), and then wants evidence that a record is made: a button that saves or adds, an address with a
+  word for making, or a list of such things. What it refuses is named in the draft's `coverage`. One form is taken for each action
+  path and set of fields; an address that says nothing (`/`, none) is told apart by the things of the page. A form whose address goes
+  on after the word for making (`/new/main`, `/new/docs`) is one form in many places. Those under the target's path, on or behind a
+  button of the page that lists the things, with a list that leads to the record and on a page of their own come first, one of each
+  area before a second of any; more fields only break a tie. Up to five get a `record_checks`
   step after the steps of the ideas and before the checks of the pages. A read-only draft has neither.
-- **What a draft does not decide.** `MaySend` is asked by the trial touch, `form_trials` and `record_checks`: no form that cancels an
-  order or a subscription is sent, and approving, rejecting, assigning or closing is done only to an object the draft
-  itself makes. The draft's `coverage` names such a form with the reason.
+- **What a draft does not decide.** `MaySend` is asked by the trial touch, `form_trials` and `record_checks`: nothing that cancels, ends or
+  gives back something is pressed (`EndingWords.cancelsAnything`, whatever it cancels), and approving, rejecting, assigning or closing
+  is done only to an object the draft itself makes. The words of the button and the last part of the address decide
+  (`MaySend.decides`), as a comment field beside "Approve" makes a form of kind CREATE of it. The draft's `coverage` names such a form with the reason.
   `ScenarioSettings.forSteps` gives two minutes per step up to 60, plus 5 for each list and 4 for each record check, 90 at most.
 - **Findings.** `ExplorationFinding` (`FindingKind`, `Severity`) records what the walk itself noticed, e.g. leaked error
   text, and is shown with the model. Messages of the browser are compared by `MessageKeys` (core), and one message is one finding

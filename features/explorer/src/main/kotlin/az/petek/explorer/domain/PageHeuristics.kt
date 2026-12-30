@@ -151,9 +151,10 @@ object PageHeuristics {
          * decides: its `formaction`/`formmethod` replace the form's, and a hidden `_method` replaces POST.
          */
         fun form(form: ScannedForm): FoundForm {
-            val submit = form.buttons.filter { isShown(it.ref) }.firstOrNull { it.type == "submit" || it.type == "image" }
+            val buttons = form.buttons.filter { isShown(it.ref) && (it.type == "submit" || it.type == "image") }
+            val submit = FormClassifier.mainButton(buttons)
             val action = submit?.formAction ?: form.action
-            val sent = form.copy(action = action, method = sentMethod(form, submit))
+            val sent = form.copy(action = action, method = sentMethod(form, submit), buttons = submit?.let(::listOf) ?: form.buttons)
             val destination = destination(action)
             val actionPattern = (destination as? Destination.SameSite)?.pattern
             val classification = FormClassifier.classify(sent, actionPattern, offSite = destination == Destination.OtherSite)

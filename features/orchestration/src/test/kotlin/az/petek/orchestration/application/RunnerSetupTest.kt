@@ -518,6 +518,8 @@ class RunnerSetupTest {
             ends.size shouldBe 29
             ends.count { "not tried once more" in it.detail.orEmpty() } shouldBe 26
             ends.all { it.detail!!.startsWith("login_failed: ") } shouldBe true
+            // Nothing recorded of a first try promises a second one that may not come.
+            f.evidence.stepList.none { "is tried once more" in it.detail.orEmpty() } shouldBe true
         }
 
     @Test

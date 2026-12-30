@@ -381,7 +381,7 @@ internal class StepExecutor(
             val again = if (secondTryOf == null) SignInAgain.action(step, identity, performed.outcome) else null
             if (again != null) {
                 putOff[identity.agentId] = PutOff(again, actor, performed)
-                val detail = "${detailOf(performed.outcome)}; the sign-in is tried once more when the others are through"
+                val detail = "${detailOf(performed.outcome)}; the sign-in may be tried once more when the others are through"
                 recordAction(actor, performed, ActionRecord(StepStatus.SKIPPED, detail, Tally.NONE))
             } else if (requests == null) {
                 recordAction(actor, performed, actionRecord(step, performed.outcome, race = null, lost = null))
@@ -396,7 +396,7 @@ internal class StepExecutor(
             // does the page of a sign-in that is tried once more: the second try is checked.
             val notEvaluated =
                 if (again != null) {
-                    "not evaluated: the sign-in is tried once more"
+                    "not evaluated: the sign-in failed; the page of a second try is checked, if there is one"
                 } else {
                     unfinished(performed.outcome)?.let { key -> "not evaluated: the action did not complete ($key)" }
                 }
