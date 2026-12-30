@@ -95,6 +95,9 @@ internal enum class Defect {
     /** No defect: the script sends its form to another server, and goes on to the record's own page. */
     SAVES_ELSEWHERE,
 
+    /** No defect: the form asks for a name and an amount alone, and the very same sent again leads to the one that is there. */
+    SAME_AGAIN_IS_ONE,
+
     /** No defect: each thing needs a tag no other has, and a refusal is answered with 200. */
     NEEDS_OWN_TAG,
 }
@@ -155,6 +158,8 @@ internal class RecordSite(
     private fun has(defect: Defect) = defect in defects
 
     private val takesLong = has(Defect.BREAKS_ON_LONG) || has(Defect.CUTS_NAMES) || has(Defect.NEVER_WRAPS)
+
+    private val saysNoRule = listOf(Defect.SAYS_NO_RULE, Defect.SAME_NAME_REPLACES, Defect.SAME_AGAIN_IS_ONE).any(::has)
 
     private fun answer(exchange: HttpExchange) {
         val path = exchange.requestURI.rawPath
@@ -268,7 +273,7 @@ internal class RecordSite(
             }
 
             things.any { it !== self && it.name == name.trim() } &&
-                listOf(Defect.TAKES_NAME_TWICE, Defect.SAYS_NO_RULE, Defect.SAME_NAME_REPLACES).none(::has) &&
+                !has(Defect.TAKES_NAME_TWICE) && !saysNoRule &&
                 (self == null || !has(Defect.EDIT_TAKES_PLACE))
             -> {
                 "This name is taken already, it must be unique"
@@ -304,6 +309,9 @@ internal class RecordSite(
         refusal(form, null)?.let { return refuse(exchange, "/things", form, it, script) }
         val thing = Thing(ids.incrementAndGet(), "", "", "", "", "", "")
         put(thing, form)
+        if (has(Defect.SAME_AGAIN_IS_ONE)) {
+            things.firstOrNull { it.name == thing.name && it.amount == thing.amount }?.let { return redirect(exchange, "/things/${it.id}") }
+        }
         thing.listedAs = thing.name
         thing.tag = form["tag"].orEmpty()
         if (has(Defect.KEEPS_ANOTHER_NUMBER)) thing.amount = thing.amount.dropLast(2)
@@ -473,20 +481,25 @@ internal class RecordSite(
                 "",
             ) { (id, name) -> "<option value='$id' ${if (values["kind"] == id) "selected" else ""}>$name</option>" }
         return "<h1>Thing</h1>${error?.let { "<p role=alert>$it</p>" }.orEmpty()}<form method=post action='$action' novalidate>" +
-            (if (has(Defect.SAYS_NO_RULE) || has(Defect.SAME_NAME_REPLACES)) "" else "<p>A name must be unique.</p>") +
+            (if (saysNoRule) "" else "<p>A name must be unique.</p>") +
             "<label>Name * <input name=name id=thing_name $locked value=\"${value("name")}\"></label>" +
             (if (has(Defect.NEEDS_OWN_TAG)) "<label>Tag * <input name=tag required value=\"${value("tag")}\"></label>" else "") +
             "<label>Amount <input name=amount type=number min=0 step=0.01 value=\"${value("amount")}\"></label>" +
-            "<label>Kind <select name=kind>$kinds</select></label>" +
-            "<label>Notes <textarea name=notes>\n${value("notes")}</textarea></label>" +
-            "<label>Write a note about this page update (optional) <input name=summary value=\"${value("summary")}\"></label>" +
-            // An editor takes this one over as soon as somebody works with the form.
-            "<label>Script <textarea name=script></textarea></label>" +
-            "<script>document.querySelector('[name=name]').onfocus = () => document.querySelector('[name=script]').hidden = true</script>" +
-            "<label>Start date <input name=start type=date value=\"${value("start")}\"></label>" +
-            "<label>End date <input name=end type=date value=\"${value("end")}\"></label>" +
+            (if (has(Defect.SAME_AGAIN_IS_ONE)) "" else furtherFields(kinds, ::value)) +
             "<button id=save>Save</button>${if (values.isEmpty()) "" else "<button name=cancel value=1>Cancel</button>"}</form>"
     }
+
+    private fun furtherFields(
+        kinds: String,
+        value: (String) -> String,
+    ) = "<label>Kind <select name=kind>$kinds</select></label>" +
+        "<label>Notes <textarea name=notes>\n${value("notes")}</textarea></label>" +
+        "<label>Write a note about this page update (optional) <input name=summary value=\"${value("summary")}\"></label>" +
+        // An editor takes this one over as soon as somebody works with the form.
+        "<label>Script <textarea name=script></textarea></label>" +
+        "<script>document.querySelector('[name=name]').onfocus = () => document.querySelector('[name=script]').hidden = true</script>" +
+        "<label>Start date <input name=start type=date value=\"${value("start")}\"></label>" +
+        "<label>End date <input name=end type=date value=\"${value("end")}\"></label>"
 
     private fun json(thing: Thing) =
         "{\"id\":${thing.id},\"name\":${quoted(thing.name)},\"listed\":${quoted(thing.listedAs)},\"notes\":${quoted(thing.notes)}}"

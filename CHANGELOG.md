@@ -260,6 +260,9 @@ every page, and raises fewer false alarms. A test also says before it explores w
   page whose own words read like a refusal. A record found in the list is kept, whatever the requests say.
 - `record_checks`: "Registration deadline" beside "Start date" is no end of a period. An end before its start is `rule_broken`
   only when the page says so, and "Names do not have to be unique" is no rule that they must.
+- `record_checks` left a form alone as one that "writes to somebody" when it had a line for a note about the change ("Commit
+  message", "Write a note about this page update"). Beside other fields such a line is a part of the record.
+- `record_checks`: the very same form sent twice, where the site leads to the first record again, is one record and nothing lost.
 - "Nothing was saved" and "Not yet completed" are no success, in four languages.
 - `edit_form` with `fields: own` took any row with the word "Pətək" (a honeycomb) for a test's own. It asks for a run's code now.
 - When a text that a step was to save does not show and the page sent nothing, the note says so, and names the field for which

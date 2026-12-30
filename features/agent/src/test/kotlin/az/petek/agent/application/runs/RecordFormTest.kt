@@ -136,6 +136,26 @@ class RecordFormTest {
     }
 
     @ParameterizedTest
+    @CsvSource(
+        "Write a note about this page update (optional).,true",
+        "Commit message,true",
+        "Message,false",
+        "Note for the team,false",
+        "Message for the change manager,false",
+    )
+    fun `a note kept with the change is no message to somebody`(
+        says: String,
+        kept: Boolean,
+    ) {
+        val note = FormField("#note", "text", says, optional = true, names = "message")
+        val title = FormField("#title", "text", "Title", optional = false)
+        val text = FormField("#text", "textarea", "Content", optional = false)
+
+        (RecordForm.refusal("/things/new", "#go", listOf(title, text, note), "Save page") == null) shouldBe kept
+        RecordForm.refusal("/things/new", "#go", listOf(note), "Save page") shouldBe "its form writes to somebody"
+    }
+
+    @ParameterizedTest
     @ValueSource(
         strings = [
             "Записаться", "Записаться на приём", "Make an appointment", "Make a reservation", "Save my seat", "Yer saxla", "Masa saxla",

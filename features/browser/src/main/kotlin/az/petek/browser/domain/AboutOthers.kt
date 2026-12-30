@@ -59,7 +59,7 @@ object AboutOthers {
 
             listOf(form.button, form.opener).any { TAKES_PART.containsMatchIn(split(it)) } -> "it books a place or joins something"
 
-            typed.any { MESSAGE.containsMatchIn(split(it.words)) } -> "its form writes to somebody"
+            typed.any { MESSAGE.containsMatchIn(split(it.words)) && !isNoteOfChange(it, typed) } -> "its form writes to somebody"
 
             typed.any(::isContact) -> "its form asks how to reach somebody"
 
@@ -68,6 +68,15 @@ object AboutOthers {
             else -> null
         }
     }
+
+    /**
+     * "Commit message", "A note about this page update": such a line beside what is written is kept with the change and nobody is
+     * written to. Alone it is still a message.
+     */
+    private fun isNoteOfChange(
+        field: RecordCandidate.Asked,
+        typed: List<RecordCandidate.Asked>,
+    ): Boolean = typed.size > 1 && NOTE_OF_CHANGE.containsMatchIn(split(field.words))
 
     /**
      * Who leaves an e-mail address or a phone number is answered, booked, invited or written to, whatever the button says ("Записаться",
@@ -114,6 +123,12 @@ object AboutOthers {
     /** A message in the forms a field is called by; `iletişim` (contact) begins like one. */
     private val MESSAGE =
         Regex("(?<!\\p{L})(?:messages?|msg|mesaj\\p{L}*|сообщени\\p{L}*|ileti(?:niz|n|yi)?)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    private val NOTE_OF_CHANGE =
+        Regex(
+            "(?<!\\p{L})(?:commit (?:message|summary|description)|(?:message|note|summary|description) " +
+                "(?:about|of) (?:this|the) (?:\\p{L}+ )?(?:update|change|edit|commit|revision)s?)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
     private val CONTACT =
         Regex(
             "(?<!\\p{L})(?:e ?mail|user ?name|nickname|istifadəçi adı|имя пользователя|kullanıcı adı|phone|telephone|mobile|telefon\\p{L}*|e ?poçt\\p{L}*|e ?posta\\p{L}*|почт\\p{L}*|телефон\\p{L}*)(?!\\p{L})",
