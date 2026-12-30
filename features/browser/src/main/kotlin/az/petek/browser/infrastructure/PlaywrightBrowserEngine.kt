@@ -195,7 +195,7 @@ class PlaywrightBrowserEngine internal constructor(
                 val connector = lease?.connector ?: requireNotNull(ownBrowser)
                 val session =
                     try {
-                        PlaywrightBrowserSession.open(options, connector, clock) { closed ->
+                        PlaywrightBrowserSession.open(options, connector, clock, settings.hungAfter) { closed ->
                             forget(closed)
                             lease?.release()
                         }
@@ -266,6 +266,11 @@ internal data class EngineSettings(
     val chromiumExecutable: Path? = null,
     /** Sessions that may be opening at the same moment (each starts a Playwright driver process). */
     val maxConcurrentOpens: Int = defaultConcurrentOpens(),
+    /**
+     * After this long, on top of what a call itself waits for, a browser call counts as never answered and the session's
+     * browser is given up ([ConfinedThread]). Far above what a slow page on a busy machine needs.
+     */
+    val hungAfter: Duration = 150.seconds,
 ) {
     init {
         require(maxConcurrentOpens >= 1) { "maxConcurrentOpens must be at least 1, was $maxConcurrentOpens" }

@@ -84,6 +84,12 @@ internal class TestSite : AutoCloseable {
                     homeRequests.incrementAndGet()
                     call.respondText(HOME_PAGE, ContentType.Text.Html)
                 }
+                get("/frozen") {
+                    call.respondText(
+                        "<button id=freeze onclick='setTimeout(() => { while (true) {} }, 300)'>Freeze</button>",
+                        ContentType.Text.Html,
+                    )
+                }
                 get("/form") { call.respondText(FORM_PAGE, ContentType.Text.Html) }
                 get("/names") { call.respondText(NAMES_PAGE, ContentType.Text.Html) }
                 get("/many-rows") { call.respondText(MANY_ROWS_PAGE, ContentType.Text.Html) }

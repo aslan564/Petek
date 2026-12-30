@@ -14,6 +14,7 @@ package az.petek.browser.infrastructure
 import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
@@ -147,6 +148,9 @@ internal class PlaywrightBrowserSession private constructor(
     private val onClosed: (PlaywrightBrowserSession) -> Unit,
 ) : BrowserSession {
     private val closed = AtomicBoolean(false)
+
+    /** Whether a call was never answered and the browser was given up for it ([ConfinedThread.breakOff]). */
+    private val givenUp = AtomicBoolean(false)
     private val page: Page get() = handles.page
 
     /** Text this session typed into secret fields; masked in everything read back later. Session thread only. */
@@ -188,6 +192,11 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     init {
+        thread.breakOff = {
+            givenUp.set(true)
+            val done = handles.breakOff()
+            logger.warn { "browser session '$label' gave no answer; its browser is given up${if (done) "" else ", which failed"}" }
+        }
         if (options.blockedHosts.isNotEmpty()) answering.start()
     }
 
@@ -455,13 +464,13 @@ internal class PlaywrightBrowserSession private constructor(
         text: String,
         timeout: Duration,
         exact: Boolean,
-    ): WaitOutcome = perform("wait for text \"$text\"") { awaitText(textProbe(text, exact), timeout) }
+    ): WaitOutcome = perform("wait for text \"$text\"", waits = timeout) { awaitText(textProbe(text, exact), timeout) }
 
     override suspend fun waitForSelector(
         selector: String,
         timeout: Duration,
     ): WaitOutcome =
-        perform("wait for $selector") {
+        perform("wait for $selector", waits = timeout) {
             if (surviveNavigation { page.evaluate(BundledScripts.isCssSelector, selector) } == true) {
                 awaitProbe(mapOf("selector" to selector), timeout)
             } else {
@@ -671,7 +680,7 @@ internal class PlaywrightBrowserSession private constructor(
         patience: Duration,
         named: Regex?,
     ): List<DownloadedFile> =
-        perform("read the downloaded files") {
+        perform("read the downloaded files", waits = patience) {
             // As above: the round trip dispatches a download already begun, so it is noted first.
             runCatching { page.title() }.onFailure { if (PlaywrightFailures.isLostContext(it.message.orEmpty())) throw it }
             downloads.since(since, patience, named).map(::redacted)
@@ -1213,6 +1222,8 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun close() {
         if (!closed.compareAndSet(false, true)) return
         answering.stop()
+        // A step that was cancelled may have left a call behind that is never answered.
+        thread.breakOffWhatRuns(CLOSE_PATIENCE)
         try {
             thread.runToCompletion { handles.release() }
         } finally {
@@ -1225,19 +1236,30 @@ internal class PlaywrightBrowserSession private constructor(
     private suspend fun <T> perform(
         action: String,
         typedText: String? = null,
+        waits: Duration = Duration.ZERO,
         block: () -> T,
     ): T {
         if (closed.get()) throw closedFailure()
         return try {
-            thread.run {
+            thread.run(waits) {
                 // Queued before close() but reached only after it: the handles are being released.
                 if (closed.get()) throw closedFailure()
-                translatingFailures(action, typedText, block)
+                if (givenUp.get()) throw givenUpFailure(action)
+                try {
+                    translatingFailures(action, typedText, block)
+                } catch (e: BrowserActionException) {
+                    throw if (givenUp.get()) givenUpFailure(action, e) else e
+                }
             }
         } catch (e: RejectedExecutionException) {
             throw closedFailure()
         }
     }
+
+    private fun givenUpFailure(
+        action: String,
+        cause: BrowserActionException? = null,
+    ) = BrowserContextLostException("$action failed: the page did not answer, so its browser was given up", cause)
 
     private fun closedFailure() = BrowserActionException("browser session '$label' is closed")
 
@@ -1659,6 +1681,9 @@ internal class PlaywrightBrowserSession private constructor(
         private const val HTTP_NO_CONTENT = 204
         private const val BLANK_PAGE = "about:blank"
 
+        /** How long a call that still runs may hold up [close]. */
+        private val CLOSE_PATIENCE = 10.seconds
+
         /** How many times an evaluation is tried while navigations keep replacing the document under it. */
         private const val NAVIGATION_ATTEMPTS = 4
 
@@ -1677,12 +1702,13 @@ internal class PlaywrightBrowserSession private constructor(
             options: SessionOptions,
             connector: BrowserConnector,
             clock: HarnessClock,
+            hungAfter: Duration = Duration.INFINITE,
             onClosed: (PlaywrightBrowserSession) -> Unit = {},
         ): PlaywrightBrowserSession {
             options.storageState?.let { state ->
                 if (!state.exists()) throw BrowserActionException("storage state file $state does not exist")
             }
-            val thread = ConfinedThread("browser-${options.label}")
+            val thread = ConfinedThread("browser-${options.label}", hungAfter)
             val traffic = RealtimeTrafficRecorder()
             val dialogs = DialogRecorder()
             val site = SiteOrigins(options.baseUrl, options.observedApi)

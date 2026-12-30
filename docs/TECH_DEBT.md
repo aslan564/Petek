@@ -40,8 +40,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `wait_text` və `visible_text` oradakı mətni tapa bilər, çərçivədəki linkin kliki onu bağlı səhifəyə aparanda isə klik
   geri qaytarılmır (`ClosedPathsBrowserSession` yalnız səhifənin öz ünvanına baxır).
 - **Oxunmayan çərçivə və `not_visible: {text}`:** yüklənməmiş çərçivədə axtarmaq olmur, yoxlama isə bunu demədən keçir.
-- **Cavab verməyən çərçivə skripti:** başqa saytın çərçivəsi (və ya səhifənin özü) sonsuz dövrə girsə, brauzerə verilən sual
-  qayıtmır; Playwright-ın `evaluate`-inin vaxt həddi yoxdur.
+- **Cavab verməyən səhifə kəşfiyyatda:** sonsuz dövrəyə girən səhifənin brauzeri 150 saniyədən sonra bağlanır
+  (`ConfinedThread`). Run-da tester yeni brauzerdə davam edir, kəşfiyyatçının sessiyası isə yenidən açılmır: o rolun gəzintisi
+  orada bitir. Playwright-ın sürücü prosesi onun daxili sahəsindən oxunur, ona görə Playwright yenilənəndə `FrozenPageTest` keçməlidir.
 - **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
   gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
 - **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not
