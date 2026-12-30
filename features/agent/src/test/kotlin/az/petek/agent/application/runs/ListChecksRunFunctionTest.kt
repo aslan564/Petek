@@ -257,7 +257,7 @@ class ListChecksRunFunctionTest {
         val outcome = on(site, "/marks", "", "field stays", kind)
 
         outcome.judged shouldBe false
-        site.marksAsked.toList() shouldBe emptyList()
+        site.typed.toList() shouldBe emptyList()
     }
 
     @Test
@@ -267,7 +267,13 @@ class ListChecksRunFunctionTest {
             withClue("$kind: ${outcome.summary}") { outcome.status shouldBe ActionStatus.SUCCEEDED }
             outcome.summary shouldContain "the search field after going back"
         }
-        check("/notes", "search,state", "search leads elsewhere").summary shouldNotContain "the search"
+        for (kind in listOf("search leads elsewhere", "a button leads elsewhere")) {
+            val site = ListSite()
+            withClue(kind) {
+                on(site, "/notes", "search,state", kind).summary shouldNotContain "the search"
+                site.typed.toList() shouldBe emptyList()
+            }
+        }
     }
 
     @Test

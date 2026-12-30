@@ -50,8 +50,8 @@ class ListSite : AutoCloseable {
     /** The letters that were opened. */
     val opened = CopyOnWriteArraySet<Int>()
 
-    /** What was typed into the search of the marks, sent or not. */
-    val marksAsked = CopyOnWriteArraySet<String>()
+    /** What was typed into the search of the marks or the notes, sent or not. */
+    val typed = CopyOnWriteArraySet<String>()
     private val loads = AtomicInteger()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val workers = Executors.newFixedThreadPool(WORKERS)
@@ -320,7 +320,7 @@ class ListSite : AutoCloseable {
     /** A search over names in one column: with a single one there, nothing says that a list stands here. */
     private fun marks(query: Map<String, String>): String {
         val word = query["q"].orEmpty()
-        listOfNotNull(query["q"], query["typed"]).forEach { marksAsked += it }
+        listOfNotNull(query["q"], query["typed"]).forEach { typed += it }
         val fresh = if (has("field stays")) "" else " autocomplete=off"
         val rows = listOf("v1.0.0").filter { word in it }.joinToString("") { "<tr><td><a href='/marks/$it'>$it</a></td></tr>" }
         val action = if (has("search leads elsewhere")) " action='http://localhost:${server.address.port}/marks'" else ""
@@ -331,6 +331,7 @@ class ListSite : AutoCloseable {
 
     /** Notes without a table: the sortings are links of a closed menu, the choices stay in the address, some notes have no due date. */
     private fun notes(query: Map<String, String>): String {
+        listOfNotNull(query["q"], query["typed"]).forEach { typed += it }
         val state = query["state"] ?: "open"
         val sort = query["sort"].orEmpty()
         val word = query["q"].orEmpty()
@@ -418,12 +419,16 @@ class ListSite : AutoCloseable {
                     ""
                 }
             }
+        val button =
+            "<button formaction='http://localhost:${server.address.port}/notes'>Search the web</button>"
+                .takeIf { has("a button leads elsewhere") }
+                .orEmpty()
         val nowhere = "<form action='http://'><input name=mail aria-label='Your e-mail'></form>"
         val beside = nowhere.takeIf { has("a form without an address") }.orEmpty()
         val none = if (shown.isEmpty() && !has("blank past the end")) "<p>No notes found.</p>" else ""
         val next = if (page * size < rows.size) "<a rel=next href='?${"state=$state&sort=$sort&page=${page + 1}"}'>Next</a>" else ""
         return "<h1>Notes</h1><ul class=tabs>$states</ul><div>$kinds</div><div>$tags</div>" +
-            "$beside<form$sent>$kept<input type=search name=q$fresh aria-label=Search value='$word'></form>" +
+            "$beside<form$sent>$kept<input type=search name=q$fresh aria-label=Search value='$word' $TELLS>$button</form>" +
             "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next"
     }
 
@@ -559,7 +564,7 @@ class ListSite : AutoCloseable {
         const val PAGE = 7
 
         /** Tells the site what is typed, by a request nothing stops. */
-        const val TELLS = "oninput='new Image().src=\"/marks?typed=\" + this.value'"
+        const val TELLS = "oninput='new Image().src=\"?typed=\" + this.value'"
         val JOB_DEED = Regex("^/(complete/|jobs/|hide|job[.]php)")
         const val MANY = 320
         const val WORKERS = 8
