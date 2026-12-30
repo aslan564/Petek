@@ -67,15 +67,29 @@ suspend fun BrowserSession.awaitDrawn(
 
 /** A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". */
 private val LOADING =
-    setOf("loading", "please wait", "yüklənir", "yüklənilir", "gözləyin", "zəhmət olmasa gözləyin", "yükleniyor", "загрузка", "подождите")
+    setOf("loading", "please wait", "yüklənir", "yüklənilir", "gözləyin", "zəhmət olmasa gözləyin", "yükleniyor", "загрузка", "подождите") +
+        setOf("lütfen bekleyin", "bekleyin", "пожалуйста, подождите", "cargando", "un momento", "espere", "por favor espere") +
+        setOf("laden", "lädt", "wird geladen", "bitte warten", "chargement", "chargement en cours", "veuillez patienter")
+
+private const val LOADING_WORDS = 5
 
 /** Whether the page itself says that a part of it is still loading. */
-val PageSnapshot.saysLoading: Boolean
+val PageSnapshot.saysLoading: Boolean get() = visibleText.lineSequence().any(::saysLoading)
+
+/** Whether the page shows nothing yet but that it is loading. */
+val PageSnapshot.showsOnlyLoading: Boolean
     get() =
-        visibleText.lineSequence().any { line ->
-            // In capitals of a page in Azerbaijani: "YÜKLƏNİR", whose "İ" gets a second dot in lower case.
-            line.trim { !it.isLetterOrDigit() }.lowercase().replace("i\u0307", "i") in LOADING
-        }
+        elements.isEmpty() && saysLoading &&
+            visibleText.lineSequence().all { it.isBlank() || it.trim() == title.trim() || saysLoading(it) }
+
+/** "Loading…", and with dots after it also what is loaded: "Loading products…". */
+private fun saysLoading(line: String): Boolean {
+    // In capitals of a page in Azerbaijani: "YÜKLƏNİR", whose "İ" gets a second dot in lower case.
+    val said = line.trim { !it.isLetterOrDigit() }.lowercase().replace("i\u0307", "i")
+    if (said in LOADING) return true
+    val goesOn = line.trim().let { it.endsWith("…") || it.endsWith("...") }
+    return goesOn && said.split(' ').size <= LOADING_WORDS && LOADING.any { said.startsWith("$it ") }
+}
 
 private val PageSnapshot.showsSomething: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
 

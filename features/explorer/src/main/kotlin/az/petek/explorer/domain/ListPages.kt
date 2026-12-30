@@ -56,8 +56,8 @@ object ListPages {
         page: PageModel,
         model: SiteModel,
     ): String? {
-        if (!UrlPatterns.hasId(page.urlPattern)) return page.urlPattern
+        if (!UrlPatterns.hasId(page.urlPattern)) return page.address
         val list = model.pages.firstOrNull { page.urlPattern in it.lists && !UrlPatterns.hasId(it.urlPattern) } ?: return null
-        return "${list.urlPattern}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}"
+        return "${list.address}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}"
     }
 }

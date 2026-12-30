@@ -38,10 +38,10 @@ object NewRecordForms {
         form: FormModel,
     ): NewRecordForm? {
         val submit = form.submitSelector ?: return null
-        val says = arrayOf(form.purpose, submit, form.actionPath.orEmpty(), form.opener.orEmpty())
         val leftAlone =
-            form.kind != ActionKind.CREATE || LinkPolicy.isAdminPage(page.urlPattern) || LinkPolicy.looksIrreversible(*says) ||
-                FormClassifier.READING_FORMS.any { form.purpose.startsWith(it) } || NotOurs.reason(form, page.urlPattern) != null ||
+            form.kind != ActionKind.CREATE || LinkPolicy.isAdminPage(page.urlPattern) ||
+                MaySend.refusal(form, page.urlPattern, page.reachableBy) != null ||
+                FormClassifier.READING_FORMS.any { form.purpose.startsWith(it) } ||
                 form.fields.any { it.type == "password" || (it.type == "file" && it.required) } || form.fields.none(::names) ||
                 "${page.urlPattern}/${form.actionPath.orEmpty()}".lowercase().split('/').any { it in ABOUT_OTHERS }
         return if (leftAlone) null else NewRecordForm(page, form, submit, listing(model, page, form))
@@ -64,7 +64,7 @@ object NewRecordForms {
                 ?.removeSuffix("/create") ?: return null
         val plain = model.pages.filter { UrlPatterns.ID !in it.urlPattern && '{' !in it.urlPattern && it.id != page.id }
         val lists = plain.firstOrNull { "$records/${UrlPatterns.ID}" in it.lists } ?: plain.firstOrNull { it.urlPattern == records }
-        return lists?.urlPattern
+        return lists?.address
     }
 
     private val ABOUT_OTHERS =

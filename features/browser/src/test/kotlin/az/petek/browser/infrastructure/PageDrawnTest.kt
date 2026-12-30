@@ -47,6 +47,7 @@ class PageDrawnTest {
                         "/api/items" -> "Items".also { Thread.sleep(600) }
                         "/api/poll" -> "".also { Thread.sleep(20_000) }
                         "/loading" -> LOADING
+                        "/cargando" -> LOADING.replace("Loading...", "Cargando productos&hellip;")
                         "/empty" -> "<!doctype html><title>Empty</title>"
                         else -> "<!doctype html><nav><a href=/>Menu</a></nav><main></main>" + if (path == "/poll") POLLING else BUILT
                     }
@@ -112,6 +113,14 @@ class PageDrawnTest {
     @Test
     fun `a page that says it is loading is not there yet, though it asks nothing of the site`() =
         opened("/loading") { session ->
+            session.awaitDrawn() shouldBe true
+
+            session.pageFacts()?.headings shouldBe listOf("Balance")
+        }
+
+    @Test
+    fun `a page that says so in another language, and what it loads, is not there yet either`() =
+        opened("/cargando") { session ->
             session.awaitDrawn() shouldBe true
 
             session.pageFacts()?.headings shouldBe listOf("Balance")

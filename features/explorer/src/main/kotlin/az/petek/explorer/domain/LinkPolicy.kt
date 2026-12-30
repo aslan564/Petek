@@ -187,6 +187,16 @@ class LinkPolicy(
                 "bazanı təmizlə",
                 "bazanı sıfırla",
                 "hamısını sil",
+                // An accounting period or year that was closed is not opened again.
+                "close period",
+                "close the period",
+                "close year",
+                "close the year",
+                "dövrü bağla",
+                "ili bağla",
+                "закрыть период",
+                "закрыть год",
+                "dönemi kapat",
             )
 
         /** Path segments (without an extension) of the part of a site where its owner runs it. */

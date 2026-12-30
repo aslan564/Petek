@@ -40,6 +40,9 @@ class RobotsRules private constructor(
     companion object {
         val NONE: RobotsRules = RobotsRules(emptyList())
 
+        /** Nothing may be visited: what is kept to while nobody knows the site's rules. */
+        val ALL_CLOSED: RobotsRules = RobotsRules(listOf(Rule(allow = false, path = "/")))
+
         const val AGENT = "petek"
 
         fun parse(

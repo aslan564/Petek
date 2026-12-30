@@ -313,6 +313,8 @@ data class HttpProbeResult(
      * `authorization`); never their values. Empty: only the session's cookies went.
      */
     val credentials: Set<String> = emptySet(),
+    /** Where the answer sends to, as its `Location` header says it; the probe does not go there. */
+    val location: String? = null,
 )
 
 enum class RealtimeTransport { WEBSOCKET, SSE, POLLING }
