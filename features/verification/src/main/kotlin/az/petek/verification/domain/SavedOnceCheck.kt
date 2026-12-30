@@ -64,6 +64,7 @@ internal class SavedOnceCheck {
         val undecided =
             when {
                 before.rows == 0 -> "the text stood in no list of the page"
+                before.inFrame -> "it stood in a frame, which begins again at its first page"
                 pathOf(session.currentUrl()) != pathOf(address) -> "the page opened at another address"
                 after.view != before.view -> "the page opened another view"
                 before.partial || after.partial -> "the page shows only a part of its list"

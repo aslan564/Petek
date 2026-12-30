@@ -117,38 +117,52 @@ data class PageSnapshot(
             val part = textPart.coerceIn(1, parts)
             val from = (part - 1) * (maxTextChars - SEAM_CHARS)
             val whole = textToRead(maxTextChars)
-            val text = whole.drop(from).take(maxTextChars)
+            val length = whole.sumOf { it.second.length }
+            val text = shownOf(whole, from, from + maxTextChars)
+            val read = minOf(maxTextChars, length - from)
             if (part == 1) {
                 appendLine("Visible text:")
             } else {
-                appendLine("Visible text (part $part of $parts, characters ${from + 1} to ${from + text.length} of ${whole.length}):")
+                appendLine("Visible text (part $part of $parts, characters ${from + 1} to ${from + read} of $length):")
             }
             append(text)
             if (parts > 1) {
                 val next = if (part < parts) "read_page shows the next part" else "read_page shows the first part again"
-                append("\n… (text cut: ${text.length} of ${whole.length} characters shown; $next, wait_text looks at the whole page)")
+                append("\n… (text cut: $read of $length characters shown; $next, wait_text looks at the whole page)")
             }
         }
 
     /** How many parts of [maxTextChars] the page's text is read in. */
     fun textParts(maxTextChars: Int = DEFAULT_MAX_TEXT_CHARS): Int {
-        val length = textToRead(maxTextChars).length
+        val length = textToRead(maxTextChars).sumOf { it.second.length }
         if (length <= maxTextChars) return 1
         val step = maxTextChars - SEAM_CHARS
         return 1 + (length - maxTextChars + step - 1) / step
     }
 
     /** The page's text, and after it that of the frames whose text did not fit under their own heading. */
-    private fun textToRead(maxTextChars: Int): String {
-        val long = frames.filter { it.text.length > frameRoom(maxTextChars) }
-        if (long.isEmpty()) return visibleText
-        return visibleText + long.joinToString("") { "\n${FRAME_TEXT} \"${it.label}\":\n${quoted(it.text)}" }
+    private fun textToRead(maxTextChars: Int): List<Pair<FrameView?, String>> =
+        listOf(null to visibleText) + frames.filter { it.text.length > frameRoom(maxTextChars) }.map { it to it.text }
+
+    /** Characters [from] until [to] of [whole]; what a frame says stands under its name in every part, and marked. */
+    private fun shownOf(
+        whole: List<Pair<FrameView?, String>>,
+        from: Int,
+        to: Int,
+    ): String {
+        var start = 0
+        return whole
+            .mapNotNull { (frame, text) ->
+                val piece = text.substring((from - start).coerceIn(0, text.length), (to - start).coerceIn(0, text.length))
+                start += text.length
+                if (frame == null || piece.isEmpty()) piece.ifEmpty { null } else "$FRAME_TEXT \"${frame.label}\":\n${quoted(piece)}"
+            }.joinToString("\n")
     }
 
     private fun frameRoom(maxTextChars: Int): Int = maxOf(maxTextChars / FRAME_SHARE, 1)
 
     /** A frame may be a stranger's: marked line by line, its text cannot pass for a heading or the text of the page. */
-    private fun quoted(text: String): String = text.lines().joinToString("\n") { "| $it" }
+    private fun quoted(text: String): String = text.split(LINE_BREAK).joinToString("\n") { "| $it" }
 
     /** The elements whose name, description, test id or value contains [text], ignoring case. */
     fun matching(text: String): List<PageElement> {
@@ -283,6 +297,9 @@ data class PageSnapshot(
         const val CLICKABLE = "clickable"
 
         private const val FRAME_TEXT = "Text in the frame"
+
+        /** Everything that may read as the end of a line. */
+        internal val LINE_BREAK = Regex("\\r\\n|[\\n\\r\\u000B\\u000C\\u0085\\u2028\\u2029]")
 
         /** The role of a `summary`: the head of a part that opens and closes. */
         const val DISCLOSURE = "disclosure"
@@ -667,6 +684,8 @@ data class TextRows(
     val links: List<String> = emptyList(),
     /** False when the page asked no server for anything by script and keeps nothing in the browser: it shows, but stores nothing. */
     val keeps: Boolean = true,
+    /** The rows, and everything else here, are those of a frame in the page. */
+    val inFrame: Boolean = false,
 )
 
 /** A field a visitor can fill beside a button ([BrowserSession.formFields]). [selector] addresses it in the current page. */

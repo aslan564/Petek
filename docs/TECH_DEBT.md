@@ -37,6 +37,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `wait_text` və `visible_text` oradakı mətni tapa bilər, çərçivədəki linkin kliki onu bağlı səhifəyə aparanda isə klik
   geri qaytarılmır (`ClosedPathsBrowserSession` yalnız səhifənin öz ünvanına baxır).
 - **Oxunmayan çərçivə və `not_visible: {text}`:** yüklənməmiş çərçivədə axtarmaq olmur, yoxlama isə bunu demədən keçir.
+- **Cavab verməyən çərçivə skripti:** başqa saytın çərçivəsi (və ya səhifənin özü) sonsuz dövrə girsə, brauzerə verilən sual
+  qayıtmır; Playwright-ın `evaluate`-inin vaxt həddi yoxdur.
+- **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
+  gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
 - **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
   dondura bilər. Xətti axtarış lazımdır.
 - **Qapının xırdaları:** `gate.sh review` "docs/TECH_DEBT" sözündən sonrakı mətni oxumur; `pre-push` sonu `/` ilə bitən

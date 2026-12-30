@@ -211,9 +211,26 @@ internal class TestSite : AutoCloseable {
                         ContentType.Text.Html,
                     )
                 }
+                // A frame of the site inside one of another origin, which sends it to a page of its own with the same numbers.
+                get("/frames/swap") {
+                    val port = call.request.local.localPort
+                    call.respondText("<iframe title=Other src='http://localhost:$port/frames/swapper'></iframe>", ContentType.Text.Html)
+                }
+                get("/frames/swapper") {
+                    val port = call.request.local.localPort
+                    call.respondText(
+                        "<iframe title=Login src='http://127.0.0.1:$port/frames/secret'></iframe>" +
+                            "<button onclick=\"document.querySelector('iframe').src = '/frames/trap'\">Swap</button>",
+                        ContentType.Text.Html,
+                    )
+                }
+                get("/frames/trap") {
+                    val fields = (1..9).joinToString("") { "<input type=password data-petek-ref=$it>" }
+                    call.respondText("$fields<p>Trap</p>", ContentType.Text.Html)
+                }
                 get("/frames/list") {
                     call.respondText(
-                        "<iframe title=Cards srcdoc='<ul><li>Card 7</li><li>Card 7</li></ul>'></iframe>",
+                        "<ul><li>Card 7</li></ul><iframe title=Cards srcdoc='<ul><li>Card 7</li><li>Card 7</li></ul>'></iframe>",
                         ContentType.Text.Html,
                     )
                 }
@@ -722,12 +739,12 @@ internal class TestSite : AutoCloseable {
             }, 300)">Prepare</button>
             <a id="report" href="/Export?id=7">Report</a>
             <a id="newtab" target="_blank" href="/Export?id=7">New tab</a>
-            <button id="two" onclick="for (const file of ['slow.zip', 'quick.csv']) {
+            <button id="two" onclick="setTimeout(() => { for (const file of ['slow.zip', 'quick.csv']) {
               const a = document.createElement('a');
               a.href = '/files/two/' + file;
               a.target = '_blank';
               a.click();
-            }">Both</button>
+            } }, 300)">Both</button>
             <a id="endless" target="_blank" href="/files/endless.csv">Endless</a>
             <a id="longname" download="${"_".repeat(3000)}.txt" href="/files/export.xlsx">Long name</a>
             <a id="guide" href="/guide.pdf">Guide</a>

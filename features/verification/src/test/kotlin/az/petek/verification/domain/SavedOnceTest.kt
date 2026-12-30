@@ -72,6 +72,17 @@ class SavedOnceTest {
         }
 
     @Test
+    fun `a list in a frame that begins again after the reload is not judged, one on the page is`() =
+        runTest {
+            for ((framed, verdict) in listOf(true to Verdict.PASSED, false to Verdict.FAILED)) {
+                shown()
+                page.rows[TEXT] = TextRows(1, 1, "", inFrame = framed)
+                goneAfterReload(TextRows(0, 0, ""))
+                check().verdict shouldBe verdict
+            }
+        }
+
+    @Test
     fun `two rows that say the same fail, before or after the reload`() =
         runTest {
             shown(rows = 2, alike = 2)

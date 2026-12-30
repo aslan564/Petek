@@ -746,7 +746,10 @@ class DefaultAgentLoop(
         ): String? {
             val frame = snapshot.frames.firstOrNull { view -> view.elements.any { it.ref == ref } } ?: return null
             if (isOurs(frame)) return null
-            val whose = hostOf(frame.address) ?: "an unknown address"
+            val whose =
+                hostOf(frame.address)
+                    ?: return "Element [$ref] is inside a frame that does not say whose it is, so nothing may be clicked or typed there. " +
+                        "If the task needs it, call report_problem."
             return "Element [$ref] is inside a frame of another site ($whose), where nothing may be clicked or typed. " +
                 "If the task needs it, call report_problem and say that $whose has to be added to allowed_hosts."
         }

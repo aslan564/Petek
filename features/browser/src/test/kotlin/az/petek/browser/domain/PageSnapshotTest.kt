@@ -64,7 +64,9 @@ class PageSnapshotTest {
         text shouldNotContain "[91]"
         // What a frame says cannot pass for a heading of the page.
         text shouldContain "\n| Visible text:\n"
-        snapshot.render(textPart = snapshot.textParts()) shouldContain "xend"
+        val last = snapshot.render(textPart = snapshot.textParts()).substringAfter("Visible text (part")
+        last shouldContain "\nText in the frame \"Card\":\n| x"
+        last shouldContain "xend"
         snapshot.render(sought = "pay") shouldContain "[91] button \"Pay\""
         snapshot.listed("pay") shouldBe 1
         snapshot.reachable.size shouldBe 91
