@@ -1098,6 +1098,9 @@ class SuspicionsRunFunctionTest {
             Triple("Capacity", listOf("4", "2", "8"), "a, 4; b, 8; c, 2"),
             Triple("Experience", listOf("Middle", "Junior", "Senior"), "a, Middle; b, Senior; c, Junior"),
             Triple("Availability", listOf("In stock", "Low stock", "Out of stock"), "a, In stock; b, Low stock; c, Out of stock"),
+            Triple("Stock status", listOf("In stock", "Low stock", "Out of stock"), "a, In stock; b, Low stock; c, Out of stock"),
+            Triple("Status", listOf("Open", "In progress", "Closed"), "a, Open; b, In progress; c, Closed"),
+            Triple("Country level", listOf("B", "A", "C"), "a, B; b, A; c, C"),
             Triple("Type", listOf("Vehicle", "Car", "House"), "a, Vehicle; b, Car; c, House"),
         )) {
             healthy(
@@ -1202,7 +1205,8 @@ class SuspicionsRunFunctionTest {
     @Test
     fun `a total of hours at a rate, of several columns, or of visitors who came twice, is no sum of the column`() {
         for ((heads, line, why) in listOf(
-            Triple("Task, Hours, Rate", "Total: 9000", "several columns"),
+            Triple("Task, Hours, Rate", "Total: 9001", "a quantity of their own"),
+            Triple("Task, Width, Height", "Total: 9000", "several columns"),
             Triple("Month, Expense, Income", "Total: 10", "several columns"),
             Triple("Week, Monday, Tuesday", "Total: 290", "several columns"),
             Triple("Day, Visitors, Orders", "Total: 120", "once"),

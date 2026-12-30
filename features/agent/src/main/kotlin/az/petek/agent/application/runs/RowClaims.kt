@@ -54,7 +54,11 @@ internal object RowClaims {
     private val CURRENCY = Regex("[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|tl|manat|руб)(?!\\p{L})\\.?", RegexOption.IGNORE_CASE)
     private val TOTAL = "total sum cəmi yekun məcmu toplam итого всего сумма".split(' ')
     private val BESIDE_TOTAL = "of the all grand overall in for ümumi общая общий genel".split(' ')
-    private val AMOUNT = "qty quantity amount units pcs ədəd say sayı miqdar количество кол шт adet miktar".split(' ')
+    private val AMOUNT =
+        (
+            "qty quantity amount units pcs hours hrs days nights rooms guests stock rate ədəd say sayı miqdar saat gün gecə " +
+                "количество кол шт часы дни ночей adet miktar gece"
+        ).split(' ')
 
     /** Things that are the same ones from row to row: a total of them may count each once. */
     private val UNIQUE =
@@ -65,14 +69,22 @@ internal object RowClaims {
 
     /**
      * Columns of which a row has one value that stands for nothing else. "Warning" may be chosen for all that is worse too, "4" for
-     * four rooms or more, "In stock" for what is low on stock, a type or a category for its parts; nobody can list all such columns,
-     * so only a choice in one of these is known to leave the other values out.
+     * four rooms or more, a type or a category for its parts; nobody can list all such columns, so only a choice in a column that is
+     * called just so is known to leave the other values out.
      */
     private val FLAT =
         (
-            "status state country city currency language owner assignee assigned author creator customer client vendor supplier project " +
-                "branch vəziyyət ölkə şəhər valyuta dil sahib müəllif müştəri layihə статус состояние страна город валюта язык владелец " +
-                "исполнитель автор клиент поставщик проект durum ülke şehir dil sahip yazar müşteri proje"
+            "country city currency language owner author creator ölkə şəhər valyuta dil sahib müəllif страна город валюта язык владелец " +
+                "автор ülke şehir dil sahip yazar"
+        ).split(' ')
+    private val STATUS = "status state vəziyyət статус состояние durum".split(' ')
+
+    /** States that hold no others: "Open" may show what is in progress, "In stock" what is low, "Active" what is on trial. */
+    private val FINAL =
+        (
+            "failed done completed cancelled canceled draft rejected refunded delivered shipped archived expired suspended paused " +
+                "blocked uğursuz tamamlandı tamamlanıb ləğv rədd qaralama çatdırıldı неудача ошибка выполнено выполнен завершен завершено " +
+                "отменен отменено отклонен отклонено черновик доставлен доставлено başarısız iptal reddedildi taslak teslim"
         ).split(' ')
 
     /** "- child" under its parent, in a list that marks its branches in no other way. */
@@ -159,7 +171,7 @@ internal object RowClaims {
         if (comparison in SAYS_IT && wrong.any { mayMean(cells[it], claim.value, choosing) }) {
             return Answer.Untold("what else stands in \"${claim.column}\" may belong to \"${claim.value}\"")
         }
-        if (comparison in SAYS_IT && !choosing.typed && !says(claim.column, FLAT)) {
+        if (comparison in SAYS_IT && !choosing.typed && !excludesOthers(claim)) {
             return Answer.Untold("a choice of \"${claim.column}\" may take in others that can be chosen too")
         }
         val shown = wrong.take(MAX_SHOWN).joinToString { "\"${cells[it].oneLine()}\"" }
@@ -215,6 +227,10 @@ internal object RowClaims {
         val said = ClaimWords.folded(cell).split(' ')
         return ClaimWords.folded(value).split(' ').any { word -> said.any { word in it || ClaimWords.alike(word, it) } }
     }
+
+    /** Whether what was chosen leaves out every other value that can be chosen beside it. */
+    private fun excludesOthers(claim: Claim): Boolean =
+        ClaimWords.folded(claim.column) in FLAT.map(ClaimWords::folded) || (says(claim.column, STATUS) && says(claim.value, FINAL))
 
     /** Whether [other], the end of the range on the other side of [value], stands on the wrong side of it, or may. */
     private fun crosses(
@@ -407,7 +423,7 @@ internal object RowClaims {
 
     /** The one number of [text] and what stands beside it; null when it has none or more. */
     private fun parted(text: String): Pair<String, String>? {
-        val number = numbersIn(text).singleOrNull() ?: return null
+        val number = numbersIn(text).singleOrNull()?.takeIf { it.length <= MAX_DIGITS } ?: return null
         return number to text.replace(number, " ").plain()
     }
 
@@ -444,8 +460,8 @@ internal object RowClaims {
         val named = headings.filter { ClaimWords.isAbout(field, it) }
         val own = row.cells.indices.filter { row.cells[it].says() }
         val names = own.mapNotNull(headings::getOrNull).any { it in named }
-        val besides = headings.filterIndexed { i, _ -> i !in own }
-        if (!names && ClaimWords.mayLookAt(field, besides)) return "the search says that it looks at something else"
+        // "First name" above "Name" is a part of it.
+        if (!names && ClaimWords.mayLookAt(field, headings)) return "the search says that it looks at something else"
         if (!names && (named.isNotEmpty() || ClaimWords.saysWhereItLooks(field))) return "the search says that it looks at something else"
         val texts = row.cells.map { it.text }.ifEmpty { row.leaves }
         val others = texts.filterNot { text -> text.lines().any { it.plain() == sought.plain() } }
@@ -697,5 +713,6 @@ internal object RowClaims {
     private const val MOST_ADDED = 12
     private const val MAX_LABEL = 40
     private const val MOST_COLUMNS = 6
+    private const val MAX_DIGITS = 40
     private const val NEAR = 4
 }

@@ -102,6 +102,7 @@ class RowClaimsTest {
             "IS         | United States| US;US",
             "CONTAINS   | ismayıl      | İsmayılov",
             "CONTAINS   | muller       | Müller",
+            "IS         | Active       | Active;Trial",
             "STARTS     | Anna         | AP~Anna P",
             "AT_MOST    | 2024-03-01   | 2024-03-01 14:30",
             "AT_MOST    | 2024-03-01   | 2024-03-02 01:30",
@@ -205,7 +206,7 @@ class RowClaimsTest {
         (other("Maya Chen", 0, "Search by e-mail") == null) shouldBe false
         (other("Boris Petrov", 1) == null) shouldBe false
         (other("Boris Petrov", 1, "Search by name") == null) shouldBe false
-        for (field in listOf("Search emails", "Search email or phone", "Search created")) {
+        for (field in listOf("Search emails", "Search email or phone", "Search created", "First name")) {
             withClue(field) { (other("Maya Chen", 0, field) == null) shouldBe false }
         }
         // Its last word may be about a column that is called otherwise.
@@ -273,6 +274,9 @@ class RowClaimsTest {
                 .shouldBeInstanceOf<Answer.Untold>()
         }
         withClue("what was spent is taken away") { sum("Total: 170.00", priced("200.00", "30.00")).shouldBeInstanceOf<Answer.Untold>() }
+        withClue("a number nobody reads") {
+            sum("Total: 5", priced("1" + "0".repeat(100_000), "2")).shouldBeInstanceOf<Answer.Untold>()
+        }
         withClue("two numbers") { sum("3 rows, total 1,290.00").shouldBeInstanceOf<Answer.Untold>() }
     }
 

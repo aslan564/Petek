@@ -77,7 +77,7 @@ internal object ClaimWords {
     private val SIGNS = listOf("≥", ">=", ">") to listOf("≤", "<=", "<")
     private val COUNTED = Regex("\\s*[(\\[]\\d[\\d.,  ]*[)\\]]\\s*$")
 
-    private val COMPARING = (NOT + EMPTY + UP + DOWN + STARTS + ENDS + EQUAL + FILLING).map(WordMatching::fold).toSet()
+    private val COMPARING = (NOT + EMPTY + UP + DOWN + STARTS + ENDS + EQUAL + PART + FILLING).map(WordMatching::fold).toSet()
 
     private val EXACT = "is exactly exact dəqiq tam точно ровно tam".split(' ')
 
