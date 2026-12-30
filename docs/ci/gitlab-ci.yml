@@ -11,7 +11,7 @@
 petek:
   stage: test
   image:
-    name: ghcr.io/aslan564/petek:0.12.0
+    name: ghcr.io/aslan564/petek:0.12.1
     entrypoint: [""]
   services:
     - name: axllent/mailpit

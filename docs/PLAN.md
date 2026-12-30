@@ -255,6 +255,7 @@ steps:
 | `parallel` | Aktorlar eyni anda başlayır (yarış testləri üçün) |
 | `assert` | Bir və ya bir neçə typed yoxlama; hamısı keçməlidir |
 | `on_fail` | `continue` (default) və ya `abort` |
+| `screen` | `<en>x<hündürlük>` (`390x844`, hər tərəf 200–5000): brauzer pəncərəsinin ölçüsü, yalnız bu addım üçün (2026-12-30) |
 
 **Assert növləri (MVP)**
 
@@ -267,6 +268,7 @@ steps:
 | `count` | `selector`, `equals` | elementlərin sayı |
 | `saved_once` | `text`, `within_s` | addımın yaratdığı şey saxlanıb və bir dəfə saxlanıb (2026-12-29): mətn görünür, bir siyahıda rəqəmlərindən başqa eyni olan iki sətir yoxdur, səhifə yenidən açılanda sətir qalır. Mətn yalnız bu addımın yazdığı olmalıdır (`{pass}`). Tester özü formanı iki dəfə göndəribsə `INCONCLUSIVE`; mətn siyahıda deyildisə, səhifə başqa görünüşlə açılıbsa və ya siyahının yalnız bir hissəsi görünürsə, yenidən açma hökm vermir və qeyd bunu deyir. Səhifəni yenidən açdığı üçün addımın son yoxlaması kimi yazın |
 | `download` | `name_matches` (ad üçün regex), `min_bytes` (default 1), `within_s` | addımın hərəkəti başlayandan sonra səhifə testerə belə fayl verib (2026-12-30): serverin göndərdiyi, skriptin özünün yaratdığı və ya ayrı vərəqdə açılan. Eyni addımda `do` və ya `run` tələb edir; bitməyən fayl gözlənib buraxılır, brauzer itibsə `INCONCLUSIVE` |
+| `in_view` | mətn və ya selektor, uzun formada `text` və ya `selector`, `within_s` (default 5) | element və ya mətn səhifəni sürüşdürmədən bütövlükdə pəncərədə görünür və üstünü heç nə örtmür (2026-12-30) |
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |
 | `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil. `{last_id}` kimi yer tutucu SQL mətninə yapışdırılmır, parametr kimi bağlanır (`'{last_id}'` və `{last_id}` hər ikisi `?` olur); uzun mətnin içində (`'%{last_id}%'`) qəbul olunmur, `'%' \|\| {last_id} \|\| '%'` yazılır. Dırnaq içindəki söz (`'update'`) yazma sayılmır. Server bazası yalnız oxuma tranzaksiyasında soruşulur və geri qaytarılır |
@@ -1355,8 +1357,8 @@ etmir, yanlış parol mesajda görünmür.
   toxunuşu toxunur (`LinkPolicy.isAdminPage`), sayt bazasını boşaldan düymələr heç yerdə basılmır; `/#/yol` ayrıca səhifədir
   (`UrlPatterns.routeOf`); sahibin hesabları qeydiyyatı olan saytda da işlədilir; AI-nin səhifədə gördüyü səhv sitatı kodla
   yoxlanıb qeydlərə düşür (`AI_NOTICED`); xəta cavablı səhifə adı ilə deyilir; `read` uyğunsuzluğu `wrong_text`; statistika
-  sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. Qalır: `site_health`-in eyni problemi iki sinifdə yazması,
-  siyahıdakı eyni adlı düymələrə `double_click`, `--max-pages`-in iki gedişin hər birinə ayrıca tətbiqi.
+  sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. 2026-12-30-da tamamlanıb: `site_health` eyni problemi iki sinifdə
+  yazmır, `double_click` siyahıdakı eyni adlı düymələrdə işləyir, `--max-pages` bütün testin həddidir.
 - [x] Testerlərin P20–P26 problemləri (2026-12-29): boş səhifə `blank_page` yazılır və AI-ya deyilir; xəta cavablı səhifə
   saytın uğursuzluğudur (`error_page`, `PageHealth.lastPage`); uğursuz addımın səbəbində kəsilən sorğular, keçən addımda
   `5xx` ayrıca qeyd; `select` yalnız istənilən variantı seçir; `find_element` böyük dialoqda da tapdığını göstərir;

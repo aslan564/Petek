@@ -83,7 +83,7 @@ campaign you write yourself runs the same way (`petek run scenarios/<campaign>.y
    as data; `do` steps ask the AI for one whitelisted action at a time, with a numbered snapshot of the page. After an
    action the tester waits for the site's answer (2 s at most), so the AI decides on what the site said. `emits`
    stamps t0 on the harness clock; `wait_for` in every receiver measures t1 in the DOM.
-4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `saved_once`, `download`, `latency_max`,
+4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `saved_once`, `download`, `in_view`, `latency_max`,
    `http_status`, `only_one_succeeds`, `oracle`) are evaluated by code. The three-source judge compares what the sender did (A), what
    the receiver saw (B) and what the target's test API says (C) and classifies findings as backend, delivery/UI or
    investigate.
@@ -136,11 +136,11 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.12.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.12.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.12.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
-../petek-0.12.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.12.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.12.1-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.12.1-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.12.1-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
+../petek-0.12.1-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.12.1-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`. Extract the archive with
@@ -163,9 +163,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.12.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.1 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.1 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.12.1 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -206,7 +206,7 @@ Command line, end to end:
 ```
 
 `petek test` is the panel's "Test et" without the panel (`--target`, `--instructions`, `--allow-writes` for the
-explorer's trial touch, `--max-pages`, `--max-minutes`; `--json` prints its end as one document). A campaign you write
+explorer's trial touch, `--max-pages` for the whole test, `--max-minutes`, `--over-capacity`; `--json` prints its end as one document). A campaign you write
 yourself, when you want to decide every step, is planned with `plan scenarios/my-site.yaml` and run with
 `run scenarios/my-site.yaml --repeat 3`.
 
@@ -306,7 +306,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testers send `X-Petek-Correlation-Id` (CORS must allow it); the site's log lines with a finding's id join its bundle (`petek findings`, MCP `get_finding_bundle`) |
 | `PETEK_TELEMETRY` | `off` | `local`: counters only (AI calls, tokens, runs by provider and tester bucket) into `evidence/telemetry/usage.jsonl`; never content, nothing is sent |
 | `PETEK_KEEP_DATA` | `false` | `true` keeps the test company after every run (`petek run` and the panel), as `--keep-data` does; `petek teardown --run` removes it later |
-| `PETEK_OVER_CAPACITY` | `false` | `true` lets every run (`petek run` and the panel) start with more testers at once than this machine's memory carries (`petek capacity`), as `--over-capacity` does; otherwise such a run stops before a browser opens, so the machine does not run out of memory (`campaign.wave_size` runs testers in smaller waves) |
+| `PETEK_OVER_CAPACITY` | `false` | `true` lets every run (`petek run`, `petek test` and the panel) start with more testers at once than this machine's memory carries (`petek capacity`), as `--over-capacity` does; otherwise such a run stops before a browser opens, so the machine does not run out of memory (`campaign.wave_size` runs testers in smaller waves) |
 | `PETEK_EVIDENCE_DIR` / `PETEK_DB` | `evidence` / `evidence/petek.db` | Where evidence, reports, logs and the database live |
 | `PETEK_EVIDENCE` | `failures` | How much a step keeps on disk: `minimal` (last screenshot; page tree and AI prompt only of a failed action), `failures` (last screenshot and page tree; of a failure also the prompts of the last 3 decisions), `standard` (what 0.6.0 kept: a screenshot of every action, the first and last page tree; prompts as `failures`), `full` (screenshot, page tree and prompt of every action). Replaces `PETEK_SCREENSHOTS` (`every_action`/`step_end`), which still works alone |
 | `PETEK_IGNORE_KEYS` | — | Your own `PETEK_` names in the env file that `plan`/`run` should not warn about as unknown settings, comma-separated, `*` for any ending (`PETEK_OWN_*`) |
