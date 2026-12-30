@@ -61,7 +61,8 @@ enum class ExplorationPhase {
 }
 
 /**
- * Limits of one exploration. [maxPages] bounds every crawl pass separately (the anonymous pass and each role pass);
+ * Limits of one exploration. [maxPages] bounds every crawl pass separately (the anonymous pass and each role pass),
+ * or with [wholeRun] all of them together: each page counts once, however many roles look at it, and the passes share the limit;
  * [maxMinutes] bounds the whole exploration, after which the partial model is saved as [ExplorationStatus.TIMED_OUT];
  * [maxDepth] is the number of link hops from the target (the target itself is depth 0).
  */
@@ -69,6 +70,7 @@ data class ExplorationBudget(
     val maxPages: Int = 40,
     val maxMinutes: Int = 15,
     val maxDepth: Int = 4,
+    val wholeRun: Boolean = false,
 ) {
     init {
         require(maxPages in 1..MAX_PAGES) { "maxPages must be in 1..$MAX_PAGES, was $maxPages" }

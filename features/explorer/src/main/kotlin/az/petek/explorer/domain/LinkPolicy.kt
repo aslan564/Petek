@@ -101,12 +101,6 @@ class LinkPolicy(
                 "logout",
                 "logoff",
                 "signout",
-                "delete",
-                "deletion",
-                "remove",
-                "destroy",
-                "erase",
-                "purge",
                 "drop",
                 "unsubscribe",
                 "deactivate",
@@ -115,18 +109,14 @@ class LinkPolicy(
                 "wipe",
                 "truncate",
                 "çıxış",
-                "sil",
-                "silin",
-                "silmək",
                 "ləğv",
-                "удали",
-                "удалени",
-                "удаля",
-                "стереть",
                 "выйти",
                 "отписаться",
                 "отменить",
                 "çıkış",
+                "çıxmaq",
+                "vyhod",
+                "аннулиров",
                 // A crawl never decides anything, even when a badly built site does it with a GET link.
                 "approve",
                 "reject",
@@ -135,54 +125,26 @@ class LinkPolicy(
                 "утвердить",
                 "отклонить",
                 "reddet",
-            )
+            ) + EndingWords.DELETES
 
         /**
          * Deciding verbs that must match as whole words: `Təsdiqlə` (approve) is unsafe, while `Təsdiqlər` (the list of
          * approvals) is a page worth exploring, and so are `Выходные` (the weekend) and `Kaldıraç` (leverage).
          */
-        val UNSAFE_WORDS: Set<String> = setOf("təsdiqlə", "rədd", "imtina", "çıx", "выход", "onayla", "çık", "kaldır")
+        val UNSAFE_WORDS: Set<String> =
+            setOf("təsdiqlə", "təsdiqləyin", "təsdiq et", "təsdiq edin", "rədd", "imtina", "çıx", "accept") +
+                setOf("выход", "принять", "onayla", "onaylayın", "kabul et", "kabul edin", "reddedin", "çık")
+
+        /** "İptal" alone cancels what the page is about; in "İptal ve iade koşulları" it is a page to read. */
+        private const val CANCEL = "iptal"
 
         /** Words of a button after which something is gone for good: no step of a draft may press it. */
         private val IRREVERSIBLE =
-            setOf(
-                "delete",
-                "deletion",
-                "remove",
-                "removal",
-                "destroy",
-                "erase",
-                "purge",
-                "wipe",
-                "terminate",
-                "deactivate",
-                "deactivation",
-                "sil",
-                "silin",
-                "silmək",
-                "silinmə",
-                "удали",
-                "удалени",
-                "удаля",
-                "стереть",
-                "уничтож",
-                "деактивир",
-            )
+            setOf("removal", "wipe", "terminate", "deactivate", "deactivation", "уничтож", "деактивир") + EndingWords.DELETES
         private val IRREVERSIBLE_PHRASES =
             listOf(
-                "close account",
-                "close my account",
-                "close the account",
                 "transfer ownership",
-                "hesabı bağla",
-                "hesabımı bağla",
-                "закрыть аккаунт",
-                "закрыть счет",
-                "закрыть учетную запись",
                 "передать права",
-                "kaldır",
-                "hesabı kapat",
-                "hesabımı kapat",
                 "sahipliği devret",
                 // The whole site's data or the site itself, for everybody who uses it.
                 "clean",
@@ -225,7 +187,7 @@ class LinkPolicy(
 
         /** Two-word forms such as `log out`, `sign-out`, `log_off` (the words are split at any separator). */
         private val UNSAFE_PAIRS =
-            setOf("log out", "log off", "sign out", "sign off", "завершить сеанс", "iptal et", "oturumu kapat", "oturumu sonlandır")
+            setOf("log out", "log off", "sign out", "sign off", "iptal et", "iptal edin", "iptal etmek")
 
         private val MACHINE_PREFIXES = listOf("/api/", "/test/", "/graphql")
 
@@ -276,13 +238,19 @@ class LinkPolicy(
             texts.any { text ->
                 Keywords.containsStem(text, UNSAFE_STEMS) ||
                     UNSAFE_WORDS.any { Keywords.containsPhrase(text, it) } ||
-                    UNSAFE_PAIRS.any { Keywords.containsPhrase(text, it) }
+                    UNSAFE_PAIRS.any { Keywords.containsPhrase(text, it) } ||
+                    EndingWords.cancels(text) || EndingWords.endsAccount(text) ||
+                    text.split('/', ' ').filter { it.isNotEmpty() }.let { parts ->
+                        // The whole text of a link, or a whole part of its address.
+                        ('/' in text || parts.size == 1) && parts.any { Keywords.fold(it) == CANCEL }
+                    }
             }
 
         /** True when one of [texts] (a button, its form, the address it sends to) says that it deletes or closes something. */
         fun looksIrreversible(vararg texts: String): Boolean =
             texts.any { text ->
-                Keywords.containsStem(text, IRREVERSIBLE) || IRREVERSIBLE_PHRASES.any { Keywords.containsPhrase(text, it) }
+                Keywords.containsStem(text, IRREVERSIBLE) || EndingWords.endsAccount(text) ||
+                    IRREVERSIBLE_PHRASES.any { Keywords.containsPhrase(text, it) }
             }
 
         /**

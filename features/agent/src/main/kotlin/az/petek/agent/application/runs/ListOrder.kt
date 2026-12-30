@@ -1,0 +1,207 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.browser.domain.ListCell
+import java.text.Collator
+import java.util.Locale
+
+/** Which way a list goes. */
+internal enum class Way {
+    UP,
+    DOWN,
+    ;
+
+    val opposite: Way get() = if (this == UP) DOWN else UP
+}
+
+/**
+ * The ways in which a column is in order. Sites sort by rules nobody sees: by a language's alphabet, without regard to
+ * capitals, by a surname, by a rank ("low, medium, high") or by the exact time behind a date. A column is out of order only when
+ * no rule a site could reasonably have used puts it in this order.
+ */
+internal object ListOrder {
+    private const val MIN_VALUES = 3
+    private const val MIN_FOR_PINNED = 6
+    private const val MAX_PINNED = 2
+    private val SPACES = Regex("\\s+")
+    private val NO_WORD = Regex("[^\\p{L}\\p{N}]+")
+    private val PIECES = Regex("\\d+|\\D+")
+
+    /** Columns whose words have a rank of their own, or whose cells hold several values. */
+    private val RANKED =
+        Regex(
+            "priorit|severit|status|state|stage|level|rank|size|importan|urgen|difficult|type|kind|label|tag|month|weekday|grade|" +
+                "assignee|reporter|author|owner|created by|assigned|məsul|müəllif|" +
+                "исполнител|автор|vacib|prioritet|mərhələ|vəziyyət|səviyyə|ölçü|növ|etiket|ay$|" +
+                "приоритет|статус|состояни|уровен|размер|тип|метк|месяц",
+            RegexOption.IGNORE_CASE,
+        )
+    private val VERSION = Regex("version|release|build|\\bip\\b|versiya|buraxılış|верси|выпуск", RegexOption.IGNORE_CASE)
+    private val RANK_WORDS =
+        setOf(
+            "low",
+            "lowest",
+            "medium",
+            "normal",
+            "high",
+            "highest",
+            "critical",
+            "urgent",
+            "major",
+            "minor",
+            "trivial",
+            "blocker",
+            "none",
+            "xs",
+            "s",
+            "m",
+            "l",
+            "xl",
+            "xxl",
+            "small",
+            "large",
+            "open",
+            "closed",
+            "new",
+            "done",
+            "todo",
+            "aşağı",
+            "orta",
+            "yüksək",
+            "kritik",
+            "низкий",
+            "средний",
+            "высокий",
+            "критический",
+        )
+
+    /** The ways [column] called [name] is in order; empty: in none; null: it cannot be told. */
+    fun ways(
+        column: List<ListCell>,
+        name: String = "",
+        language: String = "",
+    ): Set<Way>? {
+        val cells = column.filterNot { ListValues.isBlank(it.text) && it.exact.isBlank() }
+        if (cells.size < MIN_VALUES) return null
+        val found = judged(cells, name, language) ?: return null
+        // A row or two that stay on top whatever the order, without saying so.
+        if (found.isEmpty() && cells.size >= MIN_FOR_PINNED) {
+            if ((1..MAX_PINNED).any { judged(cells.drop(it), name, language)?.isNotEmpty() == true }) return null
+        }
+        return found
+    }
+
+    private fun judged(
+        cells: List<ListCell>,
+        name: String,
+        language: String,
+    ): Set<Way>? {
+        val shown = cells.map { it.text.trim() }
+        if (shown.distinct().size < 2 && cells.map { it.exact }.distinct().size < 2) return null
+        val found = mutableSetOf<Way>()
+        val exact = cells.map { it.exact }.takeIf { all -> all.none(String::isBlank) }
+        if (exact != null) {
+            val moments = ListValues.dates(exact)
+            moments.forEach { found += waysOf(it, naturalOrder()) }
+            // The exact moments settle it: what is shown of them says less.
+            if (moments.isNotEmpty()) return found
+            ListValues.numbers(exact).forEach { found += waysOf(it, naturalOrder()) }
+            found += texts(exact, language)
+        }
+        val lines = shown.map { it.replace(SPACES, " ") }
+        val dates = ListValues.dates(lines)
+        if (dates.isNotEmpty()) return found + dates.flatMap { waysOf(it, naturalOrder()) }
+        val numbers = ListValues.numbers(lines)
+        if (numbers.isNotEmpty()) {
+            // `1.10` may come after `1.9`, and `007` may be sorted as a word.
+            if (VERSION.containsMatchIn(name)) return null
+            if (lines.any { it.length > 1 && it.startsWith("0") && it[1].isDigit() }) found += texts(lines, language)
+            return found + numbers.flatMap { waysOf(it, naturalOrder()) }
+        }
+        if (lines.any(ListValues::speaksOfTime)) return found.ifEmpty { null }
+        if (lines.count { it.first().isDigit() } > lines.size / 2 && lines.any { ListValues.numbers(listOf(it)).isNotEmpty() }) return null
+        found += texts(shown, language)
+        if (found.isNotEmpty()) return found
+        val words = lines.map { it.lowercase() }
+        val values = words.distinct().size
+        val together = words.zipWithNext().count { (one, next) -> one != next } + 1 == values
+        return when {
+            // The order of a few values is the site's own; only that equal ones stand together is not.
+            values < words.size && together -> null
+
+            values < words.size && shown.none { '\n' in it || ',' in it } -> emptySet()
+
+            RANKED.containsMatchIn(name) || words.all { it in RANK_WORDS } -> null
+
+            else -> emptySet()
+        }
+    }
+
+    /** The ways [texts] are in order by any of the alphabets and by any part of them people sort by. */
+    private fun texts(
+        texts: List<String>,
+        language: String,
+    ): Set<Way> {
+        val lines =
+            texts.map { text ->
+                text
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .ifEmpty { listOf("") }
+            }
+        val parts =
+            listOf(
+                lines.map { it.joinToString(" ") },
+                lines.map { it.first() },
+                lines.map { it.last() },
+                lines.map { it.maxBy(String::length) },
+            ) + surnames(lines.map { it.first() }) + surnames(lines.map { it.last() })
+        val words = parts.map { all -> all.map { it.replace(NO_WORD, " ").trim() } }
+        val readings = (parts + words + words.map { all -> all.map { it.replace(" ", "") } }).distinct()
+        val orders = alphabets(language)
+        return readings.filter { it.distinct().size > 1 }.flatMap { reading -> orders.flatMap { waysOf(reading, it) } }.toSet()
+    }
+
+    /** People are sorted by their surnames too; a longer text is nobody's name. */
+    private fun surnames(names: List<String>): List<List<String>> =
+        if (names.all { it.count(' '::equals) in 1..2 }) listOf(names.map { it.substringAfterLast(' ') }) else emptyList()
+
+    private fun alphabets(language: String): List<Comparator<String>> {
+        val own = listOfNotNull(language.takeIf { it.isNotBlank() }?.let(Locale::forLanguageTag))
+        val locales = listOf(Locale.ROOT, Locale.of("az"), Locale.of("ru"), Locale.of("tr")) + own
+        val collators = locales.distinct().map { locale -> Collator.getInstance(locale).apply { strength = Collator.PRIMARY } }
+        val plain = collators.map { collator -> Comparator<String> { one, other -> collator.compare(one, other) } }
+        val all = plain + naturalOrder<String>() + compareBy<String> { it.lowercase() } + compareBy<String> { it.uppercase() }
+        return all + all.map(::natural)
+    }
+
+    /** `item 9` before `item 10`, the words between the numbers by [order]. */
+    private fun natural(order: Comparator<String>): Comparator<String> =
+        Comparator { one, other ->
+            val (left, right) = PIECES.findAll(one).map { it.value }.toList() to PIECES.findAll(other).map { it.value }.toList()
+            left
+                .zip(right)
+                .map { (a, b) ->
+                    if (a[0].isDigit() && b[0].isDigit()) a.toBigInteger().compareTo(b.toBigInteger()) else order.compare(a, b)
+                }.firstOrNull { it != 0 } ?: left.size.compareTo(right.size)
+        }
+
+    private fun <T> waysOf(
+        values: List<T>,
+        order: Comparator<in T>,
+    ): Set<Way> {
+        val steps = values.zipWithNext().map { (one, next) -> order.compare(one, next) }
+        return setOfNotNull(Way.UP.takeIf { steps.all { it <= 0 } }, Way.DOWN.takeIf { steps.all { it >= 0 } })
+    }
+}

@@ -45,7 +45,7 @@ object NotOurs {
             (
                 Keywords.containsStem("${form.purpose} $names", CONNECTS) ||
                     urlPattern.split('/').any { segment ->
-                        Keywords.fold(segment) in CONNECTING_PAGES ||
+                        Keywords.fold(Keywords.readable(segment)) in CONNECTING_PAGES ||
                             Keywords.containsStem(segment, CONNECTS)
                     }
             )
@@ -87,7 +87,8 @@ object NotOurs {
     private val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
     private val OWN_ACCOUNT =
         setOf("profile", "account", "settings", "preferences") +
-            setOf("profil", "hesabım", "ayarlar", "tənzimləmə", "профил", "аккаунт", "настро", "учетн", "hesap", "tercihler", "cont")
+            setOf("profil!", "profili!", "profilim", "hesab!", "hesabı!", "hesabım", "ayarlar", "tənzimləmə", "cont") +
+            setOf("профиль", "профиля!", "профиле!", "аккаунт", "настро", "учетн", "hesap!", "profiliniz", "profilin", "tercihler")
     private val WHO =
         setOf("username", "login", "email", "mail", "istifadəçi", "логин", "почта", "почты", "kullanıcı", "eposta", "utilizator")
 

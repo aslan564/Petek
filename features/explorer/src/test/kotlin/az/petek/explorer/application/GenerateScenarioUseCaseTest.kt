@@ -93,10 +93,12 @@ class GenerateScenarioUseCaseTest {
             "direct_url",
             "empty_form",
             "search_form",
+            "list_checks",
             "double_click",
             "edit_form",
             "wrong_login",
             "form_trials",
+            "record_checks",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -168,7 +170,7 @@ class GenerateScenarioUseCaseTest {
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
         (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe
-            "anchors,images,alt,meta,leaks,totals,counts,order,objects,next,outbound,mirrors"
+            "anchors,images,alt,meta,leaks,totals,plural,counts,order,objects,next,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -280,6 +282,8 @@ class GenerateScenarioUseCaseTest {
             listOf("site_health", "site_health", "page_checks", "register_owner", "seed_company", "register_and_login")
         campaign.steps.map { it.id }.filterNot { it.endsWith("-pages") || it.endsWith("-content") } shouldContainExactly
             listOf(
+                // The list is worked before the scenario writes into it.
+                "tickets-list",
                 "announcement-submit-watch",
                 "announcement-submit-happy",
                 "announcement-submit-realtime",
@@ -296,6 +300,9 @@ class GenerateScenarioUseCaseTest {
                 // Forms sent wrongly by code cost no AI and take none of the eight places.
                 "announcement-submit-empty-form",
                 "ticket-submit-empty-form",
+                // One for each kind of record a tester may make, whatever the ideas.
+                "ticket-submit-record",
+                "announcement-submit-record",
                 "login-submit-wrong-login",
             )
         composed.covered.filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY } shouldHaveSize 8
@@ -558,7 +565,9 @@ class GenerateScenarioUseCaseTest {
         skipped.getValue("login-submit" to TestPattern.HAPPY_PATH) shouldContain "setup run functions"
         composed.campaign.step("login-submit-wrong-login").action shouldBe
             StepAction.Run("wrong_login", mapOf("page" to "/login", "submit" to "[data-testid=\"login-submit\"]"))
-        composed.covered.flatMap { it.stepIds }.toSet() shouldBe
+        // The list and record steps come from the page, not from an idea.
+        (composed.covered.flatMap { it.stepIds } + listOf("tickets-list", "ticket-submit-record", "announcement-submit-record"))
+            .toSet() shouldBe
             (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content")).toSet()
         validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
     }
@@ -790,9 +799,9 @@ class GenerateScenarioUseCaseTest {
         val functions = campaign.allSteps.mapNotNull { (it.action as? StepAction.Run)?.function }
         functions shouldNotContain "register_owner"
         functions shouldNotContain "seed_company"
-        // Each main step is an idea's, and each idea of an action is one of an action the explorer saw.
+        // Each main step is an idea's but the one that follows a new record, and each idea of an action is one of an action the explorer saw.
         val traced = composed.covered.flatMap { it.stepIds }.toSet()
-        campaign.steps.forEach { step -> traced shouldContain step.id }
+        campaign.steps.map { it.id }.filterNot { it in traced } shouldContainExactly listOf("recipe-submit-record")
         val seen = recipes.actions.map { it.id }.toSet()
         composed.covered.filterNot { it.idea.pattern.siteWide }.forEach { seen shouldContain it.idea.actionId }
         // Setup is the visitor checks and the ways in the explorer found; the checks open only pages it visited.
@@ -1618,6 +1627,41 @@ class GenerateScenarioUseCaseTest {
         campaign.steps.none { it.id == "save-happy" } shouldBe true
         (campaign.step("site-content").action as StepAction.Run).args["pages"] shouldBe "/,/bookings,/>/events/*"
         validator.validate(campaign, runFunctions).shouldBeEmpty()
+    }
+
+    @Test
+    fun `each page with a list is worked once, before the scenario writes anything, by someone who sees it`() {
+        val visitor = setOf("anonymous")
+        val site =
+            Models.model(
+                listOf(
+                    Models.page("/", reachableBy = visitor),
+                    Models.page("/events", reachableBy = visitor).copy(lists = mapOf("/events/{id}" to 5)),
+                    Models.page("/events/{id}", reachableBy = visitor).copy(table = true),
+                    Models.page(
+                        "/bookings",
+                        Models.form(ActionKind.CREATE, "book", "/bookings", Models.field("name")),
+                        reachableBy = visitor,
+                    ),
+                ),
+                listOf(Models.action("book", ActionKind.CREATE, "/bookings", allowed = visitor)),
+                roles = visitor.toList(),
+            )
+        val tenant = GateMaps.tenantFor(site, owner = null, testApi = false)
+
+        val wanted = request(maxIdeas = 50).copy(tenant = tenant, testers = 1)
+        val campaign = useCase().compose(site, wanted).campaign
+
+        campaign.steps.take(2).map { it.id to it.action } shouldContainExactly
+            listOf(
+                "events-id-list" to StepAction.Run("list_checks", mapOf("page" to "/events>/events/*")),
+                "events-list" to StepAction.Run("list_checks", mapOf("page" to "/events")),
+            )
+        campaign.steps.count { (it.action as? StepAction.Run)?.function == "list_checks" } shouldBe 2
+        validator.validate(campaign, runFunctions).shouldBeEmpty()
+        // Without the owner's proof nothing is pressed.
+        val looked = useCase().compose(site, wanted.copy(readOnly = true)).campaign
+        looked.allSteps.none { (it.action as? StepAction.Run)?.function == "list_checks" } shouldBe true
     }
 
     @Test

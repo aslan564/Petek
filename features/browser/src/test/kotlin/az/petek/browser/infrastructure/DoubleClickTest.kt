@@ -17,7 +17,9 @@ import az.petek.browser.domain.BrowserTopology
 import az.petek.browser.domain.SessionOptions
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -29,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 
 /** A double click on forms of a site that answers at once and shows another page, in real Chromium. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -48,7 +51,12 @@ class DoubleClickTest {
                     exchange.sendResponseHeaders(303, -1)
                 } else {
                     val guard = if (path == "/guarded") "onclick=\"setTimeout(() => this.disabled = true)\"" else ""
-                    val page = "<!doctype html><h1>Page $path</h1><form method=post><button id=send $guard>Send</button></form>"
+                    val page =
+                        when (path) {
+                            "/shop" -> SHOP
+                            "/covered" -> "<!doctype html><button id=send>Send</button><div style='position:fixed;inset:0'></div>"
+                            else -> "<!doctype html><h1>Page $path</h1><form method=post><button id=send $guard>Send</button></form>"
+                        }
                     exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
                     exchange.sendResponseHeaders(200, page.length.toLong())
                     exchange.responseBody.write(page.toByteArray())
@@ -90,8 +98,36 @@ class DoubleClickTest {
     }
 
     @Test
+    fun `one of several equally named buttons is pressed twice where it stands`() =
+        runBlocking<Unit> {
+            val url = URI("http://127.0.0.1:${site.address.port}")
+            val session = sessions.open(SessionOptions("tester", url, defaultTimeout = 5.seconds))
+            try {
+                session.navigate("/shop")
+                session.doubleClickSelector("role=button[name=\"Add to cart\"]")
+                session.waitForText("pressed tea tea", 2.seconds).found shouldBe true
+
+                // Under a cover it can not be pressed, and that is told without sitting out the timeout.
+                session.navigate("/covered")
+                val (failure, took) = measureTimedValue { runCatching { session.doubleClickSelector("#send") }.exceptionOrNull() }
+                failure?.message.orEmpty() shouldContain "intercepts pointer events"
+                took shouldBeLessThan 4.seconds
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `a button that is disabled by the first press is pressed once, and the next page's button is left alone`() {
         timesSaved("/guarded") shouldBe 1
         saved["/done"] shouldBe null
+    }
+
+    private companion object {
+        const val SHOP =
+            "<!doctype html><style>div{margin:60px}</style><p id=said>pressed</p><main></main><script>" +
+                "const draw = () => { document.querySelector('main').innerHTML = ['tea', 'salt', 'rice', 'soap'].map((name) => " +
+                "`<div><b>${'$'}{name}</b> <button onclick=\"press('${'$'}{name}')\">Add to cart</button></div>`).join('') };" +
+                "const press = (name) => { said.textContent += ' ' + name }; draw()</script>"
     }
 }

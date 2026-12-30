@@ -74,7 +74,8 @@ object SiteKinds {
             "manşet",
             "yazılar",
             "новост",
-            "стать",
+            "статья",
+            "статьи",
             "блог",
             "комментар",
             "haber",
@@ -82,10 +83,21 @@ object SiteKinds {
             "yorum",
         )
 
+    /** These stand inside other words too: "qurun" (set up), "istiyorum" (I want). */
+    private val ONLY_FIRST = setOf("ürün", "yorum")
+
+    private fun stands(
+        word: String,
+        text: String,
+    ): Boolean {
+        val folded = Keywords.fold(word)
+        return if (word in ONLY_FIRST) Regex("(?<!\\p{L})$folded").containsMatchIn(text) else folded in text
+    }
+
     fun of(model: SiteModel): SiteKindVerdict {
         val text = words(model)
-        val shop = SHOP_WORDS.filter { Keywords.fold(it) in text }
-        val news = NEWS_WORDS.filter { Keywords.fold(it) in text }
+        val shop = SHOP_WORDS.filter { stands(it, text) }
+        val news = NEWS_WORDS.filter { stands(it, text) }
         if (shop.size >= 2 && shop.size >= news.size) return SiteKindVerdict(SiteKind.SHOP, "shop words: ${shop.joinToString()}")
         if (news.size >= 2) return SiteKindVerdict(SiteKind.NEWS, "news words: ${news.joinToString()}")
         val gates = GateMaps.of(model)
@@ -137,7 +149,7 @@ object SiteKinds {
                 page.forms.forEach { add(it.purpose) }
             }
             visitorActions(model).forEach { add(it.name) }
-        }.joinToString(" ").let(Keywords::fold)
+        }.joinToString(" ").let(Keywords::readable).let(Keywords::fold)
 }
 
 /** How a tester proves who they are after signing up, as far as the anonymous pages show. */
@@ -211,10 +223,13 @@ data class CompanyWay(
 
 /** Builds the [GateMap] from a site model, by code. */
 object GateMaps {
+    private const val VERIFIES = "verify|confirm|otp|təsdiq|tesdiq|подтвержд|podtver|doğrula|dogrula"
+    private val VERIFY_PATH = Regex(VERIFIES, RegexOption.IGNORE_CASE)
     private val GATE_PATH =
         Regex(
-            "login|sign-?in|sign-?up|register|registration|verify|confirm|otp|forgot|reset|password|" +
-                "giriş|giris|daxil|qeydiyyat|вход|войти|регистрац|пароль|vhod|registraci|kayıt-?ol|kayit-?ol|kaydol|uye-?ol|oturum|sifre",
+            "login|sign-?in|sign-?up|register|registration|forgot|reset|password|" +
+                "giriş|giris|daxil|qeydiyyat|вход|войти|регистрац|пароль|" +
+                "vhod|registraci|kayıt-?ol|kayit-?ol|kaydol|uye-?ol|oturum|sifre|şifrə|şifre|" + VERIFIES,
             RegexOption.IGNORE_CASE,
         )
     private val FORGOT = Regex("forgot|reset|recover|unutdum|unutmu|bərpa|berpa|забыли|забыл|восстанов|unuttu", RegexOption.IGNORE_CASE)
@@ -267,7 +282,8 @@ object GateMaps {
     ): Tenant = owner ?: if (testApi && companyWay(model) != null) Tenant.COMPANY else Tenant.NONE
 
     fun isGatePage(page: PageModel): Boolean =
-        GATE_PATH.containsMatchIn(page.urlPattern) || page.forms.any { it.kind == ActionKind.LOGIN || it.kind == ActionKind.REGISTER }
+        GATE_PATH.containsMatchIn(Keywords.readable(page.urlPattern)) ||
+            page.forms.any { it.kind == ActionKind.LOGIN || it.kind == ActionKind.REGISTER }
 
     /**
      * The gate as a visitor meets it ([SiteKinds.visitorPages]): a form a signed-in role saw inside (an admin's "add
@@ -305,8 +321,7 @@ object GateMaps {
     private fun otpOf(pages: List<PageModel>): OtpKind {
         val verify =
             pages.filter {
-                GATE_PATH.containsMatchIn(it.urlPattern) &&
-                    Regex("(?i)(verify|confirm|otp)").containsMatchIn(it.urlPattern)
+                VERIFY_PATH.containsMatchIn(Keywords.readable(it.urlPattern))
             }
         val fields = verify.flatMap { page -> page.forms.flatMap { it.fields } }
         return when {

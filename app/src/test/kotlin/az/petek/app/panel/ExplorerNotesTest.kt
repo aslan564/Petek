@@ -41,6 +41,24 @@ class ExplorerNotesTest {
     }
 
     @Test
+    fun `a message many pages repeat is one line with how many, and answers of two kinds stay two lines`() {
+        fun failed(
+            request: String,
+            page: String,
+            others: List<String> = emptyList(),
+        ) = finding(FindingKind.FAILED_REQUEST, Severity.MEDIUM, page, request)
+            .copy(otherPages = others.map { "https://site.test$it" })
+
+        ExplorerNotes.lines(
+            listOf(failed("GET /api/me -> 403", "/a", listOf("/b", "/c", "/d", "/e")), failed("GET /api/me -> 500", "/a")),
+        ) shouldContainExactly
+            listOf(
+                "Uğursuz sorğu (/a, /b, /c və daha 2 səhifə): GET /api/me -> 403",
+                "Uğursuz sorğu (/a): GET /api/me -> 500",
+            )
+    }
+
+    @Test
     fun `a site with very many faults gives a list that says how many it leaves out`() {
         val many = (1..40).map { finding(FindingKind.BROKEN_LINK, Severity.LOW, "/", "/gone-${"x".repeat(it)} answers 404") }
 

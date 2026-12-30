@@ -40,6 +40,7 @@ import az.petek.explorer.domain.ExplorationObserver
 import az.petek.explorer.domain.ExplorationRepository
 import az.petek.explorer.domain.GateMaps
 import az.petek.explorer.domain.IdeaSelection
+import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.ScenarioDraft
 import az.petek.explorer.domain.SiteKinds
 import az.petek.explorer.domain.SiteModel
@@ -193,7 +194,8 @@ class GenerateScenarioUseCase(
         val (byCode, byAi) = actionIdeas.partition { it.byCode(model) }
         val taken = (IdeaSelection.pick(byAi, model, request.maxIdeas) + IdeaSelection.pick(byCode, model, request.maxIdeas)).toSet()
         val chosen = actionIdeas.filter { it in taken }
-        val composer = ScenarioComposer(model, settings, request.testApi, templates, actorParser, request.readOnly)
+        val composer =
+            ScenarioComposer(model, settings, request.testApi, templates, actorParser, request.readOnly, Keywords.of(request.instructions))
         val (covered, unwritten) = composer.compose(chosen + others)
         return Attempt(chosen, composer, covered, unwritten)
     }

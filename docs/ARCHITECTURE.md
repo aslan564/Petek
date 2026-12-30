@@ -447,7 +447,7 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   log (`ExplorationEventLog`, replayed after a restart), both in SQLite (`SqliteExplorationRepository`);
   `CompareExplorationsUseCase` diffs two versions (`SiteModelDiff`: pages, forms, actions added, changed, gone).
 - **Three-phase walk** (`ExploreSiteUseCase`, budget `ExplorationBudget`: pages and minutes). `ANONYMOUS` always
-  runs, through a `ReadOnlyBrowserSession` that cannot click, type or submit; `CrawlPass` follows same-site links
+  runs, through a `ReadOnlyBrowserSession` that cannot type or submit and presses a button only to look behind it, while the browser lets no request out that writes (`lookBehind`); `CrawlPass` follows same-site links
   under `LinkPolicy`, `RobotsRules` and `UrlPatterns`, marks pages a 401/403 or a redirect to sign-in denies, and only
   reads the sign-in and sign-up pages. `ROLE_BASED` walks with the logged-in sessions the caller opens per role once
   the visitor's walk is done (`RoleWalkSource`, with the site as that walk saw it); the panel's sign-in chain may get

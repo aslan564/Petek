@@ -72,8 +72,27 @@ object Keywords {
             "yoxla",
         )
 
+    private val ESCAPED = Regex("(?:%[0-9A-Fa-f]{2})+")
+
+    /** [text] with the letters an address escapes (`/%D0%BD%D0%B0…`) as people read them; any other text stays as it is. */
+    fun readable(text: String): String =
+        if ('%' !in text) {
+            text
+        } else {
+            ESCAPED.replace(text) { match ->
+                val bytes =
+                    match.value
+                        .drop(1)
+                        .split('%')
+                        .map { it.toInt(16).toByte() }
+                        .toByteArray()
+                val letters = String(bytes, Charsets.UTF_8)
+                if (letters.any(Char::isLetter) && '\uFFFD' !in letters) letters else match.value
+            }
+        }
+
     /** Every word of [text], lower-cased, in order (duplicates kept). */
-    fun words(text: String): List<String> = text.lowercase(Locale.ROOT).split(SEPARATORS).filter { it.isNotEmpty() }
+    fun words(text: String): List<String> = readable(text).lowercase(Locale.ROOT).split(SEPARATORS).filter { it.isNotEmpty() }
 
     /** The meaningful words of owner instructions: at least [MIN_STEM] characters, no stop words, distinct. */
     fun of(text: String?): Set<String> =

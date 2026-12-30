@@ -27,7 +27,10 @@ internal object PageTotals {
     private val QUANTITY_FIRST = Regex("(?<![\\d.,])(\\d{1,3})\\s*[x×*]\\s*$MONEY", RegexOption.IGNORE_CASE)
     private val PRICE_FIRST = Regex("$MONEY\\s*[x×*]\\s*(\\d{1,3})(?![\\d.,])", RegexOption.IGNORE_CASE)
     private val TOTAL =
-        Regex("^(?:grand total|order total|total|cəmi|yekun|ümumi məbləğ|итого|всего|toplam)\\s*:?\\s*$MONEY$", RegexOption.IGNORE_CASE)
+        Regex(
+            "^(?:grand total|order total|total|cəmi|yekun|ümumi məbləğ|итого|всего|toplam|genel toplam)\\s*:?\\s*$MONEY$",
+            RegexOption.IGNORE_CASE,
+        )
 
     /** What is wrong with the total [visibleText] shows; null when it is right or cannot be judged. */
     fun problem(visibleText: String): String? {

@@ -38,6 +38,28 @@ class LooseFormsTest {
     }
 
     @Test
+    fun `tabs and a page's own button take no fields of the forms beside them, and a password reset is a form`() {
+        forms(
+            """
+            <main>
+              <div><input name="mail"><input name="secret"><button>Sign up</button></div>
+              <div><input name="code"><button>Verify</button></div>
+              <div><div><input name="account"><button>Issue reset token</button></div>
+                <div><input name="token"><input name="new"><button>Reset password</button></div></div>
+              <aside><button role="tab">Rules</button><button aria-pressed="true">EN</button><button>File a report</button></aside>
+            </main>
+            """,
+        ) shouldBe
+            listOf(
+                listOf("mail", "secret") to "Sign up",
+                listOf("code") to "Verify",
+                listOf("account") to "Issue reset token",
+                listOf("token", "new") to "Reset password",
+            )
+        forms("""<section><input name="q"><button>Reset</button></section>""").shouldBeEmpty()
+    }
+
+    @Test
     fun `a button beside one field that only helps with it makes no form of its own`() {
         val password = """<div><input name="password" type="password">%s</div>"""
 

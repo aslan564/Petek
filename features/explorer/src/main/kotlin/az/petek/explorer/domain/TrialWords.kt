@@ -14,10 +14,10 @@ package az.petek.explorer.domain
 /** What a site says around the explorer's own trial records. */
 object TrialWords {
     /** The whole name of a button that deletes the record it stands at. */
-    val DELETE = Regex("delete|remove|sil|silmək|удалить|kaldır", RegexOption.IGNORE_CASE)
+    val DELETE: Regex = Regex("delete|remove|sil|silmək|удалить|kaldır", RegexOption.IGNORE_CASE)
 
     /** Words of a message that turns a trial down. */
-    val REFUSED: Set<String> =
+    private val REFUSED =
         setOf(
             "error",
             "invalid",
@@ -26,10 +26,8 @@ object TrialWords {
             "cannot",
             "failed",
             "wrong",
-            "not allowed",
             "xəta",
             "səhv",
-            "tələb",
             "düzgün",
             "mütləq",
             "mümkün",
@@ -42,7 +40,6 @@ object TrialWords {
             "неверн",
             "некоррект",
             "недопустим",
-            "обязат",
             "должен!",
             "должно!",
             "нельзя",
@@ -54,4 +51,14 @@ object TrialWords {
             "gerekli",
             "başarısız",
         )
+
+    /** "Не удалось", "Oluşturulamadı", "göndərilmədi": that the thing was not done, over the folded text. */
+    private val NOT_DONE =
+        Regex(
+            "not allowed|not saved|could not be|teleb olunur|обязательн(?!о(?!\\p{L}))|обязательно (?:для|к) |не удалось|не сохранен|" +
+                "(?<!\\p{L})(?:заполните|введите|укажите)(?!\\p{L})|lutfen .{0,40}(?:doldur|gir|sec)|" +
+                "(?<!\\p{L})(?:\\p{L}{2,20}[ae]m[ae]di|(?:saxlan|gonder|edil|yarad|olustur)i?lm[ae]di)(?!\\p{L})",
+        )
+
+    fun refuses(message: String): Boolean = Keywords.containsStem(message, REFUSED) || NOT_DONE.containsMatchIn(Keywords.fold(message))
 }

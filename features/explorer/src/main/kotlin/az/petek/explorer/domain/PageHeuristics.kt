@@ -50,13 +50,17 @@ object PageHeuristics {
     private const val MAX_ANOMALIES = 5
     private const val MAX_SNIPPET = 120
 
+    private val XML = Regex("^\\s*(This XML file does not appear to have any style information|<\\?xml |<[a-z]+:[a-zA-Z]+ )")
     private val ANOMALY_PATTERNS =
         listOf(
             Regex("\\[object Object]"),
             Regex("(?<![\\p{L}\\p{N}])(undefined|NaN)(?![\\p{L}\\p{N}])"),
             Regex("\\{\\{[^{}]{0,60}}}"),
             Regex("Traceback \\(most recent call last\\)"),
-            Regex("\\b[A-Za-z0-9_.]*(Exception|TypeError|ReferenceError|SyntaxError)\\b"),
+            // A name alone is what documentation writes about; a leaked one says its package or goes on with its message.
+            Regex("\\b(?:[A-Za-z0-9_]+\\.)+[A-Za-z0-9_]*(Exception|Error)\\b(?![.(\"'=])"),
+            Regex("\\b[A-Za-z0-9_]*(Exception|TypeError|ReferenceError|SyntaxError)\\s*:\\s"),
+            Regex("(?i)\\b(unhandled|uncaught|fatal)\\s+[a-z0-9_.]*(exception|error)\\b"),
             Regex("\\bat [\\w.$<>]+\\([\\w.]+\\.(java|kt|js|ts|py):\\d+\\)"),
             Regex("(?i)internal server error"),
         )
@@ -71,9 +75,14 @@ object PageHeuristics {
         val loose =
             LooseForms.of(document.looseFields.filter { page.isShown(it.ref) }, document.looseButtons.filter { page.isShown(it.ref) })
         val forms =
-            (document.forms.filter(page::isShown) + loose).map { page.form(it) }.ifEmpty {
-                listOfNotNull(page.elementListForm(snapshot.elements))
-            }
+            (document.forms.filter(page::isShown) + loose)
+                .map { page.form(it) }
+                .ifEmpty {
+                    listOfNotNull(page.elementListForm(snapshot.elements))
+                }.distinctBy { (form, _) ->
+                    // The same form in every row or card: by these selectors only the first one can be used.
+                    form.submitSelector?.let { submit -> listOf(submit, form.actionPath) + form.fields.map { it.selector } } ?: form
+                }
         val formActions = forms.mapNotNull(::actionOf)
         val buttonActions = document.looseButtons.filter { page.isShown(it.ref) }.mapNotNull(page::buttonAction)
         return PageFacts(
@@ -371,8 +380,11 @@ object PageHeuristics {
     private fun describe(element: PageElement): String =
         element.testId?.let { "${element.role} testid=$it" } ?: "${element.role} <${element.tag}>"
 
+    /** A document for programs (a service description, a feed) names errors as part of its own language, so none is looked for there. */
     private fun anomalies(visibleText: String): List<String> =
         visibleText
+            .takeUnless { XML.containsMatchIn(it) }
+            .orEmpty()
             .lineSequence()
             .flatMap { line -> ANOMALY_PATTERNS.mapNotNull { pattern -> pattern.find(line)?.let { line.trim().take(MAX_SNIPPET) } } }
             .distinct()

@@ -16,7 +16,8 @@ package az.petek.explorer.domain
  * nearest part of the page around it that has any, when it stands after them. So a payment and a card limit on one page
  * are two forms, not one form with all of the page's fields and its last button.
  *
- * A button that says it does something else (cancel, delete, show the password, sign out, another language), or says nothing in words, sends no form.
+ * A button that says it does something else (cancel, delete, show the password, sign out, another language), says nothing in
+ * words or is a tab or a switch, sends no form. "Reset" clears a form, "Reset password" sends one.
  * Of two buttons around the same fields the first one sends them. A part that only joins the fields of several forms has a
  * button of the page's own, and one whose fields are a part of a bigger form's is a helper beside a field.
  */
@@ -25,12 +26,8 @@ object LooseForms {
     private val NOT_SENDING =
         setOf(
             "cancel",
-            "back",
             "close",
             "clear",
-            "reset",
-            "delete",
-            "remove",
             "show",
             "hide",
             "toggle",
@@ -38,21 +35,13 @@ object LooseForms {
             "signout",
             "menu",
             "ləğv",
-            "geri",
-            "bağla!",
             "təmizlə",
-            "sil",
             "göstər",
             "gizlət",
             "çıxış",
-            "sıfırla",
             "отмена",
             "отменить",
-            "сбросить",
-            "назад",
-            "закрыть",
             "очистить",
-            "удалить",
             "показать",
             "скрыть",
             "выйти",
@@ -60,17 +49,22 @@ object LooseForms {
             "меню",
             "iptal",
             "vazgeç",
-            "kapat",
             "temizle",
-            "kaldır!",
             "göster",
             "gizle",
             "çıkış",
             "menü",
-        )
+        ) + EndingWords.DELETES + EndingWords.CLOSES
 
-    /** Said by a button that does send, though a word of it alone would not: "Geri bildirim" is feedback, "geri" is back. */
-    private val SENDING = Regex("geri bildirim", RegexOption.IGNORE_CASE)
+    /** "Back" is no part of "Geri bildirim" (feedback) or "Geri arama" (a call back): it is the whole button or goes somewhere. */
+    private val BACK = setOf("back", "geri", "назад")
+    private val GOING_BACK = listOf("go back", "back to", "geri dön", "geri git", "geri qayıt", "вернуться назад")
+
+    private val RESET = setOf("reset", "sıfırla", "сбросить")
+
+    /** What is asked for anew rather than cleared. */
+    private val RENEWED =
+        setOf("password", "passcode", "token", "link", "email", "pin", "parol", "şifr", "пароль", "пароля", "şifre", "kod", "код")
 
     /** Buttons of the page around the form that change its language; each says its own name. */
     private val LANGUAGES =
@@ -137,7 +131,7 @@ object LooseForms {
         return inner.size > 1 && inner.flatten().toSet() == own.toSet()
     }
 
-    /** "Təsdiqlə" beside a comment approves a thing; beside the code of an e-mail it sends that code. */
+    /** "Təsdiqlə" beside a comment approves a thing; what else it may mean is told by [Confirmations]. */
     private fun maySend(
         button: ScannedButton,
         fields: List<ScannedField>,
@@ -145,10 +139,14 @@ object LooseForms {
         val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
         val says = Keywords.fold(button.text.trim())
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.
-        return says.any(Char::isLetter) && says !in LANGUAGES && button.type != "reset" &&
-            !Keywords.containsStem(SENDING.replace(words, ""), NOT_SENDING) &&
+        return says.any(Char::isLetter) && !button.chooses && says !in LANGUAGES && button.type != "reset" &&
+            says !in BACK && GOING_BACK.none { Keywords.containsPhrase(button.text, it) } &&
+            !Keywords.containsStem(
+                words,
+                NOT_SENDING,
+            ) && !(Keywords.containsStem(words, RESET) && !Keywords.containsStem(words, RENEWED)) &&
             FormClassifier.buttonKind(words).let { kind ->
-                kind !in DECIDING || (kind == ActionKind.APPROVE && fields.any(FormClassifier::asksForCode))
+                kind !in DECIDING || (kind == ActionKind.APPROVE && Confirmations.isOwn(button.text, fields))
             }
     }
 

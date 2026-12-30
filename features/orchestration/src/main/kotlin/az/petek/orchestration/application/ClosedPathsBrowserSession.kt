@@ -31,6 +31,7 @@ class ClosedPathsBrowserSession(
     override suspend fun navigate(pathOrUrl: String) {
         closedPath(resolve(pathOrUrl))?.let { throw refusal(it) }
         delegate.navigate(pathOrUrl)
+        refuseKeptOff()
         leaveClosed()
     }
 
@@ -41,6 +42,8 @@ class ClosedPathsBrowserSession(
     override suspend fun doubleClickSelector(selector: String) = acting { delegate.doubleClickSelector(selector) }
 
     override suspend fun lookBehind(selector: String) = acting { delegate.lookBehind(selector) }
+
+    override suspend fun goBack(): Boolean = acting { delegate.goBack() }
 
     override suspend fun press(
         ref: Int,
@@ -99,7 +102,15 @@ class ClosedPathsBrowserSession(
     /** Looked at before too: a page built in the browser may change its address only after the last action returned. */
     private suspend fun <T> acting(action: suspend () -> T): T {
         leaveClosed()
-        return action().also { leaveClosed() }
+        return action().also {
+            refuseKeptOff()
+            leaveClosed()
+        }
+    }
+
+    /** The browser did not ask the site for a closed page the last action led to; the page stayed where it was. */
+    private suspend fun refuseKeptOff() {
+        delegate.takeKeptOff()?.let { throw refusal(it) }
     }
 
     private suspend fun leaveClosed() {
@@ -126,7 +137,17 @@ class ClosedPathsBrowserSession(
             "$path is closed to testers (by the site's robots.txt, or it is not open for testing), so nothing is done there.",
         )
 
-    private companion object {
-        const val HOME = "/"
+    companion object {
+        private const val HOME = "/"
+
+        /** [session] kept off what is [closed] on [target], before the site is asked wherever the browser can do that. */
+        suspend fun over(
+            session: BrowserSession,
+            target: URI,
+            closed: ClosedPaths,
+        ): BrowserSession {
+            target.host?.let { host -> session.keepOff(host) { closed.isClosed(it) } }
+            return ClosedPathsBrowserSession(session, target, closed)
+        }
     }
 }

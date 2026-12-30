@@ -79,6 +79,9 @@ internal object FindingTable : Table("exploration_finding") {
     val role = text("role")
     val evidenceJson = text("evidence_json")
 
+    /** The other pages that showed the same message; null in a row an older version wrote. */
+    val otherPagesJson = text("other_pages_json").nullable()
+
     override val primaryKey = PrimaryKey(seq)
 
     init {

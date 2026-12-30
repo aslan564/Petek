@@ -16,6 +16,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 
 class TestPatternLibraryTest {
     private val library = TestPatternLibrary()
@@ -103,6 +105,48 @@ class TestPatternLibraryTest {
         observed.rationale shouldContain "employee were not offered it"
         create.map { it.pattern } shouldContainExactlyInAnyOrder
             listOf(TestPattern.HAPPY_PATH, TestPattern.BOUNDARY, TestPattern.IDEMPOTENCY, TestPattern.PERMISSION, TestPattern.DIRECT_URL)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Close", "Dismiss this message", "Close ad", "Got it", "Bağla", "Close the pop-up", "×"])
+    fun `a button that only puts something out of the way gets no idea`(name: String) {
+        ideasFor(Models.action("a", ActionKind.UPDATE, "/p").copy(name = name)).shouldBeEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Close issue", "Close account", "Hide product", "Skip this week"])
+    fun `a button that closes a record is a real action`(name: String) {
+        ideasFor(Models.action("a", ActionKind.UPDATE, "/p").copy(name = name)).map { it.pattern } shouldContain TestPattern.HAPPY_PATH
+    }
+
+    @Test
+    fun `a form that is on many pages gets its ideas once, on the page the owner asked about`() {
+        val form = Models.form(ActionKind.SUBMIT, "subscribe", "/subscribe", Models.field("email", "email"))
+        val paths = listOf("/news", "/pricing", "/team")
+        val actions =
+            paths.map {
+                Models
+                    .action("join${it.replace('/', '-')}", ActionKind.SUBMIT, it, name = "Join", httpPath = "/subscribe")
+                    .copy(selector = form.submitSelector!!)
+            }
+        val model = Models.model(paths.map { Models.page(it, form) }, actions)
+
+        fun ideas(words: String?) =
+            library
+                .ideas(model, words)
+                .filterNot { it.pattern.siteWide }
+                .map { it.actionId }
+                .distinct()
+
+        ideas(null) shouldContainExactly listOf("join-news")
+        ideas("pricing") shouldContainExactly listOf("join-pricing")
+        // The same button with an address of its own on every page is another form there.
+        val own = model.copy(actions = model.actions.map { it.copy(httpPath = null) })
+        library
+            .ideas(own)
+            .filterNot { it.pattern.siteWide }
+            .map { it.actionId }
+            .distinct() shouldHaveSize 3
     }
 
     @Test

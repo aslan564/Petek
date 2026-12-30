@@ -29,9 +29,13 @@ import az.petek.agent.domain.ProblemKind
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.agent.domain.StepContext
 import az.petek.agent.domain.UploadFiles
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
+import az.petek.browser.domain.awaitDrawn
+import az.petek.browser.domain.isBotCheck
 import az.petek.browser.domain.saysLoading
+import az.petek.browser.domain.staysOnBotCheck
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
@@ -81,6 +85,7 @@ private val logger = KotlinLogging.logger {}
  *   nothing executed);
  * - a page that left the site under test (a link or redirect to a host that is neither the target's nor allowed) is
  *   brought back before the model sees it; one that keeps leaving -> `off_site` (Faza 24.9);
+ * - a bot check of the site's guard is waited for and never shown to the model; one that stays -> `bot_check`;
  * - [MAX_INVALID_DECISIONS] invalid decisions in a row -> `invalid_decision`;
  * - [MAX_FAILED_ACTIONS] failed browser/mail actions in a row -> `browser_error`;
  * - no verification e-mail for `get_email_code` -> `mail_timeout`; a test inbox that stayed unreachable for the
@@ -295,6 +300,18 @@ class DefaultAgentLoop(
             return snapshot
         }
 
+        /** The page behind a bot check, once the check has passed by itself; null when it stays. The model never sees the check. */
+        private suspend fun behindBotCheck(): PageSnapshot? {
+            val snapshot = settledSnapshot()
+            if (!snapshot.isBotCheck) return snapshot
+            return if (runtime.session.staysOnBotCheck()) null else settledSnapshot()
+        }
+
+        private fun botCheckStop(): Turn {
+            val message = "The page is a bot check that did not pass by itself; it is never answered, so nothing behind it was tested."
+            return Turn("wait for the bot check", StepStatus.FAILED, message, outcome = failed(FailureReason.BOT_CHECK, message))
+        }
+
         /** The page still said "Loading…" after a whole wait: it is part of the page, and no turn waits for it again. */
         private var alwaysLoading = false
 
@@ -441,7 +458,7 @@ class DefaultAgentLoop(
         private suspend fun nextTurn(): Turn {
             val snapshot =
                 try {
-                    settledSnapshot()
+                    behindBotCheck() ?: return botCheckStop()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -609,23 +626,39 @@ class DefaultAgentLoop(
         }
 
         /** The page as it was read for this decision is searched; the next turn's list holds what was found. */
-        private fun findElement(
+        private suspend fun findElement(
             action: AgentAction.FindElement,
             snapshot: PageSnapshot,
             described: String,
             reason: String,
         ): Turn {
             announce(snapshot)
-            val found = snapshot.matching(action.text)
-            sought = action.text to snapshot.address
+            var searched = snapshot
+            if (snapshot.matching(action.text).isEmpty()) redrawn()?.let { searched = it }
+            val found = searched.matching(action.text)
+            sought = action.text to searched.address
             val (status, observation) =
                 if (found.isEmpty()) {
                     StepStatus.FAILED to "No element's name contains ${quote(action.text)}."
                 } else {
-                    StepStatus.PASSED to found(found.size, snapshot.listed(action.text))
+                    StepStatus.PASSED to found(found.size, searched.listed(action.text))
                 }
             return Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
         }
+
+        /** The page once it has drawn itself: what is not there yet is no answer. Null when it always loads, or can not be read. */
+        private suspend fun redrawn(): PageSnapshot? =
+            try {
+                if (alwaysLoading) {
+                    null
+                } else {
+                    runtime.session.awaitDrawn()
+                    runtime.session.snapshot()
+                }
+            } catch (e: BrowserActionException) {
+                logger.debug { "$label: the page could not be read again: ${e.message}" }
+                null
+            }
 
         /** The next turn shows the next part of the page's text, after the last part the first one again. */
         private fun readPage(
@@ -958,7 +991,9 @@ class DefaultAgentLoop(
                 }
 
                 is AgentAction.ReadText -> {
-                    val text = session.readText(action.selector)
+                    val text =
+                        session.readText(action.selector)
+                            ?: redrawn()?.let { session.readText(action.selector) }
                     if (text == null) {
                         StepStatus.FAILED to "No element matches ${action.selector}."
                     } else {

@@ -182,6 +182,26 @@ class PanelTestFlowTest {
         }
 
     @Test
+    fun `a page limit of the whole test holds for the visitor, the roles and the exploration that would go on`() =
+        runBlocking<Unit> {
+            val site =
+                PanelWaits.site().apply {
+                    page("/", "Portal") { (1..9).forEach { link("Yazı $it", "/post-$it") } }
+                    (1..9).forEach { page("/post-$it", "Yazı $it") }
+                }
+            val panel = PanelHarness(dir, site = site, runs = FakeBrowserEngine()).also { open += it }
+            val form = panel.form()
+
+            panel.backend.startTest(form.copy(budget = form.budget.copy(maxPages = 3, wholeTest = true)))
+            val ended = panel.ended()
+
+            ended.stage shouldBe TestStage.FINISHED
+            val explorations = panel.panel.container.explorations
+            explorations.latestModel(site.base)!!.pages.size shouldBe 3
+            explorations.list(site.base, 10).size shouldBe 1
+        }
+
+    @Test
     fun `a test whose exploration is stopped writes no scenario and starts no run`() =
         runBlocking<Unit> {
             val panel = harness()

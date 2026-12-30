@@ -65,22 +65,32 @@ suspend fun BrowserSession.awaitDrawn(
     }
 }
 
-/** Dots, a spinner and the like; `\W` would take Russian letters for such. */
-private const val NO_WORD = "[^\\p{L}\\p{N}\\n]*"
-
-/**
- * A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". "Загрузка" alone is also an
- * upload in a menu, so it counts with its dots only.
- */
+/** A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". */
 private val LOADING =
-    Regex(
-        "^$NO_WORD(loading|please wait|yüklənir|yüklənilir|(zəhmət olmasa,? )?gözləyin|" +
-            "ид[её]т загрузка|загрузка *(\\.{2,}|…)|загружается|(пожалуйста,? )?подождите|yükleniyor|(lütfen )?bekleyin(iz)?)$NO_WORD$",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
-    )
+    setOf("loading", "please wait", "yüklənir", "yüklənilir", "gözləyin", "zəhmət olmasa gözləyin", "zəhmət olmasa, gözləyin") +
+        setOf("идет загрузка", "загружается", "подождите", "пожалуйста подождите", "пожалуйста, подождите") +
+        setOf("yükleniyor", "bekleyin", "bekleyiniz", "lütfen bekleyin", "lütfen bekleyiniz")
+
+/** "Загрузка" is also an upload in a menu, so it speaks of loading with its dots only. */
+private val LOADING_WITH_DOTS = setOf("загрузка..", "загрузка…")
 
 /** Whether the page itself says that a part of it is still loading. */
-val PageSnapshot.saysLoading: Boolean get() = LOADING.containsMatchIn(visibleText)
+val PageSnapshot.saysLoading: Boolean
+    get() =
+        visibleText.lineSequence().any { line ->
+            // In capitals of a page in Azerbaijani: "YÜKLƏNİR", whose "İ" gets a second dot in lower case.
+            val said =
+                line
+                    .trimStart { !it.isLetterOrDigit() }
+                    .lowercase()
+                    .replace("i\u0307", "i")
+                    .replace('ё', 'е')
+            said.trimEnd { !it.isLetterOrDigit() } in LOADING ||
+                LOADING_WITH_DOTS.any {
+                    said.replace(" ", "").startsWith(it) && said.none(Char::isDigit) &&
+                        said.count(Char::isLetter) == "загрузка".length
+                }
+        }
 
 private val PageSnapshot.showsSomething: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
 

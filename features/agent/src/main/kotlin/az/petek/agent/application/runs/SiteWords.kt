@@ -26,8 +26,17 @@ internal object SiteWords {
 
     /** Words of failure that hold a word of success in them: "unsuccessful", "uğursuz", "başarısız". */
     private const val FAILURES =
-        "unsuccessful|uğursuz|alınmadı|mümkün olmadı|неуспешн|безуспешн|не удалось|не удал[её]н|" +
-            "не (?:был[аио]? )?(?:сохран[её]н|отправлен|создан|добавлен|принят)|başarısız"
+        "unsuccessful|(?:could|was|were|has|have)(?: not|n['’]t) (?:be |been )?(?:saved|sent|received|created|submitted|added|booked)|" +
+            "not saved|uğursuz|alınmadı|mümkün olmadı|başarısız|не(?:успешн|\\p{Z}удалось|\\p{Z}удал[её]н)|безуспешн|" +
+            "(?<!пока |ещ[её] )не (?:был[аио]? )?(?:сохран[её]н|отправлен|создан|добавлен|принят|оформлен|обновл[её]н)|" +
+            "(?:saxlan(?:ıl)?|göndəril|yaradıl|tamamlan|yenilən(?:il)?|qəbul (?:edil|olun))m[aə]d[ıi]|" +
+            "(?:kaydedil|gönderil|oluşturul|alın|tamamlan)m[ae]d[ıi]|" +
+            "(?:kaydedil|gönderil|oluşturul|eklen|güncellen|alın|tamamlan|yapıl)[ae]m[ae]d[ıi]"
+
+    /** A time after "Обновлено" or "Created" tells when, not that something was done just now; digits may stand as `#`. */
+    private const val NO_TIME =
+        "(?![\\s:–-]*(?:[\\d#]{1,4}[.:/-][\\d#]|[\\d#]+ \\p{L}+ (?:[\\d#]{4}|ago|əvvəl|назад|önce)|" +
+            "(?:today|yesterday|just now|bu ?gün|dünən|dün|сегодня|вчера|только что|az önce)(?!\\p{L})))"
 
     /** "Error" in Turkish, which the town of Hatay also begins with. */
     private const val HATA = "(?<!\\p{L})hata(?!y(?!\\p{L}))"
@@ -35,13 +44,15 @@ internal object SiteWords {
     /** What a site says when it did what it was asked. */
     val DONE =
         Regex(
-            "(?<!un)success|thank you|thanks|\\b(saved|sent|received|created|completed|confirmed|submitted|added|booked|done)\\b|" +
-                "uğur(?!suz)|təşəkkür|saxlan(?:ıl)?dı|göndərildi|qəbul (?:edildi|olundu)|yaradıldı|tamamlandı|yeniləndi|" +
-                "əlavə (?:edildi|olundu)|" +
+            "(?<!un)success|thank you|thanks|" +
+                "(?<!not |n['’]t |not be |n['’]t be |not been |n['’]t been )" +
+                "\\b(?:saved|sent|received|created|completed|confirmed|submitted|added|booked|done)\\b$NO_TIME|" +
+                "uğur(?!suz)|təşəkkür|(?:saxlan(?:ıl)?dı|göndərildi|yaradıldı|tamamlandı|yeniləndi)$NO_TIME|qəbul (?:edildi|olundu)|" +
+                "əlavə (?:edildi|olundu)$NO_TIME|" +
                 "(?<!не|без)успешн|спасибо|(?<!\\p{L})готово(?!\\p{L})|" +
                 "(?<!не |не был |не была |не было |не были )" +
-                "(?:сохран[её]н|отправлен|создан|добавлен|обновл[её]н|оформлен|принят)[аоы]?(?!\\p{L})|" +
-                "başarı(?!sız)|teşekkür|kaydedildi|gönderildi|oluşturuldu|eklendi|güncellendi|alındı(?!ğ)|" +
+                "(?:сохран[её]н|отправлен|создан|добавлен|обновл[её]н|оформлен|принят)[аоы]?(?!\\p{L})$NO_TIME|" +
+                "başarı(?!sız)|teşekkür|(?:kaydedildi|gönderildi|oluşturuldu|eklendi|güncellendi|alındı(?!ğ))$NO_TIME|" +
                 "efectuat|succes(?!s)|mul[tț]umi|salvat|trimis|erfolgreich|gespeichert|danke|" +
                 "réussi|merci|enregistré|éxito|gracias|guardad|successo|grazie|sukces|zapisano",
             RegexOption.IGNORE_CASE,
@@ -58,11 +69,15 @@ internal object SiteWords {
     val REFUSAL =
         Regex(
             "error|invalid|required|must |cannot|can't|can not|not valid|missing|failed|please (enter|fill|provide|type|select)|" +
-                "xəta|səhv|düzgün deyil|yanlış|etibarsız|yazın|yazmalı|doldur|daxil edin|daxil olunmalı|seçin|vacib|mütləq|məcburi|" +
+                "xəta|səhv|düzgün deyil|yanlış|etibarsız|yazın|yazmalı|doldur|" +
+                "daxil edin|daxil olunmalı|zəhmət olmasa.{0,40}seçin|vacib|mütləq|məcburi|" +
                 "tələb olunur|olmalıdır|boş ola|boş qal|" +
-                "ошибк|неверн|неправильн|некоррект|недопустим|обязат|заполните|введите|укажите|выберите|требуется|" +
-                "(?<!\\p{L})долж(?:ен|на|но|ны)(?!\\p{L})|не может быть|не менее|не более|слишком|" +
-                "$HATA|geçersiz|zorunlu|gerekli|lütfen|boş bırak|girin|giriniz|$FAILURES|$OTHER_REFUSALS",
+                "ошибк|неверн|неправильн|некоррект|недопустим|обязательн(?!о(?!\\p{L}))|обязательно (?:для|к) |" +
+                "заполните|введите|укажите|пожалуйста,? выберите|" +
+                "требуется (?:заполн|указ|ввести|ввод|выбр|имя|значение)|поле требуется|" +
+                "(?<!\\p{L})долж(?:ен|на|но|ны)(?!\\p{L})|не может быть|" +
+                "не (?:менее|более) \\d+ (?:символ|знак|цифр|букв)|слишком (?:коротк|длинн|больш|мал)|" +
+                "$HATA|geçersiz|zorunlu|gerekli(?!lik)|lütfen.{0,40}(?:gir|doldur|seç|yaz|belirt)|boş bırak|girin|giriniz|$FAILURES|$OTHER_REFUSALS",
             RegexOption.IGNORE_CASE,
         )
 
@@ -83,7 +98,7 @@ internal object SiteWords {
                 "please (enter|fill|provide|type)|" +
                 "xəta|səhv|yanlış|düzgün deyil|tapılmadı|mövcud deyil|uyğun|yenidən cəhd|bloklan|daxil edin|doldur|vacib|mütləq|kod|" +
                 "ошибк|неверн|неправильн|не найден|не существует|не совпада|попыт|попробуйте|заблок|введите|заполните|код|" +
-                "$HATA|geçersiz|zorunlu|lütfen|bulunamadı|eşleşm|tekrar dene|kilitlen|engellen|girin|$FAILURES|$OTHER_REFUSALS",
+                "$HATA|geçersiz|zorunlu|lütfen.{0,40}(?:gir|doldur|yaz|tekrar)|bulunamadı|eşleşm|tekrar dene|kilitlen|engellen|girin|$FAILURES|$OTHER_REFUSALS",
             RegexOption.IGNORE_CASE,
         )
 
@@ -110,23 +125,23 @@ internal object SiteWords {
         Regex(
             "(?:(?:free|available|remaining) (?:seats|places|spots|tickets|rooms)|" +
                 "(?:seats|places|spots|tickets|items|rooms) (?:left|available|remaining)|in stock|" +
-                "boş yer\\p{L}*|qalan yer\\p{L}*|qalan say|stokda|" +
-                "свободн\\p{L}* мест\\p{L}*|осталось (?:мест|билетов|штук)|в наличии|" +
-                "(?:kalan|boş) (?:yer|koltuk|bilet|oda|ürün|adet|stok)\\p{L}*|stokta)\\s*[:–-]?\\s*$FEW|" +
+                "boş yer\\p{L}{0,12}|qalan yer\\p{L}{0,12}|qalan say|stokda|" +
+                "свободн\\p{L}{0,12} мест\\p{L}{0,12}|осталось (?:мест|билетов|штук)|в наличии|" +
+                "(?:kalan|boş) (?:yer|koltuk|bilet|oda|ürün|adet|stok)\\p{L}{0,12}|stokta)\\s*[:–-]?\\s*$FEW|" +
                 "(?<![\\d.,])$FEW\\s*(?:(?:seats|places|spots|tickets|items|rooms|pcs|pieces)? ?" +
                 "(?:left|available|remaining|in stock)\\b|" +
                 "(?:boş yer|yer qalıb|yer var|ədəd qalıb|bilet qalıb)|" +
-                "(?:свободн\\p{L}* мест|мест осталось|билет\\p{L}* осталось|шт\\p{L}*\\.? в наличии)|" +
+                "(?:свободн\\p{L}{0,12} мест|мест осталось|билет\\p{L}{0,12} осталось|шт\\p{L}{0,12}\\.? в наличии)|" +
                 "(?:(?:yer|koltuk|bilet|oda|ürün|adet) kaldı))|" +
-                "осталось[\\s:]*$FEW\\s*(?:мест|билет|шт)|" +
-                "(?<!\\p{L})son $FEW (?:yer|koltuk|bilet|oda)(?!\\p{L})",
+                "осталось[\\s:]*$FEW\\s*(?:мест|билет|шт)",
             RegexOption.IGNORE_CASE,
         )
 
     /** "Balance: 1 250.00", also with the amount on the next line. */
     val BALANCE =
         Regex(
-            "(?:balance|balans\\p{L}*|qalıq|баланс|остаток|bakiye\\p{L}*)[\\s:–-]{0,4}(?:[$€₼£₽₺]|AZN|USD|EUR|TL)?\\s?" +
+            "(?<!\\p{L})(?:balance|balans\\p{L}{0,12}|qalıq|баланс|остаток|bakiye\\p{L}{0,12})[\\s:–-]{0,4}(?:[$€₼£₽₺]|" +
+                "AZN|USD|EUR|TL)?\\s?" +
                 "(\\d{1,3}(?:[  ,.]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d%])",
             RegexOption.IGNORE_CASE,
         )

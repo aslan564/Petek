@@ -19,6 +19,7 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.campaign.domain.FlowFailure
 import az.petek.campaign.domain.FlowNames
 import az.petek.campaign.domain.FlowStep
+import az.petek.campaign.domain.Placeholder
 import az.petek.campaign.domain.TargetProfile
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
@@ -198,7 +199,7 @@ internal class ExplorerLoginFlow(
         step: FlowStep.WaitFor,
         values: Values,
     ) {
-        val failure = step.failure?.message?.let { values.render(it.replace("{url}", session.currentUrl())) }
+        val failure = step.failure?.message?.let { values.render(Placeholder.replaceAhead(it, "url", session.currentUrl())) }
         val selectors = step.selectors.map { selector(it, values) }
         waitForAny(
             session,
@@ -397,18 +398,18 @@ internal class ExplorerLoginFlow(
             template: String,
             secretAllowed: Boolean = false,
         ): String =
-            PLACEHOLDER.replace(template) { match ->
+            Placeholder.render(template, PLACEHOLDER) { match ->
                 val (scope, name) = match.destructured
                 if (scope == "self" && name == "password") {
                     if (!secretAllowed) throw StepFailed("{self.password} is only allowed in a fill value")
-                    return@replace account.password?.reveal().orEmpty()
+                    return@render account.password?.reveal().orEmpty()
                 }
                 value(scope, name) ?: match.value
             }
 
         fun unknown(template: String): List<String> =
             PLACEHOLDER
-                .findAll(template)
+                .findAll(Placeholder.withoutEscaped(template))
                 .map { it.destructured }
                 .filter { (scope, name) -> !(scope == "self" && name == "password") && value(scope, name) == null }
                 .map { (scope, name) -> "$scope.$name" }

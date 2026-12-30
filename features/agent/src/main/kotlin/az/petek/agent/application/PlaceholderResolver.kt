@@ -15,6 +15,7 @@ import az.petek.agent.domain.AgentAction
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.AgentVariableKeys
 import az.petek.agent.domain.SharedRunState
+import az.petek.campaign.domain.Placeholder
 
 /**
  * Substitutes harness placeholders in text the model asked to type, so credentials and codes never pass through
@@ -22,7 +23,7 @@ import az.petek.agent.domain.SharedRunState
  * `{self.department}`, `{self.role}`, `{vars.<key>}`, `{shared.company_code}`, `{shared.company_id}`.
  *
  * Anything shaped like `{identifier}` or `{a.b}` is treated as a placeholder, so a typo such as `{email_code}` is
- * reported instead of being typed literally into a form. Problems are returned as [Resolution.Unresolved] with a
+ * reported instead of being typed literally into a form; `{{email_code}}` types `{email_code}`. Problems are returned as [Resolution.Unresolved] with a
  * message for the model, never thrown: a wrong placeholder is a decision error the model can correct.
  */
 class PlaceholderResolver {
@@ -45,7 +46,7 @@ class PlaceholderResolver {
     ): Resolution {
         val problems = linkedSetOf<String>()
         val resolved =
-            PLACEHOLDER.replace(text) { match ->
+            Placeholder.render(text, PLACEHOLDER) { match ->
                 when (val value = lookup(match.groupValues[1], runtime)) {
                     is Lookup.Found -> {
                         value.text
@@ -84,7 +85,7 @@ class PlaceholderResolver {
             "self" -> self(key, runtime)
             "vars" -> variable(key, runtime)
             "shared" -> shared(key, runtime)
-            else -> Lookup.Missing("Unknown placeholder {$name}.")
+            else -> Lookup.Missing("Unknown placeholder {$name}. To type this text itself, write {{$name}}.")
         }
     }
 

@@ -27,27 +27,12 @@ object FormClassifier {
             "logoff",
             "signout",
             "çıxış",
+            "çıxmaq",
             "выйти",
             "çıkış",
         )
     private val LOGOUT_PHRASES = listOf("log out", "sign out", "log off", "hesabdan çıx", "выход", "oturumu kapat", "çıx", "çık")
-    private val DELETE =
-        setOf(
-            "delete",
-            "deletion",
-            "remove",
-            "destroy",
-            "erase",
-            "purge",
-            "sil",
-            "silin",
-            "silmək",
-            "удали",
-            "удалени",
-            "удаля",
-            "стереть",
-            "kaldır!",
-        )
+    private val DELETE = EndingWords.DELETES
     private val APPROVE =
         setOf(
             "approve",
@@ -93,7 +78,6 @@ object FormClassifier {
             "status",
             "start",
             "reopen",
-            "close",
             "resolve",
             "rename",
             "icra",
@@ -105,14 +89,12 @@ object FormClassifier {
             "redaktə",
             "yenilə",
             "başla!",
-            "bağla!",
             "обновить",
             "изменить",
             "редактир",
             "сохранить",
             "статус",
             "начать",
-            "закрыть",
             "возобновить",
             "переименовать",
             "güncelle",
@@ -120,8 +102,7 @@ object FormClassifier {
             "değiştir",
             "kaydet",
             "başlat",
-            "kapat",
-        )
+        ) + EndingWords.CLOSES
     private val CREATE =
         setOf(
             "create",

@@ -195,6 +195,13 @@ class TargetProfileRulesTest {
     }
 
     @Test
+    fun `braces to be typed as they are are written twice`() {
+        messages(
+            withFlow(FlowNames.LOGIN, FlowStep.Fill("login.email", "{{url}}"), FlowStep.Fill("login.email", "{{User.Name}} {{ x }}")),
+        ).filter { "{" in it } shouldBe emptyList()
+    }
+
+    @Test
     fun `selector references must exist when they are shaped like a key of a known group`() {
         single(withFlow(FlowNames.LOGIN, FlowStep.Click("login.emial")), "'login.emial' looks like a selector key") shouldContain
             "login.email, login.error, login.password, login.submit"

@@ -150,12 +150,13 @@ internal class ShownList private constructor(
     companion object {
         private val FROM =
             Regex(
-                "\\bfrom\\b|\\bot\\b|(?<!\\p{L})от(?!\\p{L})|[\\d\\p{L}₼][-'’](?:dan|dən)|\\d ?(?:dan|dən)(?!\\p{L})|başlayaraq",
+                "\\bfrom\\b|\\bot\\b|(?<!\\p{L})от(?!\\p{L})|[\\d\\p{L}₼][-'’](?:dan|dən)|\\d ?(?:dan|dən)(?!\\p{L})|başlayaraq|" +
+                    "[\\d\\p{L}₺][-'’](?:den|ten|tan)(?!\\p{L})|başlayan",
                 RegexOption.IGNORE_CASE,
             )
         private val NUMERIC = Regex("(?<![\\d.,])\\d+(?:[.,]\\d{1,2})?(?![\\d])")
         private val DATE = Regex("(?<![\\d.])(?:\\d{2}\\.\\d{2}\\.\\d{4}|\\d{4}-\\d{2}-\\d{2}|\\d{2}/\\d{2}/\\d{4})(?!\\d)")
-        private val CHANGED = Regex("updat|modif|chang|yenilə|dəyişdiril|обновл|измен", RegexOption.IGNORE_CASE)
+        private val CHANGED = Regex("updat|modif|chang|yenilə|dəyişdiril|обновл|измен|güncel|değişti", RegexOption.IGNORE_CASE)
         private const val MIN_ENTRIES = 2
         private const val MIN_ORDERED = 3
         private const val MIN_LABEL = 3
@@ -167,15 +168,16 @@ internal class ShownList private constructor(
         private val NUMBER = Regex("(?<![\\d.,])\\d{1,6}(?![\\d.,%])")
         private val LETTERS = Regex("\\p{L}+")
         private val SPACES = Regex("\\s+")
-        private val TOTAL = setOf("total", "found", "cəmi", "ümumi", "tapıldı", "tapılıb", "всего", "найдено")
-        private val RESULTS = setOf("result", "results", "nəticə", "результат", "результата", "результатов")
+        private val TOTAL = setOf("total", "found", "cəmi", "ümumi", "tapıldı", "tapılıb", "всего", "найдено", "toplam", "bulundu")
+        private val RESULTS = setOf("result", "results", "nəticə", "результат", "результата", "результатов", "sonuç")
         private val NEWEST_FIRST =
             Regex(
                 "\\b(?:newest|latest|most recent) (?:first|on top|at the top)\\b|" +
-                    "ən yeni(?:si|lər|ləri)? (?:yuxarıda|əvvəldə|əvvəl|birinci|üstdə|başda)|(?:сначала новые|новые (?:сверху|первыми))",
+                    "ən yeni(?:si|lər|ləri)? (?:yuxarıda|əvvəldə|əvvəl|birinci|üstdə|başda)|(?:сначала новые|новые (?:сверху|первыми))|" +
+                    "en yeni(?:ler)? (?:önce|üstte|başta)|önce en yeni",
                 RegexOption.IGNORE_CASE,
             )
-        private val OTHER_ORDER = Regex("oldest|ən köhnə|\\bsort|sırala|сначала старые|сортир", RegexOption.IGNORE_CASE)
+        private val OTHER_ORDER = Regex("oldest|ən köhnə|\\bsort|sırala|сначала старые|сортир|en eski", RegexOption.IGNORE_CASE)
 
         /** The list [links] of the page at [here] make up; null when no two of them lead to objects of one kind of this site. */
         fun of(

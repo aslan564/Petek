@@ -16,6 +16,7 @@ import az.petek.evidence.domain.StepStatus
 import az.petek.reporting.ReportTestData.step
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
 
 class FailureKeysTest {
@@ -66,6 +67,9 @@ class FailureKeysTest {
     @Test
     fun `only environment problems carry an environment explanation`() {
         FailureKeys.environmentProblem(FailureKeys.MAIL_UNAVAILABLE) shouldBe "test inbox unreachable"
+        FailureKeys.environmentProblem("bot_check").orEmpty() shouldContain "bot check"
+        FailureKeys.causeOf("bot_check") shouldBe FailureCause.ENVIRONMENT
+        FailureKeys.find("stopped at a bot_check of the site") shouldBe "bot_check"
         FailureKeys.environmentProblem(FailureKeys.MAIL_TIMEOUT).shouldBeNull()
         FailureKeys.environmentProblem("otp_rejected").shouldBeNull()
         FailureKeys.environmentProblem("quota_exceeded").shouldBeNull()
@@ -151,6 +155,8 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_EMAIL_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.SEARCH_IGNORED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.SAVED_TWICE) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.RECORD_WRONG) shouldBe true
+        FailureKeys.causeOf(FailureKeys.RECORD_WRONG) shouldBe FailureCause.SITE
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_NUMBER_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.LEFT_UNCHANGED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_LOGIN_ACCEPTED) shouldBe true

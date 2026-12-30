@@ -22,39 +22,43 @@ internal object FormValues {
     /** How a scenario or a trial says that a box is not ticked. */
     private val OFF = setOf("unchecked", "off", "false", "no", "0", "")
     private const val MONTH_CHARS = 7
-    private val MAIL = Regex("e-?mail|e-?poçt|почт", RegexOption.IGNORE_CASE)
+    private val MAIL = Regex("e-?mail|e-?poçt|e-?posta|почт(?!ов)", RegexOption.IGNORE_CASE)
     private val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
 
     /** How many of something are taken: people, places, pieces. */
     private val QUANTITY =
         Regex(
-            "quantity|\\bqty\\b|how many|number of|people|persons|guests|seats|tickets|miqdar|\\bsay[ıi]?\\b|neçə|nəfər|ədəd|adam|количеств|сколько|человек",
+            "quantity|\\bqty\\b|how many|number of|people|persons|guests|seats|tickets|miqdar|" +
+                "\\bsay[ıi]?\\b|neçə|nəfər|ədəd|adam|количеств|сколько|человек|" +
+                "miktar|(?<!\\p{L})(?:adet|kaç)(?!\\p{L})|kişi say",
             RegexOption.IGNORE_CASE,
         )
     private val COUNT =
         Regex(
-            "quantity|amount|price|\\bage\\b|\\bsuma?\\b|income|salary|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|gəlir|maaş|" +
-                "количеств|сумма|цена|возраст|доход|зарплат|\\bvenit|salari",
+            "quantity|amount|price|\\bage\\b|\\bsuma?\\b|income|salary|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş(?!a[dy])|gəlir|maaş|" +
+                "количеств|сумма|цена|возраст|доход|зарплат|\\bvenit|salari|" +
+                "fiyat|(?<!\\p{L})(?:tutar|adet|gelir)|miktar|ücret|kişi say",
             RegexOption.IGNORE_CASE,
         )
 
     /** What somebody earns: a lender turns 1 down, so the field gets a usual salary. */
-    private val INCOME = Regex("income|salary|gəlir|maaş|доход|зарплат|\\bvenit|salari", RegexOption.IGNORE_CASE)
+    private val INCOME = Regex("income|salary|gəlir|maaş|доход|зарплат|(?<!\\p{L})gelir|\\bvenit|salari", RegexOption.IGNORE_CASE)
     private const val USUAL_INCOME = "3000"
 
     /** A number that says who somebody is: digits, as many as the field takes. */
     private val PERSONAL_NUMBER =
         Regex(
             "national id|identity (number|card)|id number|personal (number|code)|social security|\\bssn\\b|\\bcnp\\b|tax (id|number)|" +
-                "şəxsiyyət|fin ?kod|\\bfin\\b|vöen|\\bинн\\b|снилс|паспорт|passport",
+                "şəxsiyyət|fin ?kod|\\bfin\\b|vöen|\\bинн\\b|снилс|паспорт|passport|" +
+                "kimlik (?:no|num)|vergi (?:no|num)|pasaport",
             RegexOption.IGNORE_CASE,
         )
     private const val DIGITS = "1234567890"
     private const val USUAL_DIGITS = 10
     private const val OTHER_SECRET = "Petek-secret-7"
 
-    private val MONEY = Regex("amount|\\bsuma?\\b|məbləğ|сумма", RegexOption.IGNORE_CASE)
-    private val ACCOUNT = Regex("user ?(name|id)|\\blogin\\b|nickname|istifadəçi|логин|пользовател", RegexOption.IGNORE_CASE)
+    private val MONEY = Regex("amount|\\bsuma?\\b|məbləğ|сумма|(?<!\\p{L})tutar", RegexOption.IGNORE_CASE)
+    private val ACCOUNT = Regex("user ?(name|id)|\\blogin\\b|nickname|istifadəçi|логин|пользовател|kullanıcı", RegexOption.IGNORE_CASE)
 
     /** The first field that asks how much money goes out; a count of things is not one. */
     fun money(fields: List<FormField>): FormField? =

@@ -292,7 +292,7 @@ class FourLanguagesTest {
                 "Geçersiz",
                 "Zorunlu alan",
             ),
-        ) { Keywords.containsStem(it, TrialWords.REFUSED) }.shouldBeEmpty()
+        ) { TrialWords.refuses(it) }.shouldBeEmpty()
         wrong(listOf("Delete", "Sil", "Удалить", "Sil", "Kaldır")) { TrialWords.DELETE.matches(it) }.shouldBeEmpty()
     }
 
@@ -319,10 +319,10 @@ class FourLanguagesTest {
     @Test
     fun `a job, a debt and a department are not refusals`() {
         listOf("Должность", "Должники", "Задолженность")
-            .filter { Keywords.containsStem(it, TrialWords.REFUSED) }
+            .filter { TrialWords.refuses(it) }
             .shouldBeEmpty()
         wrong(listOf("Имя должно быть длиннее", "Пароль должен быть длиннее")) {
-            Keywords.containsStem(it, TrialWords.REFUSED)
+            TrialWords.refuses(it)
         }.shouldBeEmpty()
     }
 
@@ -375,7 +375,7 @@ class FourLanguagesTest {
         ) = HtmlScanner.scan("""<html><body><div><input $field><button>$button</button></div></body></html>""").let {
             LooseForms.of(it.looseFields, it.looseButtons).singleOrNull()
         }
-        val confirm = listOf("Verify", "Confirm", "Approve", "Təsdiqlə", "Подтвердить", "Onayla", "Doğrula")
+        val confirm = listOf("Verify", "Confirm", "Təsdiqlə", "Kodu təsdiqlə", "Подтвердить", "Onayla", "Doğrula")
         for (code in listOf("""name="code"""", """name="x" autocomplete="one-time-code"""")) {
             wrong(confirm) { button ->
                 form(code, button)?.let { FormClassifier.classify(it, null).purpose.startsWith("verification form") } == true
@@ -383,5 +383,98 @@ class FourLanguagesTest {
         }
         wrong(listOf("Approve", "Təsdiqlə", "Подтвердить", "Onayla")) { form("""name="comment"""", it) == null }.shouldBeEmpty()
         wrong(listOf("Reject", "Rədd et", "Отклонить", "Reddet")) { form("""name="code"""", it) == null }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `the end of an account is known in every form of its words`() {
+        wrong(
+            listOf("Close your account", "Deactivate account", "Hesabı bağlamaq", "Hesabı tamamilə bağla", "Hesabın bağlanması") +
+                listOf("Hesabı bağlayın", "Hesabı deaktiv et", "Hesabın silinməsi", "Üzvlüyü ləğv et") +
+                listOf("Закрыть мой аккаунт", "Закройте счёт", "Деактивировать аккаунт", "Убрать") +
+                listOf("Hesap silme", "Hesabı kapatmak", "Hesabımı kalıcı olarak kapat", "Hesabı kaldırmak", "Kaldırın") +
+                listOf("Hesabı devre dışı bırak", "Hesabı dondur", "Üyeliği sonlandır", "Üyeliği iptal et", "Kaydı kaldırma"),
+        ) { LinkPolicy.looksIrreversible(it) && LinkPolicy.looksUnsafe(it) }.shouldBeEmpty()
+        listOf("Hesab bağlantıları", "Hesabat", "Kaldıraç", "Silindir", "Закрытые счета", "Счётчики", "Kredi hesaplama", "Close")
+            .filter { LinkPolicy.looksIrreversible(it) || LinkPolicy.looksUnsafe(it) }
+            .shouldBeEmpty()
+    }
+
+    @Test
+    fun `a link that cancels an order or accepts something is never followed`() {
+        wrong(
+            listOf("Cancel order", "Cancel subscription", "Accept", "Təsdiq et", "Sifarişin ləğvi", "Çıxmaq") +
+                listOf("Отмена заказа", "Отмена подписки", "Аннулировать заказ", "Принять", "Завершить сеанс") +
+                listOf("İptal", "Aboneliği iptal edin", "Oturumu kapatın", "Kabul et"),
+        ) { LinkPolicy.looksUnsafe(it) }.shouldBeEmpty()
+        listOf("/siparis/5/iptal", "/account/udalit", "/vyhod", "/orders/5/cancel").filterNot { LinkPolicy.looksUnsafe(it) }.shouldBeEmpty()
+        listOf("İptal ve iade koşulları", "Cancellation policy", "Условия отмены", "Sifarişlər", "Kabul edilenler")
+            .filter { LinkPolicy.looksUnsafe(it) }
+            .shouldBeEmpty()
+    }
+
+    @Test
+    fun `a button that ends something sends no loose form, one that confirms the user's own does`() {
+        fun sends(
+            button: String,
+            vararg names: String,
+        ) = HtmlScanner
+            .scan("<html><body><div>${names.joinToString("") { "<input name=$it>" }}<button>$button</button></div></body></html>")
+            .let { LooseForms.of(it.looseFields, it.looseButtons).isNotEmpty() }
+        wrong(listOf("Hesabı bağlamaq", "Hesabı bağlayın", "Hesabın bağlanması", "Hesabı kaldırmak", "Kaldırın", "Hesap silme")) {
+            !sends(it, "reason")
+        }.shouldBeEmpty()
+        wrong(listOf("Confirm order", "Sifarişi təsdiqlə", "Подтвердить заказ", "Siparişi onayla", "Sepeti onayla")) {
+            sends(it, "address", "city") && sends(it, "address", "note")
+        }.shouldBeEmpty()
+        wrong(listOf("Təsdiqlə", "Подтвердить", "Onayla")) { sends(it, "address", "city") && !sends(it, "reason", "city") }.shouldBeEmpty()
+        wrong(listOf("Sorğunu təsdiqlə", "Подтвердить заявку", "Talebi onayla", "Accept offer", "Ödənişi təsdiqlə", "Подтвердить оплату")) {
+            !sends(it, "comment", "amount", "code") && !sends(it, "code")
+        }.shouldBeEmpty()
+        wrong(listOf("Geri arama iste", "Geri ödeme talep et", "Bağlantı ekle", "Reset password", "Şifremi sıfırla")) { sends(it, "a") }
+            .shouldBeEmpty()
+        wrong(listOf("Geri", "Geri dön", "Назад", "Sıfırla", "Сбросить")) { !sends(it, "a") }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `an address in letters of its own language is read as it is written`() {
+        val encoded = "/%D0%B8%D0%BD%D1%82%D0%B5%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8"
+        Keywords.readable(encoded) shouldBe "/интеграции"
+        listOf("100% cotton", "50%25", "a%20b", "%D0", "%zz").forEach { Keywords.readable(it) shouldBe it }
+        (NotOurs.reason(form(ActionKind.CREATE, "go", null, field("name", "text")), encoded) != null) shouldBe true
+        val settings = "/t%C9%99nziml%C9%99m%C9%99l%C9%99r"
+        (NotOurs.reason(form(ActionKind.UPDATE, "go", null, field("mail", "email")), settings) != null) shouldBe true
+        listOf("/dogrulama", "/t%C9%99sdiq", "/%D0%BF%D0%BE%D0%B4%D1%82%D0%B2%D0%B5%D1%80%D0%B6%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5")
+            .filterNot { GateMaps.isGatePage(page(it)) }
+            .shouldBeEmpty()
+    }
+
+    @Test
+    fun `a calculator, a set-up shop and a partner page are not what their words hold`() {
+        listOf("/kredi-hesaplama", "/hesapla", "/профилактика")
+            .filter { NotOurs.reason(form(ActionKind.SUBMIT, "go", null, field("mail", "email")), it) != null }
+            .shouldBeEmpty()
+
+        fun kind(vararg titles: String) = SiteKinds.of(Models.model(titles.map { page("/$it", title = it) }, emptyList())).kind
+        (kind("Onlayn mağazanızı qurun", "Haqqımızda") == SiteKind.SHOP) shouldBe false
+        (kind("Стать партнёром", "Блог") == SiteKind.NEWS) shouldBe false
+        (kind("Üye olmak istiyorum", "Haberler") == SiteKind.NEWS) shouldBe false
+    }
+
+    @Test
+    fun `a message that a trial was not taken is told from one that thanks`() {
+        wrong(
+            listOf(
+                "Не удалось сохранить",
+                "Заполните поле",
+                "Введите имя",
+                "Lütfen adı doldurun",
+                "Kayıt oluşturulamadı",
+                "Kaydedilemedi",
+            ) +
+                listOf("Müraciət göndərilmədi", "Bu sahə tələb olunur", "Обязательно для заполнения", "Your record was not saved"),
+        ) { TrialWords.refuses(it) }.shouldBeEmpty()
+        listOf("Спасибо! Мы обязательно свяжемся с вами", "Tələbiniz qəbul olundu", "Tələbə əlavə edildi", "Kaydedildi", "Göndərildi")
+            .filter(TrialWords::refuses)
+            .shouldBeEmpty()
     }
 }

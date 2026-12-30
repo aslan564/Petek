@@ -19,7 +19,6 @@ import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormModel
-import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
@@ -288,7 +287,7 @@ internal class TrialToucher(
         val outcome =
             when {
                 accepted -> TrialOutcome.ACCEPTED
-                messages.any { Keywords.containsStem(it, TrialWords.REFUSED) } -> TrialOutcome.REJECTED
+                messages.any(TrialWords::refuses) -> TrialOutcome.REJECTED
                 else -> TrialOutcome.UNCLEAR
             }
         val observers = watchers.filterKeys { it != role }

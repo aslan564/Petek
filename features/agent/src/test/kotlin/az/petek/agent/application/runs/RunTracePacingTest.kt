@@ -15,11 +15,14 @@ import az.petek.agent.application.StepEvidence
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.PageSnapshot
 import az.petek.core.testing.SequentialIdGenerator
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
 import org.junit.jupiter.api.Test
@@ -65,6 +68,57 @@ class RunTracePacingTest {
         }
         sent.filter { it.startsWith("navigate") } shouldContainExactly listOf("navigate /form", "navigate /form")
     }
+
+    @Test
+    fun `a page is opened once more when the tester's own network was away`() {
+        val sent = mutableListOf<String>()
+        runTest {
+            fixture.browser.onAction = {
+                sent += it
+                if (sent.size ==
+                    1
+                ) {
+                    throw BrowserActionException("navigate to /form failed: net::ERR_INTERNET_DISCONNECTED at https://a.test/form")
+                }
+            }
+            trace().openUrl("/form")
+        }
+        sent shouldContainExactly listOf("navigate /form", "navigate /form")
+    }
+
+    private fun TestScope.trace() =
+        RunTrace(
+            StepEvidence(fixture.evidence, fixture.artifacts, fixture.clock, SequentialIdGenerator()),
+            fixture.runtime,
+            AgentTestData.step(),
+            "site_health",
+            testTimeSource,
+        )
+
+    private fun shows(text: () -> String) {
+        fixture.browser.snapshotProvider = { PageSnapshot("https://a.test/form", "a.test", emptyList(), text()) }
+    }
+
+    @Test
+    fun `a bot check that passes by itself is waited for, and nothing is pressed on it`() =
+        runTest {
+            shows { if (testScheduler.currentTime < 5_000) "Checking your browser before accessing a.test" else "Orders" }
+
+            trace().openUrl("/form")
+
+            testScheduler.currentTime shouldBeGreaterThan 4_999
+            fixture.browser.actions shouldContainExactly listOf("navigate /form")
+        }
+
+    @Test
+    fun `a bot check that stays ends the step as one, also where a page that cannot be opened is only noted`() =
+        runTest {
+            shows { "Please wait while your request is being verified..." }
+
+            shouldThrow<RunFailure> { trace().openUrl("/form") }.reason.key shouldBe "bot_check"
+            shouldThrow<RunFailure> { trace().opens("/form") }.reason.key shouldBe "bot_check"
+            fixture.browser.actions shouldContainExactly listOf("navigate /form", "navigate /form")
+        }
 
     @Test
     fun `the back button leads to the page before, and fails when there is none`() =

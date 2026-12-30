@@ -602,7 +602,7 @@ class DefaultCampaignRunner(
         val factory = browser.start(browserConfig)
         val closed = run.options.closedPaths
         if (closed === ClosedPaths.NONE) return factory
-        return BrowserSessionFactory { ClosedPathsBrowserSession(factory.open(it), run.campaign.settings.target, closed) }
+        return BrowserSessionFactory { ClosedPathsBrowserSession.over(factory.open(it), run.campaign.settings.target, closed) }
     }
 
     /** Opens the browsers and agents of [identities]; the n-th of them goes out through proxy [firstProxy] + n, if any. */
