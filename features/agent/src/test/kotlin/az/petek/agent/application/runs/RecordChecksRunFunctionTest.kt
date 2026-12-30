@@ -313,12 +313,14 @@ class RecordChecksRunFunctionTest {
     }
 
     @Test
-    fun `a refusal that empties the form or speaks in names of the code is told`() =
+    fun `a refusal that empties the form or speaks in names of the code is told`() {
         outcomeOf(refusalEmpties).shouldTell(
             FailureReason.UNEXPECTED_RESULT,
             "a refusal calls the field 'Name *' by its name in the code, 'ThingName'",
             "empties what was typed in",
+            "an edit refused for its name",
         )
+    }
 
     @Test
     fun `a text that comes back after it was taken out, and a fraction that is dropped, are told`() {
@@ -327,11 +329,12 @@ class RecordChecksRunFunctionTest {
     }
 
     @Test
-    fun `an edit saved in a sorted list that puts the usual order back is told`() =
+    fun `an edit saved in a sorted list that puts the usual order back is told`() {
         outcomeOf(forgetsSorting).shouldTell(
             FailureReason.UNEXPECTED_RESULT,
             "saving an edit in the list sorted by 'Name' puts the usual order back",
         )
+    }
 
     @Test
     fun `a site that takes plain names only is checked with one, and one that asks for approval is not judged`() {
