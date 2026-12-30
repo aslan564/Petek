@@ -171,7 +171,8 @@ object PageHeuristics {
                     purpose = classification.purpose,
                     kind = classification.kind,
                     fields = fields.map(::elementField),
-                    submitSelector = submit?.let(::elementSelector),
+                    // Without a name or a test id it would be any button of the page, so nothing may press it.
+                    submitSelector = submit?.takeIf { it.testId != null || it.name.isNotBlank() }?.let(::elementSelector),
                     method = "",
                     actionPath = null,
                     provenance = Provenance.OBSERVED,

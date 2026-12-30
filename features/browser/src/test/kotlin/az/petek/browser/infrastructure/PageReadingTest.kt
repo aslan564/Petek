@@ -140,6 +140,13 @@ class PageReadingTest {
         }
 
     @Test
+    fun `the boxes that pick the rows of a list are no fields of a form`() =
+        opened("/rows") { session ->
+            session.formFields("#go")!!.map { it.label } shouldBe listOf("Search")
+            session.formFields("#send")!!.map { it.label } shouldBe listOf("Terms", "City")
+        }
+
+    @Test
     fun `a button shown only under the pointer can be pressed after a hover`() =
         opened("/hover") { session ->
             session.isSelectorVisible("#read") shouldBe false
@@ -202,6 +209,11 @@ class PageReadingTest {
                     "<input aria-label=Card inputmode=numeric autocomplete=cc-number>" +
                     "<input aria-label=Mobile placeholder='050 123 45 67'>" +
                     "<input aria-label=Loan type=number min=500 max=9000><button id=send>Send</button></form>",
+                "/rows" to
+                    "<div><input aria-label=Search type=search><table><thead><tr><th><input aria-label=All type=checkbox><th>Name" +
+                    "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
+                    "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
+                    "</table><button id=send>Send</button></form>",
                 "/fields" to
                     "<form><label>Kind <select name=k><option value=''>All" +
                     "<option value=l>Light<option value=w selected>Wood</select></label>" +
