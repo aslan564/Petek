@@ -52,12 +52,14 @@ class ButtonSite(
 
     private fun page(path: String) =
         """
-        <!doctype html><html lang="en"><head><title>Shop</title><style>.card{cursor:pointer}.flash{color:red}</style></head><body>
+        <!doctype html><html lang="en"><head><title>Shop</title><style>.card{cursor:pointer}.flash{color:red}.row{padding:30px}.row:hover{background:#ffc}</style></head><body>
         <nav><button onclick="document.getElementById('menu').hidden ^= 1">Menu</button>
         ${if ("menu" in defects) "<a href=\"#\">Our story</a>" else ""}</nav><p id="menu" hidden>Everything we sell</p>
         <h1>${if (path == "/help") "Help" else "Shop"}</h1>${if (path == "/help" || "short" in habits) "" else FRONT}
         ${"<button id=\"now\">Shop now</button>".takeIf { "button" in defects }.orEmpty()}
-        ${"<a href=\"#\" onclick=\"return false\">Forgot your password?</a>".takeIf { "link" in defects }.orEmpty()}
+        ${"<p class=\"row\"><input type=\"checkbox\"> <a href=\"#\" onclick=\"return false\">Forgot your password?</a></p>".takeIf {
+            "link" in defects
+        }.orEmpty()}
         ${"<div><div class=\"card\">Blue mug</div><div class=\"card\">Red mug</div><div class=\"card\">Green mug</div></div>".takeIf {
             "cards" in defects
         }.orEmpty()}

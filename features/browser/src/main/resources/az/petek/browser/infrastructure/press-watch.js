@@ -135,17 +135,22 @@
     const now = kept();
     return [...new Set([...now.keys(), ...keptBefore.keys()])].filter((name) => now.get(name) !== keptBefore.get(name));
   };
+  // The parts that change by themselves: one within a line moves the rest of the line.
+  const movingParts = () => {
+    const places = Array.from(own).map((key) => /^(?:part|look) ([^\s|>]+:\d+(?:>[^\s|>]+:\d+)*)/.exec(key)).filter(Boolean).map((found) => found[1]);
+    return [...new Set(places)]
+      .map((place) => place.split('>').reduce((at, part) => at && at.children[Number(part.split(':').pop())], document.documentElement))
+      .map((el) => { while (el && el.parentElement && getComputedStyle(el).display.startsWith('inline')) el = el.parentElement; return el; })
+      .filter((el) => el && el !== document.body);
+  };
   window.__petekPress = {
     moving: () => { keptAnew().forEach(learn); return Array.from(own); },
-    // Where the parts stand that change by themselves, as `[x, y, width, height]`: one within a line moves the rest of the line.
-    boxes: () => {
-      const places = Array.from(own).map((key) => /^(?:part|look) ([^\s|>]+:\d+(?:>[^\s|>]+:\d+)*)/.exec(key)).filter(Boolean).map((found) => found[1]);
-      return [...new Set(places)]
-        .map((place) => place.split('>').reduce((at, part) => at && at.children[Number(part.split(':').pop())], document.documentElement))
-        .map((el) => { while (el && el.parentElement && getComputedStyle(el).display.startsWith('inline')) el = el.parentElement; return el; })
-        .filter((el) => el && el !== document.body)
-        .map((el) => el.getBoundingClientRect())
-        .map((box) => [box.x, box.y, box.width, box.height]);
+    boxes: () => movingParts().map((el) => el.getBoundingClientRect()).map((box) => [box.x, box.y, box.width, box.height]),
+    // The pointer comes: `shown` tells whether that alone brought up something, as over a menu.
+    comes: () => { seenBefore = new Set(Array.from(document.querySelectorAll('*')).filter(seen)); },
+    shown: () => {
+      const parts = movingParts();
+      return Array.from(document.querySelectorAll('*')).some((el) => seen(el) && !seenBefore.has(el) && !parts.some((part) => part.contains(el)));
     },
     begin: (selector) => {
       pressed = document.querySelector(selector);

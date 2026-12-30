@@ -163,11 +163,13 @@ internal class PlaywrightButtonTrial(
         // The pointer may still stand on what was pressed before.
         page.mouse().move(0.0, 0.0)
         page.waitForTimeout(LOOK_EVERY_MS)
-        val screen = ScreenChange(shot(page), page.also { it.waitForTimeout(STILL_MS) }.let(::shot))
-        // What a pointer over it already shows is seen on the screen; it is no answer to the press for the script.
-        control.hover()
         page.evaluate(BundledScripts.pressWatch, moving.toList())
+        page.evaluate("() => window.__petekPress.comes()")
+        control.hover()
         page.waitForTimeout(STILL_MS)
+        // Only what comes up counts: a row that is coloured under the pointer says nothing.
+        if (page.evaluate("() => window.__petekPress.shown()") == true) return PressAnswer("something came up under the pointer")
+        val screen = ScreenChange(shot(page), page.also { it.waitForTimeout(STILL_MS) }.let(::shot))
         now.writes.take().filterTo(usual) { !counts(it, page) }
         now.told.clear()
         page.evaluate("(selector) => window.__petekPress.begin(selector)", selector)
