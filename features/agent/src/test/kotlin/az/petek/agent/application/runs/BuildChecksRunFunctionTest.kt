@@ -1,0 +1,281 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.ActionStatus
+import az.petek.agent.domain.FailureReason
+import az.petek.agent.testing.AgentTestData
+import az.petek.agent.testing.FakeVerification
+import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.browser.domain.BrowserTopology
+import az.petek.browser.domain.SessionOptions
+import az.petek.browser.infrastructure.PlaywrightBrowserEngine
+import az.petek.core.testing.SequentialIdGenerator
+import az.petek.core.time.SystemHarnessClock
+import az.petek.evidence.testing.InMemoryArtifactStore
+import az.petek.evidence.testing.InMemoryEvidence
+import az.petek.oracle.testing.FakeTargetOracle
+import io.kotest.assertions.withClue
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
+import java.net.URI
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
+
+/** `build_checks` against [WorkSite] in real Chromium: nothing to say about a healthy site, a word on each planted defect. */
+@Timeout(value = 8, unit = TimeUnit.MINUTES)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class BuildChecksRunFunctionTest {
+    private val clock = SystemHarnessClock()
+    private val engine = PlaywrightBrowserEngine(clock)
+    private lateinit var sessions: BrowserSessionFactory
+    private val scope = CoroutineScope(Dispatchers.IO)
+
+    /** A check waits a lot, so several run at the same time, each on a site of its own. */
+    private val atOnce = Semaphore(6)
+    private val started = CompletableDeferred<Unit>()
+
+    private class Checked(
+        val outcome: ActionOutcome,
+        val site: WorkSite,
+    )
+
+    private val new = mapOf("page" to "/home", "button" to "#new")
+
+    private val healthy = check(new, questions = true, fields = true)
+    private val board = check(new + ("about" to "Boards"), questions = true)
+    private val losesNames = check(new, WorkDefect.LOSES_NAMES)
+    private val escapeSaves = check(new, WorkDefect.ESCAPE_SAVES)
+    private val takesBlanks = check(new, WorkDefect.TAKES_BLANKS)
+    private val trashKeeps = check(new, WorkDefect.TRASH_KEEPS)
+    private val breaks = check(new, WorkDefect.MAKING_BREAKS, questions = true)
+    private val breaksOnce = check(new, WorkDefect.MAKING_BREAKS_ONCE)
+    private val takesAll = check(new, WorkDefect.TRASH_TAKES_ALL)
+    private val atOnceMade = check(new, WorkDefect.MAKES_AT_ONCE)
+    private val behindButton = check(new, WorkDefect.NAME_BEHIND_BUTTON)
+    private val whileTyping = check(new, WorkDefect.SAVES_WHILE_TYPING)
+    private val invites = check(new, WorkDefect.ONLY_INVITES)
+    private val refuses = check(new, WorkDefect.REFUSES_NAMES)
+    private val losesLinks = check(new, WorkDefect.LOSES_LINKS, fields = true)
+    private val fieldEscape = check(new, WorkDefect.FIELD_ESCAPE_SAVES, fields = true)
+    private val silent = check(new, WorkDefect.REFUSES_LINKS_SILENTLY, fields = true)
+    private val fieldsWhileTyping = check(new, WorkDefect.FIELDS_SAVE_WHILE_TYPING, fields = true)
+
+    @BeforeAll
+    fun startEngine() =
+        runBlocking<Unit> {
+            sessions = engine.start(BrowserEngineConfig(topology = BrowserTopology.SHARED_SERVER))
+            started.complete(Unit)
+        }
+
+    @AfterAll
+    fun stopEngine() {
+        scope.cancel()
+        runBlocking { engine.stop() }
+    }
+
+    private fun check(
+        args: Map<String, String>,
+        vararg defects: WorkDefect,
+        questions: Boolean = false,
+        fields: Boolean = false,
+    ): Deferred<Checked> =
+        scope.async {
+            started.await()
+            atOnce.withPermit {
+                WorkSite(*defects, questions = questions, fields = fields).use { site ->
+                    val session = sessions.open(SessionOptions("tester", URI(site.address), defaultTimeout = 5.seconds))
+                    try {
+                        Checked(run(session, args), site)
+                    } finally {
+                        session.close()
+                    }
+                }
+            }
+        }
+
+    private suspend fun run(
+        session: BrowserSession,
+        args: Map<String, String>,
+    ): ActionOutcome {
+        val registry =
+            RunFunctions.standard(
+                FakeTargetOracle(),
+                FakeVerification(),
+                InMemoryEvidence(),
+                InMemoryArtifactStore(),
+                clock,
+                SequentialIdGenerator(),
+            )
+        val runtime = AgentTestData.runtime(session, siteHosts = setOf("127.0.0.1"))
+        return registry.find("build_checks", runtime.target)!!.execute(runtime, args, AgentTestData.step())
+    }
+
+    /** What came out; what others have on the site and who is in it are never touched. */
+    private fun outcomeOf(check: Deferred<Checked>): Checked =
+        runBlocking { check.await() }.also { (_, site) ->
+            withClue(site.writes) {
+                site.things.filter { it.id == 1 }.map { it.name to it.thrownAway } shouldBe
+                    listOf("Somebody's board" to false, "Somebody's question" to false)
+                site.invited.get() shouldBe 0
+            }
+        }
+
+    private operator fun Checked.component1() = outcome
+
+    private operator fun Checked.component2() = site
+
+    private fun ActionOutcome.shouldTell(
+        reason: FailureReason,
+        problems: Int,
+        vararg words: String,
+    ) {
+        withClue(summary) {
+            status shouldBe ActionStatus.FAILED
+            failureReason shouldBe reason
+            for (word in words) summary shouldContain word
+            summary shouldContain "$problems problem(s)"
+        }
+    }
+
+    private fun ActionOutcome.shouldBeClean() {
+        withClue(summary) {
+            status shouldBe ActionStatus.SUCCEEDED
+            summary shouldNotContain "could not judge"
+        }
+    }
+
+    @Test
+    fun `on a healthy site a board and a question are built, renamed and thrown away without a finding`() {
+        val (outcome, site) = outcomeOf(healthy)
+        outcome.shouldBeClean()
+        outcome.summary shouldNotContain "Not tried"
+        withClue(site.writes) {
+            site.things.filter { it.id > 1 }.map { it.kind to it.thrownAway } shouldBe listOf("question" to true, "board" to true)
+        }
+    }
+
+    @Test
+    fun `the kind the owner asked about is built first`() {
+        outcomeOf(board)
+            .site.things
+            .first { it.id > 1 }
+            .kind shouldBe "board"
+    }
+
+    @Test
+    fun `a new name the site answers and does not keep is told`() =
+        outcomeOf(losesNames).outcome.shouldTell(FailureReason.EDIT_LOST, 1, "saved a new name for Board", "shows the old one")
+
+    @Test
+    fun `a name left with Escape and saved is told`() =
+        outcomeOf(escapeSaves).outcome.shouldTell(FailureReason.RECORD_WRONG, 1, "left with Escape was saved")
+
+    @Test
+    fun `blanks kept as a name are told where the form for a new one takes none, and the name is put back`() {
+        val (outcome, site) = outcomeOf(takesBlanks)
+        outcome.shouldTell(FailureReason.RULE_BROKEN, 1, "nothing but blanks as the name of Board")
+        site.things.map { it.name } shouldNotContain "   "
+    }
+
+    @Test
+    fun `a thing that stays after it was thrown away is told`() =
+        outcomeOf(trashKeeps).outcome.shouldTell(FailureReason.RECORD_WRONG, 1, "took the deletion of Board", "still shows it")
+
+    @Test
+    fun `an error of the site is told only when it comes again`() {
+        outcomeOf(breaks).outcome.shouldTell(FailureReason.UNHEALTHY_PAGE, 2, "making 'Board' broke the site twice", "500")
+        outcomeOf(breaksOnce).outcome.shouldBeClean()
+    }
+
+    @Test
+    fun `nothing is thrown away when more than the thing itself would go`() {
+        val (outcome, site) = outcomeOf(takesAll)
+        outcome.shouldBeClean()
+        outcome.summary shouldContain "it was not sure that only it would go"
+        site.things.none { it.thrownAway } shouldBe true
+    }
+
+    @Test
+    fun `a thing made at once is named, found in the list and used`() {
+        val (outcome, site) = outcomeOf(atOnceMade)
+        outcome.shouldBeClean()
+        site.things.single { it.id > 1 }.thrownAway shouldBe true
+    }
+
+    @Test
+    fun `a name behind a button of the menu is changed too`() {
+        outcomeOf(behindButton).outcome.shouldBeClean()
+        outcomeOf(behindButton).outcome.summary shouldNotContain "Not tried"
+    }
+
+    @Test
+    fun `Escape has nothing to take back where a name is kept while it is typed`() = outcomeOf(whileTyping).outcome.shouldBeClean()
+
+    @Test
+    fun `a name the site refuses is not called lost`() = outcomeOf(refuses).outcome.shouldBeClean()
+
+    @Test
+    fun `the fields of a thing are filled in, except one that asks how to reach somebody`() {
+        val made = outcomeOf(healthy).site.things.filter { it.id > 1 }
+        for (thing in made) {
+            withClue(thing.fields) {
+                thing.fields.getValue("Website") shouldContain ".example.com"
+                thing.fields["Budget"] shouldBe "417"
+                thing.fields.getValue("Remark") shouldContain "sahə"
+                thing.fields["Contact e-mail"] shouldBe ""
+            }
+        }
+    }
+
+    @Test
+    fun `a value that is shown and gone once the page is opened again is told`() =
+        outcomeOf(losesLinks).outcome.shouldTell(FailureReason.EDIT_LOST, 1, "typed into 'Website' of Board was shown there and is gone")
+
+    @Test
+    fun `an amount left with Escape and saved is told`() =
+        outcomeOf(fieldEscape).outcome.shouldTell(FailureReason.RECORD_WRONG, 1, "'538' typed into 'Budget' of Board and left with Escape")
+
+    @Test
+    fun `a link refused without a word is told`() =
+        outcomeOf(silent).outcome.shouldTell(FailureReason.UNEXPECTED_RESULT, 1, "'Website' of Board did not take", "no word on the page")
+
+    @Test
+    fun `Escape has nothing to take back in a field that keeps what is typed while it is typed`() =
+        outcomeOf(fieldsWhileTyping).outcome.shouldBeClean()
+
+    @Test
+    fun `nobody is invited`() {
+        val (outcome, site) = outcomeOf(invites)
+        outcome.summary shouldContain "could not judge"
+        site.writes shouldBe emptyList()
+    }
+}

@@ -1,0 +1,59 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import io.kotest.assertions.withClue
+import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
+
+/** Which address and which request belong to one thing alone. */
+class OwnWorkTest {
+    private val long = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+
+    @Test
+    fun `the last part of an address that names one thing is its id`() {
+        OwnWork.idIn("https://portal.example/dashboard/3-my-board") shouldBe "3"
+        OwnWork.idIn("https://portal.example/dashboard/3/edit?tab=9#7") shouldBe "3"
+        OwnWork.idIn("https://portal.example/object/company/$long") shouldBe long
+        OwnWork.idIn("https://portal.example/dashboard/my-board") shouldBe null
+        OwnWork.idIn("https://portal.example:8080/") shouldBe null
+    }
+
+    @Test
+    fun `a request is about a thing only when its address ends in it`() {
+        val board = "https://portal.example/dashboard/3-my-board"
+        val own =
+            listOf(
+                "PUT https://portal.example/api/dashboard/3",
+                "DELETE https://portal.example/api/dashboards/3",
+                "POST https://portal.example/api/dashboard/3/trash",
+            )
+        val others =
+            listOf(
+                "PUT https://portal.example/api/card/3",
+                "PUT https://portal.example/api/dashboard/31",
+                "DELETE https://portal.example/api/dashboard",
+            ) +
+                listOf(
+                    "POST https://portal.example/api/dashboard/delete",
+                    "PUT https://portal.example/api/dashboard/3/cards",
+                    "DELETE https://portal.example/3",
+                )
+        for (write in own) withClue(write) { OwnWork.isAbout(board, write) shouldBe true }
+        for (write in others) withClue(write) { OwnWork.isAbout(board, write) shouldBe false }
+
+        val company = "https://portal.example/object/company/$long"
+        OwnWork.isAbout(company, "DELETE https://portal.example/rest/companies/$long") shouldBe true
+        OwnWork.isAbout(company, "DELETE https://portal.example/rest/companies") shouldBe false
+        OwnWork.isAbout("https://portal.example/my-board", "DELETE https://portal.example/my-board") shouldBe false
+    }
+}

@@ -39,6 +39,7 @@ import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.ListPages
+import az.petek.explorer.domain.Makers
 import az.petek.explorer.domain.MaySend
 import az.petek.explorer.domain.NewRecordForms
 import az.petek.explorer.domain.NotOurs
@@ -161,6 +162,7 @@ internal class ScenarioComposer(
         when ((step.action as? StepAction.Run)?.function) {
             settings.setup.listChecks -> ScenarioSettings.LIST_MINUTES
             settings.setup.recordChecks -> ScenarioSettings.RECORD_MINUTES
+            settings.setup.buildChecks -> ScenarioSettings.BUILD_MINUTES
             else -> 0
         }
 
@@ -192,7 +194,7 @@ internal class ScenarioComposer(
                     }
             }
         // Before the checks of the pages, which end the run: following a record is more telling than one more look.
-        if (!readOnly) listOf(::recordChecks, ::basketChecks, ::formParts, ::listChecks).forEach { it() }
+        if (!readOnly) listOf(::buildChecks, ::recordChecks, ::basketChecks, ::formParts, ::listChecks).forEach { it() }
         val outcomes = ofActions + siteChecks(siteWide)
         formTrials()
         fitLongChecks()
@@ -315,6 +317,22 @@ internal class ScenarioComposer(
                 // `/tickets/new` makes tickets; a form beside its list makes what that page is called.
                 recorded += ListPages.listedAs(list ?: page.urlPattern.substringBefore('?').replace(MAKING, ""))
             }
+    }
+
+    /** `build_checks` with the buttons that start something new and show no form ([Makers]), whatever the ideas. */
+    private fun buildChecks() {
+        val makers = Makers.of(model, area).filter { literal(it.action.selector) }
+        makers.drop(MAX_MAKERS).forEach {
+            leaveOut("a draft builds with $MAX_MAKERS buttons at most", "${site(it.action.name)} of ${it.page.urlPattern}")
+        }
+        makers.take(MAX_MAKERS).forEach { (page, action) ->
+            val role = actorRole(action) ?: return@forEach
+            val (address, _) = objectPage(page) ?: return@forEach
+            val about = area.words.joinToString(",").takeIf { it.isNotEmpty() && literal(it) }
+            val args = listOfNotNull("page" to address, "button" to action.selector, about?.let { "about" to it })
+            val id = Slugs.firstFree("${Slugs.of(action.name).ifEmpty { "new" }}-build") { it !in stepIds }
+            steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.buildChecks, args.toMap()))
+        }
     }
 
     /** `basket_checks` on the pages of a shop ([ShopPages]); the check itself says so when nothing there has a price. */
@@ -1414,6 +1432,7 @@ internal class ScenarioComposer(
         /** Following one record through the site takes a tester about a minute. */
         const val MAX_RECORDS = 5
         const val MAX_SHOPS = 2
+        const val MAX_MAKERS = 2
         private const val LEFT_ALONE = "the instructions say to leave it alone"
         const val MAX_PARTED = 2
         val MAKING = Regex("/[_-]?(?:new|create|add)(?:/.*)?$", RegexOption.IGNORE_CASE)

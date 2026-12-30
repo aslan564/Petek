@@ -99,6 +99,7 @@ class GenerateScenarioUseCaseTest {
             "list_checks",
             "basket_checks",
             "form_parts",
+            "build_checks",
             "double_click",
             "edit_form",
             "wrong_login",
@@ -110,7 +111,7 @@ class GenerateScenarioUseCaseTest {
     private val clock = FakeHarnessClock()
 
     /** Minutes one step of these may take. */
-    private val longChecks = mapOf("list_checks" to 5, "record_checks" to 4)
+    private val longChecks = mapOf("list_checks" to 5, "record_checks" to 4, "build_checks" to 4)
 
     private fun useCase(knownRunFunctions: Set<String> = runFunctions) =
         GenerateScenarioUseCase(validator, DefaultTemplateRenderer(), knownRunFunctions, repository, clock, SequentialIdGenerator())
