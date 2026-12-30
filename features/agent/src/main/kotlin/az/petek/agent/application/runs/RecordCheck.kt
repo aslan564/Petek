@@ -291,10 +291,33 @@ internal class RecordCheck(
         val edit = pages.edit(record)?.takeIf { it.named } ?: return
         val name = maker.usual("saxlanmadı")
         if (typedAndSaved(edit.name, name)) return
-        val how = if (pages.cancel()) "pressing the button that cancels" else "leaving the page"
+        val cancelled = pages.cancel()
+        val how = if (cancelled) "pressing the button that cancels" else "leaving the page"
         delay(LEFT_WAIT)
+        if (cancelled && comesBack(record, edit.name, name)) {
+            findings.found(
+                FailureReason.UNEXPECTED_RESULT,
+                "a new name typed into its edit form and cancelled stands there again once the form is opened anew, so the next edit saves it",
+            )
+        }
         if (saved(record, name)) findings.found(FailureReason.RECORD_WRONG, "a new name typed into its edit form was saved by $how")
         findings.judged++
+    }
+
+    /** Whether the edit form, closed by its own button and opened again on the same page, still holds [name] in [field]. */
+    private suspend fun comesBack(
+        record: MadeRecord,
+        field: FormField,
+        name: RecordText,
+    ): Boolean {
+        suspend fun holds() = name.code in session.fieldValue(field.selector).orEmpty().lowercase()
+        // A form that did not close, as one that asks whether to discard it, holds what was typed all along.
+        if (session.isSelectorVisible(field.selector)) return false
+        pages.editHere(record)
+        if (!session.isSelectorVisible(field.selector) || !holds()) return false
+        // It may be filled a moment after it opened.
+        delay(LOOK_AGAIN)
+        return holds()
     }
 
     /** Types [name] into [field]; true when the page saves while somebody types, so there is nothing to leave unsaved. */
