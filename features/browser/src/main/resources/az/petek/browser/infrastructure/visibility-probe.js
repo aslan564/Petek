@@ -21,7 +21,8 @@
 // "Ad boş" is not seen in "Soyad boş" (the testers' P13).
 ({ text, selector, exact }) => {
   // "İ" lowercases to "i" plus a combining dot; dropping the dot lets "icazə" match "İcazə" (the testers' P10).
-  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307/g, 'i');
+  // In a page in Azerbaijani a style shows "Initialize" as "INİTİALİZE" and "qızıl" as "QIZIL", so "ı" is an "i" too.
+  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307|ı/g, 'i');
 
   const shadowRoots = () => {
     const roots = [];

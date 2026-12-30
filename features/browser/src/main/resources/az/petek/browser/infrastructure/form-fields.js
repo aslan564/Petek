@@ -10,7 +10,8 @@
  */
 
 // The visible, editable fields of the form a button belongs to: its <form>, or the nearest part of the page around it
-// that has fields. Reads only.
+// that has fields. An entry of a list, where every entry has a button of the same name, has the fields in the entry or none:
+// the ones around the list (its search, its filter) are not what the button sends. Reads only.
 (button) => {
   const FIELDS = 'input, textarea, select';
   const SKIPPED = ['hidden', 'submit', 'button', 'reset', 'image', 'file'];
@@ -26,11 +27,20 @@
   };
   const usable = (el) => !picksRows(el) && !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
   let fields = button.form ? Array.from(button.form.elements).filter((el) => el.matches(FIELDS) && usable(el)) : [];
-  for (let part = button.parentElement; fields.length === 0 && part && part !== document.body; part = part.parentElement) {
-    fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
+  const called = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  const PRESSED = 'button, a, [role="button"], input[type="submit"], input[type="button"]';
+  // Whether the next part is one of several of its kind that all have such a button, with no field in any of them.
+  const isEntry = (part) => Array.from(part.parentElement.children).some((other) => other !== part &&
+    other.tagName === part.tagName && other.className === part.className && called(button) !== '' &&
+    [other, ...other.querySelectorAll(PRESSED)].some((el) => el.matches(PRESSED) && called(el) === called(button)));
+  let entry = false;
+  for (let part = button; fields.length === 0 && !entry && part.parentElement && part !== document.body; part = part.parentElement) {
+    if (part !== button) fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
+    if (fields.length > 0) break;
+    entry = isEntry(part) && !Array.from(part.parentElement.querySelectorAll(FIELDS)).some(usable);
   }
   // Nothing around both but the page itself: its fields, without those of its frame (a search, a menu) and other forms.
-  if (fields.length === 0) {
+  if (fields.length === 0 && !entry) {
     const elsewhere = 'header, nav, footer, aside, form, dialog';
     fields = Array.from(document.body.querySelectorAll(FIELDS)).filter((el) => usable(el) && !el.closest(elsewhere));
   }

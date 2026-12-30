@@ -16,6 +16,7 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.BrowserTopology
 import az.petek.browser.domain.SessionOptions
+import az.petek.browser.domain.TextWatch
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.comparables.shouldBeLessThan
@@ -166,6 +167,38 @@ class PageReadingTest {
             session.waitForText("Taken", 2.seconds).found shouldBe true
         }
 
+    /** The style shows "Initialize" as "INİTİALİZE" and "Qızıl" as "QIZIL": the browser follows the page's language. */
+    @Test
+    fun `words a style shows in Azerbaijani capitals are the words they were written as`() =
+        opened("/capitals") { session ->
+            session.snapshot().visibleText shouldContain "INİTİALİZE THE QIZIL PRİNTER"
+            for (text in listOf("Initialize the qızıl printer", "INITIALIZE THE QIZIL PRINTER", "İNİTİALİZE")) {
+                session.isTextVisible(text) shouldBe true
+                session.isTextVisible(text, exact = true) shouldBe true
+                session.waitForText(text, 1.seconds).found shouldBe true
+                session.watchText("watch", text) shouldBe TextWatch.WasThere
+            }
+            session.isTextVisible("Initialize the printer") shouldBe false
+            session.rowsWith("Qızıl sikkə")?.rows shouldBe 1
+            session.snapshot().matching("initialize").map { it.name } shouldBe listOf("INİTİALİZE")
+            // What the explorer writes down of the page is found again.
+            for (selector in listOf("role=button[name=\"İNİTİALİZE\"]", ":text-is(\"QIZIL SİKKƏ\")", ":text-is(\"Qızıl sikkə\")")) {
+                session.isSelectorVisible(selector) shouldBe true
+            }
+            session.isSelectorVisible(":text-is(\"Qızıl\")") shouldBe false
+        }
+
+    @Test
+    fun `an entry of a list of equal buttons has no form, and takes no field of the page around it`() =
+        opened("/shop") { session ->
+            session.formFields("role=button[name=\"Add to cart\"]").orEmpty().map { it.label } shouldBe emptyList()
+            // Two buttons of one form, above and below its fields, are no list.
+            session.formFields("role=button[name=\"Save\"]").orEmpty().map { it.label } shouldBe listOf("Title")
+            // The button a visitor sees, not a hidden twin of it.
+            session.formFields(".send").orEmpty().map { it.label } shouldBe listOf("Shown")
+            session.readAttribute(".send", "disabled") shouldBe null
+        }
+
     @Test
     fun `a button without a box of its own and one far down the page are listed by their names`() =
         opened("/unboxed") { session ->
@@ -217,6 +250,16 @@ class PageReadingTest {
     private companion object {
         val PAGES =
             mapOf(
+                "/capitals" to
+                    "<!doctype html><html lang=az><style>button, main, li { text-transform: uppercase }</style>" +
+                    "<button>Initialize</button><main>Initialize the qızıl printer</main><ul><li>Qızıl sikkə</li></ul></html>",
+                "/shop" to
+                    "<!doctype html><main><label>Find <input id=q name=q></label><div class=grid>" +
+                    "<div class=card><b>Tea</b><button>Add to cart</button></div>".repeat(3) + "</div></main>" +
+                    "<section><div class=bar><button>Save</button></div><label>Title <input name=title></label>" +
+                    "<div class=bar><button>Save</button></div></section>" +
+                    "<div style='display:none'><label>Hidden <input></label><button class=send disabled>Send</button></div>" +
+                    "<div><label>Shown <input></label><button class=send>Send</button></div>",
                 "/hover" to
                     "<style>#read{display:none}#row:hover #read{display:inline}</style>" +
                     "<div id=row>Message <button id=read onclick=\"document.body.append('Marked')\">Mark as read</button></div>",

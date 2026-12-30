@@ -15,7 +15,7 @@
 // A row is what a list keeps. Messages (role status/alert, aria-live, toasts), dialogs, headings and navigation are not:
 // a text there says nothing about what was saved.
 (text) => {
-  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307/g, 'i');
+  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307|ı/g, 'i');
   const withoutNumbers = (value) => value.replace(/\d+/g, '#').trim();
   const visible = (el) => {
     if (typeof el.checkVisibility === 'function' &&

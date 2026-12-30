@@ -71,7 +71,11 @@ private val LOADING =
 
 /** Whether the page itself says that a part of it is still loading. */
 val PageSnapshot.saysLoading: Boolean
-    get() = visibleText.lineSequence().any { line -> line.trim { !it.isLetterOrDigit() }.lowercase() in LOADING }
+    get() =
+        visibleText.lineSequence().any { line ->
+            // In capitals of a page in Azerbaijani: "YÜKLƏNİR", whose "İ" gets a second dot in lower case.
+            line.trim { !it.isLetterOrDigit() }.lowercase().replace("i\u0307", "i") in LOADING
+        }
 
 private val PageSnapshot.showsSomething: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
 

@@ -405,8 +405,8 @@ internal class PlaywrightBrowserSession private constructor(
             val matches = located(selector)
             when {
                 matches.count() == 0 -> null
-                attribute == "checked" -> matches.first().evaluate(CHECKED) as? String
-                else -> matches.first().getAttribute(attribute)
+                attribute == "checked" -> shownOrFirst(matches).evaluate(CHECKED) as? String
+                else -> shownOrFirst(matches).getAttribute(attribute)
             }
         }
 
@@ -664,7 +664,7 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun formFields(submitSelector: String): List<FormField>? =
         perform("read the fields beside $submitSelector") {
             surviveNavigation {
-                (located(submitSelector).first().evaluate(BundledScripts.formFields) as? List<*>)
+                (shownOrFirst(located(submitSelector)).evaluate(BundledScripts.formFields) as? List<*>)
                     ?.filterIsInstance<Map<*, *>>()
                     ?.mapNotNull { raw ->
                         FormField(
@@ -1092,12 +1092,7 @@ internal class PlaywrightBrowserSession private constructor(
             downloadNote = rememberDownload(download)
             return
         }
-        try {
-            element.click(Locator.ClickOptions().setTrial(true).setTimeout(COVER_TRIAL_MS))
-        } catch (e: PlaywrightException) {
-            val reason = PlaywrightFailures.reasonOf(e.message.orEmpty())
-            if (COVERED.any { reason.contains(it, ignoreCase = true) }) throw e
-        }
+        refuseCovered(element)
         var started: Download? = null
         // One Consumer object, so offDownload removes the very listener onDownload added.
         val listener = Consumer<Download> { download -> if (started == null) started = download }
@@ -1126,6 +1121,7 @@ internal class PlaywrightBrowserSession private constructor(
      * anything else.
      */
     private fun doubleClickElement(element: Locator) {
+        refuseCovered(element)
         element.click(Locator.ClickOptions().setTrial(true))
         val button = element.elementHandle()
         val box = button.boundingBox() ?: throw PlaywrightException("the element is not visible")
@@ -1189,6 +1185,19 @@ internal class PlaywrightBrowserSession private constructor(
     private fun located(selector: String): Locator = page.locator(RoleNames.tolerant(selector))
 
     private fun firstVisible(selector: String): Locator = located(selector).filter(visibleOnly()).first()
+
+    /** The match a visitor sees; the first one when none is shown. */
+    private fun shownOrFirst(matches: Locator): Locator = matches.filter(visibleOnly()).first().takeIf { it.count() > 0 } ?: matches.first()
+
+    /** Tells at once that something lies over [element], instead of trying to press it until the timeout. */
+    private fun refuseCovered(element: Locator) {
+        try {
+            element.click(Locator.ClickOptions().setTrial(true).setTimeout(COVER_TRIAL_MS))
+        } catch (e: PlaywrightException) {
+            val reason = PlaywrightFailures.reasonOf(e.message.orEmpty())
+            if (COVERED.any { reason.contains(it, ignoreCase = true) }) throw e
+        }
+    }
 
     /**
      * Fills [element], remembering [text] as a secret first when the element is a password field: once typed, a

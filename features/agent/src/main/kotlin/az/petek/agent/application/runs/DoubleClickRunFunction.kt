@@ -72,6 +72,8 @@ internal class DoubleClickRunFunction(
             }
             FormValues.fill(this, fields, values)
             if (isHeldBack(submit)) return@execute notJudged("$submit on ${addressOf(page)} stays disabled after the form is filled in")
+            // A page may change with what is typed (a list that filters itself): a button that is gone is not waited for.
+            if (!isVisible(submit)) return@execute notJudged("$submit on ${addressOf(page)} went away when the form was filled in")
             val before = visibleLines(runtime.session)
             runtime.session.mutations(now())
             val since = now()
