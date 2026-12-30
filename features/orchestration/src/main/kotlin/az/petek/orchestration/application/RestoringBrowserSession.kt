@@ -35,6 +35,7 @@ import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 
 /**
@@ -59,6 +60,9 @@ internal class RestoringBrowserSession(
     /** What the session was asked to hold back ([holdWrites]); a new context must not let it out. */
     @Volatile
     private var held: Set<String>? = null
+
+    /** What the session was told to keep off ([keepOff]); a new context must not open it either. */
+    private val keptOff = CopyOnWriteArrayList<Pair<String, (String) -> Boolean>>()
 
     /** The window size asked for last: a new context starts with its own. */
     @Volatile
@@ -96,7 +100,8 @@ internal class RestoringBrowserSession(
             current = fresh
             screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
             val url = lastUrl
-            // Before the page is opened: it may write as it opens.
+            // Before the page is opened: it may write, or lead to a closed one, as it opens.
+            keptOff.forEach { (host, closed) -> fresh.keepOff(host, closed) }
             held?.let { fresh.holdWrites(it) }
             if (url != null) runCatching { fresh.navigate(url) }
             onRestored(restores, cause.message.orEmpty(), url)
@@ -135,6 +140,20 @@ internal class RestoringBrowserSession(
     override suspend fun hoverSelector(selector: String) = guarded { it.hoverSelector(selector) }
 
     override suspend fun doubleClickSelector(selector: String) = guarded { it.doubleClickSelector(selector) }
+
+    override suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {
+        guarded { it.keepOff(host, closed) }
+        keptOff += host to closed
+    }
+
+    override suspend fun takeKeptOff(): String? = guarded { it.takeKeptOff() }
+
+    override suspend fun lookBehind(selector: String) = guarded { it.lookBehind(selector) }
+
+    override suspend fun endLookBehind(): List<String> = guarded { it.endLookBehind() }
 
     override suspend fun upload(
         ref: Int,

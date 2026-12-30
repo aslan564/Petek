@@ -1280,6 +1280,8 @@ internal class PlaywrightBrowserSession private constructor(
             val available = (resolution["available"] as? List<*>).orEmpty().joinToString(", ") { "\"$it\"" }
             throw BrowserActionException("option \"$option\" not found; available options, those containing it first: $available")
         }
+        // Setting a choice does not move the focus, and a page may read the field only when the visitor leaves it.
+        element.focus()
         element.selectOption(SelectOption().setIndex(index))
         return SecretRedactor.redactText(resolution["label"] as? String ?: option, masked())
     }

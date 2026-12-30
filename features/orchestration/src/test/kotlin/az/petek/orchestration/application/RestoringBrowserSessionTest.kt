@@ -18,8 +18,10 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
 import az.petek.browser.domain.Viewport
+import az.petek.browser.testing.EveryCall
 import az.petek.browser.testing.FakeBrowserSession
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
@@ -169,5 +171,42 @@ class RestoringBrowserSessionTest {
 
             (failure is BrowserContextLostException) shouldBe false
             opened shouldBe emptyList()
+        }
+
+    @Test
+    fun `every call reaches the browser underneath`() {
+        val told = EveryCall.through { RestoringBrowserSession(it, { error("nothing was lost") }, { _, _, _ -> }) }
+
+        told.filter { (name, call) -> name !in call.reached }.keys.shouldBeEmpty()
+        told.mapNotNull { it.value.failure }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `what a session is kept off, the restored one is kept off before it opens the page`() =
+        runBlocking<Unit> {
+            val fresh = FakeBrowserSession("a07")
+            val opened = mutableListOf<Boolean>()
+            val reopened =
+                object : BrowserSession by fresh {
+                    override suspend fun keepOff(
+                        host: String,
+                        closed: (pathAndQuery: String) -> Boolean,
+                    ) {
+                        opened += fresh.actions.isNotEmpty()
+                        fresh.keepOff(host, closed)
+                    }
+                }
+            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, maxRestores = 1)
+            session.keepOff("site.test") { it.startsWith("/closed") }
+            session.navigate("/tickets")
+
+            session.clickSelector("#approve")
+
+            first.keptOff.single().first shouldBe "site.test"
+            opened shouldContainExactly listOf(false)
+            val (host, closed) = fresh.keptOff.single()
+            host shouldBe "site.test"
+            closed("/closed/page") shouldBe true
+            closed("/tickets") shouldBe false
         }
 }

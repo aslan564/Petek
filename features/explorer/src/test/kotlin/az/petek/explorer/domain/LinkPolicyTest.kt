@@ -12,8 +12,10 @@
 package az.petek.explorer.domain
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import java.net.URI
+import java.time.Duration
 
 class LinkPolicyTest {
     private val policy = LinkPolicy(SiteOrigin.of(URI("https://site.test")))
@@ -150,6 +152,38 @@ class RobotsRulesTest {
 
         rules.allows("/tickets") shouldBe true
         rules.allows("/admin/users") shouldBe false
+    }
+
+    private fun closedBy(rule: String) = { path: String -> !RobotsRules.parse("User-agent: *\nDisallow: $rule").allows(path) }
+
+    @Test
+    fun `a star stands for anything and a dollar for the end`() {
+        val between = closedBy("/a*b$")
+        listOf("/ab", "/a/x/b", "/abb", "/ab/ab").map(between) shouldBe List(4) { true }
+        listOf("/abc", "/a", "/b", "/xab", "/ab?x=1").map(between) shouldBe List(5) { false }
+
+        val whole = closedBy("/cart$")
+        listOf("/cart", "/cart/1", "/carts").map(whole) shouldBe listOf(true, false, false)
+
+        val inside = closedBy("/*/edit")
+        listOf("/items/7/edit", "/items/7/edit/now", "/edit").map(inside) shouldBe listOf(true, true, false)
+
+        // One letter is not both the end of the beginning and the end.
+        closedBy("/aba*ba$")("/aba") shouldBe false
+        closedBy("/*")("/anything") shouldBe true
+        closedBy("/a**b")("/a/b") shouldBe true
+    }
+
+    @Test
+    fun `a rule of many stars on a long path is answered at once`() {
+        val rule = "/" + "*a".repeat(200) + "*b"
+        val path = "/" + "a".repeat(50_000)
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            closedBy(rule)(path) shouldBe false
+            closedBy("$rule$")(path) shouldBe false
+            closedBy(rule)(path + "b") shouldBe true
+        }
     }
 
     @Test
