@@ -17,6 +17,7 @@ import az.petek.core.ids.IdGenerator
 import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.EvidenceSource
 import az.petek.evidence.domain.EvidenceTier
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.NOT_REACHED_ACTION
@@ -448,27 +449,12 @@ class ThreeSourceJudge(
          * the tester's own page (`forbidden_accepted`). The agent only carried the check, so these are never a tool gap.
          */
         val SITE_DEFECTS: Map<String, FindingClass> =
-            mapOf(
-                FailureKeys.UNHEALTHY_PAGE to FindingClass.SITE_CHECK,
-                FailureKeys.ACCESS_NOT_REFUSED to FindingClass.SITE_CHECK,
-                FailureKeys.EMPTY_FORM_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_EMAIL_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.SEARCH_IGNORED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_NUMBER_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.LEFT_UNCHANGED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_LOGIN_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.PASSWORD_MISMATCH_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.FILTER_IGNORED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_SORTING to FindingClass.SITE_CHECK,
-                FailureKeys.EDIT_LOST to FindingClass.SITE_CHECK,
-                FailureKeys.SAVED_TWICE to FindingClass.SITE_CHECK,
-                FailureKeys.RECORD_WRONG to FindingClass.SITE_CHECK,
-                FailureKeys.RULE_BROKEN to FindingClass.SITE_CHECK,
-                FailureKeys.UNEXPECTED_RESULT to FindingClass.INVESTIGATE,
-                FailureKeys.WRONG_TEXT to FindingClass.INVESTIGATE,
-                FailureKeys.ERROR_PAGE to FindingClass.SITE_CHECK,
-                FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
-            )
+            FailureKeyGroups.SITE_CHECKS.associateWith { FindingClass.SITE_CHECK } +
+                mapOf(
+                    FailureKeys.ERROR_PAGE to FindingClass.SITE_CHECK,
+                    FailureKeys.UNEXPECTED_RESULT to FindingClass.INVESTIGATE,
+                    FailureKeys.WRONG_TEXT to FindingClass.INVESTIGATE,
+                )
         const val SITE_DEFECT_NOTE = "The site failed a check that code made on what the browser saw"
         const val FORBIDDEN_ACCEPTED_NOTE = "$SITE_DEFECT_NOTE (${FailureKeys.FORBIDDEN_ACCEPTED})."
 
