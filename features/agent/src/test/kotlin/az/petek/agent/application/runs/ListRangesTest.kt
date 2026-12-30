@@ -67,7 +67,9 @@ class ListRangesTest {
     @ValueSource(
         strings = [
             "", "plain number fields", "applies while typing", "rows without links", "fields that keep digits", "cards",
-            "applies on change", "sends the form on change", "a price per metre too", "writes prices shorter at first",
+            "applies on change",
+            "applies on blur",
+            "applies late", "sends the form on change", "a price per metre too", "writes prices shorter at first",
         ],
     )
     fun `a list that obeys its range has nothing wrong`(kind: String) {

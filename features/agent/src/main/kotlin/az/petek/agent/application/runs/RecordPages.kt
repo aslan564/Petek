@@ -310,7 +310,7 @@ internal class RecordPages(
         session.isSelectorVisible(MODAL) || elements().any { it.inDialog && it.role == "button" && CLOSE.matches(it.name.trim()) }
 
     /** Whether a dialog stands over the page. */
-    suspend fun isCovered(): Boolean = session.isSelectorVisible(MODAL)
+    suspend fun isCovered(): Boolean = session.isSelectorVisible("$MODAL, [role=dialog], [role=alertdialog]")
 
     private suspend fun elements(): List<PageElement> = session.snapshot().elements
 

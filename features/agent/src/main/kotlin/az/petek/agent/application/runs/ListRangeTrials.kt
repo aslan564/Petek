@@ -198,20 +198,14 @@ internal class ListRangeTrials(
         emptied: Boolean = true,
     ): ListView? {
         val start = driver.start()
-        val now = same(range) ?: return null
+        val now = driver.again(range) ?: return null
         val view = driver.narrow(now, least.first, most.first, start) ?: return null
         if (ShownList.pathOf(view.address) != ShownList.pathOf(base.address) || (view.facts.lost && !view.facts.saysNone)) return null
-        val after = same(range) ?: return null
+        val after = driver.again(range) ?: return null
         val left = driver.typedIn(after.least).orEmpty()
         val right = driver.typedIn(after.most).orEmpty()
         if (left.isBlank() && right.isBlank()) return view.takeIf { emptied }
         return view.takeIf { says(left, least.second) && says(right, most.second) }
-    }
-
-    /** [range] as it stands on the page now: in its place, or under its name. */
-    private suspend fun same(range: RangeFilter): RangeFilter? {
-        val all = driver.ranges().filter { it.name == range.name }
-        return all.firstOrNull { it.least == range.least && it.most == range.most } ?: all.singleOrNull()
     }
 
     /** Whether [text], which stands in a field, is [number], or nothing when none was asked. */
@@ -237,8 +231,8 @@ internal class ListRangeTrials(
         /** The price a card begins at: other kinds of the same thing cost more. */
         val BEGINS =
             Regex(
-                "(?<!\\p{L})(from|starting|starts|begins|as low as|up to|başlayan|başlayır|itibarən|от|до|başlayan)(?!\\p{L})|" +
-                    "\\d\\s*(\\+|[$€£₼₽₺]?\\s*['’-]?(dan|dən|den|tan|tən|ten)(?!\\p{L}))",
+                "(?<!\\p{L})(from|starting|starts|begins|as low as|up to|başlayan|başlayır|itibarən|от|до)(?!\\p{L})|" +
+                    "\\d\\s*(\\+|(?:and|&) up|(?:[$€£₼₽₺]|usd|eur|azn|gbp|rub|try|tl|manat)?\\s*['’-]?(?:dan|dən|den|tan|tən|ten)(?!\\p{L}))",
                 RegexOption.IGNORE_CASE,
             )
     }

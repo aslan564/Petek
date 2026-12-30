@@ -66,7 +66,7 @@
   // A form may name what it does in a hidden field, and then it is no filter.
   const DEED = /^_?(method|action|do|cmd|command|op|operation)$/i;
   const posts = (form) => (form.getAttribute('method') || '').toLowerCase() === 'post' ||
-    Array.from(form.querySelectorAll('input[type="hidden"]')).some((el) => DEED.test(el.name));
+    Array.from(document.querySelectorAll('input[type="hidden"]')).some((el) => el.form === form && DEED.test(el.name));
   const fields = Array.from(document.querySelectorAll('input')).slice(0, MOST_FIELDS).filter((el) =>
     ['text', 'number', 'tel'].includes(el.type) && !el.disabled && !el.readOnly && visible(el) &&
     !(el.form && (posts(el.form) || !staysHere(el.form))) && !el.closest('td, [role="gridcell"]'));
@@ -84,34 +84,43 @@
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const el = node.parentElement;
       if (!flat(node.data) || !visible(el) || el.closest('script, style')) continue;
-      const place = most.compareDocumentPosition(node);
-      if (place & Node.DOCUMENT_POSITION_FOLLOWING) {
-        if (el.closest(PRESSED)) break;
+      const pressed = el.closest(PRESSED);
+      if (pressed && CLEAR.test(namedBy(pressed))) continue;
+      if (most.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) {
+        if (pressed) break;
         behind += ' ' + flat(node.data);
-      } else if (least.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING && !el.closest(PRESSED)) {
-        const block = blockOf(el);
-        if (block === last) before[before.length - 1] += node.data; else before.push(node.data);
+      } else if (least.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) {
+        const block = pressed || blockOf(el);
+        if (block === last) before[before.length - 1].text += node.data; else before.push({ text: node.data, pressed: !!pressed });
         last = block;
       }
     }
-    return { before: before.map(flat), behind: flat(behind) };
+    return { before, behind: flat(behind) };
   };
-  const COUNT = /^\d/;
+  // "24 items", "7", "$10 – $50": how many there are, or what is chosen.
+  const COUNT = /^[^\p{L}]*\d[^\p{L}]*$|^\d[\d\s.,]*\p{L}+( \p{L}+)?$/u;
+  const within = (words, all) => (' ' + all + ' ').includes(' ' + words + ' ');
   /**
-   * What the pair is for: its own words, else the nearest line before it, else its name in the code; empty when they do not
-   * agree. "Price" with "per night" behind the fields is about something else than a price.
+   * What the pair is for: its own words, else the nearest line before it, else its name in the code; empty when one of them says
+   * more than the other. "Price" with "per night" behind the fields is about something else than a price.
    */
   const subjectOf = (around, least, most) => {
-    const own = (el) => shown(el).map(about).find((said) => said) || '';
-    const ends = Array.from(new Set([own(least), own(most)].filter((said) => said)));
+    const once = (all) => Array.from(new Set(all.filter((said) => said)));
+    const own = once(shown(least).concat(shown(most)).map(about));
     const lines = linesOf(around, least, most);
-    const near = lines.before.filter((line) => !COUNT.test(line)).map(about).filter((said) => said).pop() || '';
-    const behind = COUNT.test(lines.behind) ? '' : about(lines.behind);
-    const coded = Array.from(new Set([about(least.name), about(most.name)].filter((said) => said)));
-    if (ends.length > 1 || behind) return '';
-    if (ends.length) return ends[0];
-    if (near) return coded.length === 0 || (coded.length === 1 && coded[0].split(' ').includes(near)) || coded.every((said) => /^\S{1,2}$/.test(said)) ? near : '';
-    return coded.length === 1 ? coded[0] : '';
+    const nearest = lines.before.filter((line) => !COUNT.test(flat(line.text)) && about(line.text)).pop();
+    const near = nearest ? about(nearest.text) : '';
+    if (own.length > 1 || (!COUNT.test(lines.behind) && about(lines.behind))) return '';
+    // A heading that can be pressed may as well be another filter's button.
+    if (!own.length && nearest && nearest.pressed) return '';
+    if (own.length && near !== own[0] && within(own[0], near)) return '';
+    // Counted in thousands, a number is not what it says.
+    if ([near ? nearest.text : ''].concat(shown(least), shown(most)).some((text) => /(^|\D)000(\D|$)/.test(text))) return '';
+    const coded = once([about(least.name), about(most.name)]);
+    const said = own[0] || near;
+    if (!said) return coded.length === 1 ? coded[0] : '';
+    // "filter.v.price" is the price; a name of one or two letters says nothing.
+    return coded.every((name) => name.split(' ').every((word) => word.length <= 2 || within(word, said))) ? said : '';
   };
   const MOST_WORDS = 160;
   const MOST_PARENTS = 8;
@@ -134,7 +143,7 @@
     const name = subjectOf(around, least, most).slice(0, 80);
     // Every button that sends the form counts, a hidden one, a picture and one outside of it too: Enter would press it.
     const form = least.form;
-    const buttons = Array.from(form ? document.querySelectorAll('button, input[type="submit"], input[type="image"]') : around.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"]'))
+    const buttons = Array.from((form ? document : around).querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"], input[type="image"]'))
       .filter((el) => !form || el.form === form || form.contains(el));
     const applies = buttons.filter((el) => visible(el) && APPLY.test(namedBy(el)) &&
       !(el.getAttribute('formmethod') || '').match(/post/i) && (!el.hasAttribute('formaction') || here(el.getAttribute('formaction'))));

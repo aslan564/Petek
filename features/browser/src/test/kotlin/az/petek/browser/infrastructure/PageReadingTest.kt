@@ -355,7 +355,7 @@ class PageReadingTest {
     fun `a range whose form leads elsewhere is none, and one that Enter would send by another button is never applied`() =
         opened("/ranges-sent") { session ->
             session.rangeFilters().map { it.least to it.submit } shouldBe
-                listOf("#c1" to "", "#d1" to "", "#e1" to "", "#g1" to "", "#h1" to null)
+                listOf("#c1" to "", "#d1" to "", "#e1" to "", "#g1" to "", "#h1" to null, "#i1" to "")
         }
 
     @Test
@@ -364,6 +364,10 @@ class PageReadingTest {
             session.rangeFilters().map { it.name } shouldBe
                 listOf("amount", "price per m²", "unit price", "", "", "price")
         }
+
+    @Test
+    fun `a range whose own words say less than what stands beside them is about nothing known`() =
+        opened("/ranges-narrower") { session -> session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "day total", "price") }
 
     @Test
     fun `a range of another language is about its own word`() =
@@ -575,7 +579,10 @@ class PageReadingTest {
                     "<form><input id=e1 placeholder=Min><input placeholder=Max><input type=image alt='Save alert'></form>" +
                     "<p><input id=g1 placeholder=Min><input placeholder=Max><button>Reprice all</button></p>" +
                     "<p><input id=h1 placeholder=Min><input placeholder=Max><button>Clear</button></p>" +
-                    "<form><input type=hidden name=action value=reprice><input placeholder=Min><input placeholder=Max><button>Apply</button></form>",
+                    "<form><input type=hidden name=action value=reprice><input placeholder=Min><input placeholder=Max><button>Apply</button></form>" +
+                    "<form id=j></form><input type=hidden form=j name=action value=reprice>" +
+                    "<p><input form=j placeholder=Min><input form=j placeholder=Max></p>" +
+                    "<form><input id=i1 placeholder=Min><input placeholder=Max><input type=button value='Reprice all'></form>",
                 "/ranges-named" to
                     "<div><p>24 items</p><p>Amount</p><input placeholder=Min><input placeholder=Max><span>7 results</span></div><hr>" +
                     "<div><h2>Price</h2><label>Price per m² from <input></label><label>to <input></label></div><hr>" +
@@ -583,6 +590,14 @@ class PageReadingTest {
                     "<div><p>Stock</p><input name=amount_min placeholder=Min><input name=amount_max placeholder=Max></div><hr>" +
                     "<div><p>Price</p><input placeholder=Min><input placeholder=Max> per night</div><hr>" +
                     "<div>Price ($): $5 — $94 <input placeholder=Min><input placeholder=Max><button>Apply</button> <a href=/x>Clear</a></div>",
+                "/ranges-narrower" to
+                    "<div><h3>Price per m²</h3><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><label>Price from <input placeholder='per m²'></label><label>Price to <input></label></div><hr>" +
+                    "<div><p>Price</p><input name=price_per_sqm_min placeholder=Min><input name=price_per_sqm_max placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><button>Weight</button><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><p>30-day total</p><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Refine by</p><p>24 items</p><label>Price from <input name=filter.v.price.gte></label>" +
+                    "<label>Price to <input name=filter.v.price.lte></label></div>",
                 "/ranges-az" to
                     "<div><span>Qiymət aralığı</span><input placeholder='ən az'><input placeholder='ən çox'></div>",
                 "/list-pressed" to

@@ -347,7 +347,14 @@ class ListSite : AutoCloseable {
         val type = if (has("plain number fields")) "number" else "text"
         val legend = if (has("a range of dates")) "Weight date" else "Price"
         val commits = if (has("sends the form on change")) "onchange=form.submit()" else ""
-        val apply = if (has("applies while typing") || has("applies on change") || commits.isNotEmpty()) "" else "<button>Apply</button>"
+        val apply =
+            if (has("applies while typing") || has("applies on change") || has("applies on blur") || has("applies late") ||
+                commits.isNotEmpty()
+            ) {
+                ""
+            } else {
+                "<button>Apply</button>"
+            }
         val cards = has("cards on sale") || has("cards") || has("cards from a price")
         // Fields beside the first pair, for a number the table does not show.
         val metre = "<fieldset><legend>Price per m²</legend><input placeholder=Min><input placeholder=Max></fieldset>"
@@ -383,6 +390,8 @@ class ListSite : AutoCloseable {
             form.onsubmit = (event) => { event.preventDefault(); apply(); };
             if (has('applies while typing')) form.oninput = apply;
             if (has('applies on change')) form.min.onchange = form.max.onchange = apply;
+            if (has('applies on blur')) form.min.onblur = form.max.onblur = apply;
+            if (has('applies late')) form.min.onchange = form.max.onchange = () => setTimeout(apply, 900);
             draw(data);
             const asked = new URLSearchParams(location.search);
             if (has('sends the form on change') && asked.has('min')) { form.min.value = asked.get('min'); form.max.value = asked.get('max'); apply(); }

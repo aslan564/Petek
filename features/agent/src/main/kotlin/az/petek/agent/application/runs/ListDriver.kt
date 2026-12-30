@@ -280,11 +280,21 @@ internal class ListDriver(
             if (trace.isHeldBack(submit) || ranges().none { it.submit == submit }) return null
             return press(submit, from, sends = true)
         }
-        settled(from)
-        // A page that applies each field once it is left has the first one alone by now, and may have been opened anew.
-        if (typedIn(range.most) != most) trace.fill(range.most, most)
-        trace.press(range.most, "Enter")
-        return settled(from).after(from)
+        val typed = settled(from)
+        // A page that applies each field by itself has the first one alone by now, and may have been opened anew.
+        val now = again(range)?.takeIf { it.submit == null } ?: return null
+        if (typedIn(now.most) != most) trace.fill(now.most, most)
+        trace.press(now.most, "Enter")
+        val entered = settled(typed ?: from)
+        // Some take a field only once it is left.
+        again(range)?.let { trace.press(it.most, "Tab") }
+        return settled(entered ?: from).after(from)
+    }
+
+    /** [range] as it stands on the page now: in its place, or under its name. */
+    suspend fun again(range: RangeFilter): RangeFilter? {
+        val all = ranges().filter { it.name == range.name }
+        return all.firstOrNull { it.least == range.least && it.most == range.most } ?: all.singleOrNull()
     }
 
     /** Whether the page says that it does not take what was typed. */

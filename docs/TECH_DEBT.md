@@ -79,6 +79,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **«Tətbiq et» düyməsinin sözləri iki yerdədir:** `range-filters.js` və `list-facts.js` öz siyahılarını saxlayır; birləşdirmək
   lazımdır. `list-facts.js` formanın gizli `action` sahəsinə baxmır və ünvanı `<base>`-ə görə oxumur, `range-filters.js` baxır.
 - **Daim görünən `role="alert"` bildirişi** olan səhifədə `list_checks` aralıqları (ən az, ən çox) yoxlamır və bunu nəticədə demir.
+- **Aralıqda valyuta müqayisə olunmur:** «Price (AZN)» sahələri «Price (USD)» sütununa aid sayılır; valyuta sözləri də iki yerdədir
+  (`range-filters.js`, `ListRangeTrials`). Brauzerin öz rədd etdiyi ədəd (`step`) və yalnız yazı ilə deyilən «yeri dəyişdirildi»
+  xəbəri də tanınmır.
 - **Sətirdə «Sil» düyməsi «⋯» menyusunun arxasındadırsa,** `record_checks` silməni sınamır və bunu nəticədə demir.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
   deyə bilər; hakim onları birləşdirmir.
