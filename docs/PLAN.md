@@ -376,7 +376,7 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | `read: {selector, into, regex}`, `set_shared: {key, value}` | dəyər oxuyur/paylaşır (`vars.<k>` və ya `shared.<k>`); sahədə indi yazılanı, seçimdə seçilənin sözünü oxuyur |
 | `if_visible: {selector, then, timeout_s}` | şərti addımlar |
 | `journey: {label, until, pages, start, max_visits}` | saytın vəziyyətindən asılı səhifələr (kod, telefon, login...) `until` görünənə qədər |
-| `save_session`, `account_created`, `assert_identity: <selector>` | sessiyanı saxlayır; hesabın yarandığını qeyd edir; kimliyi yoxlayır |
+| `save_session`, `account_created`, `assert_identity: <selector>` | sessiyanı saxlayır; hesabın yarandığını qeyd edir; kimliyi yoxlayır (saytın göstərdiyi ad və ya e-poçt testerinki olmalıdır; sahənin içindəki də oxunur) |
 | `upload: {selector, file}` | `PETEK_UPLOADS_DIR`-dəki test faylını (`report.pdf`, `{args.file}`) fayl sahəsinə və ya fayl seçicisini açan düyməyə qoşur; maşının yolu, `..` rədd edilir; fayl qovluqda yoxdursa `petek plan` və `petek run` bunu əvvəlcədən xəbərdarlıq kimi deyir |
 | `pause: <saniyə>` / `{seconds}` | heç nə etmədən gözləyir (0-dan çox, ≤ 60 s): limitli və ya fonda işləyən sayt üçün, uğursuz olmalı `wait_for` əvəzinə |
 

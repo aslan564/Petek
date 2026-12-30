@@ -45,6 +45,7 @@ class SessionRunFunctionsTest {
     private val identity = AgentTestData.itEmployee
     private val fixture = RunFunctionFixture(identity)
     private val password = identity.password.reveal()
+    private val shownName = AgentTestData.sel("session.user_name")
 
     @Test
     fun `the standard registry offers every built-in function`() {
@@ -187,6 +188,29 @@ class SessionRunFunctionsTest {
             outcome.status shouldBe ActionStatus.FAILED
             outcome.failureReason shouldBe FailureReason.IDENTITY_MISMATCH
             outcome.summary shouldBe "The session shows 'Əli Kərimov' but this agent is 'Cəmil Əliyev'."
+        }
+
+    @Test
+    fun `a site that shows who is signed in by the e-mail address names the tester too`() =
+        runTest {
+            fixture.site.existingAccount(identity)
+            fixture.site.shownNameOverride = identity.email.uppercase()
+            fixture.run("login")
+
+            fixture.run("verify_identity").summary shouldBe "The session shows '${identity.email.uppercase()}'."
+        }
+
+    @Test
+    fun `a site that shows who is signed in inside a field names the tester too, and another person there is told`() =
+        runTest {
+            fixture.site.existingAccount(identity)
+            fixture.site.shownNameOverride = ""
+            fixture.run("login")
+            fixture.browser.fieldValues[shownName] = identity.displayName
+            fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
+
+            fixture.browser.fieldValues[shownName] = "Əli Kərimov"
+            fixture.run("verify_identity").failureReason shouldBe FailureReason.IDENTITY_MISMATCH
         }
 
     @Test

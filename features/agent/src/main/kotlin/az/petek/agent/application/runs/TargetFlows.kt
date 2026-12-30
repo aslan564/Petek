@@ -31,8 +31,8 @@ internal class TargetFlows(
     private val settings: RunFunctionSettings,
 ) {
     /**
-     * Proves the session belongs to this agent: the text of [userName] (a selector reference) equals the identity's
-     * display name (trimmed, whitespace collapsed, Unicode NFC). This is the session-isolation check of docs/PLAN.md.
+     * Proves the session belongs to this agent: the text of [userName] (a selector reference), or what stands in it when it
+     * is a field, equals the identity's display name (trimmed, whitespace collapsed, Unicode NFC) or its e-mail address. This is the session-isolation check of docs/PLAN.md.
      */
     suspend fun verifyIdentity(
         trace: RunTrace,
@@ -47,12 +47,21 @@ internal class TargetFlows(
         if (!trace.waitFor(userName, settings.uiTimeout)) {
             throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: no current user name on ${trace.currentUrl()}.")
         }
-        val shown = trace.readText(userName)?.let(::normalizeName).orEmpty()
-        val same = trace.probe("current user is '$expected'", { shown == expected }) { it }
+        // An account page shows the name in a field, whose text is empty.
+        val text = trace.readText(userName)?.let(::normalizeName).orEmpty()
+        val shown =
+            text.ifEmpty {
+                trace.runtime.session
+                    .fieldValue(trace.selector(userName))
+                    ?.let(::normalizeName)
+                    .orEmpty()
+            }
+        val email = trace.runtime.identity.email
+        val same = trace.probe("current user is '$expected'", { shown == expected || shown.equals(email, ignoreCase = true) }) { it }
         if (!same) {
             throw RunFailure(FailureReason.IDENTITY_MISMATCH, "The session shows '$shown' but this agent is '$expected'.")
         }
-        return "The session shows '$expected'"
+        return "The session shows '$shown'"
     }
 
     /**
