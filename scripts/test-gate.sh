@@ -57,7 +57,8 @@ good='Reviewer A: all, 1 finding\nReviewer B: all, none\nReviewer C: all, none\n
 record() { printf "$good$1\n" >"$work/record.md"; scripts/gate.sh review "$work/record.md"; }
 for row in '| f | blocker | A | open |' '| f | major | A | |' '| f | **major** | A | open |' '| f | `blocker` | A | still open |' \
     '| f | major | A | fixed |' '| f | critical | A | fixed in abcdef1 |' ' f | major | A | not fixed' '| f | minor | A | open |' \
-    '| f | major | A | not confirmed |' '| f | - | A | open |' '| f | severity | A | open |' '| f | minor | A | later |'; do
+    '| f | major | A | not confirmed |' '| f | - | A | open |' '| f | severity | A | open |' '| f | minor | A | later |' \
+    '| f | minor | A | open, not yet in TECH_DEBT |' '| f | minor | A | fixed in the next commit |' '| f | major | A | moved to docs/TECH_DEBT.md |'; do
     expect no "accepted: $row" record "$row"
 done
 for row in '' '| f | major | A | Fixed in `abcdef1` |' '| a | b | major | A | not confirmed: the test stays green |' \
@@ -92,9 +93,11 @@ expect no "a file that came and went on top of what passed is pushed" push
 commit notes.md zero
 expect no "a file that came and went below documentation is pushed" push
 git reset -q --hard origin/develop
-commit README.md one
-expect no "a README the build reads is pushed" push
-git reset -q --hard origin/develop
+for page in README.md docs/PLAN.md; do
+    commit $page one
+    expect no "$page, which the build reads, is pushed" push
+    git reset -q --hard origin/develop
+done
 commit notes.md one
 expect yes "documentation is pushed" push
 commit app/src/main/resources/SKILL.md one
@@ -115,13 +118,17 @@ expect no "new code is pushed beside a good branch" git push -q origin origin/to
 # Other remotes
 git init -q --bare "$work/fork.git"
 git remote add fork "$work/fork.git"
-git push -q --no-verify fork HEAD:topic
+commit forked.kt forked
+git push -q --no-verify fork HEAD:topic HEAD:main HEAD:fix/develop
 git fetch -q fork
 expect no "code only a fork has is pushed" push
 expect no "code is pushed to an address without a name" git push -q "$work/remote.git" HEAD:develop
-git push -q --no-verify origin HEAD:develop
-git checkout -q -b own fork/topic
-expect yes "what develop has already is pushed to a fork" git push -q fork HEAD:another
+mkdir "$work/aslan564"
+git clone -q --bare "$work/remote.git" "$work/aslan564/petek.git"
+git remote add upstream "$work/aslan564/petek.git"
+commit merged.kt merged
+git push -q --no-verify upstream HEAD:develop
+expect yes "what the project has already is pushed to a fork" git push -q fork HEAD:another
 
 # A git that cannot answer
 commit last.kt last

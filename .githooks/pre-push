@@ -11,19 +11,33 @@ marks=$(git rev-parse --git-common-dir)/petek-gate
 code_in() {
     git log --format=%h --diff-merges=first-parent "$@" -- ':(top)' ':(top,exclude,glob)**/*.md' &&
     git log --format=%h --diff-merges=first-parent "$@" -- ':(top,glob)**/src/**/*.md' ':(top,glob)docs/TESTER_GUIDE*.md' \
-        ':(top)docs/TARGET_CONTRACT.md' ':(top)README.md' ':(top)README.az.md' ':(top)launcher/README.md'
+        ':(top)docs/TARGET_CONTRACT.md' ':(top)docs/PLAN.md' ':(top)README.md' ':(top)README.az.md' ':(top)launcher/README.md'
 }
 
 passed() {
     [ -f "$marks/$(git rev-parse "$1^{tree}").check" ] && [ -f "$marks/$(git rev-parse "$1").review" ]
 }
 
+# develop and main of the project itself, whatever this clone calls that remote; a fork's say nothing.
+shared_branches() {
+    git remote | while read -r name; do
+        case $(git remote get-url "$name" | tr '[:upper:]' '[:lower:]') in
+        *[/:]aslan564/petek | *[/:]aslan564/petek.git)
+            for branch in develop main; do
+                git rev-parse --verify --quiet "refs/remotes/$name/$branch" || true
+            done
+            ;;
+        esac
+    done
+}
+
 refused=0
 while read -r _ sha _ there; do
     [ "$sha" = "$zero" ] && continue
     sha=$(git rev-parse "$sha^{commit}")
-    # What the other side does not have yet, as far as this clone knows. The shared branches of any remote passed already.
-    set -- "$sha" --not "--remotes=$remote" '--remotes=*/develop' '--remotes=*/main'
+    # What the other side does not have yet, as far as this clone knows, and the project's shared branches do not either.
+    set -- "$sha" --not "--remotes=$remote"
+    for shared in $(shared_branches); do set -- "$@" "$shared"; done
     if [ "$there" != "$zero" ] && git cat-file -e "$there^{commit}" 2>/dev/null; then set -- "$@" "$there"; fi
     # An assignment, so that a git that cannot answer stops the push.
     code=$(code_in "$@")

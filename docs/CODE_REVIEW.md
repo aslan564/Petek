@@ -29,7 +29,7 @@ lying.
 
 **Documentation.** A change of `*.md` files alone needs one reader and no gate, also on top of commits that passed.
 Markdown the product ships or tests read is code: everything under a `src/` directory, `README.md`, `README.az.md`,
-`launcher/README.md`, `docs/TESTER_GUIDE*.md` and `docs/TARGET_CONTRACT.md`.
+`launcher/README.md`, `docs/PLAN.md`, `docs/TESTER_GUIDE*.md` and `docs/TARGET_CONTRACT.md`.
 
 ## Three reviewers
 
@@ -104,7 +104,7 @@ If fixing means changing the architecture or a rule, the owner decides first.
 and a table with finding, severity, reviewer (A, B or C) and outcome (fixed in which commit, not confirmed and why, or
 moved to `docs/TECH_DEBT.md`; `open` while it is not answered). The same text goes into the pull request. "No findings"
 is written out too. `scripts/gate.sh review` refuses a record with a reviewer missing or not run, an unknown severity, or
-a finding whose outcome is not `fixed in <commit>` or `not confirmed: <why>` (a minor one may name `docs/TECH_DEBT.md`).
+a finding whose outcome is not `fixed in <commit>` or `not confirmed: <why>` (for a minor one also `moved to docs/TECH_DEBT.md`).
 
 ## Lessons
 

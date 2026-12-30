@@ -62,6 +62,7 @@ class CodeRulesTest {
             """"(?im)^\\W*(loading|загрузка)"""",
             """"\\b(?:azn|usd|руб|tl)\\b"""",
             """"(?:qiymət|price)\\b"""",
+            """"(?:(?:руб|tl)|azn)\\b"""",
             """"\\b[a-zə]+"""",
             """"\\b(?:azn|(?:руб|tl))"""",
             """"\\b(?:(?:azn|usd)|tl|руб)"""",
@@ -70,6 +71,7 @@ class CodeRulesTest {
             """"\\bfin\\b|vöen"""",
             """"(?<!\\p{L})инн(?!\\p{L})"""",
             """"^\\W+$"""",
+            """"(ə|a) (?:fin)\\b"""",
             """listOf("\\w+", "şəhər")""",
         ).filter(::flagged).shouldBeEmpty()
     }
@@ -104,10 +106,10 @@ class CodeRulesTest {
         val ASCII_ONLY =
             Regex(
                 listOf(
-                    // A letter, a set or a group with a letter of another alphabet, right before or after a boundary.
+                    // A letter, a set or a group with a letter of another alphabet, right before or after a boundary, groups two deep.
                     """$OTHER[)]*[?*+]?\\{1,2}b""",
                     """\[[^\]"]*$OTHER[^\]"]*][)]*[?*+]?\\{1,2}b""",
-                    """\([^()"]*$OTHER[^()"]*\)[?*+]?\\{1,2}b""",
+                    """$OTHER[^()"]*\)?(?:[^()"]|\([^()"]*\))*\)[?*+]?\\{1,2}b""",
                     """\\{1,2}b[)]*(?:\((?:\?:)?)*(?:$OTHER|\[[^\]"]*$OTHER)""",
                     """\\{1,2}b\((?:[^()"]|\([^()"]*\))*\(?[^()"]*$OTHER""",
                     """\\{1,2}[wW][^"]*$OTHER""",

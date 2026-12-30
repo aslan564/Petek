@@ -53,10 +53,9 @@ complete() {
             if (severity == "severity" && tolower(outcome) == "outcome") next
             if (line ~ /^[-: |]+$/) next
             if (severity !~ /^(blocker|major|minor)$/) wrong("the severity is blocker, major or minor: " $0)
-            else if (severity == "minor" && tolower(outcome) !~ /^(fixed in |not confirmed: *[^ ])|tech_debt/)
-                wrong("a minor finding ends as a serious one does, or in docs/TECH_DEBT.md: " $0)
-            else if (severity != "minor" && tolower(outcome) !~ /^(fixed in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]|not confirmed: *[^ ])/)
-                wrong("a serious finding ends with \"fixed in <commit>\" or \"not confirmed: <why>\": " $0)
+            else if (severity == "minor" && tolower(outcome) ~ /^(moved to )?docs\/tech_debt/) next
+            else if (tolower(outcome) !~ /^(fixed in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]|not confirmed: *[^ ])/)
+                wrong("a finding ends with \"fixed in <commit>\" or \"not confirmed: <why>\", a minor one also with \"moved to docs/TECH_DEBT.md\": " $0)
         }
         END {
             for (at = 1; at <= 3; at++) {

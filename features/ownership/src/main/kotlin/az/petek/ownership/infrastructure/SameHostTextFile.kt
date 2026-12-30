@@ -70,7 +70,7 @@ internal class SameHostTextFile(
                     answer.status in REDIRECTS -> {
                         val next =
                             url.redirectedTo(answer.location)
-                                ?: return failed(url, "HTTP ${answer.status} without a usable Location")
+                                ?: return failed(url, "HTTP ${answer.status} without a usable address (${answer.location ?: "none"})")
                         if (!next.host.equals(from.host, ignoreCase = true)) {
                             return failed(url, "HTTP ${answer.status} to another host (${next.host}), which cannot prove this one")
                         }

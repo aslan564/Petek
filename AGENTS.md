@@ -87,7 +87,7 @@ Tam qayda: `docs/CODE_REVIEW.md`. Kod **əvvəl yoxlanır, sonra push olunur, so
 5. Yalnız bundan sonra push et və PR aç (review qeydi PR-da). Birləşdirməni sahib edir.
 `.githooks/pre-push` 4-cü addımı keçməyən kodu push etmir; `--no-verify` yalnız sahibin açıq icazəsi ilə. Yalnız sənəd
 (`*.md`) dəyişəndə bir oxucu bəsdir, qapı lazım deyil; məhsulla gedən `*.md` (`src/` altındakılar, `README*.md`,
-`launcher/README.md`, `docs/TESTER_GUIDE*`, `docs/TARGET_CONTRACT.md`) kod sayılır. Buraxılışdan əvvəl və kitabxana dəyişəndə: `python3 scripts/check-dependencies.py`.
+`launcher/README.md`, `docs/PLAN.md`, `docs/TESTER_GUIDE*`, `docs/TARGET_CONTRACT.md`) kod sayılır. Buraxılışdan əvvəl və kitabxana dəyişəndə: `python3 scripts/check-dependencies.py`.
 
 ## Əmrlər
     docker compose up -d                                   # Mailpit :1025 / :8025
