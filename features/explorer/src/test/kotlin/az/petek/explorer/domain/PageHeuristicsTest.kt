@@ -478,6 +478,8 @@ class PageHeuristicsTest {
         anomalies("Throws a BankServiceException when the account is closed").shouldBeEmpty()
         anomalies("Uncaught TypeError") shouldContainExactly listOf("Uncaught TypeError")
         anomalies("TypeError: x is undefined").size shouldBe 1
+        anomalies("shop.orders.OrderException: no such order").size shouldBe 1
+        anomalies("a.".repeat(5_000)).shouldBeEmpty()
     }
 
     @Test

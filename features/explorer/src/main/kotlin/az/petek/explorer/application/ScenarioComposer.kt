@@ -224,7 +224,17 @@ internal class ScenarioComposer(
                 "${page.urlPattern} is an administration page open to everybody; its forms change the site for all, so they are only looked at",
             )
         }
-        if (idea.pattern != TestPattern.PERMISSION && action.kind in DECIDES && endsWhatWasThere(action, page)) {
+        if (idea.pattern !in REFUSED_PATTERNS && cancels(action, page) && !isOwnObject(page)) {
+            if (page.forms.none { it.submitSelector == action.selector && it.fields.isNotEmpty() }) {
+                leaveOut(MaySend.CANCELS, "'${site(action.name)}' of ${page.urlPattern}")
+            }
+            return Outcome.Skipped("'${site(action.name)}' is pressed by no step of a draft: ${MaySend.CANCELS}")
+        }
+        // On the page of an object no step makes, some checks take the first one the site lists.
+        if (idea.pattern !in REFUSED_PATTERNS && decides(action, page) && UrlPatterns.ID in page.urlPattern && !isOwnObject(page)) {
+            return noCreator(action, page)
+        }
+        if (idea.pattern != TestPattern.PERMISSION && decides(action, page) && endsWhatWasThere(action, page)) {
             return Outcome.Skipped(
                 "'${site(action.name)}' decides about something that was there before the run; write the step by hand if it may",
             )
@@ -269,7 +279,7 @@ internal class ScenarioComposer(
             .sortedByDescending {
                 Keywords.score(keywords, "${it.form.purpose} ${it.page.purpose} ${it.page.title} ${it.page.urlPattern}") >
                     0
-            }.filter { literal(it.submit) && literal(it.form.opener.orEmpty()) && !rewritesText(it.form.kind, it.form, it.page) }
+            }.filter { literal(it.submit) && literal(it.form.opener.orEmpty()) && maySend(it.form, it.page) }
             .take(MAX_RECORDS)
             .forEach { (page, form, submit, list) ->
                 val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
@@ -350,9 +360,22 @@ internal class ScenarioComposer(
         val reason =
             MaySend.refusal(form, page.urlPattern, page.reachableBy, action?.name.orEmpty(), action?.httpPath.orEmpty())
                 ?: "it may write over a text that was there before the run".takeIf { rewritesText(form.kind, form, page) }
-                ?: "its fields cannot be told apart on the page".takeIf { !MaySend.isAddressable(form) }
+                ?: "it decides about something that was there before the run".takeIf { decidesOnOthers(form, action, page) }
+                ?: MaySend.mixUp(form, page)
         if (reason != null && form.submitSelector != null && form.fields.isNotEmpty()) leaveOut(reason, named(form, page))
         return reason == null
+    }
+
+    /** Whether [form] approves, rejects, hands on or closes something no step of the draft made. */
+    private fun decidesOnOthers(
+        form: FormModel,
+        action: ActionModel?,
+        page: PageModel,
+    ): Boolean {
+        if (!MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), action?.name.orEmpty())) return false
+        if (UrlPatterns.ID !in page.urlPattern) return true
+        // Without anything to try, no object is made for it.
+        return (form.trials != null || form.opener != null) && !isOwnObject(page)
     }
 
     private fun named(
@@ -432,14 +455,29 @@ internal class ScenarioComposer(
     private fun irreversible(
         action: ActionModel,
         page: PageModel,
-    ): Boolean {
-        val purpose =
-            page.forms
-                .firstOrNull { it.submitSelector == action.selector }
-                ?.purpose
-                .orEmpty()
-        return LinkPolicy.looksIrreversible(action.name, action.selector, action.httpPath.orEmpty(), purpose)
-    }
+    ): Boolean = LinkPolicy.looksIrreversible(action.name, action.selector, action.httpPath.orEmpty(), purposeOf(action, page))
+
+    private fun purposeOf(
+        action: ActionModel,
+        page: PageModel,
+    ): String =
+        page.forms
+            .firstOrNull { it.submitSelector == action.selector }
+            ?.purpose
+            .orEmpty()
+
+    private fun cancels(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean = MaySend.cancels(action.name, action.selector, action.httpPath.orEmpty(), purposeOf(action, page))
+
+    private fun decides(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean = MaySend.decides(action.kind, action.name, action.httpPath.orEmpty(), purposeOf(action, page))
+
+    /** Whether [page] is that of one object a step of this draft makes ([objectPage]). */
+    private fun isOwnObject(page: PageModel): Boolean = UrlPatterns.ID in page.urlPattern && objectPage(page) != null
 
     /**
      * The site-wide checks (Faza 13, 19) of [ideas], done by code: `site_health` for what a visitor meets while a page
@@ -676,7 +714,7 @@ internal class ScenarioComposer(
     ): Boolean =
         kind == ActionKind.UPDATE &&
             (form == null || form.fields.any { it.type in WRITTEN }) &&
-            !(UrlPatterns.ID in page.urlPattern && objectPage(page) != null)
+            !isOwnObject(page)
 
     /**
      * The one step for a form that [rewritesText]: only what the run itself wrote is changed there and put back, so it comes
@@ -795,7 +833,7 @@ internal class ScenarioComposer(
         page: PageModel,
     ): Boolean =
         UrlPatterns.ID !in page.urlPattern &&
-            (action.kind in CHANGES || irreversible(action, page))
+            (action.kind in CHANGES || irreversible(action, page) || cancels(action, page))
 
     private fun race(
         action: ActionModel,
@@ -1244,8 +1282,8 @@ internal class ScenarioComposer(
 
     private companion object {
         /** Forms whose empty and wrong values are tried although no idea names them. */
-        val DECIDES = setOf(ActionKind.ASSIGN, ActionKind.APPROVE, ActionKind.REJECT)
-        val CHANGES = DECIDES + setOf(ActionKind.UPDATE, ActionKind.DELETE, ActionKind.OTHER)
+        val CHANGES =
+            setOf(ActionKind.ASSIGN, ActionKind.APPROVE, ActionKind.REJECT) + setOf(ActionKind.UPDATE, ActionKind.DELETE, ActionKind.OTHER)
         val WRITTEN = setOf("text", "textarea")
         val SENT_EMPTY = setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT)
 

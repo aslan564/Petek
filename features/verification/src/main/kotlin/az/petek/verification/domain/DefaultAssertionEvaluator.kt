@@ -83,7 +83,12 @@ class DefaultAssertionEvaluator(
         return specs.map { spec ->
             when (spec) {
                 is AssertionSpec.VisibleText -> {
-                    visibleText(spec, input).also { lastVisibleText = it }.result
+                    val check = visibleText(spec, input).also { lastVisibleText = it }
+                    // What a step was to save, and never sent, is not a thing the site lost.
+                    val unsaved =
+                        check.result.verdict == Verdict.FAILED && specs.any { it is AssertionSpec.SavedOnce && it.text == spec.text }
+                    val why = if (unsaved) savedOnce.nothingSent(input) else null
+                    if (why == null) check.result else check.result.copy(note = listOfNotNull(check.result.note, why).joinToString("; "))
                 }
 
                 is AssertionSpec.LatencyMax -> {

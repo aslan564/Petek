@@ -85,14 +85,35 @@ internal class RecordPages(
         return false
     }
 
+    /**
+     * Whether [record] stands on the site although its form's answer reads like a refusal, or was not seen at all: one look at
+     * where the form led and at the lists. Only its text counts, as a form that was turned down may keep what was typed. When every
+     * request was refused there is nothing to look for.
+     */
+    suspend fun stands(record: MadeRecord): Boolean {
+        val result = record.result
+        if (!result.doubtful) return false
+        if (result.moved && result.writes.none { it.status >= REFUSED_FROM }) look(record, record.landed, list = null, inText = true)
+        for (list in lists) if (record.own == null && record.listed == null) look(record, null, list, inText = true)
+        return record.own != null || record.listed != null
+    }
+
+    /** Whether the page about [record] says [code] after an edit whose answer, [result], says nothing clear. */
+    suspend fun standsAs(
+        record: MadeRecord,
+        code: String,
+        result: FormResult,
+    ): Boolean = result.doubtful && openHome(record) && session.waitForText(code, SHOWN_WAIT).found
+
     private suspend fun look(
         record: MadeRecord,
         address: String?,
         list: String?,
+        inText: Boolean = false,
     ) {
         if (!opened { if (address != null) trace.openUrl(address) else trace.open(list!!) }) return
         val name = record.name.code
-        if (!shows(name)) return
+        if (!(if (inText) session.waitForText(name, SHOWN_WAIT).found else shows(name))) return
         val here = pathOf(session.currentUrl())
         val links = ownLinks(name)
         when {

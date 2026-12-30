@@ -187,6 +187,26 @@ class RobotsRulesTest {
     }
 
     @Test
+    fun `a file that begins with a byte order mark keeps its first group`() {
+        RobotsRules.parse("\uFEFFUser-agent: *\nDisallow: /private").allows("/private/x") shouldBe false
+    }
+
+    @Test
+    fun `letters and their escapes are one address, whichever of them the rule is written with`() {
+        val escaped = "/%D0%BA%D0%B0%D0%B1%D0%B8%D0%BD%D0%B5%D1%82"
+        for (rule in listOf("/кабинет", escaped, escaped.lowercase())) {
+            for (path in listOf("/кабинет/1", "$escaped/1", "${escaped.lowercase()}/1")) closedBy(rule)(path) shouldBe true
+            closedBy(rule)("/касса") shouldBe false
+        }
+        closedBy("/%7Euser")("/~user") shouldBe true
+        closedBy("/*кабинет$")("/x/$escaped".replace("//", "/")) shouldBe true
+        // An escaped slash or star is no slash and no star.
+        closedBy("/a%2Fb")("/a/b") shouldBe false
+        closedBy("/a%2Ab")("/axb") shouldBe false
+        closedBy("/50%")("/50%/x") shouldBe true
+    }
+
+    @Test
     fun `no rules allow everything`() {
         RobotsRules.NONE.allows("/anything") shouldBe true
         RobotsRules.parse("garbage without colons").allows("/x") shouldBe true

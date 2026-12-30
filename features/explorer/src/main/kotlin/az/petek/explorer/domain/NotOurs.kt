@@ -45,7 +45,7 @@ object NotOurs {
             (
                 Keywords.containsStem("${form.purpose} $names", CONNECTS) ||
                     urlPattern.split('/').any { segment ->
-                        Keywords.fold(Keywords.readable(segment)) in CONNECTING_PAGES ||
+                        Keywords.fold(Keywords.readable(segment)) in CONNECTING_PAGES || segment.substringAfterLast('-') == COPIES ||
                             Keywords.containsStem(segment, CONNECTS)
                     }
             )
@@ -82,8 +82,11 @@ object NotOurs {
     private val TYPED = setOf("text", "url", "textarea", "password", "email")
     private val CONNECTS = setOf("webhook", "webhooks", "callback", "вебхук")
     private val CONNECTING_PAGES =
-        setOf("hooks", "integrations", "integration", "connectors", "push-mirrors") +
+        setOf("hooks", "integrations", "integration", "connectors") +
             setOf("inteqrasiya", "inteqrasiyalar", "интеграция", "интеграции", "entegrasyon", "entegrasyonlar")
+
+    /** Copies of what the site holds, sent on to another address, whatever stands before the word. */
+    private const val COPIES = "mirrors"
     private val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
     private val OWN_ACCOUNT =
         setOf("profile", "account", "settings", "preferences") +

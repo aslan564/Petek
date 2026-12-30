@@ -89,6 +89,9 @@ class RecordChecksRunFunctionTest {
     private val takesAll =
         check(things, Defect.TAKES_BLANKS, Defect.TAKES_BELOW_ZERO, Defect.TAKES_TURNED_DATES, Defect.TAKES_NAME_TWICE)
     private val leavesOut = check(things + ("leave_out" to "below_zero"), Defect.TAKES_BELOW_ZERO)
+    private val turnedOnly = check(things, Defect.TAKES_TURNED_DATES)
+    private val elsewhere = check(notes, Defect.SAVES_ELSEWHERE)
+    private val invites = check(mapOf("page" to "/team", "submit" to "#save"))
     private val breaks = check(things, Defect.BREAKS_ON_SIGNS, Defect.BREAKS_ON_LONG)
     private val notOurs =
         listOf("/users/new", "/payments/new", "/settings/webhooks").map { check(mapOf("page" to it, "submit" to "#save")) }
@@ -261,6 +264,27 @@ class RecordChecksRunFunctionTest {
             "it took an end before the start ('End date' before 'Start date')",
             "it took the same name twice although the page says 'A name must be unique.'",
         )
+    }
+
+    @Test
+    fun `an end before the start is only unexpected where the page has no rule about it`() {
+        outcomeOf(turnedOnly).shouldTell(FailureReason.UNEXPECTED_RESULT, "it took an end before the start")
+    }
+
+    @Test
+    fun `a record is kept when the site shows it, although its request was not seen and its page reads like a refusal`() {
+        val outcome = outcomeOf(elsewhere)
+
+        withClue(outcome.summary) {
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "was shown and kept as typed"
+        }
+    }
+
+    @Test
+    fun `a button that says it sends an invitation is not pressed`() {
+        outcomeOf(invites).summary shouldContain "its button does more than save a record"
+        runBlocking { invites.await().things }.size shouldBe 1
     }
 
     @Test

@@ -38,6 +38,8 @@ internal object Confirmations {
     private val ADDRESS = setOf("address", "street", "postcode", "zipcode", "ünvan", "küçə", "адрес", "улица", "adres", "sokak", "cadde")
     private val MONEY =
         setOf("card", "cvc", "cvv", "iban", "amount", "expiry", "kart", "məbləğ", "карт", "сумма", "счет", "tutar") +
+            // Stems this short match whole words only.
+            setOf("cardnum", "cardno", "cardholder", "карта", "карты", "карте", "картой", "kartı", "kartın", "kartınız") +
             setOf("comment", "reason", "səbəb", "коммент", "причин", "neden")
     private const val MOST_CODE_FIELDS = 2
 

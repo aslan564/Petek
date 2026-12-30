@@ -164,7 +164,7 @@ petek run suite.yaml
   stands on the list or beside it. The records it makes stay on the site; their names start with "Pətək".
   For a form that shows only after a button is pressed write `page: "/bills press #pay"`.
   A draft never sends a form that would write over somebody's text, the settings of the whole site or your testers' own
-  sign-in data; if such a form is to be tested, write its step yourself on a site you can restore.
+  sign-in data, and never cancels an order or a subscription. It approves, rejects or closes only what it made itself; if such a form is to be tested, write its step yourself on a site you can restore.
   When a step like this cannot tell what the site did, it is skipped, and the report names it among what was not checked.
 - `direct_url` opens another tester's object. A record that the site itself lists for the other tester is public, so Pətək does not
   call it a hole: the report says that it could not judge whether it is kept from others.

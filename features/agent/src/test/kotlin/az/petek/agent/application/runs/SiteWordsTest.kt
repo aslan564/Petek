@@ -18,6 +18,8 @@ import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 /**
  * What a site answers is read in English, Azerbaijani, Russian and Turkish alike, also in capitals: the same thing said in
@@ -400,5 +402,35 @@ class SiteWordsTest {
         days.first().size shouldBe 1
         ListValues.dates(listOf("3 Ağustos 2026")) shouldBe ListValues.dates(listOf("3 августа 2026"))
         wrong(listOf("2 days ago", "2 gün əvvəl", "2 дня назад", "2 gün önce")) { ListValues.speaksOfTime(it) }.shouldBeEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Nothing was saved",
+            "Not yet completed",
+            "No changes were saved",
+            "It has not been successfully saved",
+            "Not successful",
+            "Heç nə saxlanılmadı",
+            "Uğurla tamamlanmadı",
+            "Ничего не сохранено",
+            "Не был ещё отправлен",
+            "Не успешно",
+            "Hiçbir şey kaydedilmedi",
+            "Başarıyla tamamlanmadı",
+            "Başarılı değil",
+        ],
+    )
+    fun `a word of success turned round is no success`(line: String) {
+        SiteWords.DONE.containsMatchIn(line) shouldBe false
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["Your changes were saved", "Saved successfully", "Uğurla tamamlandı", "Успешно сохранено", "Başarıyla kaydedildi"],
+    )
+    fun `and the same words alone are one`(line: String) {
+        SiteWords.DONE.containsMatchIn(line) shouldBe true
     }
 }

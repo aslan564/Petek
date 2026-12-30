@@ -75,6 +75,9 @@ internal class FormResult(
 
     /** A refusal, or nothing at all: the browser itself or the page kept the form back. */
     val turnedDown get() = refused || (writes.isEmpty() && !moved && lines.isEmpty())
+
+    /** Not every request the form sent was refused, or none was seen: the words of the page alone may mislead. */
+    val doubtful get() = writes.isEmpty() || writes.any { it.status < REFUSED_FROM }
     val accepted get() = !refused && (writes.isNotEmpty() || showed)
 
     /** Nothing was sent, but the page shows it did something; a search in the address (`?q=`) did nothing but read. */

@@ -28,4 +28,83 @@ class RecordFormTest {
 
         (RecordForm.of(listOf(first, name))?.name?.selector == "#name") shouldBe found
     }
+
+    private fun day(label: String) = FormField("#$label", "date", label, optional = false)
+
+    private fun periodOf(
+        start: String,
+        end: String,
+    ) = RecordForm.of(listOf(FormField("#name", "text", "Name", optional = false), day(start), day(end)))?.period
+
+    @ParameterizedTest
+    @CsvSource(
+        "Start date,Registration deadline",
+        "Start date,Due date",
+        "Начало курса,Срок подачи заявок",
+        "Başlama tarixi,Qeydiyyat üçün son tarix",
+        "Başlangıç tarihi,Son tarih",
+    )
+    fun `a deadline for something else is not the end of what the start begins`(
+        start: String,
+        end: String,
+    ) {
+        periodOf(start, end) shouldBe null
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Start date,End date",
+        "Valid from,Valid until",
+        "From,Until",
+        "Registration starts,Registration deadline",
+        "Начало подачи заявок,Срок подачи заявок",
+        "Дата начала,Дата окончания",
+        "Başlama tarixi,Bitmə tarixi",
+        "Qeydiyyatın başlanması,Qeydiyyat üçün son tarix",
+    )
+    fun `the end of a period is told by its own words, or by what both dates are about`(
+        start: String,
+        end: String,
+    ) {
+        (periodOf(start, end) != null) shouldBe true
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "/transfer,Go",
+        "/contact-us,Go",
+        "/team,Send invitation",
+        "/wallet,Send money",
+        "/bills,Pay",
+        "/bal,Pul köçür",
+        "/bal,Pul göndər",
+        "/счет,Отправить деньги",
+        "/hesap,Para gönder",
+        "/команда,Пригласить",
+        "/ekip,Davet et",
+        "/people,Contact us",
+    )
+    fun `a button that does more than save, by its page or its own words, is left alone`(
+        page: String,
+        button: String,
+    ) {
+        (RecordForm.refusal(page, "#go", listOf(FormField("#name", "text", "Name", optional = false)), button) != null) shouldBe true
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "/user-stories/new,Save",
+        "/account-types,Create",
+        "/contacts/new,Add contact",
+        "/ödevler,Ödev ekle",
+        "/payroll-groups,Əlavə et",
+        "/tickets,Göndər",
+        "/заявки,Отправить",
+    )
+    fun `a record that only sounds like it is not`(
+        page: String,
+        button: String,
+    ) {
+        RecordForm.refusal(page, "#go", listOf(FormField("#name", "text", "Name", optional = false)), button) shouldBe null
+    }
 }

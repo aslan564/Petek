@@ -22,6 +22,11 @@ every page, and raises fewer false alarms. A test also says before it explores w
   be told apart, or are past the limit of eight are listed with the reason in the draft and in the run's report.
 - **Closing a period or a year is never pressed.** "Close period", "dövrü bağla", "закрыть период" and "dönemi kapat"
   count as irreversible, like deleting.
+- **A draft cancels nothing and decides about nothing it did not make.** "Cancel subscription", "Siparişi iptal et", "Abunəliyi
+  dayandır" and "Отменить заказ" are pressed by no step. Approving, rejecting, assigning and "Close ticket" are done only to
+  an object the draft itself created. The draft names what it left out.
+- **`record_checks` keeps off forms that pay, transfer, invite or write to somebody** by the words of the button too, not only
+  by the address, and the draft and the run follow the same list.
 - **A draft leaves no webhook behind.** Forms that connect the site to another service are not sent by a draft or the trial
   touch: once saved, such a connection sends the site's data out long after the run. Write the step by hand if it may.
 - **A draft changes only what the run itself wrote.** `edit_form` raised a number on older records and put it back; a run
@@ -141,6 +146,14 @@ every page, and raises fewer false alarms. A test also says before it explores w
 - `form_trials`: a `shows` text that stood on the page before proves nothing. `hides` compares numbers like `shows` does.
   Blanks reach the form as written, in double quotes.
 - `form_trials` types no e-mail address or phone number of anybody outside the test team; such trials are left out and named.
+- `record_checks` said that a site did not take the form when it was sent where the browser's watch does not reach, or led to a
+  page whose own words read like a refusal. A record found in the list is kept, whatever the requests say.
+- `record_checks`: "Registration deadline" beside "Start date" is no end of a period. An end before its start is `rule_broken`
+  only when the page says so, and "Names do not have to be unique" is no rule that they must.
+- "Nothing was saved" and "Not yet completed" are no success, in four languages.
+- `edit_form` with `fields: own` took any row with the word "Pətək" (a honeycomb) for a test's own. It asks for a run's code now.
+- When a text that a step was to save does not show and the page sent nothing, the note says so, and names the field for which
+  the browser held the form back.
 - `double_click` in a list of equal entries ("Add to cart" on every card) typed into the page's search field and then waited
   for a button that was gone. It also no longer counts rows of a page nobody looked at before.
 - Labels such as "Yaşayış ünvanı" or "Essay title" are no longer taken for an age or a count. "ИНН" is known as a personal
@@ -165,6 +178,12 @@ every page, and raises fewer false alarms. A test also says before it explores w
 
 - Several forms without `<form>` in one part of the page, and equally named fields of several cards or rows, are told apart.
   A form nothing tells apart is left out with a note. A button below a whole list no longer sends the search field above it.
+- `robots.txt`: a file that begins with a byte order mark lost its first group, and a path in other letters (`/кабинет`) did not
+  cover its escaped form, or the reverse.
+- `record_checks` in a draft went to one file editor in many places and missed the form with a list of its own. Such a form is
+  taken once now, and an app whose forms all have the address `/` gets a check for each.
+- "Order now", "My orders" and "Resort map" no longer make a page a list. A very long dotted line no longer breaks the reading
+  of a page.
 - A page that works only with its query (`/product?item=1`) is opened with one it was linked by, never with a secret in it.
 - What breaks at an address the explorer guessed and no page links to is not reported.
 - "Loading products…" is waited for, now also in Spanish, German and French, and a route after the `#` is read once the page

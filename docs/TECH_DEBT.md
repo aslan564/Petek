@@ -48,8 +48,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   səhifədə, həm saytın çərçivəsində olanda ikiqat yazı görünməyə bilər (`PlaywrightBrowserSession.rowsWith`).
 - **`java.net.URI`-nin qəbul etmədiyi ünvanlar:** sorğusunda `{`, `}`, `|` olan səhifəni agent saytdan kənar sayır, `links()` isə
   xəta verir. `ProductionHosts.hostOf` kimi dözümlü oxuma lazımdır (`DefaultAgentLoop.hostOf`, `StepEvidence`).
-- **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
-  dondura bilər. Xətti axtarış lazımdır.
+- **Brauzerin saxladığı forma:** heç nə göndərilməyibsə, `saved_once`-dan əvvəlki yoxlamanın qeydi bunu və saxlayan sahənin
+  adını deyir, amma brauzerin öz sözünü (`validationMessage`) yazmır: onu oxumaq üçün `BrowserSession`-a yeni metod lazımdır.
+- **`do` mətni sahəyə sığmayanda:** layihənin nişanı ("Pətək yoxlaması … {pass}") sahənin `maxlength`-indən uzun ola bilər, brauzer
+  onu kəsir və addım öz mətnini tapmır. Kəşfiyyat sahənin uzunluğunu yadda saxlamır (`FieldModel`), ona görə nişan qısaldılmır.
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
   (`DiskGuard` yalnız `RunCommand.checkDisk`-dən çağırılır); ortaq başlanğıc yoluna keçməlidir.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və

@@ -184,6 +184,23 @@ class SavedOnceTest {
             page.actions shouldNotContain "reload"
         }
 
+    @Test
+    fun `a text that was never sent is told as such, one that was sent is not`() =
+        runTest {
+            val specs = listOf(VisibleText(TEXT, 1.seconds), spec)
+            val input = assertionInput(session).copy(actionStartedAt = clock.now())
+            for (alone in listOf(false, true)) {
+                val first = evaluator.evaluate(if (alone) listOf(spec) else specs, input).first()
+                first.verdict shouldBe Verdict.FAILED
+                first.note!! shouldContain "send nothing during this step"
+            }
+            // A text a step only looks for says nothing about what the step sends.
+            evaluator.evaluate(specs.take(1), input).single().note shouldBe null
+
+            page.observedMutations += ObservedMutation("POST", "/orders", 201, clock.now())
+            evaluator.evaluate(specs, input).first().note shouldBe null
+        }
+
     private companion object {
         const val TEXT = "Leyla ab12-1"
     }

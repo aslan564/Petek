@@ -61,7 +61,7 @@ object PageHeuristics {
             Regex("\\{\\{[^{}]{0,60}}}"),
             Regex("Traceback \\(most recent call last\\)"),
             // A name alone is what documentation writes about; a leaked one says its package or goes on with its message.
-            Regex("\\b(?:[A-Za-z0-9_]+\\.)+[A-Za-z0-9_]*(Exception|Error)\\b(?![.(\"'=])"),
+            Regex("\\b(?:[A-Za-z0-9_]{1,80}\\.){1,20}[A-Za-z0-9_]{0,80}(Exception|Error)\\b(?![.(\"'=])"),
             Regex("\\b[A-Za-z0-9_]*(Exception|TypeError|ReferenceError|SyntaxError)\\s*:\\s"),
             Regex("(?i)\\b(unhandled|uncaught|fatal)\\s+[a-z0-9_.]*(exception|error)\\b"),
             Regex("\\bat [\\w.$<>]+\\([\\w.]+\\.(java|kt|js|ts|py):\\d+\\)"),

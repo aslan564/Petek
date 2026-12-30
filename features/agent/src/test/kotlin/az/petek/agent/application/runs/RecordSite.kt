@@ -43,6 +43,9 @@ internal enum class Defect {
     BREAKS_ON_SIGNS,
     WAITS_FOR_APPROVAL,
     REFUSES_SIGNS,
+
+    /** No defect: the script sends its form to another server, and goes on to the record's own page. */
+    SAVES_ELSEWHERE,
 }
 
 /**
@@ -68,7 +71,12 @@ internal class RecordSite(
     val things = CopyOnWriteArrayList<Thing>(listOf(Thing(0, "Somebody's lamp", "3", "wood", "Mine", "2030-01-01", "2030-01-02")))
     val changed = CopyOnWriteArrayList<Int>()
     private val ids = AtomicInteger()
-    private val server =
+    private val server = serve()
+
+    /** Where a script may keep things besides: another origin, whose requests nobody watches. */
+    private val elsewhere = serve()
+
+    private fun serve(): HttpServer =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
             createContext("/") { exchange ->
@@ -80,9 +88,13 @@ internal class RecordSite(
             }
             start()
         }
+
     val address = "http://127.0.0.1:${server.address.port}"
 
-    override fun close() = server.stop(0)
+    override fun close() {
+        server.stop(0)
+        elsewhere.stop(0)
+    }
 
     private fun has(defect: Defect) = defect in defects
 
@@ -107,8 +119,15 @@ internal class RecordSite(
                 page(
                     exchange,
                     200,
-                    NOTES.replace("ESCAPES", "${!has(Defect.ESCAPE_DOES_NOTHING)}").replace("SAVES", "${has(Defect.ESCAPE_SAVES)}"),
+                    NOTES
+                        .replace("HOST", if (has(Defect.SAVES_ELSEWHERE)) "http://127.0.0.1:${elsewhere.address.port}" else "")
+                        .replace("ESCAPES", "${!has(Defect.ESCAPE_DOES_NOTHING)}")
+                        .replace("SAVES", "${has(Defect.ESCAPE_SAVES)}"),
                 )
+            }
+
+            path == "/team" -> {
+                page(exchange, 200, formPage("/things", emptyMap(), null).replace(">Save<", ">Send invitation<"))
             }
 
             path == "/api/notes" && form.isEmpty() -> {
@@ -191,7 +210,7 @@ internal class RecordSite(
         thing.listedAs = thing.name
         if (has(Defect.KEEPS_ANOTHER_NUMBER)) thing.amount = thing.amount.dropLast(2)
         if (!has(Defect.WAITS_FOR_APPROVAL)) things += thing
-        if (script) return json(exchange, 202, "{}")
+        if (script) return json(exchange, 202, if (has(Defect.SAVES_ELSEWHERE)) "{\"open\":\"/things/${thing.id}\"}" else "{}")
         redirect(exchange, if (has(Defect.WAITS_FOR_APPROVAL)) "/things" else "/things/${thing.id}")
     }
 
@@ -261,7 +280,8 @@ internal class RecordSite(
                 .toBigDecimalOrNull()
                 ?.let { "%,.2f".format(java.util.Locale.ROOT, it) }
                 .orEmpty()
-        return "<h1>${shown(thing.name)}</h1><dl><dt>Amount</dt><dd>$amount</dd><dt>Kind</dt><dd>${KINDS[kind].orEmpty()}</dd></dl>" +
+        val care = if (has(Defect.SAVES_ELSEWHERE)) "<p>It must be kept dry.</p>" else ""
+        return "<h1>${shown(thing.name)}</h1>$care<dl><dt>Amount</dt><dd>$amount</dd><dt>Kind</dt><dd>${KINDS[kind].orEmpty()}</dd></dl>" +
             "<p style='white-space:pre-line'>${safe(
                 thing.notes,
             )}</p><p>${thing.start} – ${thing.end}</p><a href='/things/${thing.id}/edit'>Edit</a>"
@@ -342,6 +362,7 @@ internal class RecordSite(
     ) {
         val bytes = body.toByteArray()
         exchange.responseHeaders.add("Content-Type", "$type; charset=utf-8")
+        exchange.responseHeaders.add("Access-Control-Allow-Origin", "*")
         exchange.sendResponseHeaders(status, bytes.size.toLong())
         exchange.responseBody.write(bytes)
     }
@@ -381,8 +402,9 @@ internal class RecordSite(
               }
               async function send() {
                 const body = new URLSearchParams({name: at('title').value, notes: at('notes').value});
-                const answer = await fetch(editing ? '/api/notes/' + editing.id : '/api/notes', {method: 'POST', body});
+                const answer = await fetch('HOST' + (editing ? '/api/notes/' + editing.id : '/api/notes'), {method: 'POST', body});
                 if (!answer.ok) { at('wrong').textContent = (await answer.json()).error; return; }
+                const next = (await answer.json()).open; if (next) { location.href = next; return; }
                 at('box').close(); at('said').textContent = 'Saved'; setTimeout(draw, 1200);
               }
               at('add').onclick = () => show(null); at('close').onclick = () => at('box').close();

@@ -56,10 +56,13 @@ internal class RecordCheck(
 
     suspend fun run(): ActionOutcome {
         val fields = trace.formOn(page, submit) ?: return notJudged("$submit was not shown")
-        RecordForm.refusal(page, submit, fields)?.let { return notJudged(it) }
+        val button = "${session.readText(submit).orEmpty()} ${trace.attribute(submit, "value").orEmpty()}"
+        RecordForm.refusal(page, submit, fields, button)?.let { return notJudged(it) }
         val form = RecordForm.of(fields) ?: return notJudged("its form has no empty field for a name")
         if (form.name.length in 1..<LEAST_NAME) return notJudged("its name holds only ${form.name.length} characters")
-        val unique = saysUnique()
+        val said = session.snapshot().visibleText
+        val unique = PageRules.unique(said)?.take(MAX_SHOWN)
+        val endsLast = PageRules.endAfterStart(said)?.take(MAX_SHOWN)
 
         val record = create() ?: return outcome("the site did not take the form filled in")
         if (!pages.find(record)) return outcome("no page shows the new record: ${record.result.describe()}")
@@ -68,9 +71,14 @@ internal class RecordCheck(
         part("blanks") { blanks(record) }
         part("a long text") { long(form) }
         if (belowZero) part("a number below zero") { belowZero(form) }
-        part("an end before its start") { turnedPeriod(form) }
-        part("leaving without saving") { left(record) }
-        part("Escape") { escaped(record) }
+        part("an end before its start") { turnedPeriod(form, endsLast) }
+        if (record.result.writes.isEmpty()) {
+            // Where the site's requests cannot be seen, a page that saves while somebody types looks like one that does not.
+            untried += "leaving without saving"
+        } else {
+            part("leaving without saving") { left(record) }
+            part("Escape") { escaped(record) }
+        }
         if (unique != null) part("the same name twice") { twice(record, unique) }
         return outcome(null)
     }
@@ -127,7 +135,9 @@ internal class RecordCheck(
     private suspend fun create(): MadeRecord? {
         for (style in Style.entries) {
             val made = send("a new record with ${if (style == Style.AWKWARD) "signs of all kinds" else "plain words"}", style) ?: continue
-            if (!made.result.turnedDown && made.result.writes.none { it.status >= SERVER_ERROR }) return made
+            if (made.result.writes.any { it.status >= SERVER_ERROR }) continue
+            // A site may send its form where nobody sees it, or go on to a page whose own words read like a refusal.
+            if (!made.result.turnedDown || pages.stands(made)) return made
         }
         return null
     }
@@ -224,8 +234,8 @@ internal class RecordCheck(
     /** Whether the site keeps [record], as its own code found on a page says. */
     private suspend fun kept(record: MadeRecord): Boolean {
         val result = record.result
-        return !result.refused && !result.waits && result.writes.isNotEmpty() && result.writes.all { it.status < REFUSED } &&
-            pages.find(record)
+        val taken = !result.refused && !result.waits && result.writes.isNotEmpty()
+        return if (taken) pages.find(record) else pages.stands(record)
     }
 
     // --- as it was typed -------------------------------------------------------------------------------------------------
@@ -407,7 +417,8 @@ internal class RecordCheck(
             found(FailureReason.UNHEALTHY_PAGE, "the site answered with an error to an edit of it (${result.describe()})")
             return
         }
-        if (result.refused || result.waits || result.writes.isEmpty()) return run { untried += "an edit (${result.describe()})" }
+        val unclear = result.refused || result.waits || result.writes.isEmpty()
+        if (unclear && !pages.standsAs(record, name.code, result)) return run { untried += "an edit (${result.describe()})" }
         record.renamed(name)
         if (!isKept(record, old, result)) return
         judged++
@@ -581,7 +592,7 @@ internal class RecordCheck(
                 val made = send(what, Style.PLAIN, instead = { mapOf(field.selector to text) }) ?: return false
                 val result = made.result
                 val went = !result.refused && !result.waits && result.writes.isNotEmpty() && result.writes.all { it.status < REFUSED }
-                if (!went) return false
+                if (!went) return field.selector != form.name.selector && pages.stands(made)
                 // Another text of the same record, found in the site, proves it; else the same way on as the valid one.
                 if (field.selector != form.name.selector) return pages.find(made)
                 return made.typed.any { it.text != null && pages.shows(it.text.code) } || result.sameAs(valid.result)
@@ -651,12 +662,21 @@ internal class RecordCheck(
         }
     }
 
-    private suspend fun turnedPeriod(form: RecordForm) {
+    /** A site may have its reasons; only a rule in the page's own words, [rule], is broken by it. */
+    private suspend fun turnedPeriod(
+        form: RecordForm,
+        rule: String?,
+    ) {
         val (from, until) = form.period ?: return
         val what = "an end before the start ('${label(until)}' before '${label(from)}')"
         val made = send(what, Style.PLAIN, instead = { it.turned(today).orEmpty() }) ?: return
         judged++
-        if (kept(made)) found(FailureReason.RULE_BROKEN, "it took $what")
+        if (!kept(made)) return
+        if (rule != null) {
+            found(FailureReason.RULE_BROKEN, "it took $what although the page says '$rule'")
+        } else {
+            found(FailureReason.UNEXPECTED_RESULT, "it took $what")
+        }
     }
 
     private suspend fun twice(
@@ -670,16 +690,6 @@ internal class RecordCheck(
         val rows = session.rowsWith(record.name.first)?.rows ?: return
         if (rows > 1) found(FailureReason.RULE_BROKEN, "it took the same name twice although the page says '$rule'")
     }
-
-    /** The page's own words that a name may be taken only once. */
-    private suspend fun saysUnique(): String? =
-        session
-            .snapshot()
-            .visibleText
-            .lines()
-            .firstOrNull { UNIQUE.containsMatchIn(it) }
-            ?.trim()
-            ?.take(MAX_SHOWN)
 
     private fun label(field: FormField): String = field.label.ifEmpty { field.type }
 
@@ -712,12 +722,6 @@ internal class RecordCheck(
         val NOTHING_TYPED = setOf(null, 0)
         val BOXES = setOf("checkbox", "radio", "file", "password")
         val NOT_THERE = Regex("\\b404\\b|not found|doesn't exist|does not exist|tapılmadı|не найден|bulunamadı", RegexOption.IGNORE_CASE)
-        val UNIQUE =
-            Regex(
-                "(name|title|(?<!\\p{L})(?:ad(?:ı|lar)?|isim)(?!\\p{L})|başlı[qk]|имя|название)" +
-                    ".{0,40}((?<!\\p{L})unique(?!\\p{L})|unikal|təkrarlan|уникальн|benzersiz)",
-                RegexOption.IGNORE_CASE,
-            )
         const val KEPT_TRIES = 3
         const val LIST_TRIES = 4
         val NOW = 300.milliseconds

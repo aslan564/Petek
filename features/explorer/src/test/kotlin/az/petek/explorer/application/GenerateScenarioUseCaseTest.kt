@@ -53,6 +53,7 @@ import az.petek.explorer.domain.TrialExpectation
 import az.petek.explorer.support.Models
 import az.petek.explorer.testing.InMemoryExplorationRepository
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -1926,5 +1927,56 @@ class GenerateScenarioUseCaseTest {
         open.skipped.any { "administration page open to everybody" in it.reason } shouldBe true
         closed.yaml shouldContain "settings-submit"
         closed.skipped.none { "administration page" in it.reason } shouldBe true
+    }
+
+    private fun oneForm(
+        path: String,
+        kind: ActionKind,
+        name: String,
+        field: FieldModel = Models.field("reason"),
+    ): SiteModel {
+        val trials = FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.REFUSED, mapOf(field.selector to ""))))
+        val form = Models.form(kind, "go", null, field).copy(trials = trials, seenBy = setOf("manager"))
+        val pages = listOf(Models.page("/"), Models.page(path, form, reachableBy = setOf("manager")))
+        return Models.model(pages, listOf(Models.action("go", kind, path, name = name)))
+    }
+
+    @Test
+    fun `what somebody ordered or subscribed to is cancelled by no step, and the draft says why`() {
+        listOf("Cancel subscription", "Cancel order", "Siparişi iptal et", "Abunəliyi dayandır", "Отменить заказ").forEach { name ->
+            val composed = useCase().compose(oneForm("/plan", ActionKind.SUBMIT, name), request(maxIdeas = 50))
+
+            withClue(name) {
+                composed.campaign.steps
+                    .map { it.id }
+                    .filter { it.startsWith("go-") }
+                    .shouldBeEmpty()
+                composed.campaign.coverage.any { "cancels an order" in it } shouldBe true
+            }
+        }
+    }
+
+    @Test
+    fun `nothing that was there before is approved, rejected or closed, neither by an idea nor by trials`() {
+        val cases =
+            listOf("/requests", "/requests/{id}").flatMap { path ->
+                listOf(ActionKind.REJECT to "Reject", ActionKind.APPROVE to "Təsdiqlə", ActionKind.ASSIGN to "Assign").map { path to it }
+            } + ("/tickets" to (ActionKind.UPDATE to "Close ticket"))
+        cases.forEach { (path, action) ->
+            val site = oneForm(path, action.first, action.second, Models.field("days", "number"))
+            // The list a visitor sees leads to objects no step makes.
+            val list = Models.page("/requests", reachableBy = setOf("manager")).copy(lists = mapOf("/requests/{id}" to 3))
+            val pages = if (path == "/requests/{id}") site.pages + list else site.pages
+
+            val composed = useCase().compose(site.copy(pages = pages), request(maxIdeas = 50))
+
+            withClue("$path ${action.second}") {
+                composed.campaign.steps
+                    .map { it.id }
+                    .filter { it.startsWith("go-") && !it.endsWith("permission") }
+                    .shouldBeEmpty()
+                composed.campaign.coverage.any { "decides about something" in it } shouldBe true
+            }
+        }
     }
 }
