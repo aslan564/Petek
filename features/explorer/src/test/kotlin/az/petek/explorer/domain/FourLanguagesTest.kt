@@ -388,11 +388,28 @@ class FourLanguagesTest {
     @Test
     fun `the end of an account is known in every form of its words`() {
         wrong(
-            listOf("Close your account", "Deactivate account", "Hesabı bağlamaq", "Hesabı tamamilə bağla", "Hesabın bağlanması") +
+            listOf(
+                "Close your account",
+                "Close all my accounts",
+                "Cancel account",
+                "Deactivate account",
+                "Hesablarımı bağla",
+                "Hesabı dayandır",
+                "Hesabı bağlamaq",
+                "Hesabı tamamilə bağla",
+                "Hesabın bağlanması",
+            ) +
                 listOf("Hesabı bağlayın", "Hesabı deaktiv et", "Hesabın silinməsi", "Üzvlüyü ləğv et") +
                 listOf("Закрыть мой аккаунт", "Закройте счёт", "Деактивировать аккаунт", "Убрать") +
                 listOf("Hesap silme", "Hesabı kapatmak", "Hesabımı kalıcı olarak kapat", "Hesabı kaldırmak", "Kaldırın") +
-                listOf("Hesabı devre dışı bırak", "Hesabı dondur", "Üyeliği sonlandır", "Üyeliği iptal et", "Kaydı kaldırma"),
+                listOf(
+                    "Hesabı devre dışı bırak",
+                    "Hesabı dondur",
+                    "Üyeliği sonlandır",
+                    "Üyeliği iptal et",
+                    "Üyelikten ayrıl",
+                    "Kaydı kaldırma",
+                ),
         ) { LinkPolicy.looksIrreversible(it) && LinkPolicy.looksUnsafe(it) }.shouldBeEmpty()
         listOf("Hesab bağlantıları", "Hesabat", "Kaldıraç", "Silindir", "Закрытые счета", "Счётчики", "Kredi hesaplama", "Close")
             .filter { LinkPolicy.looksIrreversible(it) || LinkPolicy.looksUnsafe(it) }
@@ -402,13 +419,29 @@ class FourLanguagesTest {
     @Test
     fun `a link that cancels an order or accepts something is never followed`() {
         wrong(
-            listOf("Cancel order", "Cancel subscription", "Accept", "Təsdiq et", "Sifarişin ləğvi", "Çıxmaq") +
+            listOf(
+                "Cancel order",
+                "Cancel subscription",
+                "End session",
+                "Aboneliği durdur",
+                "Отказаться от подписки",
+                "Accept",
+                "Təsdiq et",
+                "Sifarişin ləğvi",
+                "Çıxmaq",
+            ) +
                 listOf("Отмена заказа", "Отмена подписки", "Аннулировать заказ", "Принять", "Завершить сеанс") +
                 listOf("İptal", "Aboneliği iptal edin", "Oturumu kapatın", "Kabul et"),
         ) { LinkPolicy.looksUnsafe(it) }.shouldBeEmpty()
         listOf("/siparis/5/iptal", "/account/udalit", "/vyhod", "/orders/5/cancel").filterNot { LinkPolicy.looksUnsafe(it) }.shouldBeEmpty()
-        listOf("İptal ve iade koşulları", "Cancellation policy", "Условия отмены", "Sifarişlər", "Kabul edilenler")
-            .filter { LinkPolicy.looksUnsafe(it) }
+        listOf(
+            "İptal ve iade koşulları",
+            "Sipariş iptal ve iade koşulları",
+            "Cancellation policy",
+            "Условия отмены",
+            "Sifarişlər",
+            "Kabul edilenler",
+        ).filter { LinkPolicy.looksUnsafe(it) }
             .shouldBeEmpty()
     }
 
@@ -426,7 +459,12 @@ class FourLanguagesTest {
         wrong(listOf("Confirm order", "Sifarişi təsdiqlə", "Подтвердить заказ", "Siparişi onayla", "Sepeti onayla")) {
             sends(it, "address", "city") && sends(it, "address", "note")
         }.shouldBeEmpty()
+        wrong(listOf("Sifarişi təsdiqlə", "Подтвердить заказ", "Siparişi onayla")) { !sends(it, "q") && !sends(it, "q", "status") }
+            .shouldBeEmpty()
         wrong(listOf("Təsdiqlə", "Подтвердить", "Onayla")) { sends(it, "address", "city") && !sends(it, "reason", "city") }.shouldBeEmpty()
+        wrong(listOf("Təsdiqlə", "Подтвердить", "Onayla", "Sifarişi təsdiqlə və ödə", "Подтвердить заказ и оплатить")) {
+            !sends(it, "from", "to") && !sends(it, "card", "expiry", "cvc") && !sends(it, "iban", "amount")
+        }.shouldBeEmpty()
         wrong(listOf("Sorğunu təsdiqlə", "Подтвердить заявку", "Talebi onayla", "Accept offer", "Ödənişi təsdiqlə", "Подтвердить оплату")) {
             !sends(it, "comment", "amount", "code") && !sends(it, "code")
         }.shouldBeEmpty()
@@ -471,10 +509,23 @@ class FourLanguagesTest {
                 "Kayıt oluşturulamadı",
                 "Kaydedilemedi",
             ) +
-                listOf("Müraciət göndərilmədi", "Bu sahə tələb olunur", "Обязательно для заполнения", "Your record was not saved"),
+                listOf(
+                    "Müraciət göndərilmədi",
+                    "Bu sahə tələb olunur",
+                    "Обязательно для заполнения",
+                    "Имя обязательно",
+                    "Göndərilə bilmədi",
+                    "Your record was not saved",
+                ),
         ) { TrialWords.refuses(it) }.shouldBeEmpty()
-        listOf("Спасибо! Мы обязательно свяжемся с вами", "Tələbiniz qəbul olundu", "Tələbə əlavə edildi", "Kaydedildi", "Göndərildi")
-            .filter(TrialWords::refuses)
+        listOf(
+            "Спасибо! Мы обязательно свяжемся с вами",
+            "Tələbiniz qəbul olundu",
+            "Tələbə əlavə edildi",
+            "Kaydedildi",
+            "Göndərildi",
+            "Hələ mesaj göndərilmədi",
+        ).filter(TrialWords::refuses)
             .shouldBeEmpty()
     }
 }

@@ -13,8 +13,8 @@ package az.petek.explorer.domain
 
 /**
  * "Təsdiqlə", "Подтвердить" and "Onayla" approve somebody's request, but they also confirm what the user typed: the code
- * of an e-mail, or the order of a checkout. Only what the words and the fields say together tells the two apart; when they do
- * not, the button decides about a thing and is left alone.
+ * of an e-mail, or the address an order goes to. Only these two are the user's own beyond doubt; a filter above a list of
+ * requests, a card or an amount before such a button leave it a decision, and it is not pressed.
  */
 internal object Confirmations {
     private val CONFIRM =
@@ -29,11 +29,17 @@ internal object Confirmations {
             .plus(setOf("the", "and", "continue", "et", "edin", "və", "davam", "и", "продолжить", "ve"))
             .map(Keywords::fold)
             .toSet()
-    private val ORDER = Regex("^(?:order$|cart$|purchase$|sifaris|sebet|заказ|корзин|покупк|siparis|sepet|alisveris)")
-    private val COMMENT =
-        setOf("comment", "note", "reason", "şərh", "qeyd", "səbəb", "коммент", "причин", "примечан", "yorum", "açıklama", "neden", "not")
+
+    /** Whole words, so "Sifarişi təsdiqlə və ödə" (and pay) is none of them. */
+    private val ORDER =
+        setOf("order", "cart", "sifarişi", "sifarişimi", "səbəti", "заказ", "корзину", "siparişi", "siparişimi", "sepeti", "sepetimi")
+            .map(Keywords::fold)
+            .toSet()
+    private val ADDRESS = setOf("address", "street", "postcode", "zipcode", "ünvan", "küçə", "адрес", "улица", "adres", "sokak", "cadde")
+    private val MONEY =
+        setOf("card", "cvc", "cvv", "iban", "amount", "expiry", "kart", "məbləğ", "карт", "сумма", "счет", "tutar") +
+            setOf("comment", "reason", "səbəb", "коммент", "причин", "neden")
     private const val MOST_CODE_FIELDS = 2
-    private const val FEWEST_OWN_FIELDS = 2
 
     fun isOwn(
         button: String,
@@ -43,12 +49,13 @@ internal object Confirmations {
         if (words.none { it in CONFIRM }) return false
         val typed = fields.filter { it.type !in setOf("checkbox", "radio") }
         if (typed.any(FormClassifier::asksForCode)) return typed.size <= MOST_CODE_FIELDS && words.all { it in CONFIRM || it in CODE }
-        val own = typed.filterNot(::comments)
-        val bare = words.all { it in CONFIRM || it == "et" }
-        return (words.any(ORDER::containsMatchIn) && own.isNotEmpty()) || (bare && own.size >= FEWEST_OWN_FIELDS && own.size == typed.size)
+        return words.all { it in CONFIRM || it in ORDER || it == "et" } && typed.any { asks(it, ADDRESS) } && typed.none { asks(it, MONEY) }
     }
 
-    private fun comments(field: ScannedField): Boolean =
-        field.tag == "textarea" ||
-            Keywords.containsStem(listOfNotNull(field.name, field.id, field.label, field.placeholder).joinToString(" "), COMMENT)
+    private fun asks(
+        field: ScannedField,
+        what: Set<String>,
+    ): Boolean =
+        field.type != "search" &&
+            Keywords.containsStem(listOfNotNull(field.name, field.id, field.label, field.placeholder).joinToString(" "), what)
 }

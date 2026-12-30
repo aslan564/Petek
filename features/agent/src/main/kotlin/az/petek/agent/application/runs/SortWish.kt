@@ -112,12 +112,12 @@ internal data class SortWish(
         private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|isim|başlıq|başlık|имя|название|наименование)", RegexOption.IGNORE_CASE)
         private val NEWEST =
             Regex(
-                "\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|ən yeni|yenilər|əvvəlcə yeni|новые|недавн|en yeni|yeniden eskiye",
+                "\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|(?<!\\p{L})ən yeni|yenilər|yenidən köhnəyə|əvvəlcə yeni|новые|недавн|(?<!\\p{L})en yeni|yeniden eskiye",
                 RegexOption.IGNORE_CASE,
             )
         private val OLDEST =
             Regex(
-                "\\b(?:oldest|least recent(?:ly)?|earliest)\\b|ən köhnə|köhnələr|əvvəlcə köhnə|старые|en eski|eskiden yeniye",
+                "\\b(?:oldest|least recent(?:ly)?|earliest)\\b|(?<!\\p{L})ən köhnə|köhnələr|köhnədən yeniyə|əvvəlcə köhnə|старые|(?<!\\p{L})en eski|eskiden yeniye",
                 RegexOption.IGNORE_CASE,
             )
         private val A_TO_Z = Regex("(?<!\\p{L})[aа]\\s*(?:-|–|—|→|to|>)\\s*[zя](?!\\p{L})", RegexOption.IGNORE_CASE)

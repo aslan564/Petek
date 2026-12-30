@@ -24,22 +24,28 @@ internal object SiteWords {
             "fehler|ungültig|pflichtfeld|bitte|erreur|invalide|obligatoire|veuillez|" +
             "obligatorio|inválid|errore|błąd|wymagane|nieprawidł"
 
+    /** Something was not done; after "yet" ("Hələ mesaj göndərilmədi") it is an empty list and no failure. */
+    private const val NOT_DONE =
+        "(?<!(?:пока|ещ[её]|hələ|henüz)(?!\\p{L})[^.\\n]{0,40})(?:" +
+            "не (?:был[аио]? )?(?:сохран[её]н|отправлен|создан|добавлен|принят|оформлен|обновл[её]н)|" +
+            "(?:saxlan(?:ıl)?|göndəril|yaradıl|tamamlan|yenilən(?:il)?|(?:qəbul|əlavə) (?:edil|olun))m[aə]d[ıi]|" +
+            "(?:kaydedil|gönderil|oluşturul|eklen|güncellen|alın|tamamlan|yapıl)[ae]?m[ae]d[ıi])"
+
     /** Words of failure that hold a word of success in them: "unsuccessful", "uğursuz", "başarısız". */
     private const val FAILURES =
         "unsuccessful|(?:could|was|were|has|have)(?: not|n['’]t) (?:be |been )?(?:saved|sent|received|created|submitted|added|booked)|" +
-            "not saved|uğursuz|alınmadı|mümkün olmadı|başarısız|не(?:успешн|\\p{Z}удалось|\\p{Z}удал[её]н)|безуспешн|" +
-            "(?<!пока |ещ[её] )не (?:был[аио]? )?(?:сохран[её]н|отправлен|создан|добавлен|принят|оформлен|обновл[её]н)|" +
-            "(?:saxlan(?:ıl)?|göndəril|yaradıl|tamamlan|yenilən(?:il)?|qəbul (?:edil|olun))m[aə]d[ıi]|" +
-            "(?:kaydedil|gönderil|oluşturul|alın|tamamlan)m[ae]d[ıi]|" +
-            "(?:kaydedil|gönderil|oluşturul|eklen|güncellen|alın|tamamlan|yapıl)[ae]m[ae]d[ıi]"
+            "not saved|couldn['’]t|unable to|uğursuz|alınmadı|mümkün olmadı|başarısız|неуспешн|безуспешн|" +
+            "не удалось|не удал[её]н|невозможно|bilmədi|$NOT_DONE"
 
     /** A time after "Обновлено" or "Created" tells when, not that something was done just now; digits may stand as `#`. */
     private const val NO_TIME =
-        "(?![\\s:–-]*(?:[\\d#]{1,4}[.:/-][\\d#]|[\\d#]+ \\p{L}+ (?:[\\d#]{4}|ago|əvvəl|назад|önce)|" +
+        "(?! yet)(?![\\s:–-]*(?:on |at )?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|" +
+            "dec)\\p{L}{0,7}\\.? [\\d#]|\\p{L}{3,10} (?:20\\d\\d|####)|" +
+            "[\\d#]{1,4}[.:/-][\\d#]|[\\d#]+ \\p{L}+ (?:[\\d#]{4}|ago|əvvəl|назад|önce)|" +
             "(?:today|yesterday|just now|bu ?gün|dünən|dün|сегодня|вчера|только что|az önce)(?!\\p{L})))"
 
     /** "Error" in Turkish, which the town of Hatay also begins with. */
-    private const val HATA = "(?<!\\p{L})hata(?!y(?!\\p{L}))"
+    private const val HATA = "(?<!\\p{L})hata(?!s[ıi]z|y(?!\\p{L}))"
 
     /** What a site says when it did what it was asked. */
     val DONE =
@@ -70,14 +76,15 @@ internal object SiteWords {
         Regex(
             "error|invalid|required|must |cannot|can't|can not|not valid|missing|failed|please (enter|fill|provide|type|select)|" +
                 "xəta|səhv|düzgün deyil|yanlış|etibarsız|yazın|yazmalı|doldur|" +
-                "daxil edin|daxil olunmalı|zəhmət olmasa.{0,40}seçin|vacib|mütləq|məcburi|" +
+                "daxil edin|daxil olunmalı|zəhmət olmasa.{0,40}seçin|vacib(?! deyil)|mütləq|məcburi(?! deyil)|" +
                 "tələb olunur|olmalıdır|boş ola|boş qal|" +
-                "ошибк|неверн|неправильн|некоррект|недопустим|обязательн(?!о(?!\\p{L}))|обязательно (?:для|к) |" +
+                "ошибк|неверн|неправильн|некоррект|недопустим|обязател(?:ен|ьн(?!о(?!\\p{L})))|обязательно(?=\\s*(?:[!.*\\n]|$|для |к ))|" +
+                "необходимо заполнить|не заполнено|" +
                 "заполните|введите|укажите|пожалуйста,? выберите|" +
                 "требуется (?:заполн|указ|ввести|ввод|выбр|имя|значение)|поле требуется|" +
                 "(?<!\\p{L})долж(?:ен|на|но|ны)(?!\\p{L})|не может быть|" +
                 "не (?:менее|более) \\d+ (?:символ|знак|цифр|букв)|слишком (?:коротк|длинн|больш|мал)|" +
-                "$HATA|geçersiz|zorunlu|gerekli(?!lik)|lütfen.{0,40}(?:gir|doldur|seç|yaz|belirt)|boş bırak|girin|giriniz|$FAILURES|$OTHER_REFUSALS",
+                "$HATA|geçersiz|zorunlu(?! değil)|gerekli(?!li)|lütfen.{0,40}(?:gir|doldur|seç|yaz|belirt)|boş bırak|girin(?!ti)|$FAILURES|$OTHER_REFUSALS",
             RegexOption.IGNORE_CASE,
         )
 
@@ -118,7 +125,7 @@ internal object SiteWords {
             RegexOption.IGNORE_CASE,
         )
 
-    private const val FEW = "(\\d{1,6})(?![\\d.,%])"
+    private const val FEW = "(\\d{1,6})(?![\\d.,:%]|[  ]\\d{3}(?!\\d))"
 
     /** How many of something the page says are left: the number is in the one group that is not empty. */
     val LEFT =

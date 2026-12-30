@@ -95,6 +95,8 @@ class SiteWordsTest {
                 ) +
                 listOf(
                     "Обязательное поле",
+                    "Имя обязательно",
+                    "Email обязателен",
                     "Поле должно быть заполнено",
                     "Недопустимое значение",
                     "Требуется имя",
@@ -299,7 +301,7 @@ class SiteWordsTest {
     fun `what was not done is a failure in every language`() {
         wrong(
             listOf("Your changes were not saved", "Not saved", "Message could not be sent", "Your message wasn't sent") +
-                listOf("Yadda saxlanılmadı", "Müraciətiniz göndərilmədi", "Sifariş qəbul edilmədi") +
+                listOf("Yadda saxlanılmadı", "Müraciətiniz göndərilmədi", "Sifariş qəbul edilmədi", "Göndərilə bilmədi", "Əlavə edilmədi") +
                 listOf("Заказ не оформлен", "Сообщение не отправлено") +
                 listOf("Sipariş oluşturulamadı", "Mesajınız gönderilemedi", "Kaydedilemedi", "Mesaj gönderilmedi"),
         ) { !SiteWords.DONE.containsMatchIn(it) && SiteWords.REFUSAL.containsMatchIn(it) }.shouldBeEmpty()
@@ -309,7 +311,16 @@ class SiteWordsTest {
     @Test
     fun `a time stamp is no success`() {
         wrong(
-            listOf("Updated: 12:06", "Created 12 March 2026", "Added today", "Yeniləndi: 12:05", "Yaradıldı: 12.03.2026") +
+            listOf(
+                "Updated: 12:06",
+                "Created 12 March 2026",
+                "Added today",
+                "Created on March 3, 2026",
+                "Added Dec 30",
+                "No tasks created yet",
+                "Yeniləndi: 12:05",
+                "Yaradıldı: 12.03.2026",
+            ) +
                 listOf("Обновлено: 12:06", "Обновлено 5 минут назад", "Создано сегодня", "Обновлено: ##:##") +
                 listOf("Son güncellendi: 12:05", "Oluşturuldu: 12.03.2026"),
         ) { !SiteWords.DONE.containsMatchIn(it) }.shouldBeEmpty()
@@ -321,8 +332,18 @@ class SiteWordsTest {
     @Test
     fun `a choice in a filter, an empty list and an offer are not refusals`() {
         listOf("Kateqoriya seçin", "Seçin", "Выберите город", "Требуется водитель", "Скидка не более 10%", "Отзывы пока не добавлены")
-            .plus(listOf("Мы обязательно свяжемся с вами", "Lütfen bekleyin", "Sonuç bulunamadı", "Heç nə tapılmadı", "Gereklilikler"))
-            .filter { SiteWords.REFUSAL.containsMatchIn(it) }
+            .plus(
+                listOf(
+                    "Мы обязательно свяжемся с вами",
+                    "Lütfen bekleyin",
+                    "Sonuç bulunamadı",
+                    "Heç nə tapılmadı",
+                    "Gereklilikler",
+                    "Hatasız",
+                    "Zorunlu değil",
+                    "Məcburi deyil",
+                ).plus(listOf("Пока ничего не добавлено", "Henüz mesaj gönderilmedi", "Hələ tapşırıq yaradılmadı")),
+            ).filter { SiteWords.REFUSAL.containsMatchIn(it) }
             .shouldBeEmpty()
     }
 
@@ -339,6 +360,15 @@ class SiteWordsTest {
 
     @Test
     fun `a sorting by price, name or time is known in Turkish too`() {
+        listOf(
+            "Yenidən köhnəyə",
+            "Yeniden eskiye",
+            "Ən yeni",
+            "En yeni",
+        ).map { SortWish.of(it)?.way to SortWish.of(it)?.by }.toSet().size shouldBe
+            1
+        listOf("Köhnədən yeniyə", "Eskiden yeniye", "Ən köhnə").map { SortWish.of(it)?.way to SortWish.of(it)?.by }.toSet().size shouldBe 1
+        (SortWish.of("Yeniden eskiye")?.way == SortWish.of("Eskiden yeniye")?.way) shouldBe false
         listOf("Fiyat: artan", "En düşük fiyat", "Ucuzdan pahalıya", "Artan fiyat").filter { SortWish.priceWay(it) == null }.shouldBeEmpty()
         listOf("Fiyat: azalan", "En yüksek fiyat", "Pahalıdan ucuza").filter { SortWish.priceWay(it) == null }.shouldBeEmpty()
     }
