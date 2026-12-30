@@ -83,6 +83,14 @@ class TestCommandTest {
     }
 
     @Test
+    fun `a test whose run this machine could not carry exits with 4, one stopped for another reason with 2`() {
+        val stopped = TestFlowView("http://site.test", TestStage.STOPPED, Instant.EPOCH, result = RunResult.ABORTED)
+
+        TestCommand.exitCodeOf(stopped.copy(machineLimit = true)) shouldBe ExitCodes.MACHINE_LIMIT
+        TestCommand.exitCodeOf(stopped) shouldBe ExitCodes.CONFIG_OR_ABORTED
+    }
+
+    @Test
     fun `without a site nothing starts and the owner is asked for one`() =
         runBlocking<Unit> {
             val cli = cli().apply { env.remove("PETEK_TARGET") }

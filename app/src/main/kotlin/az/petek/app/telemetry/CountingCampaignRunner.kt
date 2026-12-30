@@ -16,6 +16,7 @@ import az.petek.core.telemetry.UsageSink
 import az.petek.orchestration.application.CampaignRunner
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunSummary
+import io.github.oshai.kotlinlogging.KotlinLogging
 
 /** Counts every campaign run started, by AI provider kind and tester-count bucket (never the target or content). */
 class CountingCampaignRunner(
@@ -27,19 +28,30 @@ class CountingCampaignRunner(
         campaign: Campaign,
         options: RunOptions,
     ): RunSummary {
-        sink.count("run.started", 1, UsageSink.Tags.of("provider" to provider, "testers" to bucket(campaign.settings.testers)))
+        count(campaign)
         return delegate.run(campaign, options)
     }
 
+    /** Counting is never worth a run: what the sink or its tags refuse is logged, and the run goes on. */
+    private fun count(campaign: Campaign) {
+        try {
+            sink.count("run.started", 1, UsageSink.Tags.of("provider" to provider, "testers" to bucket(campaign.settings.testers)))
+        } catch (e: Exception) {
+            logger.warn { "The run was not counted (telemetry): ${e.message}" }
+        }
+    }
+
     companion object {
-        /** `1`, `2-10`, `11-30`, `31-100`, `101+`: enough to see how Pətək is used, never an exact figure. */
+        private val logger = KotlinLogging.logger {}
+
+        /** `1`, `2-10`, `11-30`, `31-100`, `101-up`: enough to see how Pətək is used, never an exact figure. */
         fun bucket(testers: Int): String =
             when {
                 testers <= 1 -> "1"
                 testers <= 10 -> "2-10"
                 testers <= 30 -> "11-30"
                 testers <= 100 -> "31-100"
-                else -> "101+"
+                else -> "101-up"
             }
     }
 }

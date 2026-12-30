@@ -155,6 +155,7 @@ internal class PanelTestFlowAdapter(
             ended(
                 runs.summary(launched.view.runId),
                 undecided = outcome?.undecidedOnly == true,
+                machineLimit = outcome?.abort?.machineLimit == true,
                 scouted = listOfNotNull(scouted, extended).joinToString(" ").ifEmpty { null },
             )
         } catch (e: CancellationException) {
@@ -227,11 +228,13 @@ internal class PanelTestFlowAdapter(
 
     /**
      * The test's end by its run: FINISHED with the run's result, STOPPED when the run did not end on its own. Whether it
-     * failed only for undecided checks ([undecided]) is the runner's own verdict, so `petek test` exits as `petek run`.
+     * failed only for undecided checks ([undecided]) or was too much for this machine ([machineLimit]) is the
+     * runner's own verdict, so `petek test` exits as `petek run`.
      */
     private fun ended(
         run: RunSummaryView?,
         undecided: Boolean,
+        machineLimit: Boolean,
         scouted: String?,
     ) {
         val (stage, said) =
@@ -253,7 +256,13 @@ internal class PanelTestFlowAdapter(
                 }
 
                 RunResult.ABORTED -> {
-                    TestStage.STOPPED to "Run dayandırıldı və ya yarımçıq qaldı; nə qədər getdiyi hesabatdadır."
+                    TestStage.STOPPED to
+                        if (machineLimit) {
+                            "Run brauzer açmadan dayandı: bu kompüterin yaddaşı eyni anda bu qədər testeri götürmür. Tester sayını " +
+                                "azaldın, daha böyük kompüterdə işlədin və ya PETEK_OVER_CAPACITY=true ilə icazə verin."
+                        } else {
+                            "Run dayandırıldı və ya yarımçıq qaldı; nə qədər getdiyi hesabatdadır."
+                        }
                 }
 
                 RunResult.RUNNING, null -> {
@@ -266,6 +275,7 @@ internal class PanelTestFlowAdapter(
                 result = run?.result,
                 note = listOfNotNull(scouted, said).joinToString(" "),
                 undecided = undecided && run?.result == RunResult.FAILED,
+                machineLimit = machineLimit && run?.result == RunResult.ABORTED,
             )
         }
     }

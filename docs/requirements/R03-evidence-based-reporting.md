@@ -31,7 +31,7 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   `PETEK_EVIDENCE_MAX_GB`, `PETEK_KEEP_FAILED_DAYS`) let go, never a running, kept (`petek keep`, `.petek-keep`) or
   baseline run; `FileSystemEvidenceFolders` measures and deletes them (folders only, records stay); `petek storage` and
   `petek clean` (a dry run without `--yes`) use the same plan, and `petek run` applies the configured limits after the
-  runs. `DiskGuard` stops a run whose estimated evidence does not fit on the disk (`--over-capacity` allows it) and
+  runs. `DiskGuard` stops a run whose estimated evidence does not fit on the disk (exit code 4; `--over-capacity` allows it) and
   `NearlyFullDisk` drops a running test to the minimum under 1 GB free.
 - **Judge.** `features/reporting` `ThreeSourceJudge` folds A/B/C into `FindingRecord`s classified `BACKEND`,
   `DELIVERY_UI`, `SITE_CHECK`, `INVESTIGATE`, `FLAKY`, `AGENT_FAILURE` or `INCONCLUSIVE`. A check whose evidence

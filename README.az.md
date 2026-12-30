@@ -211,7 +211,9 @@ müəyyən etmək istəyəndə yazdığınız kampaniya `plan scenarios/my-site.
 
 Çıxış kodları: `0` uğur, `1` tapıntı var, `2` konfiqurasiya xətası və ya dayandırılmış run, `3` run yalnız bəzi
 yoxlamaların sübutu qərar üçün yetmədiyinə görə keçmədi (heç nə uğursuz olmadı; nəyin çatmadığı hesabatın "alət
-boşluğu" rəfindədir), `130` kəsildi.
+boşluğu" rəfindədir), `4` bu kompüter run-ı götürmədi (eyni anda bu qədər testerə yaddaş və ya sübut üçün diskdə yer
+çatmır: həmin run heç nə test etməyib və kampaniyada səhv yoxdur; eyni əmrin başqa run-ı uğursuz olubsa, kod `1`-dir),
+`130` kəsildi. `run`-ın `--json` cavabında hər run-ın `abortReason`-ı onun niyə dayandığını deyir.
 
 ## Öz saytınızda istifadə
 

@@ -211,8 +211,10 @@ yourself, when you want to decide every step, is planned with `plan scenarios/my
 `run scenarios/my-site.yaml --repeat 3`.
 
 Exit codes: `0` success, `1` failures found, `2` configuration error or aborted run, `3` the run did not pass only
-because some checks could not be decided (nothing failed; the report's "tool gap" shelf says what was missing), `130`
-interrupted.
+because some checks could not be decided (nothing failed; the report's "tool gap" shelf says what was missing), `4` this
+machine could not carry the run (too little memory for the testers at once, or no room on the disk for the evidence:
+that run tested nothing, and its campaign is not at fault; when another run of the same command failed, the code is `1`),
+`130` interrupted. In the `--json` answer of `run`, `abortReason` of each run says why it was stopped.
 
 ## Use it on your own site
 

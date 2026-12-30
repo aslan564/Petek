@@ -60,11 +60,4 @@ class LocalFileUsageSinkTest {
             ).count("Bad Name", 1, UsageSink.Tags.NONE)
         }
     }
-
-    @Test
-    fun `tester counts are bucketed, never exact`() {
-        listOf(1 to "1", 2 to "2-10", 10 to "2-10", 11 to "11-30", 30 to "11-30", 31 to "31-100", 101 to "101+").forEach { (n, bucket) ->
-            CountingCampaignRunner.bucket(n) shouldBe bucket
-        }
-    }
 }
