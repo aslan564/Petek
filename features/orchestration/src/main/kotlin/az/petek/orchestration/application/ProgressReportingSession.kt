@@ -229,6 +229,8 @@ internal class ProgressReportingSession(
 
     override suspend fun holdWrites(asked: Set<String>): Boolean = tracked { delegate.holdWrites(asked) }
 
+    override suspend fun stillHoldsWrites(): Boolean = tracked { delegate.stillHoldsWrites() }
+
     override suspend fun stoppedWrites(): List<String> = tracked { delegate.stoppedWrites() }
 
     override suspend fun releaseWrites() = tracked { delegate.releaseWrites() }

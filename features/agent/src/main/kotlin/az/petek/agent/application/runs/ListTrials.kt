@@ -269,8 +269,10 @@ internal class ListTrials(
         val values = attribute?.let { base.rows.mapNotNull(it::of).toSet() }.orEmpty()
         val telling =
             choices
-                .filter { !it.chosen && (!it.isAll || it.count != null) && (it.plain in values || it.count != null) }
-                .sortedByDescending { (if (it.plain in values) 2 else 0) + (if (it.count != null) 1 else 0) }
+                .filter {
+                    !it.chosen && !ListActs.does(it.name) && (!it.isAll || it.count != null) &&
+                        (it.plain in values || it.count != null)
+                }.sortedByDescending { (if (it.plain in values) 2 else 0) + (if (it.count != null) 1 else 0) }
                 .take(MAX_CHOICES)
         val found = mutableListOf<ListFinding>()
         // What each counter promised, and how many there were.
@@ -317,6 +319,7 @@ internal class ListTrials(
                             again.choice(choice)?.let { driver.choose(it, again) }
                         } ?: return@forEachIndexed,
                         "the filter '${choice.name}'",
+                        opensRow = !UNREAD.containsMatchIn(choice.name),
                     )
             }
         }
@@ -378,6 +381,8 @@ internal class ListTrials(
         view: ListView,
         what: String,
         ordered: SortWish? = null,
+        /** Not under "Unread": opening a row there is what takes it off the list. */
+        opensRow: Boolean = true,
     ): List<ListFinding> {
         if (ListChecksRunFunction.STATE !in checks || view.address == base.address || view.facts.partial ||
             view.facts.lost
@@ -394,11 +399,12 @@ internal class ListTrials(
         if (reloaded.facts.lost && !view.facts.lost) return emptyList()
         journal.judged += "$what after a reload"
         if (differs(reloaded)) return listOf(ListFinding("reload $what", "its address keeps $what, but after a reload it shows other rows"))
-        if (ordered != null) return emptyList()
+        if (ordered != null || !opensRow) return emptyList()
         val back = driver.openAndBack(reloaded) ?: return emptyList()
-        if (back.facts.lost) return emptyList()
+        if (back.view.facts.lost) return emptyList()
         journal.judged += "$what after going back"
-        if (!differs(back)) return emptyList()
+        // Being opened may be what took the row off the list ("not seen yet").
+        if (!differs(back.view) || back.view.ids.toSet() == reloaded.ids.toSet() - back.opened) return emptyList()
         return listOf(ListFinding("back $what", "after a row is opened and left again, $what is gone and it shows other rows"))
     }
 
@@ -605,6 +611,11 @@ internal class ListTrials(
         val SORTS = Regex("\\bsort|\\border(?:ed)? ?by|sırala|çeşidlə|сортир|упорядоч", RegexOption.IGNORE_CASE)
         val DESCENDING = Regex("(?:=|[-_:. ]|%20)desc(?:ending)?\\b|=-\\p{L}", RegexOption.IGNORE_CASE)
         val ASCENDING = Regex("(?:=|[-_:. ]|%20)asc(?:ending)?\\b", RegexOption.IGNORE_CASE)
+        val UNREAD =
+            Regex(
+                "(?<!\\p{L})(?:unread|unseen|new|oxunmamış|yeni|непрочитан\\p{L}*|новы[ейх]|новое|okunmamış)(?!\\p{L})",
+                RegexOption.IGNORE_CASE,
+            )
         val WORD = Regex("\\p{L}{4,}")
         const val OTHER_WORDS = 3
         val PLAIN_LETTERS = ('a'..'z').toSet() - 'i'

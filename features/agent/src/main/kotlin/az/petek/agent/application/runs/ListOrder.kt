@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListCell
 import java.text.Collator
+import java.text.Normalizer
 import java.util.Locale
 
 /** Which way a list goes. */
@@ -36,6 +37,13 @@ internal object ListOrder {
     private val SPACES = Regex("\\s+")
     private val NO_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val PIECES = Regex("\\d+|\\D+")
+    private val ARTICLE = Regex("^(?:the|an?) (?=.)", RegexOption.IGNORE_CASE)
+    private const val MAX_LINES = 6
+    private const val FIRST_LETTER = 0x10000
+    private val AZ = Locale.of("az")
+
+    /** The alphabet itself, which Java's own rules for the language do not follow, and the Latin order with `ə` right after `e`. */
+    private val AZERBAIJANI = listOf("abcçdeəfgğhxıijkqlmnoöprsştuüvwyz", "abcçdeəfgğhıijklmnoöpqrsştuüvwxyz")
 
     /** Columns whose words have a rank of their own, or whose cells hold several values. */
     private val RANKED =
@@ -129,6 +137,7 @@ internal object ListOrder {
             return found + numbers.flatMap { waysOf(it, naturalOrder()) }
         }
         if (lines.any(ListValues::speaksOfTime)) return found.ifEmpty { null }
+        if (speakOfValues(lines)) return null
         if (lines.count { it.first().isDigit() } > lines.size / 2 && lines.any { ListValues.numbers(listOf(it)).isNotEmpty() }) return null
         found += texts(shown, language)
         if (found.isNotEmpty()) return found
@@ -147,6 +156,12 @@ internal object ListOrder {
         }
     }
 
+    /** Whether [lines] hold values no rule here can compare ("Free, $5", "Mar 2025", "3/10"), or values beside plain words. */
+    private fun speakOfValues(lines: List<String>): Boolean {
+        val values = lines.map { ListValues.isValue(it) }
+        return lines.any(ListValues::isHardToCompare) || (values.any { it } && !values.all { it })
+    }
+
     /** The ways [texts] are in order by any of the alphabets and by any part of them people sort by. */
     private fun texts(
         texts: List<String>,
@@ -160,30 +175,57 @@ internal object ListOrder {
                     .filter { it.isNotEmpty() }
                     .ifEmpty { listOf("") }
             }
+        // A cell of a person holds initials, a name and an address: any line all cells have may be the one sorted by.
+        val common = lines.minOf { it.size }.coerceAtMost(MAX_LINES)
+        val single = (0 until common).flatMap { at -> listOf(lines.map { it[at] }, lines.map { it[it.lastIndex - at] }) }.distinct()
         val parts =
-            listOf(
-                lines.map { it.joinToString(" ") },
-                lines.map { it.first() },
-                lines.map { it.last() },
-                lines.map { it.maxBy(String::length) },
-            ) + surnames(lines.map { it.first() }) + surnames(lines.map { it.last() })
+            listOf(lines.map { it.joinToString(" ") }, lines.map { it.maxBy(String::length) }) + single +
+                single.flatMap { surnames(it) } + single.map { all -> all.map { it.replace(ARTICLE, "") } }
         val words = parts.map { all -> all.map { it.replace(NO_WORD, " ").trim() } }
         val readings = (parts + words + words.map { all -> all.map { it.replace(" ", "") } }).distinct()
         val orders = alphabets(language)
         return readings.filter { it.distinct().size > 1 }.flatMap { reading -> orders.flatMap { waysOf(reading, it) } }.toSet()
     }
 
-    /** People are sorted by their surnames too; a longer text is nobody's name. */
-    private fun surnames(names: List<String>): List<List<String>> =
-        if (names.all { it.count(' '::equals) in 1..2 }) listOf(names.map { it.substringAfterLast(' ') }) else emptyList()
+    /** People are sorted by their surnames too, the few with one name by that; a longer text is nobody's name. */
+    private fun surnames(names: List<String>): List<List<String>> {
+        val gaps = names.map { it.count(' '::equals) }
+        val single = gaps.count { it == 0 }
+        return if (gaps.all { it <= 2 } &&
+            single * MIN_VALUES <= names.size
+        ) {
+            listOf(names.map { it.substringAfterLast(' ') })
+        } else {
+            emptyList()
+        }
+    }
 
     private fun alphabets(language: String): List<Comparator<String>> {
         val own = listOfNotNull(language.takeIf { it.isNotBlank() }?.let(Locale::forLanguageTag))
         val locales = listOf(Locale.ROOT, Locale.of("az"), Locale.of("ru"), Locale.of("tr")) + own
         val collators = locales.distinct().map { locale -> Collator.getInstance(locale).apply { strength = Collator.PRIMARY } }
         val plain = collators.map { collator -> Comparator<String> { one, other -> collator.compare(one, other) } }
-        val all = plain + naturalOrder<String>() + compareBy<String> { it.lowercase() } + compareBy<String> { it.uppercase() }
+        val all =
+            plain + naturalOrder<String>() + compareBy<String> { it.lowercase() } + compareBy<String> { it.uppercase() } +
+                AZERBAIJANI.map(::byAlphabet)
         return all + all.map(::natural)
+    }
+
+    /** By the places of the letters in [alphabet]; signs come before them, letters it does not have after them or with their plain form. */
+    private fun byAlphabet(alphabet: String): Comparator<String> {
+        fun place(letter: Char): Int {
+            val at = alphabet.indexOf(letter)
+            if (at >= 0) return FIRST_LETTER + at
+            if (!letter.isLetter()) return letter.code.coerceAtMost(FIRST_LETTER - 1)
+            val base = alphabet.indexOf(Normalizer.normalize(letter.toString(), Normalizer.Form.NFD).first())
+            return if (base >= 0) FIRST_LETTER + base else FIRST_LETTER + alphabet.length + letter.code
+        }
+
+        fun places(text: String) = text.lowercase(AZ).map(::place)
+        return Comparator { one, other ->
+            val (left, right) = places(one) to places(other)
+            left.zip(right).map { (a, b) -> a.compareTo(b) }.firstOrNull { it != 0 } ?: left.size.compareTo(right.size)
+        }
     }
 
     /** `item 9` before `item 10`, the words between the numbers by [order]. */

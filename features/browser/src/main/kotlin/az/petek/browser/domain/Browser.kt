@@ -1061,10 +1061,14 @@ interface BrowserSession {
 
     /**
      * From now on every request that could change something on a server is stopped in the browser, until [releaseWrites];
-     * those in [asked] (`POST /search`, as [ObservedMutation] names them) pass: the page sent them by only being opened. False
-     * when the session, or the page it shows, cannot be held so.
+     * those in [asked] (`POST /search`, as [ObservedMutation] names them) pass when they ask what the page now shown asked by
+     * only being opened. No WebSocket is opened either. False when the session, or the page it shows (an open WebSocket, a
+     * service worker), cannot be held so.
      */
     suspend fun holdWrites(asked: Set<String> = emptySet()): Boolean = false
+
+    /** Whether [holdWrites] still keeps everything: a page opened since may be served by a service worker by now. */
+    suspend fun stillHoldsWrites(): Boolean = false
 
     /** What [holdWrites] stopped since this was last asked (`POST https://site.example/save`). */
     suspend fun stoppedWrites(): List<String> = emptyList()

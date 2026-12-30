@@ -17,7 +17,9 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.ListSite
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.infrastructure.PlaywrightBrowserEngine
@@ -27,12 +29,16 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** `list_checks` with real Chromium on [ListSite]: nothing on a healthy list, and each planted defect by its own words. */
@@ -55,13 +61,22 @@ class ListChecksRunFunctionTest {
         page: String,
         checks: String = "",
         vararg defects: String,
-    ): ActionOutcome =
+    ): ActionOutcome = checkWithin(page, checks, *defects)!!
+
+    private fun checkWithin(
+        page: String,
+        checks: String = "",
+        vararg defects: String,
+        around: (BrowserSession) -> BrowserSession = { it },
+        within: Duration = 5.minutes,
+    ): ActionOutcome? =
         runBlocking {
             site.defects = defects.toSet()
+            site.opened.clear()
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
-                val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
-                fixture.run("list_checks", mapOf("page" to page, "checks" to checks))
+                val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { around(session) })
+                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks)) }
             } finally {
                 session.close()
             }
@@ -198,5 +213,96 @@ class ListChecksRunFunctionTest {
     fun `an unknown check or a missing page is told`() {
         check("/issues", "colour").summary shouldContain "list_checks knows counts, sort, filter, search, paging, state, not colour"
         check("issues").failureReason shouldBe FailureReason.MISSING_PREREQUISITE
+    }
+
+    @Test
+    fun `a link that deletes, edits or empties is never pressed, whatever stands beside it`() {
+        site.deeds.clear()
+
+        val outcome = check("/mail")
+
+        site.deeds.toList() shouldBe emptyList()
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Waiting' after a reload"
+        outcome.summary shouldNotContain "after going back"
+        outcome.summary shouldNotContain "Empty trash"
+    }
+
+    @Test
+    fun `a letter that left the filter because it was opened is not missed, and under Unread none is opened`() {
+        val seen = check("/mail", "filter,state", "subjects open")
+        withClue(seen.summary) { seen.status shouldBe ActionStatus.SUCCEEDED }
+        seen.summary shouldContain "the filter 'Waiting' after going back"
+        site.opened.isEmpty() shouldBe false
+
+        val unread = check("/mail", "filter,state", "subjects open", "unread words")
+        withClue(unread.summary) { unread.status shouldBe ActionStatus.SUCCEEDED }
+        site.opened.toList() shouldBe emptyList()
+    }
+
+    @Test
+    fun `newest is not judged by a due date`() {
+        val outcome = check("/app", "sort", "due dates")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldNotContain "Newest first"
+    }
+
+    @Test
+    fun `a sum below the rows is no row in any alphabet, and a list that is cut off is partial`() =
+        runBlocking<Unit> {
+            site.defects = emptySet()
+            val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
+            try {
+                session.navigate("/mail")
+                val letters = session.listFacts()!!
+                letters.rows.map { it.cells.first().text } shouldBe
+                    listOf("Invoice for May", "Total care plan", "Lunch", "New badge", "Parking", "Roof works")
+                letters.partial shouldBe false
+
+                session.navigate("/many")
+                session.listFacts()!!.partial shouldBe true
+            } finally {
+                session.close()
+            }
+        }
+
+    /** Notes when writes were let out again; its reload fails when [broken]. */
+    private class Watched(
+        private val real: BrowserSession,
+        private val broken: Boolean,
+    ) : BrowserSession by real {
+        val done = CopyOnWriteArrayList<String>()
+
+        override suspend fun navigate(pathOrUrl: String) {
+            done += pathOrUrl
+            real.navigate(pathOrUrl)
+        }
+
+        override suspend fun reload() = if (broken) throw BrowserActionException("the page did not answer") else real.reload()
+
+        override suspend fun releaseWrites() {
+            real.releaseWrites()
+            done += "released"
+        }
+    }
+
+    @Test
+    fun `the tester can write again when the page cannot be left by a reload`() {
+        lateinit var session: Watched
+
+        checkWithin("/app", "filter", "saves the filter", around = { Watched(it, broken = true).also { one -> session = one } })!!
+            .status shouldBe ActionStatus.SUCCEEDED
+
+        session.done.takeLast(2) shouldBe listOf("about:blank", "released")
+    }
+
+    @Test
+    fun `the tester can write again when the step is cancelled`() {
+        lateinit var session: Watched
+
+        checkWithin("/issues", around = { Watched(it, broken = false).also { one -> session = one } }, within = 6.seconds) shouldBe null
+
+        session.done.last() shouldBe "released"
     }
 }

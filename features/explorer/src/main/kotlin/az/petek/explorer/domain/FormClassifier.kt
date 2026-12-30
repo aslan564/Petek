@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.EndingWords
+
 /**
  * Classifies a form (or a lone button) by code from its test ids, ids, names, button texts, method and action path, in
  * English, Azerbaijani, Russian and Turkish; every list holds its words in this order, compared [Keywords.fold]ed. The

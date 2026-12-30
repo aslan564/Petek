@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.EndingWords
+
 /**
  * The one answer to "may this form be sent" that everybody asks: whoever writes trials for it, tries it while exploring or
  * writes a step of a draft that sends it.

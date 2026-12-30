@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.EndingWords
+import az.petek.browser.domain.UnsafeLinks
 import java.net.URI
 
 enum class SkipReason {
@@ -91,53 +93,6 @@ class LinkPolicy(
         runCatching { listOfNotNull(url.path, url.query, url.fragment).joinToString(" ") }.getOrDefault("")
 
     companion object {
-        /**
-         * Words that mark a destructive, session-ending or deciding link. Stems of five or more letters also match
-         * longer words (`deleted`, `logoutAll`); shorter ones must be whole words (`sil`, `drop`). Words are compared
-         * [Keywords.fold]ed, so `ÇIXIŞ` and `cixis` are `çıxış`.
-         */
-        val UNSAFE_STEMS: Set<String> =
-            setOf(
-                "logout",
-                "logoff",
-                "signout",
-                "drop",
-                "unsubscribe",
-                "deactivate",
-                "revoke",
-                "terminate",
-                "wipe",
-                "truncate",
-                "çıxış",
-                "ləğv",
-                "выйти",
-                "отписаться",
-                "отменить",
-                "çıkış",
-                "çıxmaq",
-                "vyhod",
-                "аннулиров",
-                // A crawl never decides anything, even when a badly built site does it with a GET link.
-                "approve",
-                "reject",
-                "decline",
-                "одобрить",
-                "утвердить",
-                "отклонить",
-                "reddet",
-            ) + EndingWords.DELETES
-
-        /**
-         * Deciding verbs that must match as whole words: `Təsdiqlə` (approve) is unsafe, while `Təsdiqlər` (the list of
-         * approvals) is a page worth exploring, and so are `Выходные` (the weekend) and `Kaldıraç` (leverage).
-         */
-        val UNSAFE_WORDS: Set<String> =
-            setOf("təsdiqlə", "təsdiqləyin", "təsdiq et", "təsdiq edin", "rədd", "imtina", "çıx", "accept") +
-                setOf("выход", "принять", "onayla", "onaylayın", "kabul et", "kabul edin", "reddedin", "çık")
-
-        /** "İptal" alone cancels what the page is about; in "İptal ve iade koşulları" it is a page to read. */
-        private const val CANCEL = "iptal"
-
         /** Words of a button after which something is gone for good: no step of a draft may press it. */
         private val IRREVERSIBLE =
             setOf("removal", "wipe", "terminate", "deactivate", "deactivation", "уничтож", "деактивир") + EndingWords.DELETES
@@ -195,10 +150,6 @@ class LinkPolicy(
         /** Path segments (without an extension) of the part of a site where its owner runs it. */
         private val ADMIN_SEGMENTS = setOf("admin", "administrator", "administration", "wp-admin", "backoffice", "back-office")
 
-        /** Two-word forms such as `log out`, `sign-out`, `log_off` (the words are split at any separator). */
-        private val UNSAFE_PAIRS =
-            setOf("log out", "log off", "sign out", "sign off", "iptal et", "iptal edin", "iptal etmek")
-
         private val MACHINE_PREFIXES = listOf("/api/", "/test/", "/graphql")
 
         private val DOWNLOAD_EXTENSIONS =
@@ -243,18 +194,8 @@ class LinkPolicy(
                 "ttf",
             )
 
-        /** True when the address or the visible text of a link suggests logging out or destroying data. */
-        fun looksUnsafe(vararg texts: String): Boolean =
-            texts.any { text ->
-                Keywords.containsStem(text, UNSAFE_STEMS) ||
-                    UNSAFE_WORDS.any { Keywords.containsPhrase(text, it) } ||
-                    UNSAFE_PAIRS.any { Keywords.containsPhrase(text, it) } ||
-                    EndingWords.cancels(text) || EndingWords.endsAccount(text) ||
-                    text.split('/', ' ').filter { it.isNotEmpty() }.let { parts ->
-                        // The whole text of a link, or a whole part of its address.
-                        ('/' in text || parts.size == 1) && parts.any { Keywords.fold(it) == CANCEL }
-                    }
-            }
+        /** True when the address or the visible text of a link suggests logging out or destroying data ([UnsafeLinks]). */
+        fun looksUnsafe(vararg texts: String): Boolean = UnsafeLinks.looksUnsafe(*texts)
 
         /** True when one of [texts] (a button, its form, the address it sends to) says that it deletes or closes something. */
         fun looksIrreversible(vararg texts: String): Boolean =

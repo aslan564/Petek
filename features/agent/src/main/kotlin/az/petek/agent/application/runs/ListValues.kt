@@ -80,6 +80,39 @@ internal object ListValues {
         )
     private val DAY_ONLY = Regex("^(?:(\\p{L}{3,9})\\.? \\d{1,2}|\\d{1,2} (\\p{L}{3,9})\\.?)$")
 
+    /** A name of a month or a weekday, as a whole word. */
+    private val CALENDAR =
+        Regex(
+            "(?<!\\p{L})(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|" +
+                "nov(?:ember)?|dec(?:ember)?|yan(?:var)?|fev(?:ral)?|mart|aprel|iyun|iyul|avq(?:ust)?|sen(?:tyabr)?|okt(?:yabr)?|" +
+                "noy(?:abr)?|dek(?:abr)?|янв(?:ар[ья])?|фев(?:рал[ья])?|март?а?|апр(?:ел[ья])?|ма[йя]|июн[ья]?|июл[ья]?|авг(?:уста?)?|" +
+                "сент?(?:ябр[ья])?|окт(?:ябр[ья])?|ноя(?:бр[ья])?|дек(?:абр[ья])?|oca(?:k)?|şub(?:at)?|nis(?:an)?|mayıs|haz(?:iran)?|" +
+                "tem(?:muz)?|ağu(?:stos)?|eyl(?:ül)?|eki(?:m)?|kas(?:ım)?|ara(?:lık)?|" +
+                "mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|bazar(?: ertəsi)?|" +
+                "çərşənbə|cümə|şənbə|пн|вт|ср|чт|пт|сб|вс|понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье|" +
+                "pazar(?:tesi)?|pzt|sal(?:ı)?|çar(?:şamba)?|per(?:şembe)?|cum(?:a(?:rtesi)?)?|cmt|paz)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
+    private const val CURRENCY = "(?:[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|manat|руб|tl)(?!\\p{L}))"
+    private val MONEY = Regex("$CURRENCY\\s*\\d|\\d\\s*$CURRENCY", RegexOption.IGNORE_CASE)
+    private val SHARE = Regex("^\\d+(?:[.,]\\d+)?\\s*/\\s*\\d+(?:[.,]\\d+)?$")
+
+    /** A sentence that names a day or a price is still a sentence. */
+    private const val MOST_WORDS = 6
+
+    /** Whether [text] is a number or a full date by itself. */
+    fun isValue(text: String): Boolean = numbers(listOf(text)).isNotEmpty() || dates(listOf(text)).isNotEmpty()
+
+    /** Whether [text] is a value whose place among others is not known for sure: a month, a weekday, a price, "3/10". */
+    fun isHardToCompare(text: String): Boolean {
+        val said = text.trim()
+        if (SHARE.matches(said)) return true
+        if (said.split(' ').size > MOST_WORDS) return false
+        if (MONEY.containsMatchIn(said)) return true
+        val name = CALENDAR.find(said) ?: return false
+        return name.value.length == said.length || said.any(Char::isDigit)
+    }
+
     fun isBlank(text: String): Boolean = text.trim().lowercase() in BLANK
 
     /** Whether [text] speaks of time in a way that cannot be put in order for sure: "2 days ago", "Mar 3". */
