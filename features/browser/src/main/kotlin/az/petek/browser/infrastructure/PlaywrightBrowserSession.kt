@@ -147,10 +147,7 @@ internal class PlaywrightBrowserSession private constructor(
     private val writes: PageWrites,
     private val onClosed: (PlaywrightBrowserSession) -> Unit,
 ) : BrowserSession {
-    private val closed = AtomicBoolean(false)
-
-    /** Whether a call was never answered and the browser was given up for it ([ConfinedThread.breakOff]). */
-    private val givenUp = AtomicBoolean(false)
+    private val calls = SessionCalls(options.label, thread, handles::breakOff)
     private val page: Page get() = handles.page
 
     /** Text this session typed into secret fields; masked in everything read back later. Session thread only. */
@@ -181,7 +178,7 @@ internal class PlaywrightBrowserSession private constructor(
     private var keptOff: String? = null
 
     /** Lets the page's requests through between the calls of a tester that pauses, once this session stands between them and the site. */
-    private val answering = RouteAnswering({ thread.run { if (!closed.get()) page.waitForTimeout(ANSWERING_MS) } })
+    private val answering = RouteAnswering({ thread.run { if (!calls.closed) page.waitForTimeout(ANSWERING_MS) } })
 
     /** Where each running text watch began, to turn the page's times into harness times. Session thread only. */
     private val watchOrigins = HashMap<String, WatchOrigin>()
@@ -192,11 +189,6 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     init {
-        thread.breakOff = {
-            givenUp.set(true)
-            val done = handles.breakOff()
-            logger.warn { "browser session '$label' gave no answer; its browser is given up${if (done) "" else ", which failed"}" }
-        }
         if (options.blockedHosts.isNotEmpty()) answering.start()
     }
 
@@ -1220,10 +1212,8 @@ internal class PlaywrightBrowserSession private constructor(
      * call already running on the session thread (if any) has finished; calls still queued fail as closed.
      */
     override suspend fun close() {
-        if (!closed.compareAndSet(false, true)) return
+        if (!calls.close()) return
         answering.stop()
-        // A step that was cancelled may have left a call behind that is never answered.
-        thread.breakOffWhatRuns(CLOSE_PATIENCE)
         try {
             thread.runToCompletion { handles.release() }
         } finally {
@@ -1238,30 +1228,7 @@ internal class PlaywrightBrowserSession private constructor(
         typedText: String? = null,
         waits: Duration = Duration.ZERO,
         block: () -> T,
-    ): T {
-        if (closed.get()) throw closedFailure()
-        return try {
-            thread.run(waits) {
-                // Queued before close() but reached only after it: the handles are being released.
-                if (closed.get()) throw closedFailure()
-                if (givenUp.get()) throw givenUpFailure(action)
-                try {
-                    translatingFailures(action, typedText, block)
-                } catch (e: BrowserActionException) {
-                    throw if (givenUp.get()) givenUpFailure(action, e) else e
-                }
-            }
-        } catch (e: RejectedExecutionException) {
-            throw closedFailure()
-        }
-    }
-
-    private fun givenUpFailure(
-        action: String,
-        cause: BrowserActionException? = null,
-    ) = BrowserContextLostException("$action failed: the page did not answer, so its browser was given up", cause)
-
-    private fun closedFailure() = BrowserActionException("browser session '$label' is closed")
+    ): T = calls.perform(action, typedText, waits, block)
 
     /**
      * Refuses addresses that are not web pages. A `file:` (or `chrome:`, `view-source:`, …) address would put local
@@ -1680,9 +1647,6 @@ internal class PlaywrightBrowserSession private constructor(
         private const val HTTP_OK = 200
         private const val HTTP_NO_CONTENT = 204
         private const val BLANK_PAGE = "about:blank"
-
-        /** How long a call that still runs may hold up [close]. */
-        private val CLOSE_PATIENCE = 10.seconds
 
         /** How many times an evaluation is tried while navigations keep replacing the document under it. */
         private const val NAVIGATION_ATTEMPTS = 4
