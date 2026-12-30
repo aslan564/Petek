@@ -171,6 +171,7 @@ class LookBehindTest {
         HeldWrites.isGraphQlQuery("""{"operationName":"Vouchers","query":"query Vouchers { vouchers { id } }"}""") shouldBe true
         HeldWrites.isGraphQlQuery("""{"query":"{ me { name } }"}""") shouldBe true
         HeldWrites.isGraphQlQuery("""[{"query":"query A { a }"},{"query":"mutation B { b }"}]""") shouldBe false
+        HeldWrites.isGraphQlQuery("""{"query":"fragment F on A {\n id\n}\n\nmutation B { b }"}""") shouldBe false
         HeldWrites.isGraphQlQuery("""{"title":"New ticket"}""") shouldBe false
         HeldWrites.isGraphQlQuery("""{"name":"x","query":"shoes"}""") shouldBe false
         HeldWrites.isGraphQlQuery("""{"name":"x","query":"query for shoes"}""") shouldBe false

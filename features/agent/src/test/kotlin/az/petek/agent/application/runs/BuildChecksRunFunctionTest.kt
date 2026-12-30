@@ -129,6 +129,8 @@ class BuildChecksRunFunctionTest {
     private val pageOfOthers = check(new, WorkDefect.NEW_ON_PAGE_OF_OTHERS)
     private val membersFirst = check(new, WorkDefect.MEMBERS_FIRST)
     private val unheaded = check(new, WorkDefect.CUSTOMERS_UNHEADED)
+    private val overTemplates = check(new, WorkDefect.CUSTOMERS_OVER_TEMPLATES)
+    private val channelPage = check(new, WorkDefect.CHANNEL_PAGE)
     private val groupForm = check(new, WorkDefect.GROUP_FORM)
     private val goesAway = check(new, WorkDefect.BOX_GOES_AWAY, fields = true)
     private val slowly = check(new, WorkDefect.SIDE_CALL_FAILS, WorkDefect.MAKES_SLOWLY)
@@ -528,7 +530,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `nobody is chosen or brought together for a new thing`() {
-        for (check in listOf(membersFirst, unheaded, groups, groupForm)) {
+        for (check in listOf(membersFirst, unheaded, overTemplates, groups, groupForm, channelPage)) {
             outcomeOf(check).outcome.summary shouldContain "could not judge"
             outcomeOf(check).site.writes shouldBe emptyList()
         }

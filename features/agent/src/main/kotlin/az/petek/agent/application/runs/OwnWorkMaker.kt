@@ -144,9 +144,12 @@ internal class OwnWorkMaker(
     private suspend fun mayChoose(
         element: PageElement,
         among: List<PageElement>,
-    ) = BuildWords.isChoice(element) && (element.role == "menuitem" || BuildWords.isSource(element)) &&
+    ) = BuildWords.isChoice(element) && (element.role == "menuitem" || isSource(element)) &&
         among.none(BuildWords::asksForSomebody) &&
         refusal("create", among.filter(BuildWords::isText), element) == null
+
+    /** A heading of the page behind a dialog says nothing about what the dialog lists. */
+    private fun isSource(option: PageElement) = BuildWords.isSource(option) && !(option.inDialog && option.section in sections)
 
     /** What the page of the button sends by being opened: no answer to a press. */
     private var opening: Set<String> = emptySet()
@@ -154,6 +157,9 @@ internal class OwnWorkMaker(
     /** The path of that page, and its main headings: a site may have one of them on every page. */
     private var from = ""
     private var titles: Set<String> = emptySet()
+
+    /** The headings its elements stand under. */
+    private var sections: Set<String> = emptySet()
 
     private suspend fun begin() {
         session.mutations(trace.now())
@@ -173,12 +179,9 @@ internal class OwnWorkMaker(
                 .filterNot(BuildWords::takesAllOrders)
                 .map(::requestOf)
                 .toSet()
-        standing =
-            session
-                .snapshot()
-                .elements
-                .map(::keyOf)
-                .toSet()
+        val stood = session.snapshot().elements
+        standing = stood.map(::keyOf).toSet()
+        sections = stood.mapNotNull { it.section }.toSet()
         pressed.clear()
         way.clear()
         choseElsewhere = false
@@ -436,7 +439,7 @@ internal class OwnWorkMaker(
                 chosenKind,
                 next?.takeIf { it.role == "menuitem" }?.name,
                 field?.name,
-                field?.takeIf { it.inDialog }?.section,
+                field?.takeIf { it.inDialog || !isThere() }?.section,
             )
         val open = listOf(trace.addressOf(page), session.currentUrl()).map(::pathOf)
         if (open.any { AboutOthers.gathersPeople(it, made.filterNotNull()) }) return "it brings people together, who hear of it"

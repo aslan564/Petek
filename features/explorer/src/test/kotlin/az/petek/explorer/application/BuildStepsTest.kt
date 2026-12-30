@@ -106,6 +106,7 @@ class BuildStepsTest {
         builds(listOf(Models.page("/users", reachableBy = manager)), listOf(new(page = "/users"))).shouldBeEmpty()
         builds(listOf(home), listOf(new(name = "Create member"))).shouldBeEmpty()
         builds(listOf(home), listOf(new(name = "New group"))).shouldBeEmpty()
+        builds(listOf(Models.page("/toplantilar", reachableBy = manager)), listOf(new(page = "/toplantilar"))).shouldBeEmpty()
         builds(listOf(Models.page("/meetings", reachableBy = manager)), listOf(new(page = "/meetings"))).shouldBeEmpty()
         builds(listOf(home), listOf(new()), readOnly = true).shouldBeEmpty()
     }
@@ -129,6 +130,8 @@ class BuildStepsTest {
                 "New messages (3)",
                 "What's new",
                 "Add to favorites",
+                "New version",
+                "Create new version",
                 "Add filter",
                 "Add column",
                 "Create account",

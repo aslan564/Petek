@@ -294,7 +294,7 @@ class HoldWritesTest {
         press('page', () => rpc('list', { page: 2, status: 'open' }));
         press('remove', () => rpc('remove', { page: 1, status: '' }));
         press('ask', () => send('/graphql', { query: 'query Orders { orders { id } }' }));
-        press('mutate', () => send('/graphql', { query: 'mutation Drop { drop { id } }' }));
+        press('mutate', () => send('/graphql', { query: 'fragment F on Order {\n id\n}\n\nmutation Drop { drop { id } }' }));
         press('comment', () => send('/graphql', { query: 'mutation Say { createComment(on: 4) { createdAt } }' }));
         press('tab', () => { window.open('/again'); });
         if (location.pathname === '/again') setInterval(() => send('/again', {}), 200);

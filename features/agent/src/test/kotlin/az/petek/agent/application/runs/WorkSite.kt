@@ -189,6 +189,12 @@ internal enum class WorkDefect {
     /** "New" opens a form for a group at once; only the form says so. */
     GROUP_FORM,
 
+    /** As [CUSTOMERS_UNHEADED], over a page whose own heading names something to make things from. */
+    CUSTOMERS_OVER_TEMPLATES,
+
+    /** "New" leads to a page of its own, whose heading alone says that a channel is made. */
+    CHANNEL_PAGE,
+
     /** "New" makes a group, whose name is all that is asked for. */
     MAKES_GROUPS,
 
@@ -448,7 +454,7 @@ internal class WorkSite(
               main.append(list);
             };
             const members = () => {
-              over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="New">' + (has('CUSTOMERS_UNHEADED') ? '<div>Whom is it for?</div>' : '<h2>Add members</h2>') + '<input aria-label="Search"><div role="listbox"></div><button id="next" disabled>Next</button></div>';
+              over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="New">' + (has('CUSTOMERS_UNHEADED') || has('CUSTOMERS_OVER_TEMPLATES') ? '<div>Whom is it for?</div>' : '<h2>Add members</h2>') + '<input aria-label="Search"><div role="listbox"></div><button id="next" disabled>Next</button></div>';
               ['Alice', 'Bob'].forEach(n => { const o = make('div', n, {tabIndex: 0, onclick: () => { document.getElementById('next').disabled = false; }}); o.setAttribute('role', 'option'); over.querySelector('[role=listbox]').append(o); });
               document.getElementById('next').onclick = invite;
             };
@@ -462,10 +468,10 @@ internal class WorkSite(
               i.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/board/' + t.id, i.value).then(home); };
             });
             if (has('ONE_ONLY')) { document.getElementById('new').style.display = 'none'; send('GET', '/api/all').then(all => { if (all.every(t => t.id === 1)) document.getElementById('new').style.display = ''; }); }
-            document.getElementById('new').onclick = () => has('NEW_ON_OWN_PAGE') || has('NEW_ON_PAGE_OF_OTHERS') ? location.href = '/made/new' : has('NEW_ROW_ON_TOP') ? main.lastChild.prepend(rowOf(null)) : has('MAKES_AT_ONCE') ? atOnce()
-              : has('GROUP_FORM') ? dialog('Create a group', 'Name', 'Create', name => send('POST', '/api/invite', name)) : has('MEMBERS_FIRST') || has('CUSTOMERS_UNHEADED') ? members() : showMenu(menu, has('MAKES_GROUPS') ? [['Group', invite]] : has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
+            document.getElementById('new').onclick = () => has('CHANNEL_PAGE') || has('NEW_ON_OWN_PAGE') || has('NEW_ON_PAGE_OF_OTHERS') ? location.href = '/made/new' : has('NEW_ROW_ON_TOP') ? main.lastChild.prepend(rowOf(null)) : has('MAKES_AT_ONCE') ? atOnce()
+              : has('GROUP_FORM') ? dialog('Create a group', 'Name', 'Create', name => send('POST', '/api/invite', name)) : has('MEMBERS_FIRST') || has('CUSTOMERS_UNHEADED') || has('CUSTOMERS_OVER_TEMPLATES') ? members() : showMenu(menu, has('MAKES_GROUPS') ? [['Group', invite]] : has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
             const home = () => send('GET', '/api/all').then(all => {
-              main.innerHTML = '<h1>All works</h1><ul></ul>';
+              main.innerHTML = has('CUSTOMERS_OVER_TEMPLATES') ? '<h1>Templates</h1><ul></ul>' : '<h1>All works</h1><ul></ul>';
               if (has('NEW_ROW_ON_TOP')) return all.forEach(t => main.lastChild.append(rowOf(t)));
               all.forEach(t => { const l = make('li'); l.append(make('a', t.name, {href: '/' + t.kind + '/' + t.id})); main.lastChild.append(l); });
             });
@@ -483,6 +489,7 @@ internal class WorkSite(
               });
             });
             const other = () => {
+              if (has('CHANNEL_PAGE')) main.append(make('h1', 'New channel'));
               if (has('NEW_ON_PAGE_OF_OTHERS')) { main.append(make('button', 'Done', {onclick: () => send('PUT', '/api/row/77', '')})); return; }
               const i = make('input'); i.setAttribute('aria-label', 'Title');
               main.append(i, make('button', 'Add', {onclick: () => keep('board')(i.value)}), make('p', 'Acme'), make('button', 'Update Acme', {onclick: () => send('PUT', '/api/row/77', '')}));

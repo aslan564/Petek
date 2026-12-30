@@ -26,6 +26,8 @@ class OrdersByBodyTest {
             "add(x: 1)",
             "card_add_member(id: 3)",
             "createcomment(x: 1)",
+            "insert_comments_one(x: 1)",
+            "sendinvite(x: 1)",
         )) {
             withClue(order) { OrdersByBody.makes("mutation { $order { id } }") shouldBe true }
         }
@@ -40,6 +42,15 @@ class OrdersByBodyTest {
         )) {
             withClue(field) { OrdersByBody.makes("mutation { updateBoard(id: 3) { $field { id } } }") shouldBe false }
         }
+    }
+
+    @Test
+    fun `an order after a fragment is one, however its lines are broken`() {
+        val body = """{"query":"fragment F on Card {\n id\n}\n\nmutation DropCard {\ncreateNote(x: 1) { id } }"}"""
+        OrdersByBody.writes(body) shouldBe true
+        OrdersByBody.makes(body) shouldBe true
+        OrdersByBody.nameOf(body) shouldBe "DropCard"
+        OrdersByBody.writes("""{"query":"fragment F on Card {\n id\n}\n\nquery Cards { cards { id } }"}""") shouldBe false
     }
 
     @Test

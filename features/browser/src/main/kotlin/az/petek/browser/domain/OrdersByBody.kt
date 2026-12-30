@@ -13,13 +13,15 @@ package az.petek.browser.domain
 
 /** What an order says where one address takes them all (GraphQL). */
 object OrdersByBody {
+    private const val VERBS = "create|insert|add|send|invite|comment|notify|share|post|publish"
+
     /** `createComment(…)`, `cardAddMember(…)`; `createdAt(…)`, `comments(…)` and `addresses(…)` only ask for what is there. */
     private val MAKES =
         Regex(
-            "\\b(?:(?:create(?!d|s)|add(?!ress|ed|ing|itional)|invite(?!d|s|e)|notify)[a-z]{0,80}|" +
-                "\\w{1,80}_(?i:create|add|send|invite|comment|notify|share|post|publish)|" +
-                "(?i:create|add|send|invite|comment|notify|share|post|publish)|" +
-                "\\w{1,80}(?:Create|Add|Send|Invite|Comment|Notify|Share|Post|Publish))(?:[A-Z_]\\w{0,80})?\\s{0,5}\\(",
+            "\\b(?:(?:create(?!d|s)|insert(?!ed|s)|add(?!ress|ed|ing|itional)|invite(?!d|s|e)|send(?!er|s)|" +
+                "comment(?!s|ed|er)|share(?!d|s)|notify)" +
+                "[a-z]{0,80}|\\w{1,80}_(?i:$VERBS)|(?i:$VERBS)|" +
+                "\\w{1,80}(?:Create|Insert|Add|Send|Invite|Comment|Notify|Share|Post|Publish))(?:[A-Z_]\\w{0,80})?\\s{0,5}\\(",
         )
     private val GRAPHQL = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
     private val CALLS = Regex("/(?:rpc|trpc)(?:/|$)", RegexOption.IGNORE_CASE)
@@ -34,8 +36,17 @@ object OrdersByBody {
     fun takesAll(address: String): Boolean = isGraphQl(address) || CALLS.containsMatchIn(address)
 
     /** What [body] calls its order; empty when it does not say. */
-    fun nameOf(body: String): String = (NAMED.find(body) ?: ORDERS.find(body))?.groupValues?.get(1).orEmpty()
+    fun nameOf(body: String): String = (NAMED.find(body) ?: ORDERS.find(readable(body)))?.groupValues?.get(1).orEmpty()
+
+    /** Whether [body] says that it changes something, or listens for changes. */
+    fun writes(body: String): Boolean = WRITES.containsMatchIn(readable(body))
+
+    /** In JSON a new line is written as `\n`, whose letter would stand before the word that follows it. */
+    private fun readable(body: String) = ESCAPED.replace(body, " ")
+
+    private val ESCAPED = Regex("\\\\(?:[nrt]|u000[9aAdD])")
+    private val WRITES = Regex("\\b(?:mutation|subscription)\\b")
 
     /** Whether [body] makes, adds or sends something. */
-    fun makes(body: String): Boolean = MAKES.containsMatchIn(body)
+    fun makes(body: String): Boolean = MAKES.containsMatchIn(readable(body))
 }

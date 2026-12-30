@@ -38,10 +38,10 @@ internal suspend fun BrowserSession.submits(field: PageElement): List<String> {
 }
 
 /** The words by which the page says that something is wrong, and how often it says each. */
-internal suspend fun BrowserSession.refusals(): Map<String, Int> =
-    snapshot()
-        .visibleText
-        .let { SiteWords.REFUSAL.findAll(it) + FAILED.findAll(it) }
+internal suspend fun BrowserSession.refusals(): Map<String, Int> = refusalsIn(snapshot().visibleText)
+
+internal fun refusalsIn(text: String): Map<String, Int> =
+    (SiteWords.REFUSAL.findAll(text) + FAILED.findAll(text))
         .groupingBy { it.value.lowercase() }
         .eachCount()
 

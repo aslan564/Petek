@@ -155,7 +155,6 @@ internal class HeldWrites(
         // Only the start: a pattern over the whole text runs out of stack on a long query. What a search field sends as its
         // "query" is a word, GraphQL's opens a brace or says that it is a query.
         private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*+(?:\\{|(?:query|fragment)\\b)")
-        private val WRITES = Regex("\\b(mutation|subscription)\\b")
 
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*+(?:mutation|subscription)\\b")
 
@@ -175,7 +174,7 @@ internal class HeldWrites(
         /** Whether [body] asks a GraphQL service for data and nothing in it could change any. */
         fun isGraphQlQuery(body: String): Boolean {
             val start = QUERY.find(body) ?: return false
-            return body.indexOf('{', start.range.last) >= 0 && !WRITES.containsMatchIn(body)
+            return body.indexOf('{', start.range.last) >= 0 && !OrdersByBody.writes(body)
         }
     }
 }

@@ -240,7 +240,7 @@ internal class OwnWork(
 
         /** What the last thing of [parts] stands in, by the word before each: `project` to `12`. */
         private fun holdersIn(parts: List<String>): Map<String, String> =
-            parts
+            (listOf("") + parts)
                 .zipWithNext()
                 .mapNotNull { (word, part) -> numberOf(part)?.let { singular(word) to it.lowercase() } }
                 .dropLast(1)

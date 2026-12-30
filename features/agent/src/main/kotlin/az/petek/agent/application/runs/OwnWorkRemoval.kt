@@ -118,13 +118,23 @@ internal class OwnWorkRemoval(
         // No other look at the page since the button was found: each numbers its elements anew.
         trace.paced("press '${button.name}'") { session.click(button.ref) }
         val heard = hears(refusals)
-        val fresh = Confirmation.fresh(before, session.snapshot().elements).filter { it.inDialog && it.enabled }
+        val asked = session.snapshot()
+        val fresh = Confirmation.fresh(before, asked.elements).filter { it.inDialog && it.enabled }
         val yes = fresh.filter { BuildWords.deletes(it) || Confirmation.says(it) }
         if (yes.isNotEmpty()) {
             val one = yes.singleOrNull()?.takeUnless { leads(it) } ?: return null
             if (!isKnown("yes ${one.role} '${one.name}'")) return null
             trace.paced("press '${one.name}'") { session.click(one.ref) }
-            wrong = hears(refusals)
+            // The question may stay until the answer is there.
+            wrong =
+                hears(
+                    refusals?.let {
+                        (refusalsIn(asked.visibleText).toList() + it.toList())
+                            .groupingBy { (word) ->
+                                word
+                            }.fold(0) { most, (_, times) -> maxOf(most, times) }
+                    },
+                )
         } else {
             // "This cannot be undone" of a question is no refusal; without one it is.
             wrong = heard

@@ -82,14 +82,15 @@ object AboutOthers {
         words: List<String>,
     ): Boolean {
         val place = segments(page).lastOrNull { part -> part.none { it.isDigit() || it == '{' } && part !in MAKING }
-        return (words + place.orEmpty()).any { GATHERS.containsMatchIn(split(it)) }
+        return (words + place.orEmpty()).any { GATHERS.containsMatchIn(WordMatching.fold(split(it))) }
     }
 
     private val GATHERS =
         Regex(
-            "(?<!\\p{L})(?:chats?|conversations?|groups?|channels?|meetings?|calls?|threads?|qrup\\p{L}*|söhbət\\p{L}*|kanal\\p{L}*|" +
-                "görüş\\p{L}*|zəng\\p{L}*|чат\\p{L}*|групп\\p{L}*|бесед\\p{L}*|канал\\p{L}*|встреч\\p{L}*|звон\\p{L}*|sohbet\\p{L}*|" +
-                "grup\\p{L}*|toplantı\\p{L}*)(?!\\p{L})",
+            "(?<!\\p{L})(?:(?:chat|conversation|group|channel|meeting|call|thread)s?|(?:" +
+                listOf("qrup", "söhbət", "kanal", "görüş", "zəng", "чат", "групп", "бесед", "канал", "встреч", "звон")
+                    .plus(listOf("sohbet", "grup", "toplantı"))
+                    .joinToString("|", transform = WordMatching::fold) + ")\\p{L}*)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
 

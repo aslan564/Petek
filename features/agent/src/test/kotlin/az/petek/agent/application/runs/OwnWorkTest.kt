@@ -126,6 +126,7 @@ class OwnWorkTest {
         OwnWork.isAbout(folder, "PUT https://portal.example/api/folders/3") shouldBe true
         OwnWork.isAbout(folder, "PUT https://portal.example/api/folders/1/folders/3") shouldBe true
         OwnWork.isAbout(folder, "PUT https://portal.example/api/folders/2/folders/3") shouldBe false
+        OwnWork.isAbout("https://portal.example/12/issues/3", "PUT https://portal.example/13/issues/3") shouldBe false
         val issue = "https://portal.example/projects/$long/issues/3"
         OwnWork.isAbout(issue, "PUT https://portal.example/api/projects/$long/issues/3") shouldBe true
         OwnWork.isAbout(issue, "PUT https://portal.example/api/projects/${long.replace('3', '4')}/issues/3") shouldBe false
