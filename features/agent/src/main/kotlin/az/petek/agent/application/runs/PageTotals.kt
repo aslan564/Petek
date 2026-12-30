@@ -20,7 +20,7 @@ import java.math.BigDecimal
  * worse than none.
  */
 internal object PageTotals {
-    private const val NUMBER = "\\d+(?:[.,\\u00a0 ]\\d{3})*(?:[.,]\\d{1,2})?(?!\\d)"
+    private const val NUMBER = "\\d+(?:[.,\\u00a0\\u202f ]\\d{3})*(?:[.,]\\d{1,2})?(?!\\d)"
     private const val CURRENCY = "(?:[$€£₼₽₺]|\\b(?:azn|usd|eur|gbp|rub|try|man|manat|руб|tl)\\b\\.?)"
     private const val MONEY = "(?:$CURRENCY\\s*($NUMBER)|($NUMBER)\\s*$CURRENCY)"
     private val AMOUNT = Regex(MONEY, RegexOption.IGNORE_CASE)

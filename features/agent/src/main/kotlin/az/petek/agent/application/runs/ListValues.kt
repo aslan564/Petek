@@ -24,13 +24,16 @@ import java.time.ZoneOffset
  * every way in which all of its texts can be read is given, and a check speaks only when it holds in none of them.
  */
 internal object ListValues {
-    private val BLANK = setOf("", "-", "–", "—", "n/a", "na", "none", "null", "yoxdur", "нет", "…", "...")
+    private val BLANK = setOf("", "-", "–", "—", "n/a", "na", "none", "null", "yoxdur", "yok", "нет", "…", "...")
     private val NUMBER =
         Regex(
             "^(?:[#№~≈+]|(?<sign>[-−(]))?\\s*(?<before>[$€£₼₽₺¥₴₸]|(?:usd|eur|azn|gbp|rub|try|us\\$)\\b)?\\s*(?<minus>[-−])?" +
                 "(?<number>\\d{1,3}(?:[ .,'’]\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)\\s*(?<unit>[^\\d\\s][^\\d]{0,14})?$",
             RegexOption.IGNORE_CASE,
         )
+
+    /** The blanks between the thousands of a number a browser wrote: `1 250 ₽`. */
+    private val NO_BREAK = Regex("[\\u00a0\\u202f]")
     private val SIZES =
         mapOf("b" to 0, "byte" to 0, "k" to 1, "kb" to 1, "kib" to 1, "m" to 2, "mb" to 2, "mib" to 2, "gb" to 3, "gib" to 3, "tb" to 4)
     private val THOUSAND = BigDecimal(1000)
@@ -68,8 +71,10 @@ internal object ListValues {
     private val TIMELIKE =
         Regex(
             "\\bago\\b|\\b(?:just )?now\\b|yesterday|today|tomorrow|\\blast (?:week|month|year)\\b|\\bin \\d+ \\p{L}+$|" +
-                "əvvəl|dünən|bugün|bu gün|sabah|indicə|назад|вчера|сегодня|только что|\\d{1,2}:\\d{2}|" +
-                "\\b(?:\\d+|an?|one|this|next) (?:second|minute|hour|day|week|month|year)s?\\b|\\b(?:gün|saat|dəqiqə|həftə|дн|час|мин)|" +
+                "əvvəl|dünən|bugün|bu gün|sabah|indicə|(?<!\\p{L})(?:önce|dün|yarın)(?!\\p{L})|назад|вчера|" +
+                "сегодня|только что|\\d{1,2}:\\d{2}|" +
+                "\\b(?:\\d+|an?|one|this|next) (?:second|minute|hour|day|week|month|year)s?\\b|" +
+                "(?<!\\p{L})(?:gün|saat|dəqiqə|həftə|дн|час|мин|dakika|hafta)|" +
                 "^\\d+ ?(?:s|sec|m|min|h|hr|d|w|mo|y)(?: \\d+ ?\\p{L}+)*$",
             RegexOption.IGNORE_CASE,
         )
@@ -92,7 +97,7 @@ internal object ListValues {
 
     /** The numbers of [texts], once for each way to read their signs; empty when one is no number or they count different things. */
     fun numbers(texts: List<String>): List<List<BigDecimal>> {
-        val parts = texts.map { NUMBER.matchEntire(it.trim()) ?: return emptyList() }
+        val parts = texts.map { NUMBER.matchEntire(it.replace(NO_BREAK, " ").trim()) ?: return emptyList() }
         if (parts.map { it.part("before").lowercase() }.distinct().size > 1) return emptyList()
         val units = parts.map { unit(it.part("unit")) }
         val sized = units.distinct().size > 1

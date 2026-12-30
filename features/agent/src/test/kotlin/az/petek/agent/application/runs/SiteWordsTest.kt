@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.agent.domain.PageErrors
 import az.petek.agent.domain.PlusAddressRefusal
 import az.petek.browser.domain.FormField
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -380,5 +381,24 @@ class SiteWordsTest {
             listOf(SiteWords.BALANCE, SiteWords.LEFT, SiteWords.REFUSAL, SiteWords.DONE).forEach { it.containsMatchIn(text) }
         }
         ((System.nanoTime() - started) / 1_000_000_000 < 5) shouldBe true
+    }
+
+    @Test
+    fun `money and dates are read as each language writes them`() {
+        for (written in listOf("1,250.50 AZN", "1.250,50 TL", "1\u00a0250,50 ₽", "1\u202f250,50 ₽", "₺1.250,50")) {
+            withClue(written) { PageTotals.amounts(written).map(PageTotals::plain) shouldBe listOf("1250.5") }
+        }
+        ListValues.numbers(listOf("1\u00a0250 ₽", "3\u00a0000 ₽")).map { row -> row.map { it.toInt() } } shouldBe listOf(listOf(1250, 3000))
+        val days =
+            listOf(
+                "12 March 2026",
+                "12 mart 2026",
+                "12 марта 2026 г.",
+                "12 Mart 2026",
+            ).map { ListValues.dates(listOf(it)) }
+        days.toSet().size shouldBe 1
+        days.first().size shouldBe 1
+        ListValues.dates(listOf("3 Ağustos 2026")) shouldBe ListValues.dates(listOf("3 августа 2026"))
+        wrong(listOf("2 days ago", "2 gün əvvəl", "2 дня назад", "2 gün önce")) { ListValues.speaksOfTime(it) }.shouldBeEmpty()
     }
 }
