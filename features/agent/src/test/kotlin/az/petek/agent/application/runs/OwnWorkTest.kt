@@ -33,12 +33,14 @@ class OwnWorkTest {
 
         fun changes(
             ids: Set<String>,
-            besides: Set<String> = emptySet(),
+            besides: Set<Set<String>> = emptySet(),
             vararg typed: String,
         ) = OwnWork.changes(view, stopped(address, ids), besides = besides, typed = typed.toList())
         changes(setOf("3")) shouldBe true
         changes(setOf("77"), emptySet(), "417") shouldBe false
-        changes(setOf("3", "9"), besides = setOf("9")) shouldBe true
+        changes(setOf("3", "9", "12"), besides = setOf(setOf("9", "12"))) shouldBe true
+        changes(setOf("3", "12"), besides = setOf(setOf("9", "12"))) shouldBe false
+        changes(setOf("3", "9", "12", "77"), besides = setOf(setOf("9", "12"))) shouldBe false
         changes(setOf("3", "417000000"), emptySet(), "417") shouldBe true
         changes(setOf("1417"), emptySet(), "417") shouldBe false
         changes(setOf("7"), emptySet(), "https://gnrv7swb.example.com") shouldBe false
@@ -50,7 +52,7 @@ class OwnWorkTest {
     fun `the last part of an address that names one thing is its id`() {
         OwnWork.idIn("https://portal.example/dashboard/3-my-board") shouldBe "3"
         OwnWork.idIn("https://portal.example/dashboard/3/edit?tab=9#7") shouldBe "3"
-        OwnWork.idIn("https://portal.example/object/company/$long") shouldBe long
+        OwnWork.idIn("https://portal.example/record/company/$long") shouldBe long
         OwnWork.idIn("https://portal.example/dashboard/my-board") shouldBe null
         OwnWork.idIn("https://portal.example:8080/") shouldBe null
     }
@@ -86,30 +88,31 @@ class OwnWorkTest {
 
     @Test
     fun `what sends or makes something besides changes more than the thing`() {
-        val work = "https://portal.example/object/company/$long"
+        val work = "https://portal.example/record/company/$long"
         val write = stopped("POST https://portal.example/graphql", setOf(long), byBody = true)
         OwnWork.changes(work, write) shouldBe true
         OwnWork.changes(work, write.copy(makes = true)) shouldBe false
         OwnWork.changes(work, write.copy(known = false)) shouldBe false
+        OwnWork.changes(work, write.copy(name = "POST https://elsewhere.test/graphql")) shouldBe false
     }
 
     @Test
     fun `a thing may be called otherwise in the site's requests`() {
-        val question = "https://portal.example/question/41-my-question"
-        OwnWork.calledIn("/api/card") shouldBe "card"
+        val report = "https://portal.example/report/41-my-report"
+        OwnWork.calledIn("/api/sheet") shouldBe "sheet"
         OwnWork.calledIn("/api/boards/create") shouldBe "boards"
         OwnWork.calledIn("/api/board/3") shouldBe null
         OwnWork.calledIn("/") shouldBe null
-        OwnWork.isAbout(question, "PUT https://portal.example/api/card/41") shouldBe false
-        OwnWork.isAbout(question, "PUT https://portal.example/api/card/41", called = "card") shouldBe true
-        OwnWork.isAbout(question, "PUT https://portal.example/api/card/42", called = "card") shouldBe false
-        OwnWork.isAbout(question, "PUT https://portal.example/api/table/41", called = "card") shouldBe false
-        OwnWork.isAbout(question, "PUT https://portal.example/api/question/41", called = "card") shouldBe false
+        OwnWork.isAbout(report, "PUT https://portal.example/api/sheet/41") shouldBe false
+        OwnWork.isAbout(report, "PUT https://portal.example/api/sheet/41", called = "sheet") shouldBe true
+        OwnWork.isAbout(report, "PUT https://portal.example/api/sheet/42", called = "sheet") shouldBe false
+        OwnWork.isAbout(report, "PUT https://portal.example/api/table/41", called = "sheet") shouldBe false
+        OwnWork.isAbout(report, "PUT https://portal.example/api/report/41", called = "sheet") shouldBe false
     }
 
     @Test
     fun `where one address takes all orders a change is known by the only long id it names`() {
-        val work = "https://portal.example/object/company/$long"
+        val work = "https://portal.example/record/company/$long"
         val address = "POST https://portal.example/graphql"
         OwnWork.changes(work, stopped(address, setOf(long), byBody = true)) shouldBe true
         OwnWork.changes(work, stopped(address, setOf(long, long.replace('3', '4')), byBody = true)) shouldBe false
@@ -129,7 +132,7 @@ class OwnWorkTest {
             )
         val others =
             listOf(
-                "PUT https://portal.example/api/card/3",
+                "PUT https://portal.example/api/sheet/3",
                 "PUT https://portal.example/api/dashboard/31",
                 "DELETE https://portal.example/api/dashboard",
             ) +
@@ -141,7 +144,7 @@ class OwnWorkTest {
         for (write in own) withClue(write) { OwnWork.isAbout(board, write) shouldBe true }
         for (write in others) withClue(write) { OwnWork.isAbout(board, write) shouldBe false }
 
-        val company = "https://portal.example/object/company/$long"
+        val company = "https://portal.example/record/company/$long"
         OwnWork.isAbout(company, "DELETE https://portal.example/rest/companies/$long") shouldBe true
         OwnWork.isAbout(company, "DELETE https://portal.example/rest/companies") shouldBe false
         OwnWork.isAbout("https://portal.example/my-board", "DELETE https://portal.example/my-board") shouldBe false

@@ -16,6 +16,12 @@ object OrdersByBody {
     /** `mutation { createComment(…) }`; `createdAt` is a field. */
     private val MAKES = Regex("\\b(?i:create|add|send|invite|comment|notify|share|post|publish)[A-Z_]?\\w{0,80}\\s{0,5}\\(")
 
+    private val NAMED = Regex("\"operationName\"\\s{0,5}:\\s{0,5}\"(\\w{1,100})\"")
+    private val ORDERS = Regex("\\b(?:mutation|subscription)\\s{1,5}(\\w{1,100})")
+
+    /** What [body] calls its order; empty when it does not say. */
+    fun nameOf(body: String): String = (NAMED.find(body) ?: ORDERS.find(body))?.groupValues?.get(1).orEmpty()
+
     /** Whether [body] makes, adds or sends something. */
     fun makes(body: String): Boolean = MAKES.containsMatchIn(body)
 }

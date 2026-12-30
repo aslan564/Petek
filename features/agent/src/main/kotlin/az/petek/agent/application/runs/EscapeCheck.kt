@@ -23,6 +23,7 @@ import kotlin.time.TimeSource
  */
 internal class EscapeCheck(
     private val trace: RunTrace,
+    private val guard: OwnGuard,
     private val findings: RecordFindings,
 ) {
     private val session get() = trace.runtime.session
@@ -56,9 +57,13 @@ internal class EscapeCheck(
         }
         // Told only when a page that was left as long afterwards without Escape keeps nothing, twice.
         repeat(2) {
+            guard.begin()
             type(kept) ?: return untried(what)
+            delay(TYPED)
+            // As the first one was before Escape; what the page does with its box after that is its own way to leave it.
+            val stood = session.snapshot().elements.any { it.value == kept }
             delay(took + SPARE)
-            if (session.snapshot().elements.none { it.value == kept }) return untried(what)
+            if (!stood || guard.heldBack()) return untried(what)
             if (stands(kept)) {
                 findings.judged++
                 return
@@ -72,7 +77,7 @@ internal class EscapeCheck(
     }
 
     private fun untried(what: String) {
-        findings.untried += "Escape in $what (it did not open again)"
+        findings.untried += "Escape in $what (it was not sure what the site does without it)"
     }
 
     private companion object {

@@ -42,7 +42,7 @@ internal class OwnWorkRemoval(
         val tried = way ?: return untried("its page offers no way")
         if (changes.isEmpty() || !changes.all(work::takesAwayAlone)) return untried("it was not sure that only it would go")
         val sent = changes.map { it.name }.toSet()
-        guard.letting({ work.takesAwayAlone(it) && it.name in sent }) { remove(tried, sent) }
+        guard.letting(emptyList(), { work.takesAwayAlone(it) && it.name in sent }) { remove(tried, sent) }
     }
 
     /** Deletes it by the way that was [tried]; [sent] is what that sends. */
@@ -52,9 +52,8 @@ internal class OwnWorkRemoval(
     ) {
         if (!work.open()) return untried("its page did not open")
         val said = BuildWords.goneIn(session.snapshot().visibleText)
-        val refusals = refusals()
-        session.mutations(trace.now())
-        val since = trace.now()
+        val refusals = session.refusals()
+        val since = guard.begin()
         pressDelete(tried) ?: return untried("its page offered another way than before")
         var answers = emptyList<ObservedMutation>()
         for (look in 0..ANSWER_LOOKS) {
@@ -62,8 +61,10 @@ internal class OwnWorkRemoval(
             if (answers.isNotEmpty()) break
             delay(ANSWERED)
         }
+        // A word of refusal may be the page's answer to what was held back.
+        if (guard.heldBack()) return untried(HELD)
         // "The last one cannot be deleted", said beside an answer that all is well.
-        if (refusals() > refusals) return untried("the page says that something is wrong")
+        if (session.isRefused(refusals)) return untried("the page says that something is wrong")
         val told = answers.joinToString { it.describe() }.ifEmpty { "no answer was seen" }
         if (answers.none(work::tookNow)) return untried(told)
         findings.judged++
@@ -119,8 +120,6 @@ internal class OwnWorkRemoval(
     /** A link is a question to the server, which nothing holds back, also when it is called an entry of a menu. */
     private suspend fun leads(element: PageElement) =
         element.role == "link" || session.readAttribute("[data-petek-ref=\"${element.ref}\"]", "href") != null
-
-    private suspend fun refusals(): Int = SiteWords.REFUSAL.findAll(session.snapshot().visibleText).count()
 
     private fun untried(why: String) {
         findings.untried += "deleting ${work.kind} ($why)"

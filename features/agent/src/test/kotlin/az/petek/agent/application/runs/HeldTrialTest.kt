@@ -41,7 +41,10 @@ class HeldTrialTest {
     ) : BrowserSession by fixture.browser {
         override suspend fun stillHoldsWrites(): Boolean = holds
 
-        override suspend fun letThrough(rule: ((StoppedWrite) -> Boolean)?) {
+        override suspend fun letThrough(
+            words: Set<String>,
+            rule: ((StoppedWrite) -> Boolean)?,
+        ) {
             done += if (rule == null) "close" else "let"
         }
 
@@ -105,7 +108,14 @@ class HeldTrialTest {
             val trace = trace(session)
             val work = OwnWork(trace, RecordText("Tea", "tea"), "Board", "https://portal.example/board/3", needsName = false)
 
-            runCatching { OwnGuard(trace, work).letting({ true }) { throw BrowserActionException("no") } }.isFailure shouldBe true
+            runCatching {
+                OwnGuard(
+                    trace,
+                    work,
+                    emptySet(),
+                ).letting(emptyList(), { true }) { throw BrowserActionException("no") }
+            }.isFailure shouldBe
+                true
 
             done shouldContainExactly listOf("let", "close")
         }

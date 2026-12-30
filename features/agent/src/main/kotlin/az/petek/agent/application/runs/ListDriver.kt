@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ListControl
+import az.petek.browser.domain.StoppedWrite
 import az.petek.browser.domain.VisitCounters
 import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -84,7 +85,7 @@ internal class ListDriver(
 
     /** Tells what the page just opened wants by itself: a socket for that is no trial's. */
     private suspend fun noteOpening() {
-        usual = usual + collect().filter { it.startsWith(SOCKET) }
+        usual = usual + collect().filter { it.startsWith(StoppedWrite.SOCKET) }
     }
 
     /**
@@ -98,7 +99,8 @@ internal class ListDriver(
         val moved = !stoodStill
         stoodStill = false
         return all.filterNot {
-            it in usual || (!it.startsWith(SOCKET) && (VisitCounters.covers(it) || (moved && VisitCounters.probablyCovers(it, address))))
+            it in usual ||
+                (!it.startsWith(StoppedWrite.SOCKET) && (VisitCounters.covers(it) || (moved && VisitCounters.probablyCovers(it, address))))
         }
     }
 
@@ -312,7 +314,6 @@ internal class ListDriver(
 
     private companion object {
         val GAP = 200.milliseconds
-        const val SOCKET = "WEBSOCKET "
         val WORDS = listOf("value", "name", "title", "aria-label")
         const val CALM = 2
 

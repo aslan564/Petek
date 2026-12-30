@@ -60,7 +60,7 @@ class BuildChecksRunFunctionTest {
     private val scope = CoroutineScope(Dispatchers.IO)
 
     /** A check waits a lot, so several run at the same time, each on a site of its own. */
-    private val atOnce = Semaphore(6)
+    private val atOnce = Semaphore(8)
     private val started = CompletableDeferred<Unit>()
 
     private class Checked(
@@ -120,6 +120,13 @@ class BuildChecksRunFunctionTest {
     private val notifyingForm = check(new, WorkDefect.NAME_IN_NOTIFYING_FORM)
     private val refusesTrash = check(new, WorkDefect.REFUSES_TRASH_IN_WORDS)
     private val drawsLate = check(new, WorkDefect.DRAWS_ROW_LATE)
+    private val nameElsewhere = check(new, WorkDefect.NAME_SENT_ELSEWHERE)
+    private val lateAndLocked = check(new, WorkDefect.SAVES_LATE, WorkDefect.LOCKS_WHILE_TYPING)
+    private val publishedLater = check(new, WorkDefect.NAME_PUBLISHED_LATER)
+    private val wholeBoard = check(new, WorkDefect.SENDS_WHOLE_BOARD, WorkDefect.ROWS_SAVED_BY_BOARD, fields = true)
+    private val landsOnList = check(new, WorkDefect.LANDS_ON_LIST)
+    private val ownPage = check(new, WorkDefect.NEW_ON_OWN_PAGE)
+    private val pageOfOthers = check(new, WorkDefect.NEW_ON_PAGE_OF_OTHERS)
     private val blanksBehind = check(new, WorkDefect.TAKES_BLANKS, WorkDefect.NAME_BEHIND_BUTTON)
 
     @BeforeAll
@@ -211,7 +218,9 @@ class BuildChecksRunFunctionTest {
     fun `on a healthy site a board and a question are built, renamed and thrown away without a finding`() {
         val (outcome, site) = outcomeOf(healthy)
         outcome.shouldBeClean()
-        outcome.summary shouldNotContain "Not tried"
+        outcome.summary shouldContain
+            "Not tried: 'Contact e-mail' of Question (what is written there may reach somebody), " +
+            "'Contact e-mail' of Board (what is written there may reach somebody)."
         withClue(site.writes) {
             site.things.filter { it.id > 1 }.map { it.kind to it.thrownAway } shouldBe listOf("question" to true, "board" to true)
         }
@@ -322,6 +331,7 @@ class BuildChecksRunFunctionTest {
         val (outcome, site) = outcomeOf(showsOthers)
         outcome.shouldBeClean()
         site.things.single { it.id > 1 }.fields["Budget"] shouldBe "417"
+        outcome.summary shouldContain "'Acme Ltd' of Board (it was not sure that only it would change)"
     }
 
     @Test
@@ -380,7 +390,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `a project a new board is opened on, or is a row of, is not taken for the board`() {
-        for (check in listOf(opensOnProject, isARow)) {
+        for (check in listOf(opensOnProject, isARow, landsOnList)) {
             val (outcome, site) = outcomeOf(check)
             outcome.summary shouldContain "no page about it alone was found"
             site.writes.filterNot { it == "POST /api/board" } shouldBe emptyList()
@@ -443,11 +453,12 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `a record of others is not changed through the address of one's own thing, nor deleted`() {
-        outcomeOf(rowsByBoard).outcome.shouldBeClean()
-        outcomeOf(rowsByBoard)
-            .site.things
-            .single { it.id > 1 }
-            .fields["Budget"] shouldBe "417"
+        for (check in listOf(rowsByBoard, wholeBoard)) {
+            val (outcome, site) = outcomeOf(check)
+            outcome.shouldBeClean()
+            outcome.summary shouldContain "'Acme Ltd' of Board (it was not sure that only it would change)"
+            site.things.single { it.id > 1 }.fields["Budget"] shouldBe "417"
+        }
         outcomeOf(trashNamesOthers).outcome.summary shouldContain "it was not sure that only it would go"
     }
 
@@ -474,6 +485,31 @@ class BuildChecksRunFunctionTest {
             val (_, site) = outcomeOf(check)
             withClue(site.writes) { site.things.single { it.id > 1 }.thrownAway shouldBe true }
         }
+    }
+
+    @Test
+    fun `a name that was kept in the browser is not called lost`() {
+        for (check in listOf(nameElsewhere, publishedLater)) {
+            outcomeOf(check).outcome.shouldBeClean()
+            outcomeOf(check).outcome.summary shouldContain "a request of the page was held back"
+        }
+    }
+
+    @Test
+    fun `an answer to something else does not end the wait for the name`() {
+        outcomeOf(lateAndLocked).outcome.shouldBeClean()
+        outcomeOf(lateAndLocked).outcome.summary shouldNotContain "renaming"
+    }
+
+    @Test
+    fun `on another page only what says that it keeps the new thing is pressed`() {
+        outcomeOf(ownPage).outcome.shouldBeClean()
+        outcomeOf(ownPage)
+            .site.things
+            .single { it.id > 1 }
+            .thrownAway shouldBe true
+        outcomeOf(pageOfOthers).outcome.summary shouldContain "could not judge"
+        outcomeOf(pageOfOthers).site.writes shouldBe emptyList()
     }
 
     @Test

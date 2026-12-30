@@ -34,6 +34,9 @@ internal object BuildWords {
                 "$FEW_BEFORE(?:yadda saxla|saxla|yarat|əlavə et|yenilə|tətbiq et|bitir|kaydet|oluştur|ekle|güncelle|uygula)",
         )
 
+    private val KEEPS =
+        whole("save|create|add|сохранить|создать|добавить|yadda saxla|saxla|yarat|əlavə et|kaydet|oluştur|ekle")
+
     /** Leads on to the point where the thing can be kept. */
     private val LEADS_ON =
         whole(
@@ -49,6 +52,8 @@ internal object BuildWords {
     /** Looks for things, or names somebody or something else than the new thing. */
     private val NOT_ITS_NAME =
         word("search|filter|find|jump|select|table|column|user ?name|host|domain|file|e-?mail|axtar|axtarış|поиск|найти|фильтр|ara|filtre")
+
+    private val LOOKS_FOR = word("search|filter|find|jump|axtar|axtarış|поиск|найти|фильтр|ara|filtre")
 
     /** Shows all there is instead of choosing one, or leads away from the new thing. */
     private val NO_CHOICE =
@@ -112,6 +117,9 @@ internal object BuildWords {
     fun saves(element: PageElement): Boolean =
         element.role == "button" && SAVES.matches(element.name.trim()) && !DOES_MORE.containsMatchIn(element.name)
 
+    /** Says that it keeps the new thing and names nothing: "Done" or "Update Acme" may stand beside what others have. */
+    fun keepsIt(button: String): Boolean = KEEPS.matches(button.trim())
+
     fun leadsOn(element: PageElement): Boolean = element.role == "button" && LEADS_ON.matches(element.name.trim())
 
     fun edits(element: PageElement): Boolean =
@@ -135,6 +143,9 @@ internal object BuildWords {
     /** A field for the name of the thing. */
     fun takesName(element: PageElement): Boolean =
         isText(element) && NAMES.containsMatchIn(element.name) && !NOT_ITS_NAME.containsMatchIn(element.name)
+
+    /** A field to look for things with. */
+    fun looksFor(element: PageElement): Boolean = LOOKS_FOR.containsMatchIn(element.name)
 
     fun isText(element: PageElement): Boolean = element.role == "textbox" && element.enabled
 
@@ -190,11 +201,8 @@ internal object BuildWords {
         return !asks("${answer.method} $address") && !VisitCounters.probablyCovers(address, "$OWN/${about.lowercase().replace(' ', '-')}")
     }
 
-    /** Whether the address of [answer] leaves no doubt that its request was one that keeps something. */
-    fun writes(answer: ObservedMutation): Boolean = mayWrite(answer) && !takesAllOrders(answer)
-
     /** Only as the last word of an address: `/api/search/7/delete` is an order. */
     private val ASKS = Regex("/(?:query|search|heartbeat|presence|ping)/?$", RegexOption.IGNORE_CASE)
     private const val OWN = "https://site"
-    private val BOTH = Regex("/(?:graphql|metadata|rpc|trpc)(?:[/?]|$)")
+    private val BOTH = Regex("/(?:graphql|gql|rpc|trpc)(?:[/?]|$)")
 }

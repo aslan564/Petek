@@ -15,7 +15,6 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.StoppedWrite
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -36,7 +35,7 @@ internal class OwnWork(
     val address: String,
     /** The form for a new one held its button back while it had no name. */
     val needsName: Boolean,
-    /** What the site's requests call such a thing, by the one that made it: `/questions/3` may be `/api/card/3` there. */
+    /** What the site's requests call such a thing, by the one that made it: `/reports/3` may be `/api/sheet/3` there. */
     private val called: String? = null,
 ) {
     private val session get() = trace.runtime.session
@@ -74,17 +73,21 @@ internal class OwnWork(
     /** Whether the page open now is still that of this thing: a site may lead away from what is gone. */
     suspend fun isHere(): Boolean = idIn(session.currentUrl()) == idIn(address)
 
-    /** What a request about this thing names besides, as its owner or its place: seen when its name was kept. */
-    private val besides: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** What the requests that kept its name name besides, as its owner or its place, each request for itself. */
+    private var besides: Set<Set<String>> = emptySet()
+
+    /** [writes] kept a new name for it. */
+    fun wasNamedBy(writes: List<StoppedWrite>) {
+        besides = writes.map { write -> write.ids.filterNot(::isOwn).toSet() }.toSet()
+    }
+
+    private fun isOwn(id: String) = id.equals(idIn(address), ignoreCase = true)
 
     /**
-     * Whether [write], sent when its name was typed into the field that held it, is about this thing. What it names besides belongs to it:
-     * the field held a name nothing else has, so nothing else was changed there.
+     * Whether [write], sent when its name was typed into the field that held it, is about this thing. It need not be readable: the field
+     * held a name nothing else has, so nothing else was changed there.
      */
-    fun names(write: StoppedWrite): Boolean =
-        isTo(address, write, called).also {
-            if (it) besides += write.ids
-        }
+    fun names(write: StoppedWrite): Boolean = isTo(address, write, called)
 
     /** [Companion.changes] of this thing, when [typed] was typed. */
     fun changes(
@@ -102,11 +105,12 @@ internal class OwnWork(
     fun requestOf(answer: ObservedMutation): String = "${answer.method} ${answer.origin ?: originOf(address)}${answer.path}"
 
     /** Whether [answer] says that the site took a change of this thing now; 202 means later, or never. */
-    fun tookNow(answer: ObservedMutation): Boolean = answer.status < REFUSED_FROM && answer.status != LATER && isAbout(answer)
+    fun tookNow(answer: ObservedMutation): Boolean = isTaken(answer) && isAbout(answer)
+
+    fun isTaken(answer: ObservedMutation): Boolean = answer.status < REFUSED_FROM && answer.status != LATER
 
     internal companion object {
         private const val LATER = 202
-        private const val SOCKET = "WEBSOCKET "
         private const val SURELY_TYPED = 8
 
         /** `POST /api/boards/create` */
@@ -152,24 +156,28 @@ internal class OwnWork(
             called: String?,
         ): Boolean =
             when {
-                write.name.startsWith(SOCKET) || write.makes -> false
-                write.byBody -> idIn(address)?.lowercase()?.let { it.length >= LONG_ID && it in write.ids } == true
+                write.isSocket || write.makes || !sameSite(address, write.name.substringAfter(' ')) -> false
+                write.byBody -> write.known && idIn(address)?.lowercase()?.let { it.length >= LONG_ID && it in write.ids } == true
                 else -> isAbout(address, write.name, called)
             }
 
         /**
-         * Whether [write] changes the thing of [address] alone: whatever else it may name is one of [besides], or was [typed]. A page of
-         * one's own that shows somebody else's record may send its change to its own address.
+         * Whether [write] changes the thing of [address] alone: whatever else it may name was [typed], or is all that one of the requests
+         * that kept its name named [besides], as a page that always sends the whole thing does. A page of one's own that shows somebody
+         * else's record may send its change to its own address.
          */
         fun changes(
             address: String,
             write: StoppedWrite,
             called: String? = null,
-            besides: Set<String> = emptySet(),
+            besides: Set<Set<String>> = emptySet(),
             typed: Collection<String> = emptyList(),
         ): Boolean =
             write.known && isTo(address, write, called) &&
-                write.ids.all { id -> id.equals(idIn(address), ignoreCase = true) || id in besides || typed.any { isTyped(id, it) } }
+                write.ids.filterNot { id -> id.equals(idIn(address), ignoreCase = true) }.let { others ->
+                    others.all { id -> typed.any { isTyped(id, it) } } ||
+                        besides.any { all -> all.all { it in others } && others.all { id -> id in all || typed.any { isTyped(id, it) } } }
+                }
 
         /** Sites keep 417 as 417000000, and a link without its beginning. */
         private fun isTyped(
@@ -213,7 +221,7 @@ internal class OwnWork(
                 }.toSet()
         }
 
-        /** What a request that made a thing (`POST /api/card`) calls such things; null when it says none. */
+        /** What a request that made a thing (`POST /api/sheet`) calls such things; null when it says none. */
         fun calledIn(path: String): String? =
             segments("site://any$path")
                 .let { if (it.lastOrNull()?.lowercase() in MAKING) it.dropLast(1) else it }
@@ -221,7 +229,7 @@ internal class OwnWork(
                 ?.last()
                 ?.takeIf { it.all { sign -> sign.isLetter() || sign in "-_" } }
 
-        fun originOf(url: String): String = url.split('/').take(3).joinToString("/")
+        fun originOf(url: String): String = RecordPages.originOf(url)
 
         private fun numberOf(part: String): String? = NUMBERED.matchEntire(part)?.groupValues?.get(1) ?: part.takeIf(LONG::matches)
 

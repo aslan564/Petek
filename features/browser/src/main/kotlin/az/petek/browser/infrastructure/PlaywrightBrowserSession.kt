@@ -810,8 +810,11 @@ internal class PlaywrightBrowserSession private constructor(
             readingOnly?.take().orEmpty()
         }
 
-    override suspend fun letThrough(rule: ((StoppedWrite) -> Boolean)?) {
-        perform("say which requests may go out") { readingOnly?.rule = rule }
+    override suspend fun letThrough(
+        words: Set<String>,
+        rule: ((StoppedWrite) -> Boolean)?,
+    ) {
+        perform("say which requests may go out") { readingOnly?.let(words, rule) }
     }
 
     override suspend fun releaseWrites() {

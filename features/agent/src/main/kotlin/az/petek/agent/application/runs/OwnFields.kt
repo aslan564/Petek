@@ -43,7 +43,7 @@ internal class OwnFields(
     private val name: (String) -> RecordText,
 ) {
     private val session get() = trace.runtime.session
-    private val escape = EscapeCheck(trace, findings)
+    private val escape = EscapeCheck(trace, guard, findings)
 
     /** One such field: the [place]th part of the page that can be pressed, as it stands when the page was just opened. */
     private class Field(
@@ -121,9 +121,23 @@ internal class OwnFields(
                 val offers = session.snapshot().elements.any { it.role == "option" }
                 touched = box != null || sent || session.currentUrl() != here
                 val kind = box?.let { kindOf("${part.name} ${it.name}", it.role) }
-                if (box != null && kind != null && !sent && !offers && session.currentUrl() == here) {
+                if (box != null) {
                     val label = labelOf(part.name)
-                    taken(page, box, label, kind)?.let { fields += Field(place, parts.size, part.name, label, box.name, kind, it) }
+                    val value =
+                        if (kind == null || sent || offers || session.currentUrl() != here) null else taken(page, box, label, kind)
+                    if (kind == null || value == null) {
+                        val why =
+                            if (kind ==
+                                null
+                            ) {
+                                "what is written there may reach somebody"
+                            } else {
+                                "it was not sure that only it would change"
+                            }
+                        untried("'${shortOf(label)}' of ${work.kind}", why)
+                    } else {
+                        fields += Field(place, parts.size, part.name, label, box.name, kind, value)
+                    }
                 }
             } catch (e: BrowserContextLostException) {
                 throw e
@@ -202,7 +216,7 @@ internal class OwnFields(
         typed: List<Typed>,
     ) {
         val said = typed.flatMap { it.said() } + NO_LINK
-        guard.letting({ work.changes(it, said) }) { use(field, typed) }
+        guard.letting(said, { work.changes(it, said) }) { use(field, typed) }
     }
 
     private suspend fun use(
@@ -218,8 +232,9 @@ internal class OwnFields(
         }
         val answers = enter(field, field.value)
         if (answers == null) return untried(what, "it did not take what was typed")
-        val refused = answers.any { it.status >= REFUSED_FROM } || isRefused(told)
-        if (!keeps(field, answers.takeUnless { refused }.orEmpty())) return
+        val refused = answers.any { it.status >= REFUSED_FROM } || session.isRefused(told)
+        val held = guard.heldBack()
+        if (!keeps(field, answers, sure = !refused && !held && guard.took(answers))) return
         if (late()) {
             untried("Escape in $what", "no time was left")
             return
@@ -248,16 +263,15 @@ internal class OwnFields(
         value: Typed,
     ): List<ObservedMutation>? {
         val opened = open(field, null) ?: return null
-        told = refusals()
+        told = session.refusals()
         val box = session.again(opened) ?: return null
-        session.mutations(trace.now())
-        val since = trace.now()
+        val since = guard.begin()
         trace.act("fill '${box.name}' '${value.whole}'") { session.fill(box.ref, value.whole) }
         delay(LOOK_GAP)
         trace.paced("press Enter in '${box.name}'") { session.press(box.ref, "Enter") }
         // What a page saves a while after the last key is not to be cut off by leaving it.
         var looks = 0
-        while (looks++ < ANSWER_LOOKS && session.mutations(since).none(work::isAbout)) delay(LOOK_GAP)
+        while (looks++ < ANSWER_LOOKS && !guard.took(session.mutations(since))) delay(LOOK_GAP)
         return session.mutations(since).takeIf { !isOpen(field) && shows(field, value) }
     }
 
@@ -265,6 +279,7 @@ internal class OwnFields(
     private suspend fun keeps(
         field: Field,
         answers: List<ObservedMutation>,
+        sure: Boolean,
     ): Boolean {
         val value = field.value
         for (wait in LOST_LOOKS) {
@@ -278,7 +293,7 @@ internal class OwnFields(
         val own = answers.filter(work::isAbout)
         val before = parts().getOrNull(field.place)?.name == field.words
         val elsewhere = session.showsWithin(value.seen, LOOK_GAP) || words().contains(value.seen, ignoreCase = true)
-        if (!before || elsewhere || own.none(work::tookNow)) {
+        if (!before || elsewhere || !sure || own.isEmpty()) {
             untried("'${field.label}' of ${work.kind}", "it was not sure that the site had taken it")
             return false
         }
@@ -315,17 +330,6 @@ internal class OwnFields(
         findings.judged++
         return !said && stays.description == box.description && session.mutations(since).none { BuildWords.mayWrite(it) }
     }
-
-    /** Whether the page tells soon that something is wrong, which it did only [before] times when it was opened. */
-    private suspend fun isRefused(before: Int): Boolean {
-        repeat(SAID_LOOKS) {
-            if (session.isSelectorVisible(REFUSED) || refusals() > before) return true
-            delay(SAID_GAP)
-        }
-        return false
-    }
-
-    private suspend fun refusals(): Int = SiteWords.REFUSAL.findAll(session.snapshot().visibleText).count()
 
     private fun untried(
         what: String,
@@ -440,9 +444,6 @@ internal class OwnFields(
         val LOOK_GAP = 400.milliseconds
         val SAID_GAP = 300.milliseconds
         val LOST_LOOKS = listOf(0.seconds, 2.seconds, 3.seconds)
-
-        /** The page, or the browser itself, marks what stands there as wrong. */
-        const val REFUSED = ":is([aria-invalid=\"true\"], input:invalid:focus, textarea:invalid:focus)"
 
         /** Besides whoever [BuildWords.namesSomebody] knows: what is written there may reach somebody, and a date or a time is not typed like a text. */
         val LEFT_ALONE =

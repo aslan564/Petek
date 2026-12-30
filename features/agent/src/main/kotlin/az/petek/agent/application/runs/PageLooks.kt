@@ -1,0 +1,57 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.PageElement
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+
+/** [element] by the number it has now: every look at the page numbers its elements anew. Null when it is gone, or not the only one like it. */
+internal suspend fun BrowserSession.again(
+    element: PageElement,
+    value: String? = element.value,
+): PageElement? =
+    snapshot().elements.singleOrNull {
+        it.role == element.role && it.name == element.name && it.inDialog == element.inDialog &&
+            it.value.orEmpty().trim() == value.orEmpty().trim()
+    }
+
+/** What the buttons of the form around [field] say; empty when it stands in none. [field] is of the last look at the page. */
+internal suspend fun BrowserSession.submits(field: PageElement): List<String> {
+    val buttons = "form:has([data-petek-ref=\"${field.ref}\"]) >> :is(button, input[type=submit])"
+    val said = mutableListOf<String>()
+    while (said.size < MOST_BUTTONS && isSelectorVisible("$buttons >> nth=${said.size}")) {
+        val one = "$buttons >> nth=${said.size}"
+        said += "${readText(one).orEmpty()} ${readAttribute(one, "value").orEmpty()}".trim()
+    }
+    return said
+}
+
+/** How often the page says that something is wrong. */
+internal suspend fun BrowserSession.refusals(): Int = SiteWords.REFUSAL.findAll(snapshot().visibleText).count()
+
+/** Whether the page tells soon that something is wrong, or marks it, which it said only [before] times until now. */
+internal suspend fun BrowserSession.isRefused(before: Int): Boolean {
+    repeat(SAID_LOOKS) {
+        if (isSelectorVisible(REFUSED) || refusals() > before) return true
+        delay(SAID_GAP)
+    }
+    return false
+}
+
+/** The page, or the browser itself, marks what stands there as wrong. */
+internal const val REFUSED = ":is([aria-invalid=\"true\"], input:invalid:focus, textarea:invalid:focus)"
+
+private const val MOST_BUTTONS = 10
+private const val SAID_LOOKS = 5
+private val SAID_GAP = 300.milliseconds

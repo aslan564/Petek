@@ -24,6 +24,7 @@ import kotlin.time.Duration.Companion.minutes
  *
  * - What the button offers to make is made one after another, the kind `about` names first; each gets a marked name.
  * - Its own page still shows it, another name typed there is kept, and one left with Escape is not.
+ * - The parts of its page that turn into a box are filled in: what is typed stays, unless it is left with Escape.
  * - Blanks are no name where the form for a new one takes none.
  * - Last of all it is deleted from its own page, and the page no longer shows it as before.
  *

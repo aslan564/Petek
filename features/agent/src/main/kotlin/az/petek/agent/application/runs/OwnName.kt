@@ -31,40 +31,43 @@ internal class OwnName(
     private val another: (String) -> RecordText,
 ) {
     private val session get() = trace.runtime.session
-    private val escape = EscapeCheck(trace, findings)
+    private val escape = EscapeCheck(trace, guard, findings)
 
     /** The field that holds the name, and the buttons that could be pressed before it was opened. */
     private class Opened(
         val field: PageElement,
         val standing: List<PageElement>,
-        /** What the page sends by only being opened. */
-        val opening: Set<String>,
     )
 
     /** Gives [work] another name; true when the site kept it, so the name can be used for more. */
-    suspend fun renamed(): Boolean = guard.letting(work::names) { rename() }
-
-    private suspend fun rename(): Boolean {
-        val opened = nameField() ?: return false.also { untried("renaming ${work.kind}", "its page has no field with its name") }
+    suspend fun renamed(): Boolean {
         val name = another("dəyişdi")
-        val before = refusals()
+        return guard.letting(listOf(name.code), work::names) { rename(name) }
+    }
+
+    private suspend fun rename(name: RecordText): Boolean {
+        val opened = nameField() ?: return false.also { untried("renaming ${work.kind}", "its page has no field with its name") }
+        val before = session.refusals()
         besides(opened)?.let {
             return false.also { _ ->
                 untried("renaming ${work.kind}", "beside its name stands '$it', which may do more than keep it")
             }
         }
         val answers = typed(opened, name.whole)
-        val refused = refusals() > before || session.isSelectorVisible(INVALID)
+        val carried = guard.carried()
+        val refused = session.isRefused(before)
+        val held = guard.heldBack()
         for (wait in LOOKS) {
             delay(wait)
             if (work.open(name.code)) {
                 work.renamed(name)
+                work.wasNamedBy(carried)
                 findings.judged++
                 return true
             }
         }
         // Only the old name in its place, after an answer that says it was saved, tells that the new one was lost.
-        if (!refused && work.isHere() && work.shows() && accepted(answers)) {
+        if (!refused && !held && work.isHere() && work.shows() && guard.took(answers)) {
             findings.judged++
             findings.found(
                 FailureReason.EDIT_LOST,
@@ -73,15 +76,27 @@ internal class OwnName(
                 )}), but its page shows the old one after it was opened again",
             )
         } else {
-            untried("renaming ${work.kind}", if (refused) "the site did not take the name" else describe(answers))
+            untried(
+                "renaming ${work.kind}",
+                when {
+                    // A word of refusal may be the page's answer to what was held back.
+                    held -> HELD
+
+                    refused -> "the site did not take the name"
+
+                    else -> describe(answers)
+                },
+            )
         }
         return false
     }
 
-    suspend fun escaped() = guard.letting(work::names) { escape() }
-
-    private suspend fun escape() {
+    suspend fun escaped() {
         val names = listOf(another("saxlanmadı"), another("yazıldı"))
+        guard.letting(names.map { it.code }, work::names) { escape(names) }
+    }
+
+    private suspend fun escape(names: List<RecordText>) {
         escape.check(
             what = "the name of ${work.kind}",
             values = names.map { it.whole },
@@ -100,7 +115,7 @@ internal class OwnName(
 
     /** A name of blanks, where the form for a new one takes none, must not leave [work] without a name. */
     suspend fun blanked() {
-        if (work.needsName) guard.letting(work::names) { blank() }
+        if (work.needsName) guard.letting(listOf(work.name.code), work::names) { blank() }
     }
 
     private suspend fun blank() {
@@ -113,7 +128,7 @@ internal class OwnName(
         }
         val nameless = namelessField(opened)
         // Another page, a name the site gives by itself or a text kept in the browser alone shows no name of its own either.
-        if (nameless == null || !nameless.field.value.isNullOrBlank() || !accepted(answers) || givesName(nameless.field)) {
+        if (nameless == null || !nameless.field.value.isNullOrBlank() || !guard.tookSome(answers) || givesName(nameless.field)) {
             untried(what, describe(answers))
         } else {
             findings.judged++
@@ -135,15 +150,14 @@ internal class OwnName(
             BuildWords.isText(element) && element.name == before.field.name && element.inDialog == before.field.inDialog &&
                 (element.value.isNullOrBlank() || BuildWords.isNoName(element.value.orEmpty()))
         if (!work.isHere()) return null
-        return opened(session.snapshot().elements, before.opening, ::isIt) { BuildWords.isNoName(it.name) }
+        return opened(session.snapshot().elements, ::isIt) { BuildWords.isNoName(it.name) }
     }
 
     /** The field of its own page that holds the name of [work], at once or after what says that it edits was pressed. */
     private suspend fun nameField(): Opened? {
-        val opening = trace.openingOf(work) ?: return null
+        if (!work.open()) return null
         return opened(
             session.snapshot().elements,
-            opening,
             { BuildWords.isText(it) && it.value.orEmpty().contains(work.name.code, true) },
         ) {
             it.name == work.name.whole
@@ -153,11 +167,10 @@ internal class OwnName(
     /** The only field that [holds] says is the one: at once among [before], or after the name [itself] or what says that it edits was pressed. */
     private suspend fun opened(
         before: List<PageElement>,
-        opening: Set<String>,
         holds: (PageElement) -> Boolean,
         itself: (PageElement) -> Boolean,
     ): Opened? {
-        before.filter(holds).let { if (it.isNotEmpty()) return it.singleOrNull()?.let { field -> Opened(field, before, opening) } }
+        before.filter(holds).let { if (it.isNotEmpty()) return it.singleOrNull()?.let { field -> Opened(field, before) } }
         // The name itself, last where it stands on the thing rather than on the way to it.
         val name = before.lastOrNull { it.role == "clickable" && itself(it) }
         val opener =
@@ -169,7 +182,7 @@ internal class OwnName(
                 .snapshot()
                 .elements
                 .singleOrNull(holds)
-                ?.let { return Opened(it, before, opening) }
+                ?.let { return Opened(it, before) }
         }
         return null
     }
@@ -188,21 +201,10 @@ internal class OwnName(
                 .elements
                 .filter { it.role == "button" && ((it.inDialog && field.inDialog) || it.name !in stood) }
                 .map { it.name }
-        return (near + submits(session.again(field) ?: return field.name)).firstOrNull {
+        return (near + session.submits(session.again(field) ?: return field.name)).firstOrNull {
             BuildWords.doesMore(it) ||
                 AboutOthers.refusal(RecordCandidate(page = "", button = it, fields = emptyList(), listed = true)) != null
         }
-    }
-
-    /** What the buttons of the form around [field] say, those that stood there from the start among them. */
-    private suspend fun submits(field: PageElement): List<String> {
-        val buttons = "form:has([data-petek-ref=\"${field.ref}\"]) >> :is(button, input[type=submit])"
-        val said = mutableListOf<String>()
-        while (said.size < MOST_BUTTONS && session.isSelectorVisible("$buttons >> nth=${said.size}")) {
-            val one = "$buttons >> nth=${said.size}"
-            said += "${session.readText(one).orEmpty()} ${session.readAttribute(one, "value").orEmpty()}".trim()
-        }
-        return said
     }
 
     /** The empty [field] shows a name of the site's own, such as "Untitled", where one is missing. */
@@ -222,12 +224,11 @@ internal class OwnName(
     ): List<ObservedMutation> {
         val field =
             session.again(opened.field) ?: throw BrowserActionException("the field with its name does not stand there alone any more")
-        session.mutations(trace.now())
-        val since = trace.now()
+        val since = guard.begin()
         trace.act("fill '${field.name}' '$text'") { session.fill(field.ref, text) }
         // A page that draws itself anew while it is typed into has put another element in its place.
         session.again(field, text)?.let { trace.paced("press Enter in '${it.name}'") { session.press(it.ref, "Enter") } }
-        answered(opened, since).let { if (accepted(it)) return it }
+        answered(since).let { if (guard.took(it)) return it }
 
         fun saving(elements: List<PageElement>) = elements.filter { it.enabled && BuildWords.saves(it) }.map { it.name to it.inDialog }
         val stood = saving(opened.standing)
@@ -238,28 +239,19 @@ internal class OwnName(
                 .filter {
                     (it.inDialog && field.inDialog) ||
                         saving(now).count { one -> one == it.name to it.inDialog } > stood.count { one -> one == it.name to it.inDialog }
-                }.singleOrNull() ?: return answered(opened, since)
+                }.singleOrNull() ?: return answered(since)
         trace.paced("press '${save.name}'") { session.click(save.ref) }
-        return answered(opened, since)
+        return answered(since)
     }
 
-    /** What the site answered since, without what opening the page asks for by itself. */
-    private suspend fun answered(
-        opened: Opened,
-        since: HarnessTimestamp,
-    ): List<ObservedMutation> {
-        var answers = emptyList<ObservedMutation>()
+    /** What the site answered since, until it took what was typed. */
+    private suspend fun answered(since: HarnessTimestamp): List<ObservedMutation> {
         repeat(ANSWER_LOOKS) {
             delay(LOOK_GAP)
-            answers = session.mutations(since).filterNot { requestOf(it) in opened.opening }
-            if (accepted(answers)) return answers
+            session.mutations(since).let { if (guard.took(it)) return it }
         }
-        return answers
+        return session.mutations(since)
     }
-
-    private suspend fun refusals(): Int = SiteWords.REFUSAL.findAll(session.snapshot().visibleText).count()
-
-    private fun accepted(answers: List<ObservedMutation>) = answers.any(work::tookNow)
 
     private fun describe(answers: List<ObservedMutation>) =
         answers.filter { BuildWords.mayWrite(it, work.kind) }.joinToString { it.describe() }.ifEmpty { "no answer was seen" }
@@ -273,10 +265,8 @@ internal class OwnName(
 
     private companion object {
         const val FIELD_LOOKS = 8
-        const val MOST_BUTTONS = 10
         const val ANSWER_LOOKS = 8
         const val BLANKS = "   "
-        const val INVALID = "[aria-invalid=\"true\"]"
         val LOOK_GAP = 300.milliseconds
         val LOOKS = listOf(0.seconds, 2.seconds, 3.seconds)
     }

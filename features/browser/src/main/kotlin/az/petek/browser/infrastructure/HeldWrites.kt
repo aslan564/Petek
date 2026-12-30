@@ -33,7 +33,17 @@ internal class HeldWrites(
     private val stopped = mutableListOf<StoppedWrite>()
 
     /** Says which writes go out all the same ([az.petek.browser.domain.BrowserSession.letThrough]). */
-    var rule: ((StoppedWrite) -> Boolean)? = null
+    private var rule: ((StoppedWrite) -> Boolean)? = null
+    private var words: Set<String> = emptySet()
+
+    fun let(
+        words: Set<String>,
+        rule: ((StoppedWrite) -> Boolean)?,
+    ) {
+        this.words = words
+        this.rule = rule
+    }
+
     private val handler =
         Consumer<Route> { route ->
             val request = route.request()
@@ -90,7 +100,7 @@ internal class HeldWrites(
     }
 
     /** What goes through a socket is seen by nobody. */
-    private fun socket(address: Any?) = StoppedWrite("WEBSOCKET $address", known = false)
+    private fun socket(address: Any?) = StoppedWrite("${StoppedWrite.SOCKET}$address", known = false)
 
     /** A rule that fails lets nothing out. */
     private fun isLet(request: Request): Boolean = rule?.let { rule -> runCatching { rule(told(request)) }.getOrDefault(false) } == true
@@ -108,7 +118,9 @@ internal class HeldWrites(
             ids = asked.orEmpty() + named.orEmpty(),
             known = asked != null && named != null,
             byBody = byBody,
+            order = if (byBody) OrdersByBody.nameOf(said) else "",
             makes = byBody && OrdersByBody.makes(said),
+            says = words.filter { said.contains(it, ignoreCase = true) || query.contains(it, ignoreCase = true) }.toSet(),
         )
     }
 

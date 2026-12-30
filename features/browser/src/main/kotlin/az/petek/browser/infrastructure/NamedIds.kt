@@ -23,11 +23,21 @@ internal object NamedIds {
     /** Beyond that a body is a file rather than an order. */
     private const val MOST = 65_536
     private const val LONGEST = 64
+    private const val LONG_ID = 20
     private val LONG = Regex("(?<![0-9a-fA-F-])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![0-9a-fA-F-])")
 
     /** `id`, `boardIds`, `project_id`, `ids[]`; "paid" and "width" end in no id. */
     private val ID_KEY = Regex("(?:.*[^\\p{L}\\p{N}])?(?i:ids?)[^\\p{L}\\p{N}]*|.*\\p{Ll}I[dD][sS]?[^\\p{L}\\p{N}]*")
-    private val WORD = Regex("[\\p{L}\\p{N}_:=.-]+")
+
+    /** `record`, `rowKey`: what stands there names a record, by a figure or not. */
+    private val RECORD_KEY =
+        Regex(
+            "(?i)(?:.*[^\\p{L}\\p{N}])?(?:record|row|item|entity|object|member|user|person|slug|key)(?:_?(?:key|slug|name))?[^\\p{L}\\p{N}]*",
+        )
+
+    /** `updateCard(id: 77)`; `$id: ID!` only says what kind of value comes. */
+    private val INLINE = Regex("(?<![\\w$])\\w{0,40}?(?i:ids?)\\s{0,3}:\\s{0,3}\\[?\"?([\\w-]{1,64})")
+    private val WORD = Regex("[\\p{L}\\p{N}_:=.@+-]+")
     private val DAY = Regex("\\d{4}-\\d{2}-\\d{2}(?:T.*)?")
     private val NOTHING = setOf("", "0", "null", "true", "false", "undefined")
 
@@ -65,8 +75,8 @@ internal object NamedIds {
         when (element) {
             is JsonObject -> {
                 element.forEach { (name, value) ->
-                    // `{"77": {"title": …}}`
-                    take("", name, into)
+                    // `{"77": {"title": …}}`; "address1" is only a name.
+                    if (name.all(Char::isDigit) || name.length >= LONG_ID) take("", name, into)
                     collect(name, value, into)
                 }
             }
@@ -89,8 +99,10 @@ internal object NamedIds {
         val said = value.trim()
         when {
             said in NOTHING || DAY.matches(said) -> Unit
-            said.first() in setOf('{', '[') -> runCatching { collect(key, Json.parseToJsonElement(said), into) }
+            said.first() in setOf('{', '[') && '(' !in said -> collect(key, Json.parseToJsonElement(said), into)
+            '(' in said && '{' in said -> INLINE.findAll(said).forEach { into += it.groupValues[1].lowercase() }
             ID_KEY.matches(key) -> said.split(',').forEach { into += it.trim().lowercase() }
+            RECORD_KEY.matches(key) && WORD.matches(said) -> into += said.lowercase()
             said.length <= LONGEST && said.any(Char::isDigit) && WORD.matches(said) -> into += said.lowercase()
         }
     }

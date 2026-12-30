@@ -673,9 +673,23 @@ data class StoppedWrite(
     val known: Boolean,
     /** One address takes all orders there (GraphQL): what is changed is said in the body alone. */
     val byBody: Boolean = false,
+    /** What such a body calls its order (`UpdateBoard`); empty when it does not say. */
+    val order: String = "",
     /** Such a body makes, adds or sends something, whatever it names besides ([OrdersByBody.makes]). */
     val makes: Boolean = false,
-)
+    /** Which of the words given to [BrowserSession.letThrough] its query or body holds. */
+    val says: Set<String> = emptySet(),
+) {
+    /** The same for every request that orders the same, whatever about: a page counts its visits by one like that. */
+    val kind: String get() = "$name $order".trim()
+
+    /** What would go through a WebSocket is seen by nobody. */
+    val isSocket: Boolean get() = name.startsWith(SOCKET)
+
+    companion object {
+        const val SOCKET = "WEBSOCKET "
+    }
+}
 
 /** The control (or text) [name] lies under the control (or text) [over]. */
 data class OverlapFact(
@@ -1123,9 +1137,13 @@ interface BrowserSession {
 
     /**
      * While writes are held, those that [rule] says yes to go out all the same, from now on until it is null again; everything else stays
-     * stopped. [rule] is asked in the middle of the request, so it only looks at what it is given. A session that cannot do so lets none out.
+     * stopped. [rule] is asked in the middle of the request, so it only looks at what it is given, and notes it at most. Each is told which of [words]
+     * it holds ([StoppedWrite.says]). A session that cannot do so lets none out.
      */
-    suspend fun letThrough(rule: ((StoppedWrite) -> Boolean)?) {}
+    suspend fun letThrough(
+        words: Set<String> = emptySet(),
+        rule: ((StoppedWrite) -> Boolean)?,
+    ) {}
 
     suspend fun releaseWrites() {}
 

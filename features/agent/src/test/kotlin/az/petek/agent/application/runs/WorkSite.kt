@@ -158,6 +158,27 @@ internal enum class WorkDefect {
 
     /** No defect: a row of somebody else's record is drawn above the name a while after the page. */
     DRAWS_ROW_LATE,
+
+    /** No defect: typing a name locks the board by its own address, and the name is sent to `/title` of it. */
+    NAME_SENT_ELSEWHERE,
+
+    /** No defect: typing a name locks the board by its own address at once. */
+    LOCKS_WHILE_TYPING,
+
+    /** No defect: a new name is a draft until it is published by another request. */
+    NAME_PUBLISHED_LATER,
+
+    /** No defect: a new name is sent with all there is of the board. */
+    SENDS_WHOLE_BOARD,
+
+    /** No defect: a new board opens the list that holds it, whose address has a long id, and where its name leads there too. */
+    LANDS_ON_LIST,
+
+    /** No defect: "New" leads to another page, where somebody else's record can be updated below the form. */
+    NEW_ON_OWN_PAGE,
+
+    /** No defect: "New" leads to another page that only has a "Done" for what others have. */
+    NEW_ON_PAGE_OF_OTHERS,
 }
 
 /**
@@ -256,7 +277,7 @@ internal class WorkSite(
     ) {
         val kind = parts[1]
         when {
-            "77" in body || kind == "project" || kind == "row" ||
+            "77" in body || "recordId" in body || kind == "lists" || kind == "project" || kind == "row" ||
                 (exchange.requestMethod == "DELETE" && has(WorkDefect.DELETE_OF_OTHERS_LATER)) -> {
                 othersChanged.incrementAndGet()
                 exchange.send(200, "application/json", "{}")
@@ -289,6 +310,10 @@ internal class WorkSite(
                     ) {
                         thing.thrownAway = true
                     }
+                } else if (parts.getOrNull(3) == "publish") {
+                    thing.name = body
+                } else if (body == "locked" || (has(WorkDefect.NAME_PUBLISHED_LATER) && "field:" !in body)) {
+                    return exchange.send(200, "application/json", json(thing))
                 } else if (body.startsWith("field:")) {
                     if (has(WorkDefect.REFUSES_FIELDS_LOUDLY)) return exchange.send(422, "application/json", "{}")
                     if (has(WorkDefect.REFUSES_FIELDS_IN_WORDS)) return exchange.send(200, "application/json", json(thing))
@@ -298,7 +323,14 @@ internal class WorkSite(
                     if (has(WorkDefect.REFUSES_NAMES)) return exchange.send(400, "application/json", "{}")
                     if (has(WorkDefect.NAMES_LATER)) return exchange.send(202, "application/json", json(thing))
                     if (!has(WorkDefect.LOSES_NAMES) && !has(WorkDefect.ONE_ONLY)) {
-                        thing.name = if (body.isBlank() && has(WorkDefect.NAMES_BLANKS_ITSELF)) "Untitled" else body
+                        thing.name =
+                            if (body.isBlank() &&
+                                has(WorkDefect.NAMES_BLANKS_ITSELF)
+                            ) {
+                                "Untitled"
+                            } else {
+                                WHOLE.find(body)?.groupValues?.get(1) ?: body
+                            }
                     }
                 }
                 exchange.send(200, "application/json", json(thing))
@@ -344,6 +376,7 @@ internal class WorkSite(
             .replace("/*FIELDS*/", "$fields")
 
     private companion object {
+        val WHOLE = Regex("\"name\":\"([^\"]*)\"")
         val PAGE =
             """
             <!doctype html><html lang="en"><head><title>Works</title></head><body>
@@ -370,7 +403,7 @@ internal class WorkSite(
             };
             if (has('TRASH_KEEPS_BESIDE_TRASH')) document.querySelector('header').append(make('a', 'Trash', {href: '/trash'}));
             const keep = kind => name => { if (has('SIDE_CALL_FAILS')) return send('POST', '/api/' + kind + '/check', name).catch(() => {}).then(() => new Promise(r => setTimeout(r, 900))).then(() => made(kind)(name)); return made(kind)(name); };
-            const made = kind => name => { if (has('COUNTER_FAILS')) fetch('/api/track', {method: 'POST', body: 'x'}); return new Promise(r => setTimeout(r, has('COUNTER_FAILS') ? 400 : 0)).then(() => send('POST', '/api/' + kind, name)).then(t => location.href = has('LANDS_ON_PROJECT') || has('IS_A_ROW') ? '/project/12' : has('OPENS_ON_PROJECT') ? '/project/12?board=' + t.id : '/' + kind + '/' + t.id + '-own'); };
+            const made = kind => name => { if (has('COUNTER_FAILS')) fetch('/api/track', {method: 'POST', body: 'x'}); return new Promise(r => setTimeout(r, has('COUNTER_FAILS') ? 400 : 0)).then(() => send('POST', '/api/' + kind, name)).then(t => location.href = has('LANDS_ON_PROJECT') || has('IS_A_ROW') ? '/project/12' : has('OPENS_ON_PROJECT') ? '/project/12?board=' + t.id : has('LANDS_ON_LIST') ? '/lists/3f2504e0-4f89-41d3-9a0c-0305e82c3301' : '/' + kind + '/' + t.id + '-own'); };
             const board = () => has('ONLY_SENDS') ? dialog('New board', 'Name', 'Launch', name => send('POST', '/api/invite', name)) || (document.getElementById('given').onkeydown = e => { if (e.key === 'Enter') document.getElementById('ok').click(); }) : dialog('New board', 'Name', 'Create', keep('board')) || (has('CREATE_IS_COVERED') && over.append(make('div', 'Cookies', {style: 'position: fixed; inset: 0; z-index: 9; background: white'})) || document.getElementById('given').focus());
             const question = () => {
               main.innerHTML = '<h1>Pick your data</h1>'; const list = make('div'); list.setAttribute('role', 'listbox');
@@ -389,7 +422,7 @@ internal class WorkSite(
               i.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/board/' + t.id, i.value).then(home); };
             });
             if (has('ONE_ONLY')) { document.getElementById('new').style.display = 'none'; send('GET', '/api/all').then(all => { if (all.every(t => t.id === 1)) document.getElementById('new').style.display = ''; }); }
-            document.getElementById('new').onclick = () => has('NEW_ROW_ON_TOP') ? main.lastChild.prepend(rowOf(null)) : has('MAKES_AT_ONCE') ? atOnce()
+            document.getElementById('new').onclick = () => has('NEW_ON_OWN_PAGE') || has('NEW_ON_PAGE_OF_OTHERS') ? location.href = '/made/new' : has('NEW_ROW_ON_TOP') ? main.lastChild.prepend(rowOf(null)) : has('MAKES_AT_ONCE') ? atOnce()
               : showMenu(menu, has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
             const home = () => send('GET', '/api/all').then(all => {
               main.innerHTML = '<h1>All works</h1><ul></ul>';
@@ -406,18 +439,24 @@ internal class WorkSite(
               all.forEach(t => {
                 const row = make('input', '', {value: t.name}); row.setAttribute('aria-label', 'Row');
                 row.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/row/' + t.id, row.value); };
-                main.append(has('IS_A_ROW') ? row : has('OPENS_ON_PROJECT') ? make('a', t.name, {href: '/project/12?board=' + t.id}) : make('div', t.name, {style: 'cursor: pointer'}));
+                main.append(has('IS_A_ROW') ? row : has('LANDS_ON_LIST') ? make('a', t.name, {href: location.pathname}) : has('OPENS_ON_PROJECT') ? make('a', t.name, {href: '/project/12?board=' + t.id}) : make('div', t.name, {style: 'cursor: pointer'}));
               });
             });
-            const own = () => kind === 'project' ? project() : send('GET', '/api/' + kind + '/' + parseInt(slug)).then(t => {
+            const other = () => {
+              if (has('NEW_ON_PAGE_OF_OTHERS')) { main.append(make('button', 'Done', {onclick: () => send('PUT', '/api/row/77', '')})); return; }
+              const i = make('input'); i.setAttribute('aria-label', 'Title');
+              main.append(i, make('button', 'Add', {onclick: () => keep('board')(i.value)}), make('p', 'Acme'), make('button', 'Update Acme', {onclick: () => send('PUT', '/api/row/77', '')}));
+            };
+            const own = () => kind === 'made' ? other() : kind === 'project' || kind === 'lists' ? project() : send('GET', '/api/' + kind + '/' + parseInt(slug)).then(t => {
               const at = '/api/' + kind + '/' + t.id; main.innerHTML = '';
               if (t.gone && has('TRASH_LEADS_HOME')) { location.href = '/home'; return; }
               if (t.gone) { main.append(make('h1', t.name), make('p', 'This is in the trash.'), make('button', 'Restore')); return; }
               const field = () => {
                 const i = make('input', '', {id: 'title', value: t.name}); i.setAttribute('aria-label', 'Name'); if (has('BLANKS_ARE_UNTITLED')) i.placeholder = 'Untitled';
-                const save = () => { if (i.value === t.name) return; if (!i.value.trim() && !has('TAKES_BLANKS') && !has('NAMES_BLANKS_ITSELF')) { i.value = t.name; return; } t.name = i.value; send('PUT', at, i.value).catch(() => { document.getElementById('note').textContent = 'That name cannot be used.'; }); };
+                const save = () => { if (i.value === t.name) return; if (!i.value.trim() && !has('TAKES_BLANKS') && !has('NAMES_BLANKS_ITSELF')) { i.value = t.name; return; } t.name = i.value; (has('NAME_SENT_ELSEWHERE') ? send('PUT', at + '/title', i.value) : has('NAME_PUBLISHED_LATER') ? send('PUT', at, i.value).then(() => send('PUT', at + '/publish', i.value)) : send('PUT', at, has('SENDS_WHOLE_BOARD') ? JSON.stringify({name: i.value, width: 12, cards: [{id: 78}]}) : i.value)).catch(() => { document.getElementById('note').textContent = 'That name cannot be used.'; }); };
                 i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { if (!has('ESCAPE_SAVES')) i.value = t.name; i.blur(); } };
-                if (has('SAVES_LATE')) { let wait; i.oninput = () => { clearTimeout(wait); const v = i.value; wait = setTimeout(() => { if (v.trim()) send('PUT', at, v); }, 2000); }; i.onkeydown = null; return i; }
+                if (has('SAVES_LATE')) { let wait; i.oninput = () => { if (has('LOCKS_WHILE_TYPING')) send('PUT', at, 'locked'); clearTimeout(wait); const v = i.value; wait = setTimeout(() => { if (v.trim()) send('PUT', at, v); }, 2000); }; i.onkeydown = null; return i; }
+                if (has('NAME_SENT_ELSEWHERE')) i.oninput = () => send('PUT', at, 'locked');
                 if (has('SAVES_WHILE_TYPING')) i.oninput = save; i.onblur = save; return i;
               };
               const at2 = make('div', '', {id: 'more'}), h = make('h1', t.name), dots = make('button', '…');
@@ -458,7 +497,7 @@ internal class WorkSite(
               if (has('DRAWS_ROW_LATE')) setTimeout(() => { const i = make('input', '', {value: ''}); i.setAttribute('aria-label', 'Search'); i.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/row/77', i.value); }; main.prepend(i); }, 500);
               if (has('ROWS_SAVED_BY_BOARD')) {
                 const cell = make('div', 'Acme Ltd', {style: 'cursor: pointer'});
-                cell.onclick = () => { if (cell.querySelector('input')) return; const i = make('input', '', {placeholder: 'Text'}); cell.innerHTML = ''; cell.append(i); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; send('PUT', at, JSON.stringify({recordId: 77, title: v})).then(() => cell.textContent = v); } }; };
+                cell.onclick = () => { if (cell.querySelector('input')) return; const i = make('input', '', {placeholder: 'Text'}); cell.innerHTML = ''; cell.append(i); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; send('PUT', at, JSON.stringify({recordId: has('SENDS_WHOLE_BOARD') ? 12 : 77, title: v})).then(() => cell.textContent = v); } }; };
                 main.append(cell);
               }
               if (has('SHOWS_OTHERS')) {

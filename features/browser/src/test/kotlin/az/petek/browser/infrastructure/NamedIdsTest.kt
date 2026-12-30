@@ -35,6 +35,9 @@ class NamedIdsTest {
                 """{"record":"rec_77"}""" to setOf("rec_77"),
                 """{"77":{"title":"Tea"}}""" to setOf("77"),
                 """{"body":"{\"boardId\":\"b-9\"}"}""" to setOf("b-9"),
+                """{"record":"acme-ltd","value":"Tea"}""" to setOf("acme-ltd"),
+                """{"row":"ann@example.com"}""" to setOf("ann@example.com"),
+                """{"query":"mutation M(${'$'}id: ID!) { update(id: ${'$'}id) { id } drop(cardId: 77) { id } }"}""" to setOf("77"),
                 """{"variables":{"idToUpdate":"$one"}}""" to setOf(one),
                 """{"where":"of $one","owner":"${other.uppercase()}"}""" to setOf(one, other),
             )
@@ -47,7 +50,7 @@ class NamedIdsTest {
             "",
             "name=Tea",
             """{"id":null,"valid":"yes","position":0}""",
-            """{"at":"2026-12-30T10:00:00Z","name":"No 7"}""",
+            """{"at":"2026-12-30T10:00:00Z","name":"No 7","address1":""}""",
         )) {
             withClue(text) { NamedIds.of(text) shouldBe emptySet() }
         }
@@ -56,7 +59,14 @@ class NamedIdsTest {
     @Test
     fun `what cannot be read to its end is not taken for understood`() {
         val multipart = "--x\r\nContent-Disposition: form-data; name=\"record_id\"\r\n\r\n77\r\n--x--"
-        for (text in listOf(multipart, "plain words", "{\"id\": 3", "a=" + "x".repeat(70_000), "[".repeat(60_000))) {
+        for (text in listOf(
+            multipart,
+            "plain words",
+            "{\"id\": 3",
+            """{"payload":"{board:77}"}""",
+            "a=" + "x".repeat(70_000),
+            "[".repeat(60_000),
+        )) {
             withClue(text.take(40)) { NamedIds.of(text) shouldBe null }
         }
     }

@@ -12,14 +12,14 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
-import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
-import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.StoppedWrite
+import az.petek.core.time.HarnessTimestamp
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.milliseconds
 
 private val logger = KotlinLogging.logger {}
@@ -62,7 +62,14 @@ internal class HeldPage(
     suspend fun wanted(): List<StoppedWrite> =
         trace.runtime.session
             .stoppedRequests()
-            .filterNot { it in opening || BuildWords.asks(it.name) }
+            .filterNot {
+                it in opening || (
+                    it.order.isNotEmpty() && it.kind in
+                        opening.map(
+                            StoppedWrite::kind,
+                        )
+                ) || BuildWords.asks(it.name)
+            }
 }
 
 /**
@@ -73,8 +80,54 @@ internal class HeldPage(
 internal class OwnGuard(
     private val trace: RunTrace,
     private val work: OwnWork,
+    /** What the page sent when it was opened before anything was held. */
+    asked: Set<String>,
 ) {
     private val session get() = trace.runtime.session
+
+    /** What was let out since [begin], and what is asked for by only opening the page. */
+    private val out = CopyOnWriteArrayList<StoppedWrite>()
+    private var opening: Set<String> = asked
+
+    /** Learns what the page wants to send by only being opened, which says nothing about a press. */
+    suspend fun learn() {
+        session.stoppedRequests()
+        if (!work.open()) return
+        delay(OPENED)
+        opening = opening + session.stoppedRequests().map { it.kind }
+    }
+
+    /** A change begins now: what was answered and stopped before is no part of it. */
+    suspend fun begin(): HarnessTimestamp {
+        session.mutations(trace.now())
+        session.stoppedRequests()
+        out.clear()
+        return trace.now()
+    }
+
+    /** Whether [answers] say that the site took what was typed: every request like the one that carried it was answered so. */
+    fun took(answers: List<ObservedMutation>): Boolean =
+        out.filter { it.says.isNotEmpty() }.map { it.name }.distinct().any { name ->
+            val told = answers.filter { work.requestOf(it) == name }
+            told.isNotEmpty() && told.all(work::isTaken) && told.size >= out.count { it.name == name }
+        }
+
+    /** Whether [answers] say that the site took a change of the thing which the page does not send by itself. */
+    fun tookSome(answers: List<ObservedMutation>): Boolean = answers.any { work.tookNow(it) && work.requestOf(it) !in opening }
+
+    /** What went out and carried what was typed. */
+    fun carried(): List<StoppedWrite> = out.filter { it.says.isNotEmpty() }
+
+    /**
+     * Whether something the page wanted to send since [begin] was kept in the browser: then what the site shows afterwards is no fault
+     * of its own. What the page also sends by only being opened does not count.
+     */
+    suspend fun heldBack(): Boolean {
+        delay(FOLLOWS)
+        return session.stoppedRequests().any {
+            it.kind !in opening && !BuildWords.asks(it.name)
+        }
+    }
 
     /** Opens the page and runs [trial] while nothing at all goes out; null when that is not possible, or [trial] says so. */
     suspend fun <T : Any> trial(trial: suspend (HeldPage) -> T?): T? {
@@ -86,6 +139,7 @@ internal class OwnGuard(
 
     /** Runs [act] while the writes that [rule] allows go out. */
     suspend fun <T> letting(
+        words: Collection<String>,
         rule: (StoppedWrite) -> Boolean,
         act: suspend () -> T,
     ): T {
@@ -95,15 +149,16 @@ internal class OwnGuard(
             )
         }
         try {
-            session.letThrough(rule)
+            session.letThrough(words.toSet()) { write -> rule(write).also { if (it) out += write } }
             return act()
         } finally {
-            withContext(NonCancellable) { session.letThrough(null) }
+            withContext(NonCancellable) { session.letThrough(rule = null) }
         }
     }
 
     private companion object {
         val OPENED = 1500.milliseconds
+        val FOLLOWS = 500.milliseconds
     }
 }
 
@@ -114,7 +169,7 @@ internal suspend fun RunTrace.onlyOwn(
 ): Boolean {
     val asked = openingOf(work) ?: return false
     return whileNothingIsSent(asked) {
-        act(OwnGuard(this, work))
+        act(OwnGuard(this, work, asked).also { it.learn() })
         true
     } == true
 }
@@ -130,15 +185,8 @@ internal suspend fun RunTrace.openingOf(work: OwnWork): Set<String>? {
         .toSet()
 }
 
+/** Why nothing is said of the site where [OwnGuard.heldBack]. */
+internal const val HELD = "a request of the page was held back, as it was not sure what else it changes"
+
 /** The request [answer] is to, as [az.petek.browser.domain.BrowserSession.holdWrites] takes it. */
 internal fun requestOf(answer: ObservedMutation): String = "${answer.method} ${answer.origin.orEmpty()}${answer.path}"
-
-/** [element] by the number it has now: every look at the page numbers its elements anew. Null when it is gone, or not the only one like it. */
-internal suspend fun BrowserSession.again(
-    element: PageElement,
-    value: String? = element.value,
-): PageElement? =
-    snapshot().elements.singleOrNull {
-        it.role == element.role && it.name == element.name && it.inDialog == element.inDialog &&
-            it.value.orEmpty().trim() == value.orEmpty().trim()
-    }

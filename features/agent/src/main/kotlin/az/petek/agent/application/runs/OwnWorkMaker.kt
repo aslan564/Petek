@@ -128,9 +128,14 @@ internal class OwnWorkMaker(
 
     /** What leads to the name; a form that asks for something else is not sent without one, as its thing would never be found again. */
     private suspend fun next(fresh: List<PageElement>): PageElement? =
-        fresh.firstOrNull { BuildWords.leadsOn(it) && it.enabled }
-            ?: fresh.firstOrNull { BuildWords.saves(it) && it.enabled }?.takeIf { fresh.none(BuildWords::isText) }
+        fresh.singleOrNull { BuildWords.leadsOn(it) && it.enabled }
+            ?: fresh
+                .singleOrNull { BuildWords.saves(it) && it.enabled }
+                ?.takeIf { fresh.none(BuildWords::isText) && (it.inDialog || isThere() || BuildWords.keepsIt(it.name)) }
             ?: fresh.firstOrNull { mayChoose(it, fresh) }
+
+    /** Whether the page of the button is still open; on another everything came up, what others have as well. */
+    private suspend fun isThere() = pathOf(session.currentUrl()) == from
 
     private suspend fun mayChoose(
         element: PageElement,
@@ -141,11 +146,22 @@ internal class OwnWorkMaker(
     /** What the page of the button sends by being opened: no answer to a press. */
     private var opening: Set<String> = emptySet()
 
+    /** The path of that page, and its main headings: a site may have one of them on every page. */
+    private var from = ""
+    private var titles: Set<String> = emptySet()
+
     private suspend fun begin() {
         session.mutations(trace.now())
         val before = trace.now()
         trace.open(page)
         if (!trace.waitFor(button, START_WAIT)) throw missing("has no button ${trace.describe(button)} now")
+        from = pathOf(session.currentUrl())
+        titles =
+            session
+                .pageFacts()
+                ?.headings
+                .orEmpty()
+                .toSet()
         opening =
             session
                 .mutations(before)
@@ -229,8 +245,10 @@ internal class OwnWorkMaker(
         fresh: List<PageElement>,
         kind: String,
     ): Built {
-        val save = fresh.lastOrNull(BuildWords::saves)
-        if (save != null && fresh.count { keyOf(it) == keyOf(save) } > 1) return Built.Not("'${save.name}' stands there more than once")
+        val saves = savesOf(field, fresh)
+        val save = saves.singleOrNull()
+        if (saves.size > 1) return Built.Not("it was not sure which of ${saves.joinToString { "'${it.name}'" }} keeps it")
+        if (save == null && fresh.any(BuildWords::saves)) return Built.Not("no button beside its name says that it keeps it")
         refusal(save?.name ?: "create", fresh)?.let { return Built.Not(it) }
         // Enter presses whatever button the form has.
         if (save == null) {
@@ -266,7 +284,7 @@ internal class OwnWorkMaker(
             return if (answers.isNotEmpty() && answers.all { it.status >= SERVER_ERROR }) {
                 Built.Not("the site answered $told", broke = true)
             } else {
-                Built.Not("nothing was saved" + if (told.isEmpty()) "" else " ($told)")
+                Built.Not(if (told.isEmpty()) "no answer was seen, so '${name.whole}' may have been made" else "nothing was saved ($told)")
             }
         }
         unnamed = false
@@ -280,6 +298,18 @@ internal class OwnWorkMaker(
                 .singleOrNull()
                 ?.let(OwnWork::calledIn)
         return Built.Made(OwnWork(trace, name, kind, address, needsName, called))
+    }
+
+    /** The buttons that may keep what [field] names: of its dialog or its form; elsewhere one that says so and names nothing else. */
+    private suspend fun savesOf(
+        field: PageElement,
+        fresh: List<PageElement>,
+    ): List<PageElement> {
+        val saves = fresh.filter { BuildWords.saves(it) && it.inDialog == field.inDialog }
+        if (field.inDialog) return saves.takeLast(1) + saves.dropLast(1).filter { keyOf(it) == keyOf(saves.last()) }
+        val own = session.again(field)?.let { session.submits(it) }.orEmpty()
+        if (own.isNotEmpty()) return saves.filter { it.name.trim() in own }
+        return saves.filter { BuildWords.keepsIt(it.name) }.ifEmpty { if (isThere()) saves else emptyList() }
     }
 
     /** Whether [save] cannot be pressed while [text] stands in [field]. */
@@ -308,27 +338,20 @@ internal class OwnWorkMaker(
     /**
      * The address of the page that is about the thing called [name] alone: where a link that says its name leads, or where the site went.
      * A page that only lists it (its project, a board with its card) is never that one: what it names may not have been there before, and
-     * the page has to be called by the name, unless the name itself is the link that leads there.
+     * the page has to be called by the name.
      */
     private suspend fun find(name: RecordText): String? {
         repeat(FIND_ROUNDS) {
             delay(FIND_GAP)
             session.awaitDrawn()
             val here = session.currentUrl()
-            // `/projects/12?task=7` opens the project with the task on it: cut to its path it would be the project's address.
-            val links = pages.ownLinks(name.code).filter { plain(it) == it && !UnsafeLinks.looksUnsafe(it) }
-            val called =
-                session
-                    .pageFacts()
-                    ?.links
-                    .orEmpty()
-                    .filter { it.text.trim() == name.whole }
-                    .map { it.url }
+            // `/projects/12?task=7` cut to its path is the address of the project, which is not called by the name.
+            val links = pages.ownLinks(name.code).filterNot(UnsafeLinks::looksUnsafe).map(::plain)
             val places = (links + plain(here)).distinct().filter(::isNew)
             for (place in places) {
                 trace.openUrl(place)
                 val shown = session.showsWithin(name.code) && OwnWork.idIn(session.currentUrl()) == OwnWork.idIn(place)
-                if (shown && (place in called || isCalled(name))) return place
+                if (shown && isCalled(name)) return place
             }
             if (places.isNotEmpty()) trace.openUrl(here)
         }
@@ -343,10 +366,14 @@ internal class OwnWorkMaker(
     private suspend fun isCalled(name: RecordText): Boolean {
         val facts = session.pageFacts()
         if ((facts?.headings.orEmpty() + facts?.title.orEmpty()).any { it.contains(name.code, ignoreCase = true) }) return true
-        // Of rows that are filled in where they stand each has such a field.
-        val boxes = session.snapshot().elements.filter(BuildWords::isText)
-        val own = boxes.singleOrNull { it.value.orEmpty().trim() == name.whole } ?: return false
-        return boxes.count { it.name == own.name } == 1
+        // Of rows that are filled in where they stand each has such a field, below the name of what holds them.
+        if (facts?.headings.orEmpty().any { it !in titles }) return false
+        val boxes = session.snapshot().elements.filter { BuildWords.isText(it) && !BuildWords.looksFor(it) }
+        return boxes
+            .firstOrNull()
+            ?.value
+            .orEmpty()
+            .trim() == name.whole && boxes.count { it.name == boxes.first().name } == 1
     }
 
     /** What the site answered until it took something; a side request that is refused, or fails, may be answered first. */

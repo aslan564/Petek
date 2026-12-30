@@ -248,7 +248,10 @@ internal class ProgressReportingSession(
 
     override suspend fun stoppedRequests(): List<StoppedWrite> = tracked { delegate.stoppedRequests() }
 
-    override suspend fun letThrough(rule: ((StoppedWrite) -> Boolean)?) = tracked { delegate.letThrough(rule) }
+    override suspend fun letThrough(
+        words: Set<String>,
+        rule: ((StoppedWrite) -> Boolean)?,
+    ) = tracked { delegate.letThrough(words, rule) }
 
     override suspend fun releaseWrites() = tracked { delegate.releaseWrites() }
 
