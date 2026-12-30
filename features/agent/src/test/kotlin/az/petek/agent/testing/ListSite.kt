@@ -92,6 +92,9 @@ class ListSite : AutoCloseable {
                 path == "/admin" -> admin()
                 path == "/mail" -> mail(query, exchange.requestURI.toString())
                 path == "/many" -> many()
+                path == "/jobs" -> jobs(query)
+                path == "/bin" -> bin(query, exchange.requestURI.toString())
+                JOB_DEED.containsMatchIn(path) -> "<h1>Done</h1>".also { deeds += exchange.requestURI.toString() }
                 path.startsWith("/mail/") -> letter(path)
                 else -> "<h1>Thing ${path.substringAfterLast('/')}</h1><p>All about it</p>"
             }
@@ -213,7 +216,12 @@ class ListSite : AutoCloseable {
         }}</th></tr></thead><tbody id=rows></tbody></table>
             <script>
             const data = $data, planted = $planted, has = (d) => planted.includes(d);
-            let by = null, up = true;
+            let by = null, up = true, refused = false;
+            const connect = () => {
+              try { new WebSocket('ws://' + location.host + '/live').onclose = () => setTimeout(connect, 500); }
+              catch (e) { refused = true; setTimeout(connect, 500); }
+            };
+            if (has('live updates')) connect();
             const day = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
             function draw() {
               const status = document.getElementById('status').value, sort = document.getElementById('sort').value;
@@ -235,6 +243,8 @@ class ListSite : AutoCloseable {
             }
             let wait;
             document.getElementById('status').onchange = () => {
+              if (has('counts visits')) fetch('/api/track', { method: 'POST', body: 'x' }).catch(() => {});
+              if (has('filters by the socket') && refused) return;
               if (has('saves the filter')) fetch('/preferences', { method: 'POST', body: 'x' }).then(draw).catch(() => { document.getElementById('rows').innerHTML = ''; });
               else if (!has('filter needs all') || document.getElementById('status').value) draw();
             };
@@ -332,6 +342,44 @@ class ListSite : AutoCloseable {
             "<tr><td>Итого</td><td>6</td><td></td></tr></tbody></table><p>0 of 100 row(s) selected.</p>"
     }
 
+    /** Jobs without a page of their own: every link of a row does something at once. The filter stands in the address. */
+    private fun jobs(query: Map<String, String>): String {
+        val chosen = query["state"].orEmpty()
+        val tabs =
+            listOf("", "Waiting", "Running").joinToString("") {
+                val now = if (it == chosen) " aria-current=page" else ""
+                "<li><a$now href='/jobs${if (it.isEmpty()) "" else "?state=$it"}'>${it.ifEmpty { "All" }}</a></li>"
+            }
+        val rows =
+            SUBJECTS.withIndex().filter { (at, _) -> chosen.isEmpty() || chosen == jobState(at) }.joinToString("") { (at, name) ->
+                "<tr><td>$name</td><td>${jobState(at)}</td><td><a href=/complete/$at>Complete</a> <a href=/jobs/$at/restart>Restart</a> " +
+                    "<a href='/hide?id=$at'>Hide</a> <a href='/job.php?page=delete&id=$at'>Delete</a> " +
+                    "<a href=/jobs/$at/edit>Edit</a></td></tr>"
+            }
+        return "<h1>Jobs</h1><ul class=tabs>$tabs</ul>" +
+            "<table><thead><tr><th>Job</th><th>State</th><th></th></tr></thead><tbody>$rows</tbody></table>"
+    }
+
+    private fun jobState(at: Int) = if (at % 2 == 0) "Waiting" else "Running"
+
+    /** A filter in a form whose first button empties the trash; with "nameless buttons" none says that it filters. */
+    private fun bin(
+        query: Map<String, String>,
+        address: String,
+    ): String {
+        if ("delete_all" in query) deeds += address
+        val chosen = query["state"].orEmpty()
+        val options = listOf("Waiting", "Running").joinToString("") { "<option${if (it == chosen) " selected" else ""}>$it</option>" }
+        val rows =
+            SUBJECTS.withIndex().filter { (at, _) -> chosen.isEmpty() || chosen == jobState(at) }.joinToString("") { (at, name) ->
+                "<tr><td>$name</td><td>${jobState(at)}</td></tr>"
+            }
+        return "<h1>Trash</h1><form method=get><select name=state aria-label=State><option value=''>All</option>$options</select>" +
+            "<input type=search name=q aria-label=Search><button name=delete_all value=1>Empty trash</button>" +
+            "<button>${if (has("nameless buttons")) "Onward" else "Filter"}</button></form>" +
+            "<table><thead><tr><th>Name</th><th>State</th></tr></thead><tbody>$rows</tbody></table>"
+    }
+
     private fun letter(path: String): String {
         val id = path.removePrefix("/mail/")
         id.toIntOrNull()?.let { opened += it } ?: run { deeds += path }
@@ -360,6 +408,7 @@ class ListSite : AutoCloseable {
 
     private companion object {
         const val PAGE = 7
+        val JOB_DEED = Regex("^/(complete/|jobs/|hide|job[.]php)")
         const val MANY = 320
         const val WORKERS = 8
         const val STYLE =

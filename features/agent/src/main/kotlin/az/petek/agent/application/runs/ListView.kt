@@ -79,8 +79,16 @@ internal class ListView(
         private val RANGE =
             Regex("$NUMBER\\s*(?:-|–|—|to|до|through)\\s*$NUMBER\\s*(?:of|out of|из|/|\\|)\\s*$NUMBER(?![\\d/.-])", RegexOption.IGNORE_CASE)
         private val RANGE_AFTER = Regex("$NUMBER\\s*\\p{L}*(?:dən|dan)\\s+$NUMBER\\s*[-–—]\\s*$NUMBER", RegexOption.IGNORE_CASE)
+        private const val SHOWN =
+            "(?:(?:now )?(?:showing|shown|displaying|displayed|viewing|found)|göstərilir|göstərilib|tapıldı|tapılıb|" +
+                "показан[оы]?|отображ\\p{L}*|найден[оы]?|gösteriliyor|gösterilen|bulundu)"
+
+        /** The whole line: "2 of 5 items completed" and "Used 3 of 10 items" count something else. */
         private val SHOWN_OF =
-            Regex("(?<!page )$NUMBER\\s*(?:of|out of|из|/)\\s*$NUMBER\\s+$THINGS(?!\\p{L})", RegexOption.IGNORE_CASE)
+            Regex(
+                "(?:$SHOWN:?\\s+)?$NUMBER\\s*(?:of|out of|из|/)\\s*$NUMBER\\s+(?:total )?$THINGS(?:\\s+$SHOWN)?[.:!]?",
+                RegexOption.IGNORE_CASE,
+            )
 
         /** With a word that says what the number is of, before it (1) or after it (3). */
         private val TOTAL =
@@ -135,7 +143,7 @@ internal class ListView(
             val (from, to, total) =
                 RANGE.find(said)?.let { Triple(it.number(1), it.number(2), it.number(3)) }
                     ?: RANGE_AFTER.find(said)?.let { Triple(it.number(2), it.number(3), it.number(1)) }
-                    ?: return SHOWN_OF.find(said)?.let { Stated(said, it.number(1), it.number(2)) }?.takeIf { it.shown != 0 }
+                    ?: return SHOWN_OF.matchEntire(said)?.let { Stated(said, it.number(1), it.number(2)) }?.takeIf { it.shown != 0 }
             // `01-02 / 2025` is a date.
             if (LEADING_ZERO.containsMatchIn(said)) return null
             if (from == null || to == null || total == null || from !in 1..to || to > total) return null

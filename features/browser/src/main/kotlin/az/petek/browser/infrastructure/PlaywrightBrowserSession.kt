@@ -734,13 +734,28 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun holdWrites(asked: Set<String>): Boolean =
         perform("let nothing out that could change the site") {
-            if (writesPastUs()) return@perform false
+            if (page.evaluate(SERVED_BY_WORKER) == true) return@perform false
             readingOnly?.release()
+            readingOnly = null
             val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
             val passing = asked.map { it.replace(" /", " $own/") }.toSet()
-            val holding = HeldWrites(page.context(), passing, writes.all()).also { it.hold() }
-            val held = holding.holdSockets(page)
-            if (!held) holding.release()
+            val opening = writes.all()
+            // What goes through a socket that is open already is seen by nobody: leaving the page closes it.
+            val address = page.url().takeIf { writes.hasOpenSocket }
+            if (address != null) {
+                page.navigate(EMPTY_PAGE)
+                writes.left()
+            }
+            val holding = HeldWrites(page.context(), passing, opening)
+            var held = false
+            try {
+                holding.hold()
+                val closed = holding.holdSockets(page)
+                if (address != null) page.navigate(address)
+                held = closed && !writesPastUs()
+            } finally {
+                if (!held) holding.release()
+            }
             readingOnly = holding.takeIf { held }
             held
         }
@@ -1527,6 +1542,7 @@ internal class PlaywrightBrowserSession private constructor(
         /** How long the file of an aborted navigation may take to be announced; it comes within milliseconds. */
         private const val DOWNLOAD_NOTICE_MS = 1_000.0
 
+        private const val EMPTY_PAGE = "about:blank"
         private const val SERVED_BY_WORKER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"
 
         /** Chromium's reason for a navigation that did not open a page: the answer was a file, or empty. */

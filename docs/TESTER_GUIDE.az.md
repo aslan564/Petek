@@ -177,7 +177,8 @@ sonrakıların hamısını sındırır.
   Siyahı və ya cədvəl üçün `run: {function: list_checks, args: {page: /orders}}` yazın: siyahını sıralayır, süzür, axtarır və
   vərəqləyir; sətirlər səhifənin dediyi ilə düz gəlməyəndə keçmir (səhv sıra, süzgəcdə başqa status, səhv sayğac və ya cəm,
   iki səhifədə eyni sətir, səhifə yenilənəndə itən süzgəc). Saytda heç nəyi dəyişmir, silən, arxivləyən
-  və ya boşaldan linkə basmır. Səhifədə bir neçə siyahı varsa,
+  və ya boşaldan linkə basmır. Sətri yalnız öz adı və ya "Bax" linki ilə açır; canlı bağlantısı olan səhifəni bağlantısız
+  yoxlayır. Səhifədə bir neçə siyahı varsa,
   özünüzünkünü göstərin: `list: "#orders"`; yalnız bəzilərini yoxlamaq üçün: `checks: "sort,filter"` (həmçinin `counts`,
   `search`, `paging`, `state`).
   Nəsə yaradan forma üçün

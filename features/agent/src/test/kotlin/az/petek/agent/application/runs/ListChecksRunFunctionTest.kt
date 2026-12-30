@@ -229,6 +229,50 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `a row is opened only by a link that is known to open it`() {
+        site.deeds.clear()
+
+        val outcome = check("/jobs")
+
+        site.deeds.toList() shouldBe emptyList()
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Waiting' after a reload"
+        outcome.summary shouldNotContain "after going back"
+    }
+
+    @Test
+    fun `a filter is sent by its own button, and by none when nobody can tell which that is`() {
+        site.deeds.clear()
+
+        val outcome = check("/bin")
+        site.deeds.toList() shouldBe emptyList()
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Waiting'"
+
+        val nameless = check("/bin", "", "nameless buttons")
+        site.deeds.toList() shouldBe emptyList()
+        withClue(nameless.summary) { nameless.judged shouldBe false }
+    }
+
+    @Test
+    fun `a visit that is counted beside a filter does not keep it from being judged`() {
+        val outcome = check("/app", "filter", "counts visits")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Open'"
+    }
+
+    @Test
+    fun `a page with a live connection is judged without it, and what only the connection does is not`() {
+        val live = check("/app", "filter", "live updates")
+        withClue(live.summary) { live.status shouldBe ActionStatus.SUCCEEDED }
+        live.summary shouldContain "the filter 'Open'"
+
+        val needed = check("/app", "filter", "live updates", "filters by the socket")
+        withClue(needed.summary) { needed.judged shouldBe false }
+    }
+
+    @Test
     fun `a letter that left the filter because it was opened is not missed, and under Unread none is opened`() {
         val seen = check("/mail", "filter,state", "subjects open")
         withClue(seen.summary) { seen.status shouldBe ActionStatus.SUCCEEDED }

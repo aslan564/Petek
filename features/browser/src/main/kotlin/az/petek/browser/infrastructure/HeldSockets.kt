@@ -13,6 +13,7 @@ package az.petek.browser.infrastructure
 
 import com.google.gson.JsonObject
 import com.microsoft.playwright.CDPSession
+import com.microsoft.playwright.Frame
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.PlaywrightException
 
@@ -45,9 +46,10 @@ internal class HeldSockets private constructor(
         fun of(
             page: Page,
             wanted: (String) -> Unit,
-        ): HeldSockets? =
-            try {
-                val browser = page.context().newCDPSession(page)
+        ): HeldSockets? {
+            val browser = runCatching { page.context().newCDPSession(page) }.getOrNull() ?: return null
+            var held: HeldSockets? = null
+            return try {
                 browser.on("Runtime.bindingCalled") { event ->
                     if (event.get("name")?.asString == TELL) wanted(event.get("payload")?.asString.orEmpty())
                 }
@@ -55,10 +57,23 @@ internal class HeldSockets private constructor(
                 browser.send("Runtime.addBinding", JsonObject().apply { addProperty("name", TELL) })
                 browser.send("Page.enable")
                 val script = browser.send("Page.addScriptToEvaluateOnNewDocument", JsonObject().apply { addProperty("source", HOLD) })
-                page.frames().forEach { it.evaluate(HOLD) }
-                HeldSockets(page, browser, script.get("identifier").asString)
+                HeldSockets(page, browser, script.get("identifier").asString).also {
+                    held = it
+                    page.frames().forEach(::holdIn)
+                }
             } catch (_: PlaywrightException) {
+                held?.release() ?: runCatching { browser.detach() }
                 null
             }
+        }
+
+        /** A frame that went away meanwhile opens nothing any more. */
+        private fun holdIn(frame: Frame) {
+            try {
+                frame.evaluate(HOLD)
+            } catch (e: PlaywrightException) {
+                if (!frame.isDetached) throw e
+            }
+        }
     }
 }

@@ -96,7 +96,7 @@ data class ListControl(
     val options: List<ListOption> = emptyList(),
     /** The value of the select now. */
     val value: String = "",
-    /** The button that applies the choice; null when choosing is enough. */
+    /** The button that applies the choice; null when choosing is enough, empty when nobody can tell which button does. */
     val submit: String? = null,
     /** Some options stand under others, so one covers several. */
     val nested: Boolean = false,
@@ -113,6 +113,7 @@ data class ListSearch(
     val selector: String,
     /** Its label and its placeholder. */
     val says: String = "",
+    /** The button that searches; null when there is none, empty when nobody can tell which button does. */
     val submit: String? = null,
 )
 

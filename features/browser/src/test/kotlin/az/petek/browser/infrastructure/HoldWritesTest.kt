@@ -142,9 +142,34 @@ class HoldWritesTest {
             session.releaseWrites()
             session.presses("#socket") shouldBe emptyList()
             session.waitForText("connected", 5.seconds).found shouldBe true
-            // What goes through an open one is seen by nobody.
-            session.holdWrites(emptySet()) shouldBe false
-            session.stillHoldsWrites() shouldBe false
+            // What goes through an open one is seen by nobody: the page is left for that, and opened anew without it.
+            session.holdWrites(emptySet()) shouldBe true
+            session.waitForText("ready", 5.seconds).found shouldBe true
+            // What the page asks by being opened, which nobody let pass here.
+            session.stoppedWrites() shouldBe listOf("POST $address/rpc", "POST $address/graphql")
+            session.stillHoldsWrites() shouldBe true
+            session.presses("#socket") shouldBe listOf("WEBSOCKET ws://127.0.0.1:${sockets.localPort}/live")
+        }
+
+    @Test
+    fun `a page that opens a socket by itself is held without it`() =
+        withPage("/live") { session ->
+            session.waitForText("connected", 5.seconds).found shouldBe true
+
+            session.holdWrites(setOf("POST /rpc")) shouldBe true
+            session.waitForText("refused", 5.seconds).found shouldBe true
+            session.waitForText("ready", 5.seconds).found shouldBe true
+            session.stoppedWrites().filter { it.startsWith("WEBSOCKET") } shouldBe
+                listOf("WEBSOCKET ws://127.0.0.1:${sockets.localPort}/live")
+            session.stillHoldsWrites() shouldBe true
+
+            session.presses("#page") shouldBe emptyList()
+            session.presses("#remove") shouldBe listOf("POST $address/rpc")
+            written.toList() shouldBe emptyList()
+
+            session.releaseWrites()
+            session.reload()
+            session.waitForText("connected", 5.seconds).found shouldBe true
         }
 
     @Test
@@ -199,7 +224,7 @@ class HoldWritesTest {
         press('mutate', () => send('/graphql', { query: 'mutation Drop { drop { id } }' }));
         press('named', () => send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } }));
         press('worker', async () => { await navigator.serviceWorker.register('/worker.js'); await navigator.serviceWorker.ready; });
-        press('socket', () => new Promise((done) => {
+        const connect = () => new Promise((done) => {
           const live = document.getElementById('live');
           live.textContent = '';
           try {
@@ -207,7 +232,9 @@ class HoldWritesTest {
             window.kept = socket;
             socket.onopen = () => { live.textContent = 'connected'; done(); };
           } catch (e) { live.textContent = 'refused'; done(); }
-        }));
+        });
+        press('socket', connect);
+        if (location.pathname === '/live') connect();
         Promise.all([rpc('list', { page: 1, status: '' }),
           send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } })])
           .then(() => say('ready'));

@@ -151,7 +151,8 @@ petek run suite.yaml
   For a list or a table add `run: {function: list_checks, args: {page: /orders}}`: it sorts, filters, searches and pages the
   list and fails when the rows contradict what the page says (a wrong order, another status under a filter, a wrong counter
   or total, the same row on two pages, a filter lost after a reload). It changes nothing on the site and presses
-  no link that deletes, archives or empties something. With several lists on the
+  no link that deletes, archives or empties something. A row is opened only by its name or a "View" link; a page with a live
+  connection is tried without it. With several lists on the
   page name yours: `list: "#orders"`; to try only some things: `checks: "sort,filter"` (also `counts`, `search`, `paging`, `state`).
   For a form that creates something add
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two. When the button

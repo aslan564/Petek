@@ -87,7 +87,8 @@ every page, and raises fewer false alarms. A test also says before it explores w
   filters, searches, turns the pages, reloads, opens a row and goes back. Code compares what the page says with its rows:
   their order, the value chosen, the counters, "Showing 1-20 of 57", a row on two pages, a choice that is lost. The browser
   lets out no request that could change something, opens no WebSocket and presses no link or button that reads like a deed
-  ("Delete", "Empty trash", `?archive=1`). A difference must show twice; a list that changes on its own is not
+  ("Delete", "Empty trash", `?archive=1`). It opens a row only by its own name or a "View" link, and sends a filter only by its
+  own button. A page with a live connection is judged without that connection. A difference must show twice; a list that changes on its own is not
   judged. What the page's own words contradict is `rule_broken`. A search that misses a shown row is `unexpected_result`,
   and only when other words of the row do not find it either.
 - **`record_checks` follows a new record through the site.** It makes a record with a form and compares its page, the list

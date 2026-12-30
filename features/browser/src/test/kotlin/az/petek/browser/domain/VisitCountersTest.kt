@@ -25,4 +25,37 @@ class VisitCountersTest {
             withClue(own) { VisitCounters.covers(own) shouldBe false }
         }
     }
+
+    @Test
+    fun `an ordinary counter is told from the site's own business by its place`() {
+        fun counts(
+            address: String,
+            page: String = "https://site.test/orders?state=open",
+        ) = VisitCounters.probablyCovers("POST $address", page)
+        for (counter in listOf(
+            "https://counter.example/track/",
+            "https://counter.example/api/7/envelope/",
+            "https://site.test/collect",
+            "https://site.test/api/track",
+            "https://site.test/_insights/speed/vitals",
+            "https://site.test/_insights/vitals",
+            "https://site.test/api/metrics",
+            "https://site.test/api/event",
+            "https://site.test/e/",
+            "https://site.test/analytics/events",
+        )) {
+            withClue(counter) { counts(counter) shouldBe true }
+        }
+        for (own in listOf(
+            "https://site.test/analytics/reports/filter",
+            "https://site.test/api/metrics/search",
+            "https://site.test/orders/7/track",
+            "https://site.test/api/orders",
+            "https://counter.example/orders",
+        )) {
+            withClue(own) { counts(own) shouldBe false }
+        }
+        counts("https://site.test/api/events", "https://site.test/events") shouldBe false
+        counts("https://api.site.test/events", "https://site.test/events?kind=open") shouldBe false
+    }
 }

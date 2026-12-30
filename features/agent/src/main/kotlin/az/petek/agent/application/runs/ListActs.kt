@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListLink
+import az.petek.browser.domain.ListRow
 import az.petek.browser.domain.UnsafeLinks
 import az.petek.browser.domain.WordMatching
 
@@ -32,6 +33,29 @@ internal object ListActs {
                 "купить оплатить заблокировать закрыть копировать дублировать подтвердить"
         ).split(' ').map(WordMatching::fold).toSet()
 
+    /**
+     * Verbs that are a choice in a filter ("Done") and a deed in the address of a row (`/tasks/5/done`) or on the button of a form.
+     */
+    private val ROW_ACTS =
+        (
+            "complete finish done undo update save restart reboot start stop run execute pause resume hide unhide follow unfollow " +
+                "refund charge toggle mute unmute pin unpin star unstar favorite subscribe join leave retry renew expire claim redeem " +
+                "withdraw impersonate del rm " +
+                "tamamla bitir dayandır durdur başlat yenilə gizlət izlə saxla qaytar güncelle gizle kaydet " +
+                "завершить закончить остановить запустить обновить скрыть подписаться вернуть сохранить"
+        ).split(' ').map(WordMatching::fold).toSet()
+
+    /** What a link that only opens a row is called. */
+    private val VIEW =
+        (
+            "view open details detail show see bax aç açın ətraflı открыть просмотр просмотреть посмотреть подробнее детали " +
+                "görüntüle göster detay detaylar detayları incele"
+        ).split(' ').map(WordMatching::fold).toSet()
+
+    /** What may stand behind the id of a thing in the address of its page. */
+    private val VIEW_PART = setOf("view", "show", "detail", "details", "info")
+    private val ID_KEY = Regex("(?:\\w*[_-])?(?:id|uuid|slug|code|key|no|number)|\\p{Ll}+Id", RegexOption.IGNORE_CASE)
+
     /** What was done to a thing already is a status to choose by: "Deleted", "Approved", "Удалённые". */
     private val DONE =
         Regex(
@@ -43,6 +67,9 @@ internal object ListActs {
     /** Keys of an address whose value names a column or a word, not a deed. */
     private val HARMLESS_KEY =
         Regex("(?:sort|order)(?:_?(?:by|dir))?|dir|direction|page|p|offset|limit|per_?page|q|search", RegexOption.IGNORE_CASE)
+
+    /** `page=2` turns a page, `page=delete` opens one. */
+    private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
     private val HOST = Regex("^https?://[^/?#]*", RegexOption.IGNORE_CASE)
     private val CAMEL = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
 
@@ -56,13 +83,68 @@ internal object ListActs {
         here: String,
     ): Boolean = does(label) || changesOf(address, here).any { acts(DONE.replace(it, " ")) }
 
-    /** Whether [link] of a row, seen at [here], can be opened only to read the thing: it leads to another page and does nothing. */
-    fun onlyOpens(
-        link: ListLink,
+    /** Whether the button that sends a form and says [label] may do more than show the list otherwise. */
+    fun sends(label: String): Boolean = does(label) || foldedWords(label).any { it in ROW_ACTS }
+
+    /**
+     * The first of [rows], seen at [here], with a link that is known to only open its thing: it leads to a page of the thing and is
+     * either what the row is called or says "View". A row whose links might do something is left alone.
+     */
+    fun opening(
+        rows: List<ListRow>,
         here: String,
-    ): Boolean =
-        ShownList.pathOf(link.address) != ShownList.pathOf(here) && link.text.any(Char::isLetterOrDigit) && !acts(link.text) &&
-            changesOf(link.address, here).none(::acts)
+    ): Pair<ListRow, ListLink>? {
+        val names = rows.map { nameOf(it) }
+        return rows.withIndex().firstNotNullOfOrNull { (at, row) ->
+            // What several rows begin with is a button or a status, not a name.
+            val name = names[at].takeIf { said -> names.count { it == said } == 1 }.orEmpty()
+            row.links.firstOrNull { onlyOpens(it, name, here) }?.let { row to it }
+        }
+    }
+
+    private fun nameOf(row: ListRow): List<String> =
+        foldedWords(row.leaves.firstOrNull() ?: row.cells.firstOrNull { it.text.isNotBlank() }?.text ?: row.text.lines().first())
+
+    private fun onlyOpens(
+        link: ListLink,
+        name: List<String>,
+        here: String,
+    ): Boolean {
+        val said = foldedWords(link.text)
+        val named = name.isNotEmpty() && said.take(name.size) == name
+        if (said.isEmpty() || !(named || said.any { it in VIEW }) || !said.all { it in VIEW || it in name }) return false
+        return ShownList.pathOf(link.address) != ShownList.pathOf(here) && !acts(link.text) &&
+            changesOf(link.address, here).none(::acts) && isPageOfOne(link.address, said, here)
+    }
+
+    /** Whether [address] ends in the id of a thing, or in a name of it that shares a word with what the link [said]. */
+    private fun isPageOfOne(
+        address: String,
+        said: List<String>,
+        here: String,
+    ): Boolean {
+        val (path, query, fragment) = partsOf(address)
+        val parts = (path.split('/') + fragment.substringBefore('?').split('/')).filter { it.isNotEmpty() }
+        val asked = (query.split('&', ';') - partsOf(here).second.split('&', ';').toSet()).filter { it.isNotEmpty() }
+        if (asked.any { !ID_KEY.matches(it.substringBefore('=')) }) return false
+        val id = parts.indexOfLast { part -> part.any(Char::isDigit) }
+        val named =
+            parts
+                .lastOrNull()
+                ?.let { foldedWords(it) }
+                .orEmpty()
+                .any { it in said && it !in VIEW }
+        val folders =
+            when {
+                id >= 0 && parts.drop(id + 1).all { it.lowercase() in VIEW_PART } -> parts.take(id)
+                named -> parts.dropLast(1)
+                asked.isNotEmpty() && id < 0 -> parts
+                else -> return false
+            }
+        return folders.none { folder -> foldedWords(folder.replace(CAMEL, " ")).any { it in ROW_ACTS } }
+    }
+
+    private fun foldedWords(text: String): List<String> = WordMatching.words(text).map(WordMatching::fold)
 
     private fun acts(text: String): Boolean =
         UnsafeLinks.looksUnsafe(text) || WordMatching.words(text.replace(CAMEL, " ")).any { WordMatching.fold(it) in ACTS }
@@ -75,8 +157,13 @@ internal object ListActs {
         val (path, query, fragment) = partsOf(address)
         val (herePath, hereQuery, hereFragment) = partsOf(here)
         val segments = (path.split('/') - herePath.split('/').toSet()).joinToString("/", "/")
-        val asked = (query.split('&', ';') - hereQuery.split('&', ';').toSet()).filterNot { HARMLESS_KEY.matches(it.substringBefore('=')) }
+        val asked = (query.split('&', ';') - hereQuery.split('&', ';').toSet()).filterNot { isHarmless(it) }
         return listOf(segments) + asked + listOf(fragment).filter { it != hereFragment }
+    }
+
+    private fun isHarmless(asked: String): Boolean {
+        val key = asked.substringBefore('=')
+        return HARMLESS_KEY.matches(key) && (!PAGE_KEY.matches(key) || asked.substringAfter('=', "").all(Char::isDigit))
     }
 
     private fun partsOf(address: String): Triple<String, String, String> {

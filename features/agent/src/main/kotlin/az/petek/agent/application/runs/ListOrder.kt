@@ -28,7 +28,8 @@ internal enum class Way {
 /**
  * The ways in which a column is in order. Sites sort by rules nobody sees: by a language's alphabet, without regard to
  * capitals, by a surname, by a rank ("low, medium, high") or by the exact time behind a date. A column is out of order only when
- * no rule a site could reasonably have used puts it in this order.
+ * no rule a site could reasonably have used puts it in this order; words, only when they go up and down at letters that all
+ * alphabets agree on ([isBroken]).
  */
 internal object ListOrder {
     private const val MIN_VALUES = 3
@@ -55,6 +56,20 @@ internal object ListOrder {
             RegexOption.IGNORE_CASE,
         )
     private val VERSION = Regex("version|release|build|\\bip\\b|versiya|buraxılış|верси|выпуск", RegexOption.IGNORE_CASE)
+
+    /** A column of amounts, where `28.02` is no day. */
+    private val AMOUNT =
+        Regex(
+            "(?<!\\p{L})(?:price|cost|amount|total|sum|rating|score|number|no|rate|weight|qty|quantity|points|" +
+                "qiymət|məbləğ|cəm|say|reytinq|bal|çəki|nömrə|miqdar|цен|стоим|сумм|итог|рейтинг|оценк|балл|колич|числ|номер|вес|" +
+                "fiyat|tutar|toplam|puan|ağırlık|oran|numara|miktar)|[№#%$€₼₽₺]",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** The letters every alphabet here has in the same order; `ı`, `ç`, `ə` and others stand in different places. */
+    private val AGREED = listOf("abdefhklmnprtvz", "абвгдежзиклмнопрстуфхцчшщъыьэюя")
+    private const val DOTTED = "iıIİ"
+    private const val MIN_BREAKS = 2
     private val RANK_WORDS =
         setOf(
             "low",
@@ -130,6 +145,7 @@ internal object ListOrder {
         val dates = ListValues.dates(lines)
         if (dates.isNotEmpty()) return found + dates.flatMap { waysOf(it, naturalOrder()) }
         val numbers = ListValues.numbers(lines)
+        if (ListValues.mayBeDays(lines) && !AMOUNT.containsMatchIn(name) && SortWish.priceWay(name) == null) return found.ifEmpty { null }
         if (numbers.isNotEmpty()) {
             // `1.10` may come after `1.9`, and `007` may be sorted as a word.
             if (VERSION.containsMatchIn(name)) return null
@@ -152,6 +168,8 @@ internal object ListOrder {
 
             RANKED.containsMatchIn(name) || words.all { it in RANK_WORDS } -> null
 
+            (listOf(shown) + listOfNotNull(exact)).any { !isOutOfOrder(it) } -> null
+
             else -> emptySet()
         }
     }
@@ -167,6 +185,35 @@ internal object ListOrder {
         texts: List<String>,
         language: String,
     ): Set<Way> {
+        val orders = alphabets(language)
+        return readings(texts).flatMap { reading -> orders.flatMap { waysOf(reading, it) } }.toSet()
+    }
+
+    /** Whether [texts] are in no order whatever part of them they are sorted by. */
+    private fun isOutOfOrder(texts: List<String>): Boolean {
+        val last = texts.map { it.trim().substringAfterLast(' ') }
+        return (readings(texts) + listOf(last)).all(::isBroken)
+    }
+
+    /** Whether neighbours in [reading] go up and go down, more than once each, at letters no alphabet disagrees on. */
+    private fun isBroken(reading: List<String>): Boolean {
+        val steps = reading.zipWithNext(::surely)
+        return steps.count { it < 0 } >= MIN_BREAKS && steps.count { it > 0 } >= MIN_BREAKS
+    }
+
+    /** Below 0 when [one] comes before [other] in every alphabet, above 0 when after it; 0 when that depends on the alphabet. */
+    private fun surely(
+        one: String,
+        other: String,
+    ): Int {
+        val (left, right) =
+            one.zip(other).firstOrNull { (a, b) -> a != b && (a in DOTTED || b in DOTTED || !a.equals(b, ignoreCase = true)) } ?: return 0
+        val letters = AGREED.firstOrNull { left.lowercaseChar() in it && right.lowercaseChar() in it } ?: return 0
+        return letters.indexOf(left.lowercaseChar()).compareTo(letters.indexOf(right.lowercaseChar()))
+    }
+
+    /** What of [texts] a site may sort by: all of a text, a line of it, a surname, a title without its article. */
+    private fun readings(texts: List<String>): List<List<String>> {
         val lines =
             texts.map { text ->
                 text
@@ -182,9 +229,7 @@ internal object ListOrder {
             listOf(lines.map { it.joinToString(" ") }, lines.map { it.maxBy(String::length) }) + single +
                 single.flatMap { surnames(it) } + single.map { all -> all.map { it.replace(ARTICLE, "") } }
         val words = parts.map { all -> all.map { it.replace(NO_WORD, " ").trim() } }
-        val readings = (parts + words + words.map { all -> all.map { it.replace(" ", "") } }).distinct()
-        val orders = alphabets(language)
-        return readings.filter { it.distinct().size > 1 }.flatMap { reading -> orders.flatMap { waysOf(reading, it) } }.toSet()
+        return (parts + words + words.map { all -> all.map { it.replace(" ", "") } }).distinct().filter { it.distinct().size > 1 }
     }
 
     /** People are sorted by their surnames too, the few with one name by that; a longer text is nobody's name. */

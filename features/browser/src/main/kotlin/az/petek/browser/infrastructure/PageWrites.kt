@@ -45,6 +45,9 @@ internal class PageWrites {
         sockets += socket
     }
 
+    /** The tab shows an empty page now, which closed every socket; the browser does not always tell that. */
+    fun left() = sockets.clear()
+
     fun all(): List<SentWrite> = sent.toList()
 
     companion object {

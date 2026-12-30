@@ -21,6 +21,9 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import java.text.Collator
+import java.util.Locale
+import kotlin.random.Random
 
 /** How `list_checks` reads numbers and dates and tells whether a column is in order. */
 class ListOrderTest {
@@ -92,7 +95,7 @@ class ListOrderTest {
     @Test
     fun `a column in no order is told`() {
         ways("1", "10", "2", "30")!!.shouldBeEmpty()
-        ways("Printer", "apple", "zebra", "door")!!.shouldBeEmpty()
+        ways("Printer", "apple", "zebra", "door", "table", "lamp")!!.shouldBeEmpty()
         ways("01.05.2025", "12.04.2025", "20.06.2025")!!.shouldBeEmpty()
         ways("Open", "Closed", "Open", "Closed", name = "Status")!!.shouldBeEmpty()
     }
@@ -155,6 +158,18 @@ class ListOrderTest {
         said("12 results", "3 results").shouldBeNull()
         said("Updated 01-02 / 2025").shouldBeNull()
         said("20 из 57 записей") shouldBe (20 to 57)
+        said("Göstərilir: 20 / 57 nəticə") shouldBe (20 to 57)
+        for (other in listOf(
+            "2 of 5 items completed",
+            "Used 3 of 10 items",
+            "3 of 6 items in stock",
+            "2 of 5 rows have errors",
+            "2 / 5 element tamamlandı",
+            "Выполнено 2 из 5 элементов",
+            "Tamamlandı 2/5 öğe",
+        )) {
+            withClue(other) { said(other).shouldBeNull() }
+        }
         for (ticks in listOf(
             "0 of 100 row(s) selected.",
             "0 of 10 items selected",
@@ -239,7 +254,100 @@ class ListOrderTest {
         ways("Çinarə", "Dilarə", "Əli", "Fuad", "Şəfa", "Tural") shouldBe setOf(Way.UP)
         ways("Xəyal", "Iradə", "İlqar", "Jalə") shouldBe setOf(Way.UP)
         ways("Zaur", "Ülvi", "Ulduz", "Əli") shouldBe setOf(Way.DOWN)
-        ways("Tural", "Əli", "Fuad", "Çinarə")!!.shouldBeEmpty()
+        ways("Tural", "Əli", "Fuad", "Bahar", "Zaur", "Aysel", "Kamran", "Dilarə")!!.shouldBeEmpty()
+    }
+
+    @Test
+    fun `orders of other alphabets are orders too`() {
+        for (column in listOf(
+            listOf("Авто", "Чайник", "Apple", "Bosch"),
+            listOf("Aysel", "Elnur", "Ələkbər", "Həmid O.", "Leyla", "Murad", "Ömər Ünlü", "Oqtay", "Yusif", "Zaur"),
+            listOf("İpek", "Irmak", "Işıl", "istanbul"),
+        )) {
+            withClue(column) { (ways(*column.toTypedArray())?.contains(Way.UP) ?: true) shouldBe true }
+        }
+    }
+
+    @Test
+    fun `a list sorted by any language is never out of order, and a shuffled one is found`() {
+        val random = Random(7)
+        val alphabets =
+            listOf(
+                "abcçdeəfgğhxıijkqlmnoöprsştuüvyz",
+                "abcçdefgğhıijklmnoöprsştuüvyz",
+                "abcdefghijklmnopqrstuvwxyz",
+                "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+            )
+
+        fun word(letters: String) =
+            (1..random.nextInt(2, 8)).map { letters.random(random) }.joinToString("").let {
+                if (random.nextInt(5) == 0) it else it.replaceFirstChar(Char::uppercase)
+            }
+
+        fun name(letters: String) = (1..random.nextInt(1, 4)).joinToString(if (random.nextInt(9) == 0) "-" else " ") { word(letters) }
+        val orders: List<Comparator<String>> =
+            listOf("az", "tr", "ru", "en", "de", "").flatMap { language ->
+                listOf(Collator.PRIMARY, Collator.TERTIARY).map { strength ->
+                    val collator = Collator.getInstance(Locale.forLanguageTag(language)).also { it.strength = strength }
+                    Comparator<String> { one, other -> collator.compare(one, other) }
+                }
+            } + naturalOrder<String>()
+        repeat(1500) { round ->
+            val letters = alphabets.shuffled(random).take(random.nextInt(1, 4))
+            val names = List(random.nextInt(3, 30)) { name(letters.random(random)) }.distinct()
+            val sorted = names.sortedWith(orders.random(random))
+            withClue("$round: $sorted") {
+                ListOrder.ways(sorted.map { ListCell(it) })?.isNotEmpty() ?: true shouldBe true
+                ListOrder.ways(sorted.reversed().map { ListCell(it) })?.isNotEmpty() ?: true shouldBe true
+            }
+        }
+        val shuffled = (1..200).count { ListOrder.ways(List(40) { ListCell(name(alphabets[2])) })?.isEmpty() == true }
+        withClue(shuffled) { (shuffled > 150) shouldBe true }
+    }
+
+    @Test
+    fun `a billion is no byte, and a day without a year no number`() {
+        ways("$800M", "$950M", "$1.2B", "$3B") shouldBe setOf(Way.UP)
+        ways("950", "1.2K", "3M", "1B") shouldBe setOf(Way.UP)
+        ways("500 B", "2 K", "3 M") shouldBe setOf(Way.UP)
+        ways("900 KB", "1023 KB", "1 MB") shouldBe setOf(Way.UP)
+        ways("$3B", "$950M", "$1.2B")!!.shouldBeEmpty()
+        ways("28.02", "01.03", "15.04").shouldBeNull()
+        ways("15.01", "03.02", "01.03", name = "Date").shouldBeNull()
+        ways("28.02", "01.03", "15.04", name = "Price")!!.shouldBeEmpty()
+        ways("28.02", "01.03", "15.40")!!.shouldBeEmpty()
+    }
+
+    @Test
+    fun `only the day a thing was made or changed makes it new`() {
+        for (label in listOf(
+            "Recently viewed",
+            "Recently active",
+            "Latest activity",
+            "Latest reply",
+            "Most recently used",
+            "Recently sold",
+            "Недавно просмотренные",
+            "Son baxılan ən yeni",
+        )) {
+            withClue(label) { SortWish.of(label, listOf("Title", "Created")).shouldBeNull() }
+        }
+        for (label in listOf(
+            "Newest",
+            "Latest first",
+            "Recent",
+            "Most recent",
+            "Recently added",
+            "Date created (newest)",
+            "Ən yeni",
+            "Əvvəlcə yenilər",
+            "Сначала новые",
+            "Недавно добавленные",
+            "En yeni",
+            "Newest published",
+        )) {
+            withClue(label) { SortWish.of(label)?.let { it.by to it.way } shouldBe (SortWish.By.DATE to Way.DOWN) }
+        }
     }
 
     @Test
@@ -337,12 +445,43 @@ class ListOrderTest {
         fun row(
             text: String,
             address: String,
-        ) = ListActs.onlyOpens(ListLink("a", text, address), "https://site.test/orders")
+            name: String = text,
+        ) = ListActs.opening(listOf(ListRow("", name, links = listOf(ListLink("a", text, address)))), "https://site.test/orders") != null
         row("Order 5", "/orders/5") shouldBe true
         row("View", "/orders/5") shouldBe true
         row("5", "/orders/5/delete") shouldBe false
         row("×", "/orders/5") shouldBe false
         row("Approve", "/orders/5") shouldBe false
         row("Order 5", "/orders?open=5") shouldBe false
+        row("Blue lamp", "/goods/blue-lamp") shouldBe true
+        row("Blue lamp", "/goods/other") shouldBe false
+        for (view in listOf("View", "Details", "Bax", "Ətraflı", "Подробнее", "Görüntüle")) {
+            withClue(view) { row(view, "/orders/5", "Lamp") shouldBe true }
+        }
+        row("View", "/orders/5/details", "Lamp") shouldBe true
+        row("View", "/item.php?id=5", "Lamp") shouldBe true
+        for ((text, address) in listOf(
+            "Complete" to "/complete/5",
+            "Update" to "/orders/5/update",
+            "Done" to "/orders/5/done",
+            "Restart" to "/servers/1/restart",
+            "Stop" to "/servers/1",
+            "Run" to "/run/5",
+            "Hide" to "/hide?id=5",
+            "Follow" to "/people/5",
+            "Refund" to "/refunds/5",
+            "Завершить" to "/tasks/5",
+            "Dayandır" to "/tasks/5",
+            "Tamamla" to "/tasks/5",
+            "View" to "/item.php?op=del&id=7",
+            "View" to "/index.php?page=delete&id=5",
+            "View" to "/orders/5/finish",
+            "View" to "/hide?id=5",
+        )) {
+            withClue("$text $address") { row(text, address, "Lamp") shouldBe false }
+        }
+        // What every row says is no name.
+        val rows = listOf("4", "5").map { ListRow("", "Go", leaves = listOf("Go"), links = listOf(ListLink("a", "Go", "/x/$it"))) }
+        ListActs.opening(rows, "https://site.test/orders").shouldBeNull()
     }
 }

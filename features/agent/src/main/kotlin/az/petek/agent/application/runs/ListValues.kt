@@ -36,7 +36,11 @@ internal object ListValues {
     private val NO_BREAK = Regex("[\\u00a0\\u202f]")
     private val SIZES =
         mapOf("b" to 0, "byte" to 0, "k" to 1, "kb" to 1, "kib" to 1, "m" to 2, "mb" to 2, "mib" to 2, "gb" to 3, "gib" to 3, "tb" to 4)
+
+    /** The same letters of a count or a price: `1.2B` is a billion. */
+    private val COUNTS = mapOf("" to 0, "k" to 1, "m" to 2, "b" to 3)
     private val THOUSAND = BigDecimal(1000)
+    private val KIBI = BigDecimal(1024)
 
     private const val TIME =
         "(?:,?\\s+(?:at |в |saat )?(?<hour>\\d{1,2}):(?<minute>\\d{2})(?::(?<second>\\d{2}))?" +
@@ -113,6 +117,15 @@ internal object ListValues {
         return name.value.length == said.length || said.any(Char::isDigit)
     }
 
+    private val DAY_AND_MONTH = Regex("^(\\d{1,2})\\.(\\d{2})\\.?$")
+
+    /** Whether all of [texts] may as well be days without a year ("28.02", "01.03") as numbers with a fraction. */
+    fun mayBeDays(texts: List<String>): Boolean =
+        texts.all { text ->
+            DAY_AND_MONTH.matchEntire(text.trim())?.destructured?.let { (day, month) -> day.toInt() in 1..31 && month.toInt() in 1..12 } ==
+                true
+        }
+
     fun isBlank(text: String): Boolean = text.trim().lowercase() in BLANK
 
     /** Whether [text] speaks of time in a way that cannot be put in order for sure: "2 days ago", "Mar 3". */
@@ -135,14 +148,30 @@ internal object ListValues {
         val units = parts.map { unit(it.part("unit")) }
         val sized = units.distinct().size > 1
         if (sized && units.any { it.isNotEmpty() && it !in SIZES }) return emptyList()
+        val scales = if (sized) scales(units.toSet(), money = parts.first().part("before").isNotEmpty()) else listOf { _ -> BigDecimal.ONE }
         return listOf('.', ',')
-            .mapNotNull { point ->
-                parts.zip(units).map { (part, unit) ->
-                    val value = decimal(part.part("number"), point) ?: return@mapNotNull null
-                    val signed = if (part.part("sign").isNotEmpty() || part.part("minus").isNotEmpty()) value.negate() else value
-                    if (sized) signed * THOUSAND.pow(SIZES[unit] ?: 0) else signed
-                }
+            .flatMap { point ->
+                val values =
+                    parts.map { part ->
+                        val value = decimal(part.part("number"), point) ?: return@flatMap emptyList()
+                        if (part.part("sign").isNotEmpty() || part.part("minus").isNotEmpty()) value.negate() else value
+                    }
+                scales.map { scale -> values.zip(units).map { (value, unit) -> value * scale(unit) } }
             }.distinct()
+    }
+
+    /** What the [units] of one column may multiply by: sizes by 1000 or 1024, counts and [money] by thousands, where `b` is a billion. */
+    private fun scales(
+        units: Set<String>,
+        money: Boolean,
+    ): List<(String) -> BigDecimal> {
+        val counts = { unit: String -> THOUSAND.pow(COUNTS[unit] ?: 0) }
+        val sizes = listOf(THOUSAND, KIBI).map { step -> { unit: String -> step.pow(SIZES[unit] ?: 0) } }
+        return when {
+            !COUNTS.keys.containsAll(units) -> sizes
+            money -> listOf(counts)
+            else -> sizes + counts
+        }
     }
 
     private fun unit(text: String): String {

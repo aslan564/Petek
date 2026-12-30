@@ -23,4 +23,29 @@ object VisitCounters {
 
     /** Whether [address], a path or a whole address without its query, is such a counter's. */
     fun covers(address: String): Boolean = COUNTER.containsMatchIn(address)
+
+    /** What the last part of a counter's address is called where nothing else tells what it is. */
+    private val LAST = Regex("track|collect|vitals|metrics|events?|envelope|beacon|e", RegexOption.IGNORE_CASE)
+
+    /** Right under the root, under `/api`, or anywhere under a part of the host's own (`/_insights/vitals`). */
+    private val PLACE = Regex("(?:/api)?|/_[^/]+(?:/[^/]+)*", RegexOption.IGNORE_CASE)
+    private val ORIGIN = Regex("[a-z]+://[^/]*", RegexOption.IGNORE_CASE)
+
+    /**
+     * Whether [address] (`POST https://counter.example/track`), sent by the site's [page], most likely only counts visits: wider
+     * than [covers], for what was held back and is not missed. On a page of events `/api/events` is the site's own business.
+     */
+    fun probablyCovers(
+        address: String,
+        page: String,
+    ): Boolean {
+        if (covers(address)) return true
+        val origin = ORIGIN.find(address)?.value ?: return false
+        val path = address.substringAfter(origin).substringBefore('?').trimEnd('/')
+        val last = path.substringAfterLast('/')
+        if (!LAST.matches(last)) return false
+        val shown = ORIGIN.replaceFirst(page, "").substringBefore('?').split('/', '#', '-', '_', '.')
+        if (shown.any { it.removeSuffix("s").equals(last.removeSuffix("s"), ignoreCase = true) }) return false
+        return !origin.equals(ORIGIN.find(page)?.value, ignoreCase = true) || PLACE.matches(path.substringBeforeLast('/'))
+    }
 }

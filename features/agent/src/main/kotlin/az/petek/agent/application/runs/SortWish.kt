@@ -119,7 +119,8 @@ internal data class SortWish(
         private const val MAX_BEFORE = 4
         private val MADE =
             Regex(
-                "(?<!\\p{L})(?:creat|add(?:ed)?(?!\\p{L})|publi|regist|posted|joined|submitted|uploaded|signed up|yaradıl|yaranma|" +
+                "(?<!\\p{L})(?:creat(?:ed|ion)|add(?:ed)?(?!\\p{L})|publi|regist|posted|joined|submitted|uploaded|signed up|" +
+                    "yaradıl|yaranma|" +
                     "əlavə|dərc|nəşr|qeydiyyat|yerləşdiril|созда|добавл|опублик|публикац|размещ|регистрац|зарегистр|" +
                     "oluştur|eklen|yayın|kayıt)",
                 RegexOption.IGNORE_CASE,
@@ -186,7 +187,8 @@ internal data class SortWish(
         private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|isim|başlıq|başlık|имя|название|наименование)", RegexOption.IGNORE_CASE)
         private val NEWEST =
             Regex(
-                "\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|(?<!\\p{L})ən yeni|yenilər|yenidən köhnəyə|əvvəlcə yeni|новые|недавн|(?<!\\p{L})en yeni|yeniden eskiye",
+                "\\b(?:newest|latest|recent(?:ly)?)\\b(?<!least recent)(?<!least recently)|" +
+                    "(?<!\\p{L})ən yeni|yenilər|yenidən köhnəyə|əvvəlcə yeni|новые|недавн|(?<!\\p{L})en yeni|yeniden eskiye",
                 RegexOption.IGNORE_CASE,
             )
         private val OLDEST =
@@ -238,6 +240,25 @@ internal data class SortWish(
                 else -> null
             }
 
+        /** The words that say no more than "newest first"; what was viewed, sold or answered lately has a day of its own. */
+        private val ONLY_WHEN =
+            Regex(
+                "newest|latest|recent|most|least|oldest|earliest|first|items?|to|by|sort(?:ed)?|order|date|" +
+                    "ən|yeni|yenilər|köhnə|köhnələr|əvvəl|əvvəlcə|yenidən|köhnəyə|köhnədən|yeniyə|tarix|tarixi|tarixə|görə|sırala|" +
+                    "сначала|самые|новые|старые|недавние|от|к|новых|старым|старых|новым|по|дате|дата|" +
+                    "en|eski|önce|yeniden|eskiye|eskiden|yeniye|tarih|tarihi|tarihe|göre",
+                RegexOption.IGNORE_CASE,
+            )
+        private val BARELY = Regex("recently|недавно|son|zaman|time|on|at", RegexOption.IGNORE_CASE)
+        private val LETTERS = Regex("\\p{L}+")
+
+        /** Whether [label] speaks of the day a thing was made or changed, or of no particular one, and of nothing else. */
+        private fun saysOnlyWhen(label: String): Boolean {
+            val words = LETTERS.findAll(label).map { it.value }.toList()
+            val told = words.filter { MADE.matchesAt(it, 0) || CHANGED.matchesAt(it, 0) }
+            return (words - told.toSet()).all { ONLY_WHEN.matches(it) || (told.isNotEmpty() && BARELY.matches(it)) }
+        }
+
         /** What the option [label] promises of a list with [headings]; null when it is no sorting that can be judged. */
         fun of(
             label: String,
@@ -249,7 +270,7 @@ internal data class SortWish(
             val way = one(RISING.containsMatchIn(label), FALLING.containsMatchIn(label))
             val heading = headings.count { heading -> stems(heading).let { it.isNotEmpty() && stems(label).containsAll(it) } } == 1
             return when {
-                time != null -> SortWish(By.DATE, time, label)
+                time != null -> SortWish(By.DATE, time, label).takeIf { saysOnlyWhen(label) }
                 alphabet != null -> SortWish(By.NAME, alphabet, label)
                 price != null -> SortWish(By.PRICE, price, label)
                 way != null && heading -> SortWish(By.COLUMN, way, label)

@@ -72,7 +72,7 @@ internal class ListChecksRunFunction(
             val base = driver.first() ?: return@execute notJudged("${addressOf(page)} shows no list")
             if (base.facts.rows.size < 2) return@execute notJudged("the list of ${addressOf(page)} has fewer than two rows")
             try {
-                if (!driver.hold()) return@execute notJudged("the browser cannot keep ${addressOf(page)} from changing something")
+                driver.hold()?.let { why -> return@execute notJudged(why) }
                 judge(driver, base, checks, minOf(timeLimit, step.timeout / 2))
             } finally {
                 driver.release()

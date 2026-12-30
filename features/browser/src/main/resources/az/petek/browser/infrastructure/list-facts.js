@@ -155,7 +155,7 @@
   // The sums stand below the rows; a product called "Total ..." is a row like any other.
   const SUM = new RegExp('^(grand total|sub-?total|total|sum|c[əe]m[iİ]|yekun|ümum[iİ]( c[əe]m[iİ])?|genel toplam|ara toplam|toplam|' +
     'промежуточный итог|общий итог|итог|итого|всего)(?!\\p{L})[^\\p{L}]*(amount|price|cost|items|rows|məbləğ|tutar|сумма)?[^\\p{L}]*$', 'iu');
-  const sums = (row) => linksOf(row).length === 0 && SUM.test(cellsOf(row).map((cell) => flat(cell.innerText)).find((text) => text) || '');
+  const sums = (row) => linksOf(row).length === 0 && SUM.test((cellsOf(row).map((cell) => flat(cell.innerText)).find((text) => text) || '').slice(0, 100));
   while (list && list.kind === 'table' && rows.length > 1 && sums(rows[rows.length - 1])) rows.pop();
   const between = () => {
     if (rows.length < 2) return false;
@@ -268,13 +268,19 @@
     return flat(own) || flat(el.getAttribute('aria-label')) || flat(el.innerText && el.tagName !== 'SELECT' ? el.innerText : '') ||
       flat(el.title) || flat(el.placeholder) || flat(el.name) || flat(el.id);
   };
-  const APPLY = /^(apply( filters?)?|go|filter|search|show|sort|ok|update|refresh|tətbiq et|göstər|axtar|süz|filtrlə|sırala|применить|показать|найти|искать|поиск)$/i;
+  const APPLY = /^((apply|show|search|filter|find|sort)( (now|filters?|results?))?|go|tətbiq et|göstər|axtar|tap|süz|filtrlə|sırala|применить( фильтры?)?|показать|найти|искать|поиск|фильтровать|сортировать|перейти|uygula|filtrele|ara|bul|süzgeçle|listele)$/i;
+  // Null: nothing has to be pressed. Empty: a form with several buttons, none of which says that it applies the choice; the
+  // Enter key would press the first of them.
   const submitOf = (el) => {
     const inside = el.form ? Array.from(el.form.elements) : [];
     const near = inside.length > 0 ? inside : Array.from((el.parentElement.parentElement || el.parentElement).querySelectorAll('button, input[type="button"]'));
-    const button = near.find((other) => other.matches('button, input[type="submit"], input[type="button"]') && visible(other) && !other.disabled &&
-      (APPLY.test(flat(other.innerText || other.value || other.getAttribute('aria-label'))) || (el.form && other.type === 'submit')));
-    return button && !inRows(button) ? selectorOf(button) : null;
+    const applies = near.find((other) => other.matches('button, input[type="submit"], input[type="button"]') && visible(other) && !other.disabled &&
+      !inRows(other) && APPLY.test(flat(other.innerText || other.value || other.getAttribute('aria-label'))));
+    if (applies) return selectorOf(applies);
+    const sends = inside.filter((other) => other.matches('button, input') && other.type === 'submit')
+      .concat(el.form ? Array.from(document.querySelectorAll('input[type="image"]')).filter((other) => other.form === el.form) : []);
+    if (sends.length === 0) return null;
+    return sends.length === 1 && sends[0].type === 'submit' && !inRows(sends[0]) ? selectorOf(sends[0]) : '';
   };
   const groupOf = (el) => {
     const group = el.closest('fieldset, [role="tablist"], [role="radiogroup"], [role="group"], ul, ol, nav') ||

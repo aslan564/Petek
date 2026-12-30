@@ -35,6 +35,12 @@ internal class ListDriver(
     private var base: Pair<List<String>, Int?>? = null
     private var asked: Set<String> = emptySet()
     private var everStopped = false
+
+    /** The sockets the page wants by only being opened. */
+    private var usual: Set<String> = emptySet()
+
+    /** What was stopped and not asked for yet. */
+    private val pending = mutableListOf<String>()
     private var passedOver: Set<String> = emptySet()
 
     /** The most rows the page showed at once: a view with fewer is no full page of a longer list. */
@@ -54,14 +60,40 @@ internal class ListDriver(
         return view
     }
 
-    suspend fun hold(): Boolean = trace.act("let the page change nothing on the site") { session.holdWrites(asked) }
-
-    /** What was stopped since this was last asked, without what only counts visits. */
-    suspend fun stopped(): List<String> {
-        val all = session.stoppedWrites()
-        if (all.isNotEmpty()) everStopped = true
-        return all.filterNot(VisitCounters::covers)
+    /** Keeps the page from changing anything from now on; why it cannot be judged so, or null. */
+    suspend fun hold(): String? {
+        if (!trace.act("let the page change nothing on the site") { session.holdWrites(asked) }) {
+            return "the browser cannot keep $page from changing something"
+        }
+        noteOpening()
+        if (usual.isEmpty()) return null
+        val view = settled(null)
+        noteOpening()
+        return "$page does not show its list without its open connection".takeIf { view == null || view.ids to view.stated?.total != base }
     }
+
+    private suspend fun collect(): List<String> =
+        session.stoppedWrites().also {
+            if (it.isNotEmpty()) everStopped = true
+            pending += it
+        }
+
+    /** Tells what the page just opened wants by itself: a socket for that is no trial's. */
+    private suspend fun noteOpening() {
+        usual = usual + collect().filter { it.startsWith(SOCKET) }
+    }
+
+    /** What was stopped since this was last asked, without what only counts visits and what every opening wants. */
+    suspend fun stopped(): List<String> {
+        collect()
+        val all = pending.toList().also { pending.clear() }
+        return all.filterNot { it in usual || (!it.startsWith(SOCKET) && VisitCounters.probablyCovers(it, address)) }
+    }
+
+    /**
+     * What a press showed. A page that lives by a socket may ask for its rows there: that nothing came says nothing then.
+     */
+    private fun ListView?.after(from: ListView): ListView? = takeUnless { usual.isNotEmpty() && it?.sameAs(from) == true }
 
     /** Lets the tester's browser write again, whatever ended the checks: the steps after this one need it. */
     suspend fun release() =
@@ -74,7 +106,16 @@ internal class ListDriver(
                 logger.debug { "The page was not left before writes were let out again: ${e.message}" }
             } finally {
                 session.releaseWrites()
+                if (usual.isNotEmpty()) reconnect()
             }
+        }
+
+    /** The page was refused its socket; the steps after this one find it as a visitor does. */
+    private suspend fun reconnect() =
+        try {
+            trace.act("open the page as visitors see it") { session.reload() }
+        } catch (e: BrowserActionException) {
+            logger.debug { "The page was not opened again: ${e.message}" }
         }
 
     private suspend fun leave() =
@@ -92,23 +133,24 @@ internal class ListDriver(
     private suspend fun isAct(
         selector: String,
         label: String,
+        sends: Boolean = false,
     ): Boolean {
-        val address = trace.attribute(selector, "href")
+        val said = WORDS.mapNotNull { trace.attribute(selector, it) } + label + session.readText(trace.selector(selector)).orEmpty()
+        val address = trace.attribute(selector, "href") ?: trace.attribute(selector, "formaction")
         val act =
-            if (address == null) {
-                ListActs.does(label)
-            } else {
-                ListActs.does(label.ifBlank { session.readText(trace.selector(selector)).orEmpty() }, address, trace.currentUrl())
-            }
+            said.any { if (sends) ListActs.sends(it) else ListActs.does(it) } ||
+                (address != null && ListActs.does("", address, trace.currentUrl()))
         if (act) trace.note("press ${trace.describe(selector)}", StepStatus.SKIPPED, "not pressed: it looks like it changes something")
         return act
     }
 
     /** The page opened anew, showing the list the step began with. */
     suspend fun start(): ListView {
+        collect()
         trace.openUrl(address)
         requireHold()
         val view = settled(null)
+        noteOpening()
         if (view == null || view.ids to view.stated?.total != base) throw ListChanged()
         return view
     }
@@ -117,10 +159,11 @@ internal class ListDriver(
         selector: String,
         from: ListView,
         label: String = "",
+        sends: Boolean = false,
     ): ListView? {
-        if (isAct(selector, label)) return null
+        if (isAct(selector, label, sends)) return null
         trace.click(selector)
-        return settled(from)
+        return settled(from).after(from)
     }
 
     /** Makes [choice] and applies it where the page wants a button for that. */
@@ -139,9 +182,11 @@ internal class ListDriver(
             trace.click(control.selector)
         }
         val seen = settled(from)
-        val submit = control.submit ?: return seen
-        if (seen == null || !seen.sameAs(from) || !trace.isVisible(submit)) return seen
-        return press(submit, from)
+        val submit = control.submit ?: return seen.after(from)
+        if (seen == null || !seen.sameAs(from)) return seen
+        // Something has to be pressed, and nobody can tell what.
+        if (submit.isEmpty()) return null
+        return if (trace.isVisible(submit)) press(submit, from, sends = true) else seen.after(from)
     }
 
     suspend fun search(
@@ -152,9 +197,14 @@ internal class ListDriver(
         trace.fill(field.selector, word)
         val seen = settled(from)
         if (seen == null || !seen.sameAs(from)) return seen
-        field.submit?.takeIf { trace.isVisible(it) }?.let { return press(it, from) }
+        field.submit?.let { submit ->
+            if (submit.isEmpty()) return null
+            if (trace.isVisible(submit)) return press(submit, from, sends = true)
+            // The key presses the button that is not shown.
+            if (isAct(submit, "", sends = true)) return null
+        }
         trace.press(field.selector, "Enter")
-        return settled(from)
+        return settled(from).after(from)
     }
 
     suspend fun reload(): ListView? {
@@ -172,9 +222,7 @@ internal class ListDriver(
     /** Opens the first row that has a link which only opens a page of its own and goes back; null when none has. */
     suspend fun openAndBack(from: ListView): Returned? {
         val here = trace.currentUrl()
-        val (row, link) =
-            from.facts.rows.firstNotNullOfOrNull { row -> row.links.firstOrNull { ListActs.onlyOpens(it, here) }?.let { row to it } }
-                ?: return null
+        val (row, link) = ListActs.opening(from.facts.rows, here) ?: return null
         val path = ShownList.pathOf(here)
         trace.click(link.selector)
         repeat(MAX_OPENING) { if (ShownList.pathOf(trace.currentUrl()) == path) delay(GAP) }
@@ -213,6 +261,8 @@ internal class ListDriver(
 
     private companion object {
         val GAP = 200.milliseconds
+        const val SOCKET = "WEBSOCKET "
+        val WORDS = listOf("value", "name", "title", "aria-label")
         const val CALM = 2
         const val LONG_CALM = 6
         const val MAX_LOOKS = 60
