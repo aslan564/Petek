@@ -857,6 +857,24 @@ interface BrowserSession {
     suspend fun rowsWith(text: String): TextRows? = null
 
     /**
+     * The main list of the current page with what sorts, filters and pages it; [wanted] is the [ListFacts.mark] of the list to
+     * read again, or a CSS selector of the list. Null when the page has none, or the session cannot read it.
+     */
+    suspend fun listFacts(wanted: String? = null): ListFacts? = null
+
+    /**
+     * From now on every request that could change something on a server is stopped in the browser, until [releaseWrites];
+     * those in [asked] (`POST /search`, as [ObservedMutation] names them) pass: the page sent them by only being opened. False
+     * when the session, or the page it shows, cannot be held so.
+     */
+    suspend fun holdWrites(asked: Set<String> = emptySet()): Boolean = false
+
+    /** What [holdWrites] stopped since this was last asked (`POST https://site.example/save`). */
+    suspend fun stoppedWrites(): List<String> = emptyList()
+
+    suspend fun releaseWrites() {}
+
+    /**
      * The visible, editable fields of the form the button [submitSelector] belongs to (its `<form>`, or the nearest part of
      * the page around it that has fields), in page order; null when the session cannot read them.
      */
