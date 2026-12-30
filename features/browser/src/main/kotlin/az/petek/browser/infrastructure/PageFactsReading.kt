@@ -14,6 +14,7 @@ package az.petek.browser.infrastructure
 import az.petek.browser.domain.AlternateFact
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
+import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.PageFacts
 
 /** Reads what `page-facts.js` returned into [PageFacts]; texts pass through [redact], anything malformed is left out. */
@@ -45,5 +46,11 @@ internal object PageFactsReading {
                     AlternateFact(language, url)
                 },
             coveredButtons = (raw["coveredButtons"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
+            overlaps =
+                (raw["overlaps"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { overlap ->
+                    val name = overlap["name"] as? String ?: return@mapNotNull null
+                    val over = overlap["over"] as? String ?: return@mapNotNull null
+                    OverlapFact(redact(name), redact(over))
+                },
         )
 }
