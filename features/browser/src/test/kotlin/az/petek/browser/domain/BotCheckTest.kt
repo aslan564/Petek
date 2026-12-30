@@ -11,8 +11,11 @@
 
 package az.petek.browser.domain
 
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class BotCheckTest {
     private fun page(
@@ -59,5 +62,21 @@ class BotCheckTest {
         HttpProbeResult(200, "<html><script>say('verify you are human')</script><body>Orders</body></html>").isBotCheck shouldBe false
         HttpProbeResult(200, "<form><input type=email name=mail> Verify you are human</form>").isBotCheck shouldBe false
         HttpProbeResult(200, "{\"text\": \"verify you are human\"}").isBotCheck shouldBe false
+    }
+
+    @Test
+    fun `an answer full of marks that never close is judged at once`() {
+        for (mark in listOf("<!--", "<script>", "<title>", "<input ", "<", "< ", "<a>")) {
+            val answer = HttpProbeResult(200, "<html>" + mark.repeat(40_000))
+            measureTime { answer.isBotCheck shouldBe false } shouldBeLessThan 1.seconds
+        }
+    }
+
+    @Test
+    fun `what a page does not show is not read as its text`() {
+        val words = "verify you are human"
+        HttpProbeResult(200, "<html><!-- $words --><p>Orders</p></html>").isBotCheck shouldBe false
+        HttpProbeResult(200, "<html><p>Orders</p><STYLE>$words</STYLE><script>$words").isBotCheck shouldBe false
+        HttpProbeResult(200, "<html><p>1 < 2</p><p>Verify you are <!-- x --><b>human</b></p></html>").isBotCheck shouldBe true
     }
 }

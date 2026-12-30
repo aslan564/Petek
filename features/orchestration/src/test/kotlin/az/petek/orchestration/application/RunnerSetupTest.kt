@@ -43,9 +43,11 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.seconds
 
 class RunnerSetupTest {
     private fun TestScope.fixture() = RunnerFixture(VirtualClock(testScheduler))
@@ -467,4 +469,62 @@ class RunnerSetupTest {
             f.evidence.resourceList.shouldBeEmpty()
             f.oracle.deleted.shouldBeEmpty()
         }
+
+    @Test
+    fun `a sign-in tried once more is checked after the second try only`() =
+        runTest {
+            val f = fixture()
+            var tries = 0
+            var checks = 0
+            f.agents.script = { call, _ ->
+                if (call.scenarioStep == "login" && call.agentId == AgentId("a03") && ++tries == 1) lostSignIn else ok
+            }
+            // Signed in, the page shows what the login page of the first try did not.
+            f.verify.oracleVerdict = { _, input ->
+                if (input.agentId == AgentId("a03") && ++checks == 1 && tries == 1) Verdict.FAILED else Verdict.PASSED
+            }
+            val login =
+                setupStep("login", everyoneButAdmin(), StepAction.Run("login"))
+                    .copy(assertions = listOf(AssertionSpec.Oracle("/test/users/{self.email}", null, null, null)))
+
+            val summary = f.runner().run(campaign(setup = listOf(login), steps = listOf(step("work", everyoneButAdmin()))))
+
+            summary.outcome shouldBe RunOutcome.PASSED
+            f.evidence.assertionList
+                .filter { it.agentId == AgentId("a03") }
+                .map { it.verdict } shouldBe listOf(Verdict.SKIPPED, Verdict.PASSED)
+        }
+
+    @Test
+    fun `a sign-in that is broken for everyone is not tried again by all of them one after another`() =
+        runTest {
+            val f = fixture()
+            f.agents.script = { call, _ ->
+                if (call.scenarioStep == "login") {
+                    delay(60.seconds)
+                    lostSignIn
+                } else {
+                    ok
+                }
+            }
+            val login = setupStep("login", employees(), StepAction.Run("login"))
+
+            f.runner().run(campaign(setup = listOf(login), managers = 0, employees = 29))
+
+            f.agents.callsFor("login").size shouldBe 29 + 3
+            // The others end with the failure of their first try, and say why it stayed at that.
+            val ends = f.steps("login", StepKind.RUN).filter { it.status == StepStatus.FAILED }
+            ends.map { it.agentId }.distinct().size shouldBe 29
+            ends.size shouldBe 29
+            ends.count { "not tried once more" in it.detail.orEmpty() } shouldBe 26
+            ends.all { it.detail!!.startsWith("login_failed: ") } shouldBe true
+        }
+
+    @Test
+    fun `everyone tries again while the second tries get in or fail in different ways`() {
+        SignInAgain.isHopeless(listOf("login_failed", "login_failed")) shouldBe false
+        SignInAgain.isHopeless(listOf("login_failed", "login_failed", "login_failed")) shouldBe true
+        SignInAgain.isHopeless(listOf("login_failed", "timeout", "login_failed")) shouldBe false
+        SignInAgain.isHopeless(listOf(null, "login_failed", "login_failed", "login_failed")) shouldBe false
+    }
 }

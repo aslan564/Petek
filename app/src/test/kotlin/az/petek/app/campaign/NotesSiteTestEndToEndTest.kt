@@ -257,7 +257,7 @@ class NotesSiteTestEndToEndTest {
             },
             configureLogging = {},
             observationWindow = Duration.ZERO,
-            panelContainers = { config, overrides -> AppContainer(config, overrides.copy(llm = driver.client)) },
+            panelContainers = { config, overrides -> AppContainer(config, overrides.copy(llm = driver.client, hostResources = machine)) },
             openInBrowser = { false },
             home = dir.resolve("petek-home"),
             hostResources = machine,

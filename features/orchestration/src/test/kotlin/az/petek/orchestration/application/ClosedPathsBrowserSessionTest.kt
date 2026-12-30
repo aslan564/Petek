@@ -12,6 +12,7 @@
 package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FrameView
 import az.petek.browser.domain.PageElement
@@ -162,6 +163,24 @@ class ClosedPathsBrowserSessionTest {
 
                 page.actions.last() shouldBe "navigate /"
             }
+        }
+
+    @Test
+    fun `a session that cannot be kept off what is closed is closed, not left open`() =
+        runTest {
+            val broken =
+                object : BrowserSession by page {
+                    override suspend fun keepOff(
+                        host: String,
+                        closed: (pathAndQuery: String) -> Boolean,
+                    ) = throw BrowserActionException("the browser is gone")
+                }
+
+            shouldThrow<BrowserActionException> {
+                ClosedPathsBrowserSession.over(broken, URI("https://practice.example/"), ClosedPaths { false })
+            }
+
+            page.closed shouldBe true
         }
 
     private companion object {

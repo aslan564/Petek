@@ -60,6 +60,18 @@ data class PageMessage(
         /** A problem of a check's outcome that is a message of the browser, as [said] writes it. */
         val SAID = Regex("(?:\\S+(?: \\((?:phone|tablet|desktop)\\))?: )?(?:console error|request failed)(?: on \\d+ pages \\(|: )")
 
+        /** The same with whoever and wherever met it apart, and the browser's own text. */
+        private val SAID_WHOLE =
+            Regex(
+                "(?:\\S+(?: \\((?:phone|tablet|desktop)\\))?: )?(console error|request failed)" +
+                    "(?: on \\d+ pages(?:, seen by \\d+ testers)? \\(.*?\\)|(?:, seen by \\d+ testers)?): (.*)",
+                RegexOption.DOT_MATCHES_ALL,
+            )
+
+        /** The [key] of the message [said] tells, wherever and by however many it was met; null when it tells none. */
+        fun keyOf(said: String): String? =
+            SAID_WHOLE.matchEntire(said)?.destructured?.let { (kind, text) -> "$kind|${MessageKeys.of(text)}" }
+
         private fun pathOf(page: String): String = page.replace(SCREEN, "")
 
         /** The messages kept in [details], each once ([key]) with all its pages. */

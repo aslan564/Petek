@@ -11,6 +11,7 @@
 
 package az.petek.scenarios.domain
 
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.Verdict
 import java.time.Instant
@@ -49,7 +50,7 @@ object CodeTriage {
             evidence.steps.filter {
                 it.stepId in ids && StepConventions.failing(it) && StepConventions.roleOf(it) == StepConventions.Role.CONCLUSION
             }
-        return failed.isNotEmpty() && failed.all { StepConventions.failureKey(it) == UNHEALTHY_PAGE } &&
+        return failed.isNotEmpty() && failed.all { StepConventions.failureKey(it) == FailureKeyGroups.UNHEALTHY_PAGE } &&
             evidence.assertions.none { it.stepId in ids && it.verdict == Verdict.FAILED }
     }
 
@@ -71,9 +72,6 @@ object CodeTriage {
             model = MODEL,
             decidedAt = at,
         )
-
-    /** The key of a failed page check, mirrored from the agent's failure reasons. */
-    private const val UNHEALTHY_PAGE = "unhealthy_page"
 
     const val RATIONALE =
         "Decided by code, not by a model: a check made by code on what the browser saw failed, so this is a defect of the " +

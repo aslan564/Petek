@@ -28,6 +28,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -119,9 +120,13 @@ class TestCommandTest {
 
             val refused = cli.run("test", "--testers", "2", "--max-pages", "5")
 
-            refused.statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
+            refused.statusCode shouldBe ExitCodes.MACHINE_LIMIT
             refused.stderr shouldContain "--over-capacity"
             refused.stdout shouldNotContain "Exploration exp_"
+            val document = Json.parseToJsonElement(cli.run("--json", "test", "--testers", "2").stdout.trim()).jsonObject
+            document["exitCode"]!!.jsonPrimitive.int shouldBe ExitCodes.MACHINE_LIMIT
+            document["machineLimit"]!!.jsonPrimitive.boolean shouldBe true
+            document["error"]!!.jsonPrimitive.content shouldContain "--over-capacity"
             cli.run("test", "--testers", "2", "--max-pages", "5", "--over-capacity").stdout shouldContain "Test bitdi"
         }
 

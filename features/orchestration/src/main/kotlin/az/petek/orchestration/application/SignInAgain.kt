@@ -30,6 +30,13 @@ internal object SignInAgain {
     /** Lets the site and the machine calm down before the second try. */
     val PAUSE = 5.seconds
 
+    /** After so many second tries that fail in the same way, and none that got in, nobody else tries. */
+    const val HOPELESS = 3
+
+    /** Whether the second tries so far, told by their failure keys (null: it got in), show a sign-in that is broken. */
+    fun isHopeless(tries: List<String?>): Boolean =
+        tries.size >= HOPELESS && null !in tries && tries.takeLast(HOPELESS).distinct().size == 1
+
     private const val LOGIN = "login"
     private const val REGISTER_AND_LOGIN = "register_and_login"
 

@@ -40,16 +40,15 @@ class CodeRulesTest {
     }
 
     @Test
-    fun `a file that is not large already does not become so`() {
+    fun `a file does not become large, and one that is already grows no further`() {
         files
-            .filterNot { it.nameWithExtension in LARGE_ALREADY }
             .map {
                 it.nameWithExtension to
                     it.text
                         .trimEnd()
                         .lines()
                         .size
-            }.filter { it.second > MOST_LINES }
+            }.filter { (name, lines) -> lines > (LARGE_ALREADY[name] ?: MOST_LINES) }
             .shouldBeEmpty()
     }
 
@@ -121,21 +120,24 @@ class CodeRulesTest {
         /** Written before the rule (docs/TECH_DEBT.md); a file that was put right leaves the list, no new one joins. */
         val OLD_PATTERNS = emptySet<String>()
 
-        /** Larger than [MOST_LINES] before the rule. A file that got smaller leaves the list; none is added. */
+        /**
+         * Larger than [MOST_LINES] before the rule, with the most lines each may have: its size on 2026-12-30 and a little
+         * room. A file that got smaller gets a lower number or leaves the list; no number is raised and none is added.
+         */
         val LARGE_ALREADY =
-            setOf(
-                "StepExecutor.kt",
-                "PlaywrightBrowserSession.kt",
-                "DefaultAgentLoop.kt",
-                "DefaultCampaignRunner.kt",
-                "ScenarioComposer.kt",
-                "DefaultCampaignValidator.kt",
-                "PanelRunsAdapter.kt",
-                "Browser.kt",
-                "CampaignYamlMapper.kt",
-                "AppContainer.kt",
-                "DefaultAssertionEvaluator.kt",
-                "ExplorationJson.kt",
+            mapOf(
+                "StepExecutor.kt" to 2080,
+                "PlaywrightBrowserSession.kt" to 1780,
+                "DefaultAgentLoop.kt" to 1580,
+                "DefaultCampaignRunner.kt" to 1300,
+                "ScenarioComposer.kt" to 1430,
+                "DefaultCampaignValidator.kt" to 1250,
+                "PanelRunsAdapter.kt" to 1060,
+                "Browser.kt" to 1250,
+                "CampaignYamlMapper.kt" to 970,
+                "AppContainer.kt" to 910,
+                "DefaultAssertionEvaluator.kt" to 930,
+                "ExplorationJson.kt" to 900,
             )
     }
 }

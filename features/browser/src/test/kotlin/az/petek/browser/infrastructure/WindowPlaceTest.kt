@@ -43,6 +43,8 @@ class WindowPlaceTest {
         <label for=box style="position:absolute;left:10px;top:60px">Agree</label>
         <p id=long style="position:absolute;top:100px;left:10px">first words<br><span style="display:inline-block;height:3000px"></span><br>last words</p>
         <i id=hidden style="display:none">gone</i>
+        <p style="position:absolute;top:150px;left:10px;height:3000px;text-transform:uppercase">Çıxış qapısı</p>
+        <iframe title=Card srcdoc="Card number" style="position:absolute;top:200px;left:300px;width:200px;height:100px"></iframe>
         """.trimIndent().toByteArray()
 
     private val site =
@@ -96,5 +98,20 @@ class WindowPlaceTest {
             session.windowPlace("#wide", null) shouldBe WindowPlace(true)
             session.resizeViewport(own!!.width, own.height) shouldBe Viewport(390, 844)
             session.windowPlace("#wide", null)!!.seen shouldBe true
+        }
+
+    @Test
+    fun `words a style shows in capitals are found as they were written, and in capitals`() =
+        runBlocking<Unit> {
+            // Their paragraph is longer than the window: only the words themselves are wholly in it.
+            for (words in listOf("Çıxış qapısı", "ÇIXIŞ QAPISI", "çixiş")) session.windowPlace(null, words)!!.seen shouldBe true
+        }
+
+    @Test
+    fun `where a text of a frame stands is not told, and one that is nowhere is not on the page`() =
+        runBlocking<Unit> {
+            session.waitForText("Card number", 5.seconds).found shouldBe true
+            session.windowPlace(null, "Card number") shouldBe null
+            session.windowPlace(null, "Card holder") shouldBe WindowPlace(false)
         }
 }

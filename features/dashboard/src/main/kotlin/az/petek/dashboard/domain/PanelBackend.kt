@@ -237,7 +237,7 @@ open class PanelException(
 ) : PetekException(message, cause)
 
 /** The request is invalid; [problems] name the fields. */
-class PanelRequestException(
+open class PanelRequestException(
     val problems: List<FieldProblem>,
 ) : PanelException(problems.joinToString(" ") { it.message })
 

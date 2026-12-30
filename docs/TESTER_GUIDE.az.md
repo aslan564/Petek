@@ -156,6 +156,7 @@ sonrakıların hamısını sındırır.
   Üç açarın hər biri buraxıla bilər. Hesabat gələn faylların adını yazır.
 - `in_view: "İndi ödə"` və ya `in_view: "[id=pay]"` o vaxt keçir ki, istifadəçi onu səhifəni sürüşdürmədən görsün və üstünü heç nə
   örtməsin. `#` ilə başlayan selektor dırnaqda yazılmalıdır, yoxsa YAML sətrin qalanını şərh sayır.
+  Yalnız çərçivənin (`<iframe>`) içində olan mətnə qərar verilmir: yoxlama «qərar verilmədi» ilə bitir.
 - Addımda `screen: 390x844` yazılsa, həmin addım bu ölçülü pəncərədə (məsələn, telefon ölçüsündə) gedir; növbəti addımda pəncərə
   əvvəlki ölçüsünə qayıdır.
 - `{url}` əvəzlənən yerdir; mətnin özünü yazmaq üçün `{{url}}` yazın. JSON-da heç nə dəyişmir.
@@ -241,7 +242,7 @@ Sonra:
 `petek test --target https://saytiniz` saytı kəşf edir, gördüklərindən ssenari yazır və onu işlədir.
 
 - `--testers` yazmasanız, test 6 testerlə gedir, kompüterin yaddaşı az testerə çatırsa, daha azı ilə; neçə tester olduğunu ilk
-  sətir deyir. Özünüz yazdığınız say çoxdursa, dərhal rədd olunur (çıxış kodu 2): daha kiçik say yazın və ya `--over-capacity`
+  sətir deyir. Özünüz yazdığınız say çoxdursa, dərhal rədd olunur (çıxış kodu 4): daha kiçik say yazın və ya `--over-capacity`
   əlavə edin.
 - `--max-pages N` kəşfiyyatçının bütün testdə oxuduğu fərqli səhifələrin sayıdır: ziyarətçi, bütün rollar və run-ın gedişi
   birlikdə. Saytın bir hissəsi əvvəl oxunsun deyə onun ünvanını verin (`--target https://saytiniz/shop`).

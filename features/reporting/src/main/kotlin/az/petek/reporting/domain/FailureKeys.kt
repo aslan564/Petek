@@ -72,7 +72,7 @@ object FailureKeys {
     const val BOT_CHECK = "bot_check"
 
     /** `site_health` saw a page go wrong (a script error, a failed request, a page wider than a phone): the site's defect. */
-    const val UNHEALTHY_PAGE = "unhealthy_page"
+    const val UNHEALTHY_PAGE = FailureKeyGroups.UNHEALTHY_PAGE
 
     /** `direct_url` opened another tester's object and the site showed it: a page open to someone who must not see it. */
     const val ACCESS_NOT_REFUSED = "access_not_refused"

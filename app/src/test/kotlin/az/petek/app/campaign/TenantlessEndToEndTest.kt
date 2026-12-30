@@ -16,6 +16,7 @@ import az.petek.app.config.IdentitySecretSource
 import az.petek.app.di.AppContainer
 import az.petek.app.di.AppOverrides
 import az.petek.app.testing.CliHarness.Companion.done
+import az.petek.app.testing.Machines
 import az.petek.app.testing.scriptedLlm
 import az.petek.core.model.RegistrationMode
 import az.petek.evidence.domain.StepStatus
@@ -78,7 +79,10 @@ class TenantlessEndToEndTest {
             }
         val config = ConfigLoader(emptyMap(), dir, IdentitySecretSource { error("the test names its secret") }).load(env)
         val campaignFile = dir.resolve("notes.yaml").also { Files.writeString(it, campaign) }
-        return AppContainer(config, AppOverrides(llm = scriptedLlm { done() }, monitor = NoOpMonitorView)).use { container ->
+        return AppContainer(
+            config,
+            AppOverrides(llm = scriptedLlm { done() }, monitor = NoOpMonitorView, hostResources = Machines.ROOMY),
+        ).use { container ->
             val campaign = container.campaigns.execute(campaignFile, container.knownRunFunctions)
             check(container, container.campaignRunner(headless = true).run(campaign, RunOptions()))
         }

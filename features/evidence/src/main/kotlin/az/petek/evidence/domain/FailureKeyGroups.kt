@@ -16,10 +16,13 @@ package az.petek.evidence.domain
  * writer all take these sets from here, so a new key cannot be a defect of the site in one and the tester's fault in another.
  */
 object FailureKeyGroups {
+    /** A page itself went wrong; its words are [PageProblems]. */
+    const val UNHEALTHY_PAGE = "unhealthy_page"
+
     /** A check that code made on the site found a defect of it, while the tester did all of its own work. */
     val SITE_CHECKS: Set<String> =
         setOf(
-            "unhealthy_page",
+            UNHEALTHY_PAGE,
             "access_not_refused",
             "forbidden_accepted",
             "empty_form_accepted",

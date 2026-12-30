@@ -31,11 +31,11 @@ every page, and raises fewer false alarms. A test also says before it explores w
 **Starting a test**
 
 - **`petek test` checks the machine before it explores.** Without `--testers` it takes 6 testers, or as many as the memory
-  carries, and says so. A number you wrote that is too high is refused at once with exit code 2, unless you add the new
-  `--over-capacity` (or `PETEK_OVER_CAPACITY=true`). The panel's "Test et" and the MCP tool `test_site` check it too.
+  carries, and says so. A number you wrote that is too high is refused at once with exit code 4, unless you add the new
+  `--over-capacity` (or `PETEK_OVER_CAPACITY=true`). With `--json` the answer has `machineLimit: true`. The panel's "Test et" and the MCP tool `test_site` check it too.
 - **A run your machine cannot carry has an exit code of its own, 4.** Too little memory, or no room on the disk for the
   evidence, ended with 2, the code of a mistake in the scenario. `petek run` and a suite now end with 4, and so does
-  `petek test` when the memory is found short only as its run starts. A failure still wins: when another run of the same
+  `petek test`, before the exploration or when the memory is found short only as its run starts. A failure still wins: when another run of the same
   command failed, the code is 1. If your script treats 2 as "stopped", add 4. In `petek --json run` every run has
   `abortReason` (null when it was not stopped), and the text output says `Stopped: ...`.
 - **`--max-pages N` holds for the whole test.** Each pass (the visitor, every role, the explorer during the run) had N
@@ -58,7 +58,8 @@ every page, and raises fewer false alarms. A test also says before it explores w
 - **"Could not judge" is no pass anywhere.** The step said skipped while the runner's record beside it said passed and was
   counted. It is now a value of its own in the evidence, so the number of passed steps can be lower than before.
 - **One slow page no longer takes a tester out.** A page that did not answer in time is opened once more. A sign-in of the
-  setup that failed is tried once more when the other testers are through; if that works, the first try is no finding. A
+  setup that failed is tried once more when the other testers are through; if that works, the first try is no finding and
+  its checks count only after the second try. When the first three testers fail again in the same way, nobody else tries. A
   function that only checks the site never excludes its tester from the rest of the run. The step itself still fails.
 
 **What a tester sees**
@@ -93,7 +94,7 @@ every page, and raises fewer false alarms. A test also says before it explores w
   the page gave the tester such a file since the step's `do` or `run` began, also one made by a script or opened in a new
   tab. All three keys may be left out. A file that never finishes is given up after 120 s; it used to hold the tester for ever.
 - **`in_view` checks what a visitor really sees.** `in_view: "Pay now"` or `in_view: "[id=pay]"` holds when it is wholly in
-  the window without scrolling and nothing covers it.
+  the window without scrolling and nothing covers it. A text that is only inside a frame is not judged.
 - **A step can run in a window of its own size.** `screen: 390x844` sets the browser window for that step only.
 - **Two evidence folders, one report.** `petek report <run|latest> --with <folder>` (several times if needed,
   `<folder>@<run_id>` for a certain run) writes `joined/<run>/index.html` and `report.md` in your evidence folder: the runs
@@ -118,6 +119,8 @@ every page, and raises fewer false alarms. A test also says before it explores w
 - Every run with more than 100 testers ended with "telemetry tags carry machine words only", also with telemetry off, and
   hid the real reason. Nothing was sent anywhere. The group in the local file is now `101-up`, and a run that cannot be
   counted goes on.
+- An answer full of comments or tags that never close no longer holds a run for many seconds while it is looked at for a bot
+  check.
 - Jackson 2.21.7 closes known vulnerabilities of the version another library brought in.
 - An answer from outside that never ends (`robots.txt`, the ownership file, the reachability check) is cut off in time.
 - What broke because the tester's own network was away or changed (`ERR_NETWORK_CHANGED`) is no finding of the site.
@@ -167,7 +170,7 @@ every page, and raises fewer false alarms. A test also says before it explores w
   A form nothing tells apart is left out with a note. A button below a whole list no longer sends the search field above it.
 - A page that works only with its query (`/product?item=1`) is opened with one it was linked by, never with a secret in it.
 - What breaks at an address the explorer guessed and no page links to is not reported.
-- "Loading products…" is waited for, now also in Spanish, German and French, and a route after the `#` is read once the page
+- "Loading products…" is waited for, now also in Spanish, German and French (a menu entry "Laden" is a shop, not that), and a route after the `#` is read once the page
   before it is gone. A page that never came is named and not learned.
 - Buttons that only change the language are not pressed, buttons called by a sign alone ("⇅") are when they are known to
   change something, and a "Save" button is not taken for one that only shows.
@@ -178,7 +181,10 @@ every page, and raises fewer false alarms. A test also says before it explores w
 **Reports**
 
 - When a tester reports a problem in words and a check of the same step fails too, the finding starts with the tester's words.
-- Two messages one tester met in one step have fingerprints of their own in the SARIF file.
+- Every message of the browser has a fingerprint of its own in the SARIF file, whatever the order they were met in. A tool
+  that remembers findings by fingerprint sees those of earlier releases as new once.
+- A tester whose first check of a step met only messages of the browser no longer hides a problem its second check found.
+- A refused preflight (`OPTIONS ... -> 429`) was sometimes missing from the failed requests on a busy machine.
 
 ## 0.12.0 (2026-12-29)
 

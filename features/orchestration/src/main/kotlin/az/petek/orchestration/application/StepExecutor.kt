@@ -164,9 +164,10 @@ internal class StepExecutor(
     /** The sign-ins that failed in the step now running and are tried once more after it, by tester. */
     private val putOff = ConcurrentHashMap<AgentId, PutOff>()
 
-    private class PutOff(
+    private inner class PutOff(
         val action: StepAction.Run,
-        val correlationId: CorrelationId,
+        val actor: ActorContext,
+        val first: Performed,
     )
 
     suspend fun execute(step: ScenarioStep): StepResult =
@@ -177,30 +178,56 @@ internal class StepExecutor(
     /**
      * The testers [result]'s step lost at the sign-in ([SignInAgain]) try it once more, one after another, once everyone
      * else is through: a machine or a site that was too busy for all of them at once is not any more. The second try is
-     * recorded under the first one's correlation id, and its result is the tester's result of the step.
+     * recorded under the first one's correlation id, and its result is the tester's result of the step. Where the first
+     * [SignInAgain.HOPELESS] of them only fail again in the same way the sign-in is broken, not slow: the others keep their
+     * first result instead of waiting for theirs one by one.
      */
     private suspend fun signInAgain(result: StepResult): StepResult {
         if (putOff.isEmpty()) return result
         delay(SignInAgain.PAUSE)
+        val again = mutableListOf<String?>()
         val actors =
             result.actors.map { first ->
                 val agentId = first.identity.agentId
                 val later = putOff.remove(agentId) ?: return@map first
+                if (SignInAgain.isHopeless(again)) {
+                    recordNotTriedAgain(later)
+                    return@map first
+                }
                 val step = result.step.copy(action = later.action)
                 val second =
                     withContext(services.diagnostics.of(run.runId, agentId)) {
                         coroutineScope {
                             val pacer = StartPacer(this, Pacing.NONE, listOf(agentId))
                             try {
-                                runActor(step, first.identity, ActorShare.ALONE, null, null, pacer, later.correlationId)
+                                runActor(step, first.identity, ActorShare.ALONE, null, null, pacer, later.actor.correlationId)
                             } finally {
                                 pacer.close()
                             }
                         }
                     }
-                (second as ActorRun.Settled).result
+                (second as ActorRun.Settled).result.also { again += it.failureKey }
             }
         return result.copy(actors = actors)
+    }
+
+    /** The first try was recorded as one that is made again; nobody makes it, so its failure is recorded now. */
+    private suspend fun recordNotTriedAgain(later: PutOff) {
+        val first = later.first
+        val record = actionRecord(later.actor.step, first.outcome, race = null, lost = null)
+        evidence.step(
+            run,
+            later.actor.agentId,
+            later.actor.step.id,
+            kindOf(first.action),
+            first.description,
+            first.startedAt,
+            record.status,
+            "${record.detail}; not tried once more: the first ${SignInAgain.HOPELESS} testers who tried again failed in the same way",
+            later.actor.correlationId,
+            record.tally,
+            endedAt = first.endedAt,
+        )
     }
 
     private suspend fun executeStep(step: ScenarioStep): StepResult {
@@ -353,7 +380,7 @@ internal class StepExecutor(
             val requests = if (race != null && watchStart != null) requestsOf(actor, race, watchStart) else null
             val again = if (secondTryOf == null) SignInAgain.action(step, identity, performed.outcome) else null
             if (again != null) {
-                putOff[identity.agentId] = PutOff(again, actor.correlationId)
+                putOff[identity.agentId] = PutOff(again, actor, performed)
                 val detail = "${detailOf(performed.outcome)}; the sign-in is tried once more when the others are through"
                 recordAction(actor, performed, ActionRecord(StepStatus.SKIPPED, detail, Tally.NONE))
             } else if (requests == null) {
@@ -365,10 +392,16 @@ internal class StepExecutor(
             val emitted = if (succeeded) step.emits?.let { emit(actor, it, performed, templates, watchStart) } else null
             // In the checks: the object this actor emitted when the step emits, else the one it waited for; never another's.
             val lastId = if (step.emits != null) emitted?.event?.objectId else waited?.event?.objectId
+            // What the site shows after an action that never completed says nothing about the site (see [unfinished]), nor
+            // does the page of a sign-in that is tried once more: the second try is checked.
+            val notEvaluated =
+                if (again != null) {
+                    "not evaluated: the sign-in is tried once more"
+                } else {
+                    unfinished(performed.outcome)?.let { key -> "not evaluated: the action did not complete ($key)" }
+                }
             val checks =
-                unfinished(performed.outcome)?.let { key ->
-                    // What the site shows after an action that never completed says nothing about the site (see [unfinished]).
-                    val reason = "not evaluated: the action did not complete ($key)"
+                notEvaluated?.let { reason ->
                     evidence.skippedAssertions(run, actor.stepId, step.id, identity.agentId, afterActionSpecs(step), reason)
                     Verification(emptyList(), error = false)
                 } ?: verifyActor(
@@ -1942,8 +1975,23 @@ internal class StepExecutor(
 
         /** Checks that look at the page the action left open. */
         private fun AssertionSpec.readsThePage(): Boolean =
-            this is AssertionSpec.VisibleText || this is AssertionSpec.NotVisible || this is AssertionSpec.Count ||
-                this is AssertionSpec.SavedOnce
+            when (this) {
+                is AssertionSpec.VisibleText,
+                is AssertionSpec.NotVisible,
+                is AssertionSpec.Count,
+                is AssertionSpec.SavedOnce,
+                is AssertionSpec.InView,
+                -> true
+
+                is AssertionSpec.Oracle,
+                is AssertionSpec.HttpStatus,
+                is AssertionSpec.Download,
+                is AssertionSpec.LatencyMax,
+                is AssertionSpec.OnlyOneSucceeds,
+                is AssertionSpec.Sql,
+                is AssertionSpec.Db,
+                -> false
+            }
 
         private fun AssertionSpec.isReceptionCheck(): Boolean = this is AssertionSpec.VisibleText || this is AssertionSpec.LatencyMax
 

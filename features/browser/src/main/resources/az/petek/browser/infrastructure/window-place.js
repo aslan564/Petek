@@ -12,7 +12,14 @@
 // Where the given elements, or the text when there are none given, stand in the window as it is scrolled now: visible at all,
 // wholly inside, and what lies over them. Of several the one a visitor sees best is told. Reads only.
 (elements, text) => {
-  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307/g, 'i');
+  // In a page in Azerbaijani a style shows "Initialize" as "INİTİALİZE" and "qızıl" as "QIZIL", so "ı" is an "i" too.
+  const fold = (value) => value.toLowerCase().replace(/i\u0307|ı/g, 'i');
+  const collapse = (value) => fold((value || '').replace(/\s+/g, ' ').trim());
+  // The same letter by letter, so that a place found in it is the place in the text itself.
+  const inPlace = (value) => (value || '').replace(/[\s\S]/g, (one) => {
+    const plain = /\s/.test(one) ? ' ' : fold(one);
+    return plain.length === 1 ? plain : one;
+  });
   const shown = (el) => typeof el.checkVisibility !== 'function' ||
     el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
 
@@ -29,7 +36,7 @@
       // The words themselves when one text holds them: a paragraph may be longer than the window.
       for (const node of el.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE) continue;
-        const at = node.textContent.toLowerCase().indexOf((text || '').trim().toLowerCase());
+        const at = inPlace(node.textContent).indexOf(inPlace(text.trim()));
         if (at < 0) continue;
         const range = document.createRange();
         range.setStart(node, at);

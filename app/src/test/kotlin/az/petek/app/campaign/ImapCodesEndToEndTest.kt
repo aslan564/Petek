@@ -16,6 +16,7 @@ import az.petek.app.config.IdentitySecretSource
 import az.petek.app.di.AppContainer
 import az.petek.app.di.AppOverrides
 import az.petek.app.testing.CliHarness.Companion.done
+import az.petek.app.testing.Machines
 import az.petek.app.testing.scriptedLlm
 import az.petek.faketarget.FakeTargetConfig
 import az.petek.faketarget.FakeTargetServer
@@ -100,7 +101,17 @@ class ImapCodesEndToEndTest {
             val config = ConfigLoader(emptyMap(), dir, IdentitySecretSource { error("the test names its secret") }).load(env)
             val file = dir.resolve("imap.yaml").also { Files.writeString(it, CAMPAIGN) }
 
-            AppContainer(config, AppOverrides(llm = scriptedLlm { done() }, monitor = NoOpMonitorView)).use { container ->
+            AppContainer(
+                config,
+                AppOverrides(
+                    llm =
+                        scriptedLlm {
+                            done()
+                        },
+                    monitor = NoOpMonitorView,
+                    hostResources = Machines.ROOMY,
+                ),
+            ).use { container ->
                 val campaign = container.campaigns.execute(file, container.knownRunFunctions)
                 val runner = container.campaignRunner(headless = true)
                 // Started just after a second begins, the owner's code (well under a second later on a warm machine)

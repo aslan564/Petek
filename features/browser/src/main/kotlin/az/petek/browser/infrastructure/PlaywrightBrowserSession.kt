@@ -329,17 +329,23 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun endLookBehind(): List<String> =
         perform("end the look") {
             val writes = held ?: return@perform emptyList()
-            // The page goes first: what it would still send must not get through after all.
-            writes.endOn(page)
+            var stopped = emptyList<String>()
             try {
-                kept?.putBack(page)
-            } catch (e: PlaywrightException) {
-                logger.debug { "What the site kept before the look was not put back: ${e.message}" }
+                // The page goes first: what it would still send must not get through after all.
+                writes.endOn(page)
+                try {
+                    kept?.putBack(page)
+                } catch (e: PlaywrightException) {
+                    logger.debug { "What the site kept before the look was not put back: ${e.message}" }
+                }
+                page.navigate("about:blank")
+            } finally {
+                // Also when the page could not be left: the session would never write again.
+                kept = null
+                held = null
+                stopped = writes.release()
             }
-            kept = null
-            page.navigate("about:blank")
-            held = null
-            writes.release()
+            stopped
         }
 
     override suspend fun press(
@@ -1124,6 +1130,9 @@ internal class PlaywrightBrowserSession private constructor(
                         coveredBy = (it["coveredBy"] as? String)?.let { by -> SecretRedactor.redactText(by, masked()) },
                     )
                 }
+            }?.takeUnless {
+                // The page's own script cannot tell where a frame's text stands in the window.
+                !it.visible && selector == null && text != null && inFrames(textProbe(text, exact = false))
             }
         }
 

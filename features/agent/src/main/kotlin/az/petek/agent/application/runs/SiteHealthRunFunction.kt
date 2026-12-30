@@ -22,6 +22,7 @@ import az.petek.campaign.domain.FlowNames
 import az.petek.core.model.RegistrationMode
 import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
 import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
@@ -201,7 +202,7 @@ internal class SiteHealthRunFunction(
                     }
                     captureScreenshot()
                     note("problems found", StepStatus.FAILED, problems.joinToString("; "))
-                    failed(FailureReason.UNHEALTHY_PAGE, "${problems.size} problem(s): " + problems.take(MAX_LISTED).joinToString("; "))
+                    failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)))
                 }
             } finally {
                 screens.restore()

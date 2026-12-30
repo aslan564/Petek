@@ -12,6 +12,7 @@
 package az.petek.app.cli
 
 import az.petek.app.panel.PanelCore
+import az.petek.app.panel.TooManyTestersException
 import az.petek.capacity.application.RecommendCapacityUseCase
 import az.petek.capacity.infrastructure.SystemHostResourceProbe
 import az.petek.dashboard.domain.PanelBackend
@@ -28,6 +29,7 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URI
@@ -80,8 +82,14 @@ class TestCommand : PetekSubcommand(NAME) {
     override fun help(context: Context): String =
         "Test the site in one go: explore it, draft the scenario from what was found, approve and run it."
 
-    /** Nothing a test command fails with is a test finding: a test that could not start counts as aborted. */
-    override fun exitCodeFor(error: Exception): Int = ExitCodes.CONFIG_OR_ABORTED
+    /** Nothing a test command fails with is a test finding: a test that could not start counts as aborted, or as too much for this machine. */
+    override fun exitCodeFor(error: Exception): Int =
+        if (error is TooManyTestersException) ExitCodes.MACHINE_LIMIT else ExitCodes.CONFIG_OR_ABORTED
+
+    override fun JsonObjectBuilder.describe(error: Exception) {
+        put("exitCode", exitCodeFor(error))
+        put("machineLimit", error is TooManyTestersException)
+    }
 
     override suspend fun execute(): Int {
         if (!session.namesSite) {

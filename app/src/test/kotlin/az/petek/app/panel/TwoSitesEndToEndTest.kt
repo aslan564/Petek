@@ -15,6 +15,7 @@ import az.petek.app.config.ConfigLoader
 import az.petek.app.config.IdentitySecretSource
 import az.petek.app.di.AppContainer
 import az.petek.app.testing.DraftSiteDriver
+import az.petek.app.testing.Machines
 import az.petek.capacity.application.RecommendCapacityUseCase
 import az.petek.capacity.domain.HostResourceProbe
 import az.petek.capacity.domain.HostResources
@@ -153,7 +154,12 @@ class TwoSitesEndToEndTest {
         panel =
             WebPanel.start(
                 config = loader.load(file),
-                containers = { config, overrides -> AppContainer(config, overrides.copy(llm = driver.client)) },
+                containers = {
+                    config,
+                    overrides,
+                    ->
+                    AppContainer(config, overrides.copy(llm = driver.client, hostResources = Machines.ROOMY))
+                },
                 workingDirectory = dir,
                 capacityAdvice = RecommendCapacityUseCase(HostResourceProbe { HostResources(64L shl 30, 32L shl 30, 32) }),
                 port = 0,

@@ -18,6 +18,8 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.orchestration.domain.ClosedPaths
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.net.URI
 import java.nio.file.Path
 
@@ -168,13 +170,21 @@ class ClosedPathsBrowserSession(
     companion object {
         private const val HOME = "/"
 
-        /** [session] kept off what is [closed] on [target], before the site is asked wherever the browser can do that. */
+        /**
+         * [session] kept off what is [closed] on [target], before the site is asked wherever the browser can do that. One
+         * that cannot be kept off is closed: its caller never gets it, so nobody else could.
+         */
         suspend fun over(
             session: BrowserSession,
             target: URI,
             closed: ClosedPaths,
         ): BrowserSession {
-            target.host?.let { host -> session.keepOff(host) { closed.isClosed(it) } }
+            try {
+                target.host?.let { host -> session.keepOff(host) { closed.isClosed(it) } }
+            } catch (e: Exception) {
+                withContext(NonCancellable) { runCatching { session.close() }.onFailure(e::addSuppressed) }
+                throw e
+            }
             return ClosedPathsBrowserSession(session, target, closed)
         }
     }

@@ -21,6 +21,7 @@ import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.isBotCheck
 import az.petek.core.model.PathSegments
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
@@ -215,8 +216,7 @@ internal class PageChecksRunFunction(
                     }
                     captureScreenshot()
                     note("problems found", StepStatus.FAILED, problems.joinToString("; "))
-                    val listed = problems.take(MAX_LISTED).joinToString("; ")
-                    failed(FailureReason.UNHEALTHY_PAGE, "${problems.size} problem(s): $listed$skipped")
+                    failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)) + skipped)
                 }
             } finally {
                 screens.restore()

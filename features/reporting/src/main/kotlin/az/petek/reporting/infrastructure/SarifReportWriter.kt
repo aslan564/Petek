@@ -14,6 +14,8 @@ package az.petek.reporting.infrastructure
 import az.petek.core.model.MessageKeys
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
 import kotlinx.serialization.json.Json
@@ -81,14 +83,19 @@ class SarifReportWriter : ReportWriter {
 
     /**
      * What makes each finding the same one in the next run: its class, step and tester. One tester may meet several
-     * messages of the browser in a step; those after the first are told apart by the message.
+     * messages of the browser in a step, in another order each time, so the message is always part of theirs. Any other
+     * second finding of a tester in a step is told apart by what it says.
      */
     private fun fingerprints(findings: List<FindingRecord>): List<String> {
         val taken = HashSet<String>()
         return findings.map { finding ->
             val base = "${finding.findingClass}:${finding.scenarioStep}:${finding.agentId ?: "-"}"
-            val said = MessageKeys.of(finding.b.orEmpty().substringAfterLast("): "))
-            if (taken.add(base)) base else "$base:${Integer.toHexString(said.hashCode())}"
+            val message = PageProblems.read(finding.b)?.let { PageMessage.keyOf(it.listed) }
+            if (message == null && taken.add(base)) {
+                base
+            } else {
+                "$base:${Integer.toHexString((message ?: MessageKeys.of(finding.b.orEmpty())).hashCode())}"
+            }
         }
     }
 

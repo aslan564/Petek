@@ -130,7 +130,8 @@ petek run suite.yaml
 - In the step that exports something, check the file too: `download: {name_matches: "\\.xlsx$", min_bytes: 1000, within_s: 15}`.
   All three keys may be left out. The report names the files that came.
 - `in_view: "Pay now"` or `in_view: "[id=pay]"` holds when a visitor sees it without scrolling and nothing covers it. A selector that
-  starts with `#` needs quotes, because YAML reads the rest of the line as a comment.
+  starts with `#` needs quotes, because YAML reads the rest of the line as a comment. A text that is only inside a frame
+  (`<iframe>`) cannot be judged: the check ends as undecided.
 - `screen: 390x844` on a step gives it a window of that size, for example a phone's; the next step has the usual one again.
 - `{url}` is a placeholder; to type the text itself write `{{url}}`. JSON needs no change.
 - What is inside a frame (`<iframe>`: a payment form, an editor) is read, and `visible_text` finds its text. Testers click and type
@@ -216,7 +217,7 @@ After:
 `petek test --target https://your-site` explores the site, writes a scenario from what it found and runs it.
 
 - Without `--testers` it takes 6 testers, or fewer when this computer's memory carries fewer; the first line says how many. A
-  number you write yourself is refused at once (exit code 2) when it is too high: write a smaller one, or add `--over-capacity`.
+  number you write yourself is refused at once (exit code 4) when it is too high: write a smaller one, or add `--over-capacity`.
 - `--max-pages N` is the number of different pages the explorer reads in the whole test, for the visitor, all roles and the time
   of the run together. Give a deep address (`--target https://your-site/shop`) to have that part read first.
 - The draft names what it left out and why ("Left out, it deletes or closes something for good: ..."). If such a form may be

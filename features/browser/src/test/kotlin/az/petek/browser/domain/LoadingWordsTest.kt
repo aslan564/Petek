@@ -22,8 +22,18 @@ class LoadingWordsTest {
     @Test
     fun `a line that says the page is loading is understood`() {
         listOf("Loading…", "Please wait", "Yüklənir...", "Zəhmət olmasa, gözləyin", "Загрузка...", "Загрузка…", "ЗАГРУЗКА…")
-            .plus(listOf("Идёт загрузка", "Загружается", "Пожалуйста, подождите", "Yükleniyor...", "Lütfen bekleyin", "⏳ Loading"))
-            .filterNot(::says)
+            .plus(
+                listOf(
+                    "Идёт загрузка",
+                    "Загружается",
+                    "Пожалуйста, подождите",
+                    "Yükleniyor...",
+                    "Lütfen bekleyin",
+                    "⏳ Loading",
+                    "Laden…",
+                    "Laden ...",
+                ),
+            ).filterNot(::says)
             .shouldBeEmpty()
     }
 
@@ -31,6 +41,8 @@ class LoadingWordsTest {
     fun `an upload in a menu and a line of other words are no loading`() {
         listOf(
             "Загрузка",
+            "Laden",
+            "LADEN",
             "Загрузка документов",
             "Файл Загрузка",
             "Загружается редко",

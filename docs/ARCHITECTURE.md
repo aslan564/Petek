@@ -125,8 +125,9 @@ sequenceDiagram
    - `on_fail: abort` stops the run; `continue` goes on.
    - A `login` or `register_and_login` of the setup that was lost at the sign-in (`login_failed`, `browser_error`, `timeout`) gets
      one more try (`SignInAgain`): 5 s after the step's other actors are through, one tester after another, as a `login` under the
-     same correlation id. A sign-up is never repeated. The first try is recorded `SKIPPED`, and `ExpectedOutcomes` counts it as
-     recovered.
+     same correlation id. A sign-up is never repeated. The first try and its assertions are recorded `SKIPPED`; the assertions
+     are evaluated after the second try. Once three second tries failed in the same way and none got in, the other testers keep
+     their first result, recorded then as the failure it is.
    - A step with `screen` runs in a window of that size: `StepExecutor` sets it before the step and puts the usual one back
      after it, and `RestoringBrowserSession` keeps it when a page is restored.
    - With `--swap-accounts` (Faza 18) the testers who finished the main steps pass their accounts on in a ring: each
@@ -291,6 +292,7 @@ long, or it would hold the session's thread and with it the end of the run). The
 
 The `in_view` assertion asks `BrowserSession.windowPlace` (`window-place.js`): the element or text is visible, wholly inside the window
 and not covered at its middle, nor at two of the four spots around it. It looks again until `within_s` (5 s by default) is up.
+A text that only a frame of the page shows is `INCONCLUSIVE`: the page cannot tell where it stands in the window.
 
 `petek report <run> --with <folder>[@<run_id>]` reads other evidence stores through a temporary copy of their database
 (`EvidenceFolder`; a folder without one is refused, never created), and `JoinReportsUseCase` sets the finished runs side by side: the gravest result, each
@@ -468,7 +470,7 @@ draft takes the roles, ways in and departments the explorer saw (Faza 25.1–25.
 version makes a new draft instead of returning the one that can never be approved again.
 
 `TesterLimit` (app/panel) asks this machine's capacity before the exploration: a number nobody asked for is brought down to what it
-carries, and asked again before the run; one the owner wrote is refused at once (`petek test` exits with 2) unless
+carries, and asked again before the run; one the owner wrote is refused at once (`TooManyTestersException`; `petek test` exits with 4) unless
 `--over-capacity` or `PETEK_OVER_CAPACITY` allows it. The guard at the start of every run stays.
 
 While the run goes the explorer goes on (Faza 18, the owner's decision in `LINK_ONLY_SWARM.md` §0.8):

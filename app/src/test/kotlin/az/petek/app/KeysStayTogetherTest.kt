@@ -40,6 +40,12 @@ class KeysStayTogetherTest {
     }
 
     @Test
+    fun `the key of a page that went wrong is the same for the tester, the reports and the triage`() {
+        FailureReason.UNHEALTHY_PAGE.key shouldBe FailureKeyGroups.UNHEALTHY_PAGE
+        FailureKeys.UNHEALTHY_PAGE shouldBe FailureKeyGroups.UNHEALTHY_PAGE
+    }
+
+    @Test
     fun `every run function is a sign-in, a preparation or a check, and a check takes no tester out of a run`() {
         val prepares =
             setOf(RunFunctions.VERIFY_IDENTITY, RunFunctions.READ_EMAIL_CODE, RunFunctions.SEED_COMPANY, RunFunctions.LOGOUT)

@@ -71,12 +71,12 @@ private val LOADING =
         setOf("идет загрузка", "загружается", "подождите", "пожалуйста подождите", "пожалуйста, подождите") +
         setOf("yükleniyor", "bekleyin", "bekleyiniz", "lütfen bekleyin", "lütfen bekleyiniz") +
         setOf("cargando", "un momento", "espere", "por favor espere") +
-        setOf("laden", "lädt", "wird geladen", "bitte warten", "chargement", "chargement en cours", "veuillez patienter")
+        setOf("lädt", "wird geladen", "bitte warten", "chargement", "chargement en cours", "veuillez patienter")
 
 private const val LOADING_WORDS = 5
 
-/** "Загрузка" is also an upload in a menu, so it speaks of loading with its dots only. */
-private val LOADING_WITH_DOTS = setOf("загрузка..", "загрузка…")
+/** "Загрузка" is also an upload in a menu and "Laden" a shop, so they speak of loading with their dots only. */
+private val LOADING_WITH_DOTS = setOf("загрузка", "laden")
 
 /** Whether the page itself says that a part of it is still loading. */
 val PageSnapshot.saysLoading: Boolean get() = visibleText.lineSequence().any(::saysLoading)
@@ -100,11 +100,12 @@ private fun saysLoading(line: String): Boolean {
     val said = text.trimEnd { !it.isLetterOrDigit() }
     if (said in LOADING) return true
     val dotted = text.replace(" ", "")
-    if (LOADING_WITH_DOTS.any(dotted::startsWith) && text.none(Char::isDigit) &&
-        text.count(Char::isLetter) == "загрузка".length
-    ) {
-        return true
-    }
+    val withDots =
+        LOADING_WITH_DOTS.any {
+            (dotted.startsWith("$it..") || dotted.startsWith("$it…")) &&
+                text.count(Char::isLetter) == it.length
+        }
+    if (withDots && text.none(Char::isDigit)) return true
     val goesOn = text.endsWith("…") || text.endsWith("...")
     return goesOn && said.split(' ').size <= LOADING_WORDS && LOADING.any { said.startsWith("$it ") }
 }

@@ -24,6 +24,7 @@ import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.PAGE_ERRORS_ACTION
 import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
 import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.RaceNotes
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.StepKind
@@ -126,8 +127,8 @@ class ThreeSourceJudge(
                 val message = PageMessage.joined(seen.map { it.second }).single()
                 val testers = seen.mapNotNull { it.first.agentId }.distinct().size
                 // The reports read the problems of a finding apart at `; `, which a security policy's text holds too.
-                val said = message.said(testers).replace(PROBLEM_SEPARATOR, ", ")
-                stepFinding(run, check, FailureKeys.UNHEALTHY_PAGE).copy(b = "${FailureKeys.UNHEALTHY_PAGE}: 1 problem(s): $said")
+                val said = message.said(testers).replace(PageProblems.SEPARATOR, ", ")
+                stepFinding(run, check, FailureKeys.UNHEALTHY_PAGE).copy(b = PageProblems.detail(1, listOf(said)))
             }
     }
 
@@ -150,17 +151,17 @@ class ThreeSourceJudge(
         step: StepRecord,
         messages: Int,
     ): StepRecord? {
-        val listed = OUTCOME.matchEntire(step.detail.orEmpty()) ?: return step
-        val problems = listed.groupValues[2]
+        val told = PageProblems.read(step.detail) ?: return step
+        val problems = told.listed
         val from =
             PageMessage.SAID.findAll(problems).firstOrNull {
                 it.range.first == 0 ||
-                    problems.startsWith(PROBLEM_SEPARATOR, it.range.first - 2)
+                    problems.startsWith(PageProblems.SEPARATOR, it.range.first - 2)
             }
         if (from?.range?.first == 0) return null
-        val left = (listed.groupValues[1].toInt() - messages).coerceAtLeast(1)
-        val own = problems.substring(0, from?.range?.first ?: problems.length).removeSuffix(PROBLEM_SEPARATOR)
-        return step.copy(detail = "${FailureKeys.UNHEALTHY_PAGE}: $left problem(s): $own")
+        val left = (told.count - messages).coerceAtLeast(1)
+        val own = problems.substring(0, from?.range?.first ?: problems.length).removeSuffix(PageProblems.SEPARATOR)
+        return step.copy(detail = PageProblems.detail(left, listOf(own)))
     }
 
     /** What the page reported while an action passed ([PAGE_ERRORS_ACTION]): one finding a step and message, whoever met it. */
@@ -347,11 +348,12 @@ class ThreeSourceJudge(
             // A step a tester did not get to is the roll call's to show, never a finding against the tester.
             .filter { it.runId == run.runId && it.agentId != null && it.kind !in NOT_AGENT_ACTIONS && it.action != NOT_REACHED_ACTION }
             .mapNotNull { step -> expected.failureKey(step)?.let { key -> step to key } }
-            .distinctBy { (step, key) -> Triple(step.scenarioStep, step.agentId, key) }
+            // Before the same is told once: a check that only met messages must not stand for one that found a problem.
             .mapNotNull { (step, key) ->
                 val kept = messages[step.correlationId]?.takeIf { isFailedPageCheck(step) }
                 (if (kept == null) step else withoutMessages(step, kept.size))?.let { it to key }
-            }.map { (step, key) -> stepFinding(run, step, key) }
+            }.distinctBy { (step, key) -> Triple(step.scenarioStep, step.agentId, key) }
+            .map { (step, key) -> stepFinding(run, step, key) }
             .toList()
     }
 
@@ -446,10 +448,6 @@ class ThreeSourceJudge(
         const val SOURCE_C = "C"
         const val NONE = "(none)"
         const val MAX_VALUE_LENGTH = 200
-
-        /** What a page check writes between two problems, and its outcome: how many, then the problems. */
-        const val PROBLEM_SEPARATOR = "; "
-        val OUTCOME = Regex("${FailureKeys.UNHEALTHY_PAGE}: (\\d+) problem\\(s\\): (.*)", RegexOption.DOT_MATCHES_ALL)
         val WHITESPACE = Regex("\\s+")
 
         /**
