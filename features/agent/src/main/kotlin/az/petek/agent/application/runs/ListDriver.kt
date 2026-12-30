@@ -284,10 +284,11 @@ internal class ListDriver(
         // A page that applies each field by itself has the first one alone by now, and may have been opened anew.
         val now = again(range)?.takeIf { it.submit == null } ?: return null
         if (typedIn(now.most) != most) trace.fill(now.most, most)
+        if (again(now)?.submit != now.submit) return null
         trace.press(now.most, "Enter")
         val entered = settled(typed ?: from)
         // Some take a field only once it is left.
-        again(range)?.let { trace.press(it.most, "Tab") }
+        again(range)?.takeIf { !typedIn(it.most).isNullOrBlank() }?.let { trace.press(it.most, "Tab") }
         return settled(entered ?: from).after(from)
     }
 

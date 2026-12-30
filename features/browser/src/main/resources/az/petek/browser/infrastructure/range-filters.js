@@ -84,6 +84,9 @@
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const el = node.parentElement;
       if (!flat(node.data) || !visible(el) || el.closest('script, style')) continue;
+      // Their labels are words of their own, and would hide the line over them.
+      const label = el.closest('label');
+      if (label && [least, most].some((it) => Array.from(it.labels || []).includes(label))) continue;
       const pressed = el.closest(PRESSED);
       if (pressed && CLEAR.test(namedBy(pressed))) continue;
       if (most.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) {
@@ -98,7 +101,9 @@
     return { before, behind: flat(behind) };
   };
   // "24 items", "7", "$10 – $50": how many there are, or what is chosen.
-  const COUNT = /^[^\p{L}]*\d[^\p{L}]*$|^\d[\d\s.,]*\p{L}+( \p{L}+)?$/u;
+  const COUNT = /^[^\p{L}]*\d[^\p{L}]*$|^\d[\d\s.,]*(items?|results?|products?|rows?|entries|records?|nəticə|məhsul|товаров|результатов|ürün|sonuç)( found)?$/iu;
+  // A unit on a line of its own belongs to what stands around it.
+  const UNIT = /^(per\s|\/\s*\S)/i;
   const within = (words, all) => (' ' + all + ' ').includes(' ' + words + ' ');
   /**
    * What the pair is for: its own words, else the nearest line before it, else its name in the code; empty when one of them says
@@ -108,19 +113,22 @@
     const once = (all) => Array.from(new Set(all.filter((said) => said)));
     const own = once(shown(least).concat(shown(most)).map(about));
     const lines = linesOf(around, least, most);
-    const nearest = lines.before.filter((line) => !COUNT.test(flat(line.text)) && about(line.text)).pop();
+    const telling = lines.before.filter((line) => !COUNT.test(flat(line.text)));
+    const nearest = telling.filter((line) => about(line.text)).pop();
     const near = nearest ? about(nearest.text) : '';
     if (own.length > 1 || (!COUNT.test(lines.behind) && about(lines.behind))) return '';
     // A heading that can be pressed may as well be another filter's button.
     if (!own.length && nearest && nearest.pressed) return '';
-    if (own.length && near !== own[0] && within(own[0], near)) return '';
+    if (telling.some((line) => UNIT.test(flat(line.text)))) return '';
+    const more = (line) => about(line.text) !== own[0] && within(own[0], about(line.text));
+    if (own.length && telling.some(more)) return '';
     // Counted in thousands, a number is not what it says.
-    if ([near ? nearest.text : ''].concat(shown(least), shown(most)).some((text) => /(^|\D)000(\D|$)/.test(text))) return '';
+    if (telling.map((line) => line.text).concat(shown(least), shown(most)).some((text) => /(^|\D)000(\D|$)/.test(text))) return '';
     const coded = once([about(least.name), about(most.name)]);
     const said = own[0] || near;
     if (!said) return coded.length === 1 ? coded[0] : '';
     // "filter.v.price" is the price; a name of one or two letters says nothing.
-    return coded.every((name) => name.split(' ').every((word) => word.length <= 2 || within(word, said))) ? said : '';
+    return coded.every((name) => name.split(' ').every((word) => /^\p{L}{1,2}$/u.test(word) || within(word, said))) ? said : '';
   };
   const MOST_WORDS = 160;
   const MOST_PARENTS = 8;

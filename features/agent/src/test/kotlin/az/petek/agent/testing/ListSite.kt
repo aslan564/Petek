@@ -371,14 +371,14 @@ class ListSite : AutoCloseable {
             const read = (text) => has('stops at the comma') ? parseFloat(text) : has('fields that keep digits') ? Number(text.replace(/[^0-9]/g, '')) : Number(text.replace(/[^0-9.]/g, ''));
             let filtered = false;
             const price = (r) => '$' + (has('writes prices shorter at first') && !filtered ? r.p : has('prices by the thousand') ? r.p + 'K' : r.p.toFixed(Number.isInteger(r.p) ? 0 : 2));
-            const card = (r) => '<div class=card><h3><a href="/issues/' + r.id + '">' + r.n + '</a></h3><p>' + (has('cards from a price') ? 'From <span>' + price(r) + '</span>' : has('cards') ? '<span>' + price(r) + '</span>' : price(r) + ' <del>$' + r.p * 3 + '</del>') + '</p></div>';
+            const card = (r) => '<div class=card><h3><a href="/issues/' + r.id + '">' + r.n + '</a></h3><p>' + (has('cards from a price') ? (r.id % 2 ? 'From <span>' + price(r) + '</span>' : '<span>' + price(r) + '</span> and up') : has('cards') ? '<span>' + price(r) + '</span>' : price(r) + ' <del>$' + r.p * 3 + '</del>') + '</p></div>';
             const row = (r, i) => '<tr><td>' + (i + 1) + '</td><td>' + (has('rows without links') ? r.n : '<a href="/issues/' + r.id + '">' + r.n + '</a>') + '</td><td>' + price(r) + '</td><td>' + r.w + '</td></tr>';
             const none = $cards ? '<p>No results found</p>' : '<tr><td colspan=4>No results found</td></tr>';
             const draw = (rows) => { document.getElementById('count').textContent = rows.length + ' results'; document.getElementById('rows').innerHTML = rows.map($cards ? card : row).join('') || none; };
-            const apply = () => {
+            const apply = (from = form.min.value, to = form.max.value) => {
               said.textContent = '';
               filtered = true;
-              let least = form.min.value ? read(form.min.value) : -Infinity, most = form.max.value ? read(form.max.value) : Infinity;
+              let least = from ? read(from) : -Infinity, most = to ? read(to) : Infinity;
               if (has('prices by the thousand')) { least /= 1000; most /= 1000; }
               if (has('fields that snap to tens')) { least = Math.floor(least / 10) * 10; most = Math.ceil(most / 10) * 10; form.min.value = least; form.max.value = most; }
               if (least > most && has('refuses turned ranges')) { said.textContent = 'The least is more than the most'; return; }
@@ -388,10 +388,10 @@ class ListSite : AutoCloseable {
               draw(data.filter((r) => (r.p >= least || (has('cards from a price') && r.p * 2 >= least)) && (r.p <= most || has('knows no most')) && !(has('range loses rows') && r.id % 3 === 0)));
             };
             form.onsubmit = (event) => { event.preventDefault(); apply(); };
-            if (has('applies while typing')) form.oninput = apply;
-            if (has('applies on change')) form.min.onchange = form.max.onchange = apply;
-            if (has('applies on blur')) form.min.onblur = form.max.onblur = apply;
-            if (has('applies late')) form.min.onchange = form.max.onchange = () => setTimeout(apply, 900);
+            if (has('applies while typing')) form.oninput = () => apply();
+            if (has('applies on change')) form.min.onchange = form.max.onchange = () => apply();
+            if (has('applies on blur')) form.min.onblur = form.max.onblur = () => apply();
+            if (has('applies late')) form.min.onchange = form.max.onchange = () => { const asked = [form.min.value, form.max.value]; setTimeout(() => apply(...asked), 1800); };
             draw(data);
             const asked = new URLSearchParams(location.search);
             if (has('sends the form on change') && asked.has('min')) { form.min.value = asked.get('min'); form.max.value = asked.get('max'); apply(); }

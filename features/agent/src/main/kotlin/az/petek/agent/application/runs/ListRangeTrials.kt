@@ -232,7 +232,8 @@ internal class ListRangeTrials(
         val BEGINS =
             Regex(
                 "(?<!\\p{L})(from|starting|starts|begins|as low as|up to|başlayan|başlayır|itibarən|от|до)(?!\\p{L})|" +
-                    "\\d\\s*(\\+|(?:and|&) up|(?:[$€£₼₽₺]|usd|eur|azn|gbp|rub|try|tl|manat)?\\s*['’-]?(?:dan|dən|den|tan|tən|ten)(?!\\p{L}))",
+                    "\\d\\s*(?:[$€£₼₽₺]|usd|eur|azn|gbp|rub|try|tl|manat)?\\s*" +
+                    "(?:\\+|(?:(?:and|&|or) (?:up|more|above)|onwards)|['’-]?(?:dan|dən|den|tan|tən|ten))(?!\\p{L})",
                 RegexOption.IGNORE_CASE,
             )
     }
