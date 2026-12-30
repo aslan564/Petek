@@ -148,6 +148,14 @@ internal object SiteWords {
             RegexOption.IGNORE_CASE,
         )
 
+    /** A label that asks for a remark of one's own beside a thing; not a comment, which is written to be sent. */
+    val NOTE =
+        Regex(
+            "(?<!\\p{L})(?:notes?|remarks?|memo|not[aă]|notlar(?:ı(?:m|nız)?)?|notu(?:nuz|m)?|" +
+                "qeyd(?:i(?:m|niz)?|lər(?:i(?:m|niz)?)?)?|примечани[ея]|заметк[аи])(?!\\p{L})|^not[\\s*:]*$",
+            RegexOption.IGNORE_CASE,
+        )
+
     private const val FEW = "(\\d{1,6})(?![\\d.,:%]|[  ]\\d{3}(?!\\d))"
 
     /** How many of something the page says are left: the number is in the one group that is not empty. */

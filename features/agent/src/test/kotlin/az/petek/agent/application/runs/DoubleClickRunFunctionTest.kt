@@ -228,6 +228,47 @@ class DoubleClickRunFunctionTest {
             pay(times = 1).status shouldBe ActionStatus.SUCCEEDED
         }
 
+    @Test
+    fun `a list the page forgets when it is opened again is read before that, beside an amount too`() =
+        runTest {
+            for ((rows, reason) in listOf(2 to FailureReason.SAVED_TWICE, 1 to null)) {
+                browser.forms[SEND] =
+                    listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
+                browser.onAction = { action ->
+                    if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
+                    if (action == "doubleClickSelector $SEND") browser.rows[text] = TextRows(rows, alike = rows, view = "")
+                    if (action.startsWith("navigate ")) browser.rows.clear()
+                }
+
+                val outcome = run()
+
+                outcome.failureReason shouldBe reason
+                outcome.summary shouldContain if (rows == 2) "saved the same thing 2 times" else "saved one thing"
+            }
+        }
+
+    @Test
+    fun `an amount taken twice is told although the list shows one entry`() =
+        runTest {
+            var money = 5000
+            browser.forms[SEND] =
+                listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
+            var drawn = money
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
+                if (action.startsWith("navigate ")) drawn = money
+                if (action == "doubleClickSelector $SEND") {
+                    money -= 34
+                    browser.rows[text] = TextRows(1, alike = 1, view = "")
+                }
+            }
+            browser.snapshotProvider = {
+                PageSnapshot(browser.url, "", emptyList(), "Balance\n$ %,d.50".format(Locale.ROOT, drawn))
+            }
+
+            run().summary shouldContain "took 17 twice"
+        }
+
     private companion object {
         const val SEND = "#send"
     }

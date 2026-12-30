@@ -20,6 +20,7 @@ import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -50,7 +51,16 @@ class HoldWritesTest {
                 val path = exchange.requestURI.path
                 if (exchange.requestMethod != "GET") written += "$path $body"
                 val worker = path == "/worker.js"
-                val page = (if (worker) WORKER else PAGE).toByteArray()
+                val page =
+                    (
+                        if (worker) {
+                            WORKER
+                        } else if (path == "/frames") {
+                            PAGE + FRAMES
+                        } else {
+                            PAGE
+                        }
+                    ).toByteArray()
                 exchange.responseHeaders.add("Content-Type", if (worker) "text/javascript" else "text/html; charset=utf-8")
                 exchange.sendResponseHeaders(200, page.size.toLong())
                 exchange.responseBody.write(page)
@@ -173,6 +183,17 @@ class HoldWritesTest {
         }
 
     @Test
+    fun `a frame whose page has not arrived does not keep the tester waiting`() =
+        withPage("/frames") { session ->
+            withTimeout(20.seconds) {
+                session.holdWrites() shouldBe true
+                session.presses("#remove") shouldBe listOf("POST $address/rpc")
+                session.releaseWrites()
+            }
+            session.presses("#mutate") shouldBe emptyList()
+        }
+
+    @Test
     fun `a service worker that takes the page over while it is held is noticed`() =
         withPage("/") { session ->
             session.holdWrites(emptySet()) shouldBe true
@@ -201,6 +222,10 @@ class HoldWritesTest {
     }
 
     private companion object {
+        /** One further down that the browser only loads when somebody scrolls there, and one that shows a page. */
+        const val FRAMES =
+            "<iframe src='/shown'></iframe><div style='height:9000px'></div><iframe src='/later' loading='lazy'></iframe>"
+
         const val GREETING = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         const val WORKER =
             "self.addEventListener('install', () => self.skipWaiting());" +

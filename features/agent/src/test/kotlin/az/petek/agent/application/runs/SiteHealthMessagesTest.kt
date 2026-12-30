@@ -15,6 +15,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
@@ -108,6 +109,36 @@ class SiteHealthMessagesTest {
 
             browser.factsInTurn += listOf(facts(buy), facts())
             fixture.run("site_health", args).summary shouldBe "Checked 1 page(s) for mobile: nothing wrong."
+        }
+
+    @Test
+    fun `what a page says while its menus are opened with its writes held back is not blamed on the site`() =
+        runTest {
+            val held =
+                RunFunctionFixture(
+                    AgentTestData.itEmployee,
+                    contractSite = false,
+                    session = { page ->
+                        object : BrowserSession by page {
+                            override suspend fun holdWrites(asked: Set<String>): Boolean {
+                                page.pageHealth =
+                                    PageHealth(
+                                        listOf("uncaught: Error: Failed to fetch"),
+                                        listOf("POST /graphql -> net::ERR_BLOCKED_BY_CLIENT"),
+                                        emptyList(),
+                                    )
+                                return true
+                            }
+
+                            override suspend fun layersOutside() = listOf(LayerFact("Sort", "left", 40))
+                        }
+                    },
+                )
+
+            held.browser.factsInTurn += listOf(facts())
+
+            held.run("site_health", mapOf("checks" to "console,mobile", "pages" to "/")).summary shouldBe
+                "1 problem(s): /: what 'Sort' opens begins 40 px outside a 375px screen (left)"
         }
 
     @Test

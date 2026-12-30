@@ -46,6 +46,9 @@ import kotlin.time.Duration.Companion.seconds
  * Last come values that are wrong on any site ([WrongValue]): a required name of spaces, letters for a telephone number or a
  * post code, one and a half things or years, an address that ends at its `@`.
  *
+ * A form of one field that asks for a note, which stays there once it is saved, keeps that note: sending it empty clears it,
+ * and that is not judged.
+ *
  * Fields the page calls optional (and coupons or remarks beside other fields) are filled in both times; so is
  * everything that is not text. Both sends write to the site, so this never runs in a visitor run.
  */
@@ -120,11 +123,15 @@ internal class EmptyFormRunFunction(
         val filled =
             again(form)
                 ?: return notJudged("$submit was not shown on ${addressOf(page)} a second time")
+        val note = keptNote(form, fields)
         // A site without a server answers in words alone: words that say it is done, and that the empty form did not get.
         val told = filled.done && !empty.sameAs(filled)
         if (!filled.confirmed && !told) {
             RefusalWords.problem(filled, fields)?.let { return failed(FailureReason.UNEXPECTED_RESULT, "${addressOf(page)}: $it.") }
             return notJudged("the filled form was not clearly accepted either (${filled.describe()})")
+        }
+        if (note != null && empty.sameAs(filled)) {
+            return notJudged("${named(listOf(note))} is a note that stays in its field, so it may be cleared (${empty.describe()})")
         }
         var taken: Pair<List<FormField>, FormResult>? = if (empty.sameAs(filled)) texts to empty else null
         for (field in if (taken == null) alone else emptyList()) {
@@ -182,6 +189,16 @@ internal class EmptyFormRunFunction(
         return succeeded(
             "${addressOf(page)} did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).",
         )
+    }
+
+    /** The only field of [form] when it asks for a note and still holds what was sent: it changes a note, it adds none. */
+    private suspend fun RunTrace.keptNote(
+        form: Form,
+        fields: List<FormField>,
+    ): FormField? {
+        val field = fields.singleOrNull()?.takeIf { !it.required && SiteWords.NOTE.containsMatchIn(it.label) } ?: return null
+        val now = act("read what the note's field holds") { runtime.session.formFields(form.submit) }.orEmpty()
+        return field.takeIf { now.any { it.selector == field.selector && it.value.isNotEmpty() } }
     }
 
     private suspend fun RunTrace.wrongTaken(

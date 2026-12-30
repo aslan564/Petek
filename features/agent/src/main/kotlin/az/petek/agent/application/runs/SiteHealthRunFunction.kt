@@ -165,7 +165,7 @@ internal class SiteHealthRunFunction(
                         val landed = pathOf(currentUrl())
                         links.firstOrNull { !samePath(pathOf(it), landed) }?.let { next -> checkBack(landed, next, where, problems) }
                     }
-                    if ("mobile" in checks) checkWidth(job, path, where, width, problems, layers)
+                    if ("mobile" in checks) checkWidth(job, path, where, width, problems)
                     val health = act("read what the page reported") { session.health(pageSince(since), slow) }
                     // Once each: a look's reload repeats what the first load reported.
                     if ("console" in checks) {
@@ -181,6 +181,8 @@ internal class SiteHealthRunFunction(
                             .map { (_, same) -> same.maxBy(SlowResponse::millis) }
                             .forEach { problems += "$where: ${it.describe()}" }
                     }
+                    // After what the page said was read: a request held back here fails by the tester's own doing.
+                    if ("mobile" in checks) checkMenus(job, path, where, width, problems, layers)
                     if ((problems.size > before || saidWrong) && firstFailing == null) firstFailing = job
                 }
                 if ("session" in checks) checkSessionExpiry(jobs.first().page, problems)
@@ -226,7 +228,6 @@ internal class SiteHealthRunFunction(
         where: String,
         width: Int,
         problems: MutableList<String>,
-        layers: MutableSet<String>,
     ) {
         val device = job.device
         if (device == Device.DESKTOP) return
@@ -246,10 +247,6 @@ internal class SiteHealthRunFunction(
             facts.coveredButtons.forEach {
                 problems += "$where: the button '$it' lies under something else on a ${screen}px screen and cannot be pressed"
             }
-            for (layer in openedOutside(path)) {
-                val words = "what '${layer.name}' opens begins ${layer.px} px outside a ${screen}px screen (${layer.side})"
-                if (layers.add("${layer.name} ${layer.side} $screen")) problems += "$where: $words"
-            }
             if (facts.overlaps.isEmpty() && facts.textOverlaps.isEmpty() && facts.clippedTexts.isEmpty()) return
             // A layout still moving into place passes through such states: only what stays so is told.
             delay(STAYS)
@@ -268,6 +265,29 @@ internal class SiteHealthRunFunction(
             }
             facts.clippedTexts.filter { it in stayed.clippedTexts }.forEach {
                 problems += "$where: '$it' is cut off on a ${screen}px screen, with no sign of the rest and no way to scroll to it"
+            }
+        } finally {
+            own?.let { runtime.session.resizeViewport(it.width, it.height) }
+        }
+    }
+
+    /** Menus and dialogs of the page that open outside the screen of a phone or a tablet, each told once per step. */
+    private suspend fun RunTrace.checkMenus(
+        job: PageShare.Job,
+        path: String,
+        where: String,
+        width: Int,
+        problems: MutableList<String>,
+        layers: MutableSet<String>,
+    ) {
+        val device = job.device
+        if (device == Device.DESKTOP) return
+        val screen = device?.width ?: width
+        val own = if (device == null) runtime.session.resizeViewport(screen, PHONE_HEIGHT) else null
+        try {
+            for (layer in openedOutside(path)) {
+                val words = "what '${layer.name}' opens begins ${layer.px} px outside a ${screen}px screen (${layer.side})"
+                if (layers.add("${layer.name} ${layer.side} $screen")) problems += "$where: $words"
             }
         } finally {
             own?.let { runtime.session.resizeViewport(it.width, it.height) }

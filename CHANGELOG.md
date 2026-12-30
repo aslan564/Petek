@@ -84,6 +84,12 @@ baskets, forms in several parts, lists and its own records much further.
   reads a summary with tax, discount and delivery as well.
 - **Back works where a site draws its pages itself.** The browser's back button is judged by the page's own history, so a page
   drawn without loading is gone back from like any other.
+- **A page with a frame that never arrives no longer stops a tester for good.** A map or a video further down that the browser
+  loads only when somebody scrolls there, or one whose server is silent, kept `list_checks` waiting for ever in 0.12.1.
+- **Addresses that begin with a sign are read whole:** `/-/admin/users`, `/~sam`, `/@sam`. The first was read as
+  `/admin/users`, so neither "test" nor "do not touch" met the page.
+- **A note that stays in its field may be cleared.** `empty_form` no longer calls it a defect that a form of one field takes an
+  empty note, when the field holds the note after it was saved. A note that is added to a list still has to say something.
 - **`empty_form` tries more wrong values:** a name of spaces, letters for a telephone number or a post code, half a person, an
   address cut off at its `@`. **`double_click` watches the balance:** an amount taken twice is told although no list shows it.
 - **`page_checks` finds a sentence written twice,** one right under the other (`repeats`), and tells the same missing heading

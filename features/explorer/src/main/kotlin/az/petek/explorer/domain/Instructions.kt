@@ -59,7 +59,7 @@ internal class Instructions private constructor(
         private const val OUT = "(?![\\p{L}\\p{M}\\p{N}])"
         private const val ADDRESS = "/x"
         private val LINK = Regex("https?://[^\\s\"'<>`]+", RegexOption.IGNORE_CASE)
-        private val PATH = Regex("(?<![\\p{L}\\p{N}/:._<])/[\\p{L}\\p{N}#_][\\p{L}\\p{N}_~%.+@#!?=&{}/-]*")
+        private val PATH = Regex("(?<![\\p{L}\\p{N}/:._<])/(?:-/)?[\\p{L}\\p{N}#_~@][\\p{L}\\p{N}_~%.+@#!?=&{}/-]*")
         private val AFTER = charArrayOf('.', ',', ';', ':', '!', '?', ')', '/')
         private val SENTENCE_END = Regex("(?<=[.!?])\\s+")
         private val ITEM = Regex("^\\s*(?:[^\\p{L}\\p{N}\\s]|\\p{N}{1,2}[.)]|\\p{L}\\))")

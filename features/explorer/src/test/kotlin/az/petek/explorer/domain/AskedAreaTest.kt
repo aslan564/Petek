@@ -35,6 +35,16 @@ class AskedAreaTest {
     }
 
     @Test
+    fun `an address that begins with a sign is read whole, to be tested or to be left alone`() {
+        val area = AskedArea.of("- /-/admin/users: search it. Test /~sam and /@sam. Do not touch /-/admin/keys", URI("https://site.test/"))
+
+        listOf("/-/admin/users", "/~sam", "/@sam").map(area::covers) shouldBe listOf(true, true, true)
+        area.covers("/admin/users") shouldBe false
+        area.forbids("/-/admin/keys") shouldBe true
+        area.forbids("/admin/keys") shouldBe false
+    }
+
+    @Test
     fun `an address covers itself and what is below it, an object's page by its pattern, the first page alone`() {
         val area = area("Look at /tasks and at /groups/7")
 

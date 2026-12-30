@@ -622,6 +622,36 @@ class EmptyFormRunFunctionTest {
             browser.actions shouldContain "fillSelector #income=3000"
         }
 
+    /** A form of one field, called [label], that says it saved whatever it holds and then [keeps] what was typed or not. */
+    private suspend fun ofOneField(
+        label: String,
+        keeps: Boolean,
+    ): ActionOutcome {
+        browser.forms[SEND] = listOf(name.copy(label = label))
+        site { said ->
+            browser.mutated("POST", "/orders", 200)
+            shown = "Order\nSaved"
+            browser.forms[SEND] = listOf(name.copy(label = label, value = if (keeps) said else ""))
+        }
+        return run()
+    }
+
+    @Test
+    fun `a note that stays in its field may be cleared, one that is added to a list may not be empty`() =
+        runTest {
+            for (label in listOf("Personal note", "Notă personală", "Şəxsi qeyd", "Ваша заметка", "Not")) {
+                ofOneField(label, keeps = true).let {
+                    it.failureReason shouldBe null
+                    it.judged shouldBe false
+                    it.summary shouldContain "may be cleared"
+                }
+            }
+            ofOneField("Note", keeps = false).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            for (label in listOf("Name", "Comment", "Notebook", "Qeydiyyat")) {
+                ofOneField(label, keeps = true).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            }
+        }
+
     @Test
     fun `whoever is signed in keeps the sign-in, and a secret of the site never gets the tester's password`() =
         runTest {

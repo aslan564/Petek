@@ -97,7 +97,15 @@ internal class DoubleClickRunFunction(
             val (writes, _) = settle(runtime.session, since, before)
 
             val sent = writes.joinToString { it.describe() }.ifEmpty { "no request was seen" }
-            sum?.let { twice(it, stood, page, submit, sent) }?.let { return@execute it }
+            // Where the site leads now nobody looked before: a text that is not this step's own may have stood there already.
+            // Read before the page is opened again: a list kept in the page alone is gone after that.
+            val landed = pathOf(currentUrl())
+            var saved =
+                text
+                    ?.takeIf { it == mark || landed == from || landed == pathOf(addressOf(list)) }
+                    ?.let { rows(it) }
+            val twoRows = saved != null && saved.alike > 1 && saved.rows - had > 1
+            sum?.takeUnless { twoRows }?.let { twice(it, stood, page, submit, sent) }?.let { return@execute it }
             if (text ==
                 null
             ) {
@@ -107,9 +115,6 @@ internal class DoubleClickRunFunction(
                     }.orEmpty()}",
                 )
             }
-            // Where the site leads now nobody looked before: a text that is not this step's own may have stood there already.
-            val landed = pathOf(currentUrl())
-            var saved = if (text == mark || landed == from || landed == pathOf(addressOf(list))) rows(text) else null
             if (saved == null || saved.rows == 0) {
                 open(list)
                 settle(runtime.session, now(), emptySet())
