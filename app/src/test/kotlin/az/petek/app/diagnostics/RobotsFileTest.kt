@@ -134,7 +134,8 @@ class RobotsFileTest {
     fun `a public site cannot send Petek into the local network or off an encrypted connection`() =
         runTest {
             movedTo("https://db.internal/") shouldContain "1 asked: https://shop.example/robots.txt sends to a local address"
-            movedTo("http://shop.example/r.txt") shouldContain "1 asked: https://shop.example/robots.txt sends to an unencrypted address"
+            movedTo("http://shop.example/r.txt") shouldContain
+                "1 asked: https://shop.example/robots.txt answers HTTP 301 without a usable address (http:"
             movedTo("https://www.shop.example/robots.txt") shouldBe "2 asked: "
         }
 

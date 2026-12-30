@@ -4,36 +4,39 @@
 set -eu
 
 zero=$(git hash-object --stdin </dev/null | tr '0-9a-f' '0')
+remote=${1:?git names the remote}
 marks=$(git rev-parse --git-common-dir)/petek-gate
 
 # The commits of a range that touch more than documentation. Markdown the product ships or tests read is code.
 code_in() {
-    git log --format=%h --diff-merges=first-parent "$@" -- ':(top)' ':(top,exclude,glob)**/*.md'
+    git log --format=%h --diff-merges=first-parent "$@" -- ':(top)' ':(top,exclude,glob)**/*.md' &&
     git log --format=%h --diff-merges=first-parent "$@" -- ':(top,glob)**/src/**/*.md' ':(top,glob)docs/TESTER_GUIDE*.md' \
-        ':(top)docs/TARGET_CONTRACT.md'
+        ':(top)docs/TARGET_CONTRACT.md' ':(top)README.md' ':(top)README.az.md' ':(top)launcher/README.md'
 }
 
 passed() {
-    content=$(git rev-parse "$1^{tree}")
-    [ -f "$marks/$content.check" ] && [ -f "$marks/$content.review" ]
+    [ -f "$marks/$(git rev-parse "$1^{tree}").check" ] && [ -f "$marks/$(git rev-parse "$1").review" ]
 }
 
 refused=0
 while read -r _ sha _ there; do
     [ "$sha" = "$zero" ] && continue
     sha=$(git rev-parse "$sha^{commit}")
-    # What the other side does not have yet, as far as this clone knows.
-    set -- "$sha" --not --remotes
+    # What the other side does not have yet, as far as this clone knows. The shared branches of any remote passed already.
+    set -- "$sha" --not "--remotes=$remote" '--remotes=*/develop' '--remotes=*/main'
     if [ "$there" != "$zero" ] && git cat-file -e "$there^{commit}" 2>/dev/null; then set -- "$@" "$there"; fi
-    [ -n "$(code_in "$@")" ] || continue
+    # An assignment, so that a git that cannot answer stops the push.
+    code=$(code_in "$@")
+    [ -n "$code" ] || continue
     passed "$sha" && continue
     # Documentation written on top of what passed does not have to pass again.
     fine=0
     for before in $(git rev-list "$@"); do
-        if passed "$before" && [ -z "$(code_in "$sha" "^$before")" ]; then
-            fine=1
-            break
-        fi
+        passed "$before" || continue
+        code=$(code_in "$sha" "^$before" "$@")
+        [ -z "$code" ] || continue
+        fine=1
+        break
     done
     if [ "$fine" = 0 ]; then
         echo "gate: $(git rev-parse --short "$sha") has code that did not pass scripts/gate.sh check and scripts/gate.sh review (docs/CODE_REVIEW.md)" >&2

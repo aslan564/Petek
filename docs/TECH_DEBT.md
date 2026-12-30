@@ -30,6 +30,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Adi prioritet
 
+- **Köhnə mətn şablonları:** `FormValues.kt`, `PageDrawn.kt`, `PageTotals.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında
+  işlədir (məsələn `100 руб` valyuta sayılmır). `CodeRulesTest` onları hələlik buraxır (`OLD_PATTERNS`); düzələn fayl
+  siyahıdan çıxır.
 - **Mağazanın üç kartı** (stok yarışı, səbət və giriş, birdəfəlik kupon; Faza 19): universal yazılır və Pətəkin öz
   neytral saxta mağazası ilə (`testing/`, qayda 12) sınanır; sahibin demo mağazası yalnız sahibin öz yoxlamasıdır.
 - **Sahibin işləri:** `petek` adının tutulması (GitHub, domen, npm, Maven); `brew`/`scoop` kanalları; demo saytlarda

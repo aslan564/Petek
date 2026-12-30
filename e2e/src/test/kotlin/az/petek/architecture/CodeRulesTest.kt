@@ -62,6 +62,9 @@ class CodeRulesTest {
             """"(?im)^\\W*(loading|загрузка)"""",
             """"\\b(?:azn|usd|руб|tl)\\b"""",
             """"(?:qiymət|price)\\b"""",
+            """"\\b[a-zə]+"""",
+            """"\\b(?:azn|(?:руб|tl))"""",
+            """"\\b(?:(?:azn|usd)|tl|руб)"""",
         ).filterNot(::flagged).shouldBeEmpty()
         listOf(
             """"\\bfin\\b|vöen"""",
@@ -105,15 +108,15 @@ class CodeRulesTest {
                     """$OTHER[)]*[?*+]?\\{1,2}b""",
                     """\[[^\]"]*$OTHER[^\]"]*][)]*[?*+]?\\{1,2}b""",
                     """\([^()"]*$OTHER[^()"]*\)[?*+]?\\{1,2}b""",
-                    """\\{1,2}b[(\[]*(?:\?:)?$OTHER""",
-                    """\\{1,2}b\([^()"]*$OTHER[^()"]*\)""",
+                    """\\{1,2}b[)]*(?:\((?:\?:)?)*(?:$OTHER|\[[^\]"]*$OTHER)""",
+                    """\\{1,2}b\((?:[^()"]|\([^()"]*\))*\(?[^()"]*$OTHER""",
                     """\\{1,2}[wW][^"]*$OTHER""",
                     """$OTHER[^"]*\\{1,2}[wW]""",
                 ).joinToString("|"),
             )
         const val MOST_LINES = 800
 
-        /** Written before the rule and being put right on another branch; no file is added here. */
+        /** Written before the rule (docs/TECH_DEBT.md); a file that was put right leaves the list, no new one joins. */
         val OLD_PATTERNS = setOf("FormValues.kt", "PageDrawn.kt", "PageTotals.kt")
 
         /** Larger than [MOST_LINES] before the rule. A file that got smaller leaves the list; none is added. */

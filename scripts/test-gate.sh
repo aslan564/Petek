@@ -33,7 +33,8 @@ git init -q -b develop "$work/clone"
 cd "$work/clone"
 git config user.email test@example.com
 git config user.name Test
-mkdir -p scripts .githooks sub
+mkdir -p scripts .githooks sub launcher/test
+echo 'if (require("fs").existsSync("../break-launcher")) throw 1;' >launcher/test/a.test.js
 cp "$source"/scripts/gate.sh "$source"/scripts/install-hooks.sh scripts/
 cp "$source"/.githooks/pre-push .githooks/
 echo 'exit 0' >scripts/test-gate.sh
@@ -56,7 +57,7 @@ good='Reviewer A: all, 1 finding\nReviewer B: all, none\nReviewer C: all, none\n
 record() { printf "$good$1\n" >"$work/record.md"; scripts/gate.sh review "$work/record.md"; }
 for row in '| f | blocker | A | open |' '| f | major | A | |' '| f | **major** | A | open |' '| f | `blocker` | A | still open |' \
     '| f | major | A | fixed |' '| f | critical | A | fixed in abcdef1 |' ' f | major | A | not fixed' '| f | minor | A | open |' \
-    '| f | major | A | not confirmed |'; do
+    '| f | major | A | not confirmed |' '| f | - | A | open |' '| f | severity | A | open |' '| f | minor | A | later |'; do
     expect no "accepted: $row" record "$row"
 done
 for row in '' '| f | major | A | Fixed in `abcdef1` |' '| a | b | major | A | not confirmed: the test stays green |' \
@@ -74,6 +75,9 @@ expect no "unchecked code is pushed" push
 touch "$work/break"
 expect no "a failing build passes" scripts/gate.sh check
 rm "$work/break"
+touch "$work/break-launcher"
+expect no "a failing launcher test passes" scripts/gate.sh check
+rm "$work/break-launcher"
 touch "$work/commit-now"
 expect no "a commit made during the tests is marked" scripts/gate.sh check
 (cd sub && expect yes "check from a folder below" ../scripts/gate.sh check)
@@ -81,6 +85,16 @@ expect no "the mark lies outside the clone" test -e "$work/.git"
 expect no "code without a review is pushed" push
 expect yes "a review is recorded" record ''
 expect yes "code that passed is pushed" push
+commit key.txt secret
+git rm -q key.txt
+git commit -qm gone
+expect no "a file that came and went on top of what passed is pushed" push
+commit notes.md zero
+expect no "a file that came and went below documentation is pushed" push
+git reset -q --hard origin/develop
+commit README.md one
+expect no "a README the build reads is pushed" push
+git reset -q --hard origin/develop
 commit notes.md one
 expect yes "documentation is pushed" push
 commit app/src/main/resources/SKILL.md one
@@ -97,6 +111,26 @@ git reset -q --hard origin/topic
 commit more.kt more
 expect no "new code is pushed" push
 expect no "new code is pushed beside a good branch" git push -q origin origin/topic:refs/heads/again HEAD:develop
+
+# Other remotes
+git init -q --bare "$work/fork.git"
+git remote add fork "$work/fork.git"
+git push -q --no-verify fork HEAD:topic
+git fetch -q fork
+expect no "code only a fork has is pushed" push
+expect no "code is pushed to an address without a name" git push -q "$work/remote.git" HEAD:develop
+git push -q --no-verify origin HEAD:develop
+git checkout -q -b own fork/topic
+expect yes "what develop has already is pushed to a fork" git push -q fork HEAD:another
+
+# A git that cannot answer
+commit last.kt last
+mkdir "$work/bin"
+real=$(command -v git)
+printf '#!/bin/sh\n[ "$1" != log ] || exit 128\nexec "%s" "$@"\n' "$real" >"$work/bin/git"
+chmod +x "$work/bin/git"
+expect no "code is pushed when git cannot say what it is" sh -c \
+    'echo "HEAD $(git rev-parse HEAD) refs/heads/develop $(git rev-parse origin/develop)" | PATH="$1:$PATH" sh .githooks/pre-push origin' - "$work/bin"
 
 [ "$failures" = 0 ] || exit 1
 echo "gate: its own tests passed"

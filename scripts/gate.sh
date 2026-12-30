@@ -6,8 +6,8 @@
 #   scripts/gate.sh status           what the committed state still lacks
 #   scripts/gate.sh template         an empty review record; keep the filled-in one outside the work tree
 #
-# What passed is remembered per content (git tree), in the git directory of this clone, so it is never committed and a
-# later change has to pass again. The pre-push hook (.githooks/pre-push) refuses a push without both.
+# What passed is remembered in the git directory of this clone, so it is never committed: the tests per content (git
+# tree), the review per commit, since the reviewers read how the content came about too. The pre-push hook (.githooks/pre-push) refuses a push without both.
 set -eu
 
 fail() {
@@ -50,9 +50,11 @@ complete() {
             if (cells < 4) { wrong("a row needs finding, severity, reviewer and outcome: " $0); next }
             outcome = trim(cell[cells])
             severity = tolower(trim(cell[cells - 2]))
-            if (severity == "severity" || severity ~ /^:?-+:?$/) next
+            if (severity == "severity" && tolower(outcome) == "outcome") next
+            if (line ~ /^[-: |]+$/) next
             if (severity !~ /^(blocker|major|minor)$/) wrong("the severity is blocker, major or minor: " $0)
-            else if (outcome == "" || tolower(outcome) ~ /^open/) wrong("no outcome yet: " $0)
+            else if (severity == "minor" && tolower(outcome) !~ /^(fixed in |not confirmed: *[^ ])|tech_debt/)
+                wrong("a minor finding ends as a serious one does, or in docs/TECH_DEBT.md: " $0)
             else if (severity != "minor" && tolower(outcome) !~ /^(fixed in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]|not confirmed: *[^ ])/)
                 wrong("a serious finding ends with \"fixed in <commit>\" or \"not confirmed: <why>\": " $0)
         }
@@ -72,6 +74,8 @@ check)
     # Test names, and so class files, have letters outside a to z.
     [ "$(locale charmap 2>/dev/null)" = UTF-8 ] || export LC_ALL=C.UTF-8
     sh scripts/test-gate.sh
+    # No Gradle task covers the npm launcher.
+    node --test launcher/test/*.test.js
     ./gradlew spotlessCheck build --console=plain
     ./gradlew e2eTest --console=plain
     clean
@@ -85,13 +89,13 @@ review)
     clean
     complete "$record" || exit 1
     mkdir -p "$marks"
-    cp "$record" "$marks/$(tree HEAD).review"
+    cp "$record" "$marks/$(git rev-parse HEAD).review"
     echo "gate: review recorded for $(git rev-parse --short HEAD)"
     ;;
 status)
     missing=""
     [ -f "$marks/$(tree HEAD).check" ] || missing="scripts/gate.sh check"
-    [ -f "$marks/$(tree HEAD).review" ] || missing="${missing:+$missing, }scripts/gate.sh review <file>"
+    [ -f "$marks/$(git rev-parse HEAD).review" ] || missing="${missing:+$missing, }scripts/gate.sh review <file>"
     [ -z "$missing" ] || fail "$(git rev-parse --short HEAD) still needs: $missing (docs/CODE_REVIEW.md)"
     echo "gate: $(git rev-parse --short HEAD) passed"
     ;;

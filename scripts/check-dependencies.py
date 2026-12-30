@@ -10,6 +10,7 @@ public libraries are sent. The bundled Java runtime and the browser driver's own
 """
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import subprocess
@@ -61,6 +62,8 @@ def vulnerable(libraries: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
     results = ask("https://api.osv.dev/v1/querybatch", {"queries": queries})["results"]
     if len(results) != len(libraries):
         raise Unknown("osv.dev did not answer for every library")
+    if any("next_page_token" in result for result in results):
+        raise Unknown("osv.dev answered only in part")
     return [(*library, hit["id"]) for library, result in zip(libraries, results) for hit in result.get("vulns", [])]
 
 
@@ -87,6 +90,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (Unknown, OSError, ValueError, KeyError) as problem:
+    except (Unknown, OSError, ValueError, KeyError, http.client.HTTPException) as problem:
         print(f"could not check: {problem}", file=sys.stderr)
         sys.exit(2)

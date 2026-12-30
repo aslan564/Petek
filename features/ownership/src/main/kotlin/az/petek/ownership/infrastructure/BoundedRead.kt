@@ -14,30 +14,53 @@ package az.petek.ownership.infrastructure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.http.HttpTimeoutException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
 
+/** What came of a stream in its time: [complete] unless more was still to come when the time was up. */
+class BoundedRead(
+    val bytes: ByteArray,
+    val complete: Boolean,
+)
+
 /**
  * The first [maxBytes] of this stream, which is closed afterwards. Whoever sends slower than [within] allows, a byte now
- * and then, is given up with an [HttpTimeoutException]: a server must not hold a run for as long as it likes. Real time, since the
- * other end is a real one.
+ * and then, is cut off there: a server must not hold a run for as long as it likes. Real time, since the other end is a
+ * real one.
  */
 suspend fun InputStream.readWithin(
     maxBytes: Int,
     within: Duration,
-): ByteArray =
+): BoundedRead =
     withContext(Dispatchers.IO) {
-        val read = CompletableFuture.supplyAsync({ readNBytes(maxBytes) }, { Thread.ofVirtual().start(it) })
+        // Its methods are synchronized: the reader may still be writing when the time is up.
+        val arrived = ByteArrayOutputStream()
+        val read = CompletableFuture.runAsync({ copyStart(arrived, maxBytes) }, { Thread.ofVirtual().start(it) })
         try {
             read.orTimeout(within.inWholeMilliseconds, TimeUnit.MILLISECONDS).await()
-        } catch (e: TimeoutException) {
-            throw HttpTimeoutException("the answer did not end within $within").apply { initCause(e) }
+            BoundedRead(arrived.toByteArray(), complete = true)
+        } catch (_: TimeoutException) {
+            BoundedRead(arrived.toByteArray(), complete = false)
         } finally {
             // Also ends a read that is still waiting.
             close()
         }
     }
+
+private fun InputStream.copyStart(
+    into: ByteArrayOutputStream,
+    maxBytes: Int,
+) {
+    val piece = ByteArray(DEFAULT_BUFFER_SIZE)
+    var left = maxBytes
+    while (left > 0) {
+        val count = read(piece, 0, minOf(piece.size, left))
+        if (count < 0) return
+        into.write(piece, 0, count)
+        left -= count
+    }
+}

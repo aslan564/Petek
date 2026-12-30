@@ -13,12 +13,13 @@ Code is reviewed **before it is pushed**, and pushed before it is merged (the ow
 | 1 | Write the change and its tests, commit locally | `./gradlew spotlessApply build` ends with exit code 0 |
 | 2 | **Three reviews**, separate from each other (below) | all three are handed in |
 | 3 | **Findings**: prove, fix, look again | no open `blocker` or `major` finding |
-| 4 | **The gate** on the final commit: `scripts/gate.sh check` (build, lint, unit, architecture and end-to-end tests) and `scripts/gate.sh review <file>` | both say so |
+| 4 | **The gate** on the final commit: `scripts/gate.sh check` (build, lint, unit, architecture, launcher and end-to-end tests; needs Node 18 or newer) and `scripts/gate.sh review <file>` | both say so |
 | 5 | Push, open the pull request with the review record, draft → ready | the push is accepted |
 | 6 | Merge | the owner does it |
 
 If stage 4 or a comment on the pull request leads to another change, that change starts at stage 1 again; only what it
-changed is reviewed again.
+changed is reviewed again. The tests are remembered for the content, the review for the commit: after a rebase or a new
+commit message that left the content alone, `scripts/gate.sh review <file>` is enough.
 
 **The hook.** `.githooks/pre-push` refuses a push of code whose content did not pass stage 4. `./gradlew build` copies it
 into the clone's git directory (on Windows run `sh scripts/install-hooks.sh` in Git Bash) and leaves a hook of your own
@@ -27,8 +28,8 @@ alone: call ours from it. Every commit of the push counts, also a file that came
 lying.
 
 **Documentation.** A change of `*.md` files alone needs one reader and no gate, also on top of commits that passed.
-Markdown the product ships or tests read is code: everything under a `src/` directory, `docs/TESTER_GUIDE*.md` and
-`docs/TARGET_CONTRACT.md`.
+Markdown the product ships or tests read is code: everything under a `src/` directory, `README.md`, `README.az.md`,
+`launcher/README.md`, `docs/TESTER_GUIDE*.md` and `docs/TARGET_CONTRACT.md`.
 
 ## Three reviewers
 
@@ -103,7 +104,7 @@ If fixing means changing the architecture or a rule, the owner decides first.
 and a table with finding, severity, reviewer (A, B or C) and outcome (fixed in which commit, not confirmed and why, or
 moved to `docs/TECH_DEBT.md`; `open` while it is not answered). The same text goes into the pull request. "No findings"
 is written out too. `scripts/gate.sh review` refuses a record with a reviewer missing or not run, an unknown severity, or
-a serious finding whose outcome is not `fixed in <commit>` or `not confirmed: <why>`.
+a finding whose outcome is not `fixed in <commit>` or `not confirmed: <why>` (a minor one may name `docs/TECH_DEBT.md`).
 
 ## Lessons
 

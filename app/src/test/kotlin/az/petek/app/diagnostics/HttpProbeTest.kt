@@ -15,6 +15,7 @@ import az.petek.faketarget.FakeTargetServer
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
@@ -116,6 +117,7 @@ class HttpProbeTest {
             val answered = answer.shouldBeInstanceOf<HttpCheck.Answered>()
             answered.status shouldBe 200
             answered.bodyComplete shouldBe false
+            answered.bodyStart shouldStartWith "a"
             server.stop(0)
         }
 

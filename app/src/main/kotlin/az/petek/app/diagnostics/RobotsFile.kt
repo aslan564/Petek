@@ -14,6 +14,7 @@ package az.petek.app.diagnostics
 import az.petek.core.error.PetekException
 import az.petek.explorer.domain.RobotsRules
 import az.petek.ownership.domain.HostLocality
+import az.petek.ownership.infrastructure.redirectedTo
 import java.net.URI
 
 /**
@@ -51,23 +52,12 @@ internal class RobotsFile(
         from: URI,
         answer: HttpCheck.Answered,
     ): URI {
-        val to = resolve(from, answer.location) ?: unknown("$from answers HTTP ${answer.status} without a usable address")
-        if (from.scheme.equals(HTTPS, ignoreCase = true) && !to.scheme.equals(HTTPS, ignoreCase = true)) {
-            unknown("$from sends to an unencrypted address ($to)")
-        }
-        if (locality.isLocal(to.host) && !locality.isLocal(target.host)) unknown("$from sends to a local address ($to)")
+        val to =
+            from.redirectedTo(answer.location)
+                ?: unknown("$from answers HTTP ${answer.status} without a usable address (${answer.location ?: "none"})")
+        if (locality.mayBeLocal(to.host) && !locality.isLocal(target.host)) unknown("$from sends to a local address ($to)")
         return to
     }
-
-    private fun resolve(
-        from: URI,
-        location: String?,
-    ): URI? =
-        try {
-            location?.let { from.resolve(it.trim()) }?.takeIf { it.scheme?.lowercase() in WEB && it.host != null }
-        } catch (_: IllegalArgumentException) {
-            null
-        }
 
     private fun unknown(what: String): Nothing =
         throw PetekException("$what, so it is not known which pages it closes to automated visitors.")
@@ -79,7 +69,5 @@ internal class RobotsFile(
         private const val OK = 200
         private const val MAX_REDIRECTS = 5
         private val CLIENT_ERRORS = 400..499
-        private const val HTTPS = "https"
-        private val WEB = setOf("http", HTTPS)
     }
 }
