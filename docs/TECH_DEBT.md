@@ -101,6 +101,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **`list_checks` və yazıların saxlanması:** `ListDriver.visit` yazıların hələ də saxlandığını yenidən yoxlamır (`start` və `reload`
   yoxlayır); service worker-li səhifədə ünvanla açılan sınaq bunu bilməyə bilər. Obyekt səhifəsinin siyahıdan götürülən linki
   `//` ilə başlaya bilər (`RunTrace.open`), belə link açılmamalıdır.
+- **`list_checks`-də yarıda qalan sınaq:** sınaq xəta ilə bitəndə onun saxlanan sorğuları növbəti sınağın hesabına yazıla bilər, onda
+  növbəti sınaq səhvən "qiymətləndirilmədi" sayılır (`ListChecksRunFunction.judge`, `ListDriver.stopped`).
+- **`ListPages.listPageOf`:** obyekt səhifəsinə aparan ilk siyahını yalnız başqa rol görübsə, hamıya açıq ikinci siyahı seçilmir. İndiki
+  kəşfiyyatda belə model yaranmır, çünki siyahılar yalnız qonağın gəzintisində yazılır.
 - **Səhifənin proqram xətasından sonra nə dayanır:** hesabat xətanın oxuyan üçün mənasını yazır, amma dayanan hissəni (məsələn,
   yenilənməyən sayğacı) özü tapmır. Bunun üçün səhifə dəyişəndən sonra yenidən yüklənib əvvəlki hal ilə tutuşdurulmalıdır.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
