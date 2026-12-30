@@ -108,6 +108,15 @@ class InMemoryExplorationRepository : ExplorationRepository {
         findingList += explorationId to finding
     }
 
+    override suspend fun updateFinding(
+        explorationId: ExplorationId,
+        finding: ExplorationFinding,
+    ) = synchronized(lock) {
+        val at = findingList.indexOfFirst { it.first == explorationId && it.second.id == finding.id }
+        require(at >= 0) { "Finding ${finding.id} does not exist" }
+        findingList[at] = explorationId to finding
+    }
+
     override suspend fun findings(explorationId: ExplorationId): List<ExplorationFinding> =
         synchronized(lock) { findingList.filter { it.first == explorationId }.map { it.second } }
 
