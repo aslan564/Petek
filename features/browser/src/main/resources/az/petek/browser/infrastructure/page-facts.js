@@ -226,7 +226,21 @@
     }
     return Array.from(found.values()).slice(0, 5);
   };
-  // Texts cut in the middle by a box that hides the rest without a sign ("…") and without a way to scroll to it.
+  // Whether the dots of [at] leave at most three letters of a longer word that begins it: "Sid…" names nothing to anybody.
+  const LEFT_OF_WORD = 3;
+  const squeezed = (node, said, at, edge) => {
+    if (said.length <= LEFT_OF_WORD + 1) return false;
+    const begins = text(at).toLowerCase().startsWith(said.slice(0, LEFT_OF_WORD + 1).toLowerCase());
+    const start = node.nodeValue.search(/\S/);
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + LEFT_OF_WORD + 1);
+    // The dots take more room than this in every font, so what is told here is really gone.
+    const dots = parseFloat(getComputedStyle(at).fontSize) / 2;
+    return begins && range.getBoundingClientRect().width + dots > edge.width;
+  };
+  // Texts cut in the middle by a box that hides the rest without a sign ("…") and without a way to scroll to it, and those
+  // whose sign leaves next to nothing of them.
   const clippedTexts = () => {
     const moving = document.getAnimations().filter((it) => it.playState === 'running' && it.effect && it.effect.target)
       .map((it) => it.effect.target);
@@ -261,6 +275,7 @@
               return style.position !== 'absolute' && box.width > 30 && !!row &&
                 row.getBoundingClientRect().height <= 4 * box.height && canBeSeen(row.getBoundingClientRect(), row);
             }
+            if (box.right - edge.right > 5 && squeezed(node, said, at, edge)) return canBeSeen(edge, at);
             const control = el.closest(CONTROL);
             const all = Array.from(at.querySelectorAll(CONTROL)).filter(visible);
             if (!control || !at.contains(control) || all.length < 2 || all[0] === control) return false;

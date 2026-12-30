@@ -656,7 +656,10 @@ data class PageFacts(
     val overlaps: List<OverlapFact> = emptyList(),
     /** Texts of the page's own flow drawn over each other on the screen the page has now, so that neither can be read. */
     val textOverlaps: List<OverlapFact> = emptyList(),
-    /** Texts and labels of buttons cut in the middle, with neither a sign ("…") nor a way to scroll to the rest. */
+    /**
+     * Texts and labels of buttons cut in the middle, with neither a sign ("…") nor a way to scroll to the rest, and those whose
+     * sign leaves at most three letters of them.
+     */
     val clippedTexts: List<String> = emptyList(),
     /** Whether the page tells a phone how wide to lay it out (`<meta name="viewport">`); without that it is shown shrunk. */
     val sizedForPhones: Boolean = true,

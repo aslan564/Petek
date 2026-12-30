@@ -29,12 +29,15 @@ import java.util.concurrent.TimeUnit
  * A block that has not started yet is then skipped; one that already started finishes on the thread (Playwright
  * calls are not interruptible without corrupting its connection), and its own timeout bounds how long that takes.
  * The thread is a daemon so a forgotten session never keeps the JVM alive.
+ *
+ * Its stack is large: while requests are routed, Playwright answers the next one from within the one before, so a page that
+ * asks for a thousand files at once would run out of an ordinary stack. Memory is taken only as deep as it gets.
  */
 internal class ConfinedThread(
     val name: String,
 ) : AutoCloseable {
     private val executor: ExecutorService =
-        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, name).apply { isDaemon = true } }
+        Executors.newSingleThreadExecutor { runnable -> Thread(null, runnable, name, STACK_BYTES).apply { isDaemon = true } }
 
     /** Runs [block] on the thread. Throws [RejectedExecutionException] once the thread is [close]d. */
     suspend fun <T> run(block: () -> T): T = submit(block).await()
@@ -58,5 +61,6 @@ internal class ConfinedThread(
 
     private companion object {
         const val TERMINATION_WAIT_SECONDS = 5L
+        const val STACK_BYTES = 64L * 1024 * 1024
     }
 }

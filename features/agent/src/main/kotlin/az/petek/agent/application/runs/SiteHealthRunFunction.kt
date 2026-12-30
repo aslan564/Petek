@@ -282,7 +282,7 @@ internal class SiteHealthRunFunction(
                 problems += "$where: the texts '${one.name}' and '${one.over}' lie over each other on a ${screen}px screen$more"
             }
             facts.clippedTexts.filter { it in stayed.clippedTexts }.forEach {
-                problems += "$where: '$it' is cut off on a ${screen}px screen, with no sign of the rest and no way to scroll to it"
+                problems += "$where: '$it' is cut off on a ${screen}px screen, with no way to see the rest"
             }
         } finally {
             own?.let { runtime.session.resizeViewport(it.width, it.height) }
