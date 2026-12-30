@@ -108,6 +108,14 @@ class ListOrderTest {
     }
 
     @Test
+    fun `an age is told in every language, and a word that only begins like one is none`() {
+        for (age in listOf("5 минут", "2 дня", "3 часа", "1 час", "7 мин.", "3 gün", "indicə")) {
+            withClue(age) { ListValues.speaksOfTime(age) shouldBe true }
+        }
+        for (word in listOf("Минск", "Частота", "Днепр")) withClue(word) { ListValues.speaksOfTime(word) shouldBe false }
+    }
+
+    @Test
     fun `the exact time behind a relative one settles the order`() {
         fun ages(vararg exact: String) = ListOrder.ways(exact.map { ListCell("some time ago", it) })
         ages("2025-03-01T10:00:00Z", "2025-02-01T10:00:00Z", "2024-02-01T10:00:00Z") shouldBe setOf(Way.DOWN)

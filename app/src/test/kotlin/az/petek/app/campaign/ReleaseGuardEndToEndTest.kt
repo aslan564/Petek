@@ -153,8 +153,8 @@ class ReleaseGuardEndToEndTest {
         const val LAST_STEP = "login-submit-wrong-login"
         val REASON = Regex("""^\S+ [a-z_]+: """)
 
-        /** Of [BoardBug]; not found yet: a lost change of an own record (no draft changes one) and a search without effect. */
-        val FOUND = setOf(BoardBug.SAVED_TWICE, BoardBug.EMPTY_ACCEPTED, BoardBug.ANY_PASSWORD, BoardBug.DEAD_LINK)
+        /** Of [BoardBug]; not found yet: a search without effect. */
+        val FOUND = setOf(BoardBug.SAVED_TWICE, BoardBug.EMPTY_ACCEPTED, BoardBug.EDIT_LOST, BoardBug.ANY_PASSWORD, BoardBug.DEAD_LINK)
 
         val FALSE_ALARMS = emptySet<String>()
     }
