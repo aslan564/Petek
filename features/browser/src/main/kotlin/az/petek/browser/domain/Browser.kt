@@ -17,6 +17,7 @@ import az.petek.core.time.HarnessTimestamp
 import java.net.URI
 import java.nio.file.Path
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** An interactive element as the agent sees it. [ref] is stable only until the next snapshot. */
 data class PageElement(
@@ -115,25 +116,39 @@ data class PageSnapshot(
             val parts = textParts(maxTextChars)
             val part = textPart.coerceIn(1, parts)
             val from = (part - 1) * (maxTextChars - SEAM_CHARS)
-            val text = visibleText.drop(from).take(maxTextChars)
+            val whole = textToRead(maxTextChars)
+            val text = whole.drop(from).take(maxTextChars)
             if (part == 1) {
                 appendLine("Visible text:")
             } else {
-                appendLine("Visible text (part $part of $parts, characters ${from + 1} to ${from + text.length} of ${visibleText.length}):")
+                appendLine("Visible text (part $part of $parts, characters ${from + 1} to ${from + text.length} of ${whole.length}):")
             }
             append(text)
             if (parts > 1) {
                 val next = if (part < parts) "read_page shows the next part" else "read_page shows the first part again"
-                append("\n… (text cut: ${text.length} of ${visibleText.length} characters shown; $next, wait_text looks at the whole page)")
+                append("\n… (text cut: ${text.length} of ${whole.length} characters shown; $next, wait_text looks at the whole page)")
             }
         }
 
     /** How many parts of [maxTextChars] the page's text is read in. */
     fun textParts(maxTextChars: Int = DEFAULT_MAX_TEXT_CHARS): Int {
-        if (visibleText.length <= maxTextChars) return 1
+        val length = textToRead(maxTextChars).length
+        if (length <= maxTextChars) return 1
         val step = maxTextChars - SEAM_CHARS
-        return 1 + (visibleText.length - maxTextChars + step - 1) / step
+        return 1 + (length - maxTextChars + step - 1) / step
     }
+
+    /** The page's text, and after it that of the frames whose text did not fit under their own heading. */
+    private fun textToRead(maxTextChars: Int): String {
+        val long = frames.filter { it.text.length > frameRoom(maxTextChars) }
+        if (long.isEmpty()) return visibleText
+        return visibleText + long.joinToString("") { "\n${FRAME_TEXT} \"${it.label}\":\n${quoted(it.text)}" }
+    }
+
+    private fun frameRoom(maxTextChars: Int): Int = maxOf(maxTextChars / FRAME_SHARE, 1)
+
+    /** A frame may be a stranger's: marked line by line, its text cannot pass for a heading or the text of the page. */
+    private fun quoted(text: String): String = text.lines().joinToString("\n") { "| $it" }
 
     /** The elements whose name, description, test id or value contains [text], ignoring case. */
     fun matching(text: String): List<PageElement> {
@@ -194,9 +209,12 @@ data class PageSnapshot(
         appendLine("Inside the frame \"${frame.label}\"$host:")
         appendElements(frame.elements, shownIn(frame, maxElements, sought))
         if (frame.text.isBlank()) return
-        val text = frame.text.take(maxOf(maxTextChars / FRAME_SHARE, 1))
-        append("Text in the frame: ").append(text)
-        appendLine(if (text.length < frame.text.length) "… (cut: ${text.length} of ${frame.text.length} characters)" else "")
+        val text = frame.text.take(frameRoom(maxTextChars))
+        appendLine("$FRAME_TEXT \"${frame.label}\":")
+        appendLine(quoted(text))
+        if (text.length < frame.text.length) {
+            appendLine("(cut: ${text.length} of ${frame.text.length} characters; read_page shows the rest, after the page's own text)")
+        }
     }
 
     /** The refs of [frame] that are listed: the ones asked for by name first. */
@@ -263,6 +281,8 @@ data class PageSnapshot(
 
         /** The role of an element without one of its own that reacts to a click: a table row, a card. */
         const val CLICKABLE = "clickable"
+
+        private const val FRAME_TEXT = "Text in the frame"
 
         /** The role of a `summary`: the head of a part that opens and closes. */
         const val DISCLOSURE = "disclosure"
@@ -520,13 +540,19 @@ data class DownloadedFile(
 ) {
     /** `report.xlsx (5120 bytes, application/…)`. */
     fun describe(): String =
-        if (failure !=
-            null
-        ) {
-            "$name (not completed: $failure)"
-        } else {
-            "$name ($bytes bytes${type?.let { ", $it" }.orEmpty()})"
+        when (failure) {
+            null -> "$name ($bytes bytes${type?.let { ", $it" }.orEmpty()})"
+            ANOTHER_NAME -> name
+            else -> "$name (not completed: $failure)"
         }
+
+    companion object {
+        /** The [failure] of a file nobody asked for by its name: it was not looked into. */
+        const val ANOTHER_NAME = "another name than the one asked for"
+
+        /** No file is waited for longer. */
+        val LONGEST_WAIT = 120.seconds
+    }
 }
 
 /** An error another origin than the site's answered a page's own call with; [address] has no query string. */
@@ -701,12 +727,14 @@ interface BrowserSession {
     /**
      * The files the page gave the browser at or after [since], oldest first, whether a click or the page's own script
      * started them. Nothing is forgotten by reading. A file that is still coming is waited for, about [patience] in all, and
-     * then given up. A browser that is gone, or was opened again since then, is a [BrowserActionException]: what it had
+     * then given up for good, so a caller that looks for one name says so ([named]) and leaves the others alone: they are
+     * listed by name only. A browser that is gone, or was opened again since then, is a [BrowserActionException]: what it had
      * brought is not known. Sessions that cannot download keep the default: none.
      */
     suspend fun downloads(
         since: HarnessTimestamp,
         patience: Duration,
+        named: Regex? = null,
     ): List<DownloadedFile> = emptyList()
 
     suspend fun snapshot(): PageSnapshot

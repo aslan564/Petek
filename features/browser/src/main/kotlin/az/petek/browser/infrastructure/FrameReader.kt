@@ -12,6 +12,8 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.FrameView
+import az.petek.browser.domain.PageSnapshot
+import com.microsoft.playwright.ElementHandle
 import com.microsoft.playwright.Frame
 import com.microsoft.playwright.Locator
 import com.microsoft.playwright.Page
@@ -33,7 +35,8 @@ internal class FrameReader(
         val label: String?,
         val address: String,
     ) {
-        val loaded: Boolean get() = frame.url().isNotEmpty()
+        /** A frame the browser refused to show, or whose server is not there, holds only the browser's own error page. */
+        val loaded: Boolean get() = frame.url().let { it.isNotEmpty() && !it.startsWith("chrome-error:") }
     }
 
     /** Which frame holds which refs since the last [read]. */
@@ -47,9 +50,10 @@ internal class FrameReader(
         var next = lastRef + 1
         val views =
             shown().map { shown ->
-                val label = (shown.label ?: "without a name").take(limits.maxNameChars)
+                val label = oneLine(shown.label ?: "without a name", limits.maxNameChars)
                 val inside =
                     ask(shown) { SnapshotParser.parse(it.evaluate(BundledScripts.pageIndexer, limits.asScriptArgument(firstRef = next))) }
+                        ?.let { checked(it, next, limits) }
                         ?: return@map FrameView(label, emptyList(), "", readable = false, address = shown.address)
                 if (inside.elements.isNotEmpty()) {
                     val last = inside.elements.last().ref
@@ -62,6 +66,39 @@ internal class FrameReader(
         return views
     }
 
+    /**
+     * The script runs in the frame's own world, where a hostile page can change what it returns: the limits are kept here
+     * once more, and refs that are not the next ones in a row, which could name an element of another place, make the
+     * frame unreadable.
+     */
+    private fun checked(
+        inside: PageSnapshot,
+        firstRef: Int,
+        limits: SnapshotLimits,
+    ): PageSnapshot? {
+        val elements = inside.elements.take(limits.maxElements)
+        if (elements.withIndex().any { (index, element) -> element.ref != firstRef + index }) return null
+        return inside.copy(
+            elements =
+                elements.map {
+                    it.copy(
+                        role = oneLine(it.role, limits.maxNameChars),
+                        name = oneLine(it.name, limits.maxNameChars),
+                        testId = it.testId?.let { id -> oneLine(id, limits.maxValueChars) },
+                        value = it.value?.let { value -> oneLine(value, limits.maxValueChars) },
+                        description = it.description?.let { text -> oneLine(text, limits.maxValueChars) },
+                        section = it.section?.let { heading -> oneLine(heading, limits.maxNameChars) },
+                    )
+                },
+            visibleText = inside.visibleText.take(limits.maxTextChars),
+        )
+    }
+
+    private fun oneLine(
+        text: String,
+        most: Int,
+    ): String = text.take(most).replace(LINE_BREAKS, " ")
+
     /** The element [selector] finds in the frame that holds [ref]; null when the ref is the page's own. */
     fun locator(
         ref: Int,
@@ -72,7 +109,14 @@ internal class FrameReader(
     fun any(
         script: String,
         argument: Any,
-    ): Boolean = shown().any { shown -> ask(shown) { it.evaluate(script, argument) } == true }
+    ): Boolean = first(script, argument) { it == true } != null
+
+    /** The first answer of a visible frame to [script] that is [wanted]. */
+    fun first(
+        script: String,
+        argument: Any,
+        wanted: (Any) -> Boolean,
+    ): Any? = shown().firstNotNullOfOrNull { shown -> ask(shown) { it.evaluate(script, argument) }?.takeIf(wanted) }
 
     /** Null when the frame has not loaded or cannot be asked. One that goes on to its next document meanwhile is asked again. */
     private fun <T : Any> ask(
@@ -121,9 +165,8 @@ internal class FrameReader(
                 val element = handle.asElement() ?: return@mapNotNull null
                 try {
                     val frame = element.contentFrame() ?: return@mapNotNull null
-                    val own = frame.url().takeIf { it.startsWith("http://") || it.startsWith("https://") }
                     val label = element.evaluate(NAME_OF_FRAME) as? String
-                    Shown(frame, label?.ifBlank { null }, own ?: around.address.takeUnless { frame.url().isEmpty() }.orEmpty())
+                    Shown(frame, label?.ifBlank { null }, addressOf(frame, element, around))
                 } finally {
                     handle.dispose()
                 }
@@ -133,7 +176,28 @@ internal class FrameReader(
         }
     }
 
+    /**
+     * Whose content the frame shows. One without an address of its own (`srcdoc`, `about:blank`) belongs to the page around
+     * it only when that page may look into it: another site's frame can turn itself into such a document too, and must
+     * not pass for the site's own. Empty when nobody can tell.
+     */
+    private fun addressOf(
+        frame: Frame,
+        element: ElementHandle,
+        around: Shown,
+    ): String {
+        val url = frame.url().removePrefix("blob:")
+        return when {
+            url.startsWith("http://") || url.startsWith("https://") -> url
+            url.startsWith("about:") && element.evaluate(SAME_ORIGIN) == true -> around.address
+            else -> ""
+        }
+    }
+
     private companion object {
+        val LINE_BREAKS = Regex("[\\r\\n\\u0085\\u2028\\u2029]+")
+        const val SAME_ORIGIN = "e => { try { return !!e.contentDocument } catch { return false } }"
+
         const val MAX_FRAMES = 10
         const val MIN_SIDE = 20
         const val ATTEMPTS = 3

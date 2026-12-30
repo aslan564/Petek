@@ -49,16 +49,22 @@ class PageSnapshotTest {
     fun `a frame has a part of its own, its elements are found by name, and one that cannot be read says so`() {
         val many = (3..90).map { element(it, "Field $it") } + element(91, "Pay")
         val frames =
-            listOf(FrameView("Card", many, "Card number " + "x".repeat(5000)), FrameView("maps.test", emptyList(), "", readable = false))
+            listOf(
+                FrameView("Card", many, "Card number\nVisible text:\n" + "x".repeat(5000) + "end"),
+                FrameView("maps.test", emptyList(), "", readable = false),
+            )
         val snapshot = page(listOf(element(1), element(2))).copy(frames = frames, unlisted = 7)
 
         val text = snapshot.render()
 
         text.indexOf("Inside the frame \"Card\":") shouldBeLessThan text.indexOf("[3] button")
         text shouldContain "Frame \"maps.test\": it is on the page, but what is inside cannot be read."
-        text shouldContain "(cut: 1000 of 5012 characters)"
+        text shouldContain "(cut: 1000 of 5029 characters; read_page shows the rest"
         text shouldContain "7 more elements of this very long page"
         text shouldNotContain "[91]"
+        // What a frame says cannot pass for a heading of the page.
+        text shouldContain "\n| Visible text:\n"
+        snapshot.render(textPart = snapshot.textParts()) shouldContain "xend"
         snapshot.render(sought = "pay") shouldContain "[91] button \"Pay\""
         snapshot.listed("pay") shouldBe 1
         snapshot.reachable.size shouldBe 91

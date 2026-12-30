@@ -11,7 +11,9 @@
 
 package az.petek.verification.domain
 
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.TextWatch
+import az.petek.browser.domain.WaitOutcome
 import az.petek.campaign.domain.AssertionSpec.LatencyMax
 import az.petek.campaign.domain.AssertionSpec.VisibleText
 import az.petek.core.testing.FakeHarnessClock
@@ -29,6 +31,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -154,6 +157,34 @@ class WatchedDeliveryTest {
             result.verdict shouldBe Verdict.PASSED
             result.latency shouldBe 1400.milliseconds
             result.note.shouldBeNull()
+        }
+
+    @Test
+    fun `a text found in a frame has only an upper bound for its latency`() =
+        runTest {
+            val written = clock.now()
+            val framed =
+                object : BrowserSession by session {
+                    override suspend fun waitForText(
+                        text: String,
+                        timeout: Duration,
+                        exact: Boolean,
+                    ) = WaitOutcome(true, clock.now(), inFrame = true)
+                }
+
+            val result =
+                evaluator
+                    .evaluate(
+                        listOf(VisibleText(announcement, 5.seconds)),
+                        assertionInput(
+                            framed,
+                            eventTime = EventTime.at(written, write),
+                            watch = WatchedText(announcement, TextWatch.NotYet),
+                        ),
+                    ).single()
+
+            result.verdict shouldBe Verdict.PASSED
+            result.note shouldBe "latency is an upper bound: the text was visible already when first checked"
         }
 
     @Test

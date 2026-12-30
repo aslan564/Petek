@@ -19,7 +19,7 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **What is inside a frame is read.** A payment form, a map or an editor in an `<iframe>` was not there for a tester, who then
   reported that the button is missing. Its fields, buttons and text are now listed apart, under the frame's name. They can be used
   when the frame is the site's own; one of another site (a payment or chat service) is only read, until its host is in
-  `allowed_hosts` of the target profile or in `PETEK_ALLOWED_HOSTS`;
+  `allowed_hosts` of the target profile or in `PETEK_ALLOWED_HOSTS`. `read_page` goes on with a long frame's text;
   `wait_text`, `visible_text` and `not_visible: {text}` look there too. A frame that cannot be read, or has not loaded, is named as such. No latency is measured from a text inside one. The explorer, the
   ready checks and selectors (`count`, flows) still look at the page itself only.
 - **More of what can be pressed is listed.** The `summary` of a part that opens ("Details", with `expanded` or `collapsed`), a

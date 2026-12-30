@@ -770,6 +770,35 @@ class DefaultAgentLoopTest {
         }
 
     @Test
+    fun `new text in the site's own frame is progress and is told, in another site's it is not`() =
+        runTest {
+            suspend fun paging(address: String): Pair<ActionStatus, String> {
+                var part = 0
+                browser.onAction = { if (it.startsWith("click")) part++ }
+                browser.snapshotProvider = {
+                    val next = PageElement(1, "button", "Next", "button", null, null, true)
+                    PageSnapshot(
+                        "https://staging.portal.test/book",
+                        "Book",
+                        listOf(next),
+                        "Book",
+                        frames = listOf(FrameView("Pages", emptyList(), "Part $part", address = address)),
+                    )
+                }
+                val clicks = List(4) { decision("click", """"ref": 1""") }
+                val llm = scripted(*clicks.toTypedArray(), decision("done", """"summary": "ok""""))
+                return execute(llm).status to llm.userTurn(1)
+            }
+
+            val (own, told) = paging("https://staging.portal.test/pages")
+            own shouldBe ActionStatus.SUCCEEDED
+            told shouldContain "New text: Part 1"
+            val (other, untold) = paging("https://ads.example/box")
+            other shouldBe ActionStatus.FAILED
+            untold shouldNotContain "New text: Part"
+        }
+
+    @Test
     fun `an address outside the test team is never typed`() =
         runTest {
             val llm =

@@ -415,7 +415,7 @@ internal class PlaywrightBrowserSession private constructor(
             val after = clock.now()
             val armedAt = (armed?.get("armedAt") as? Number)?.toDouble() ?: return@perform TextWatch.Lost
             // The page took its time somewhere inside this round trip: its middle is the harness time closest to it.
-            watchOrigins[key] = WatchOrigin(armedAt, before + before.elapsedUntil(after) / 2)
+            watchOrigins[key] = WatchOrigin(textProbe(text, exact), armedAt, before + before.elapsedUntil(after) / 2)
             // The watch does not see into frames, but what one shows already must not pass for news later.
             val there = armed["before"] == true || inFrames(textProbe(text, exact))
             if (there) TextWatch.WasThere else TextWatch.NotYet
@@ -426,9 +426,19 @@ internal class PlaywrightBrowserSession private constructor(
             val origin = watchOrigins.remove(key)
             val state = surviveNavigation { page.evaluate(BundledScripts.textWatchRead, mapOf("key" to key)) } as? Map<*, *>
             when {
-                origin == null || state == null -> TextWatch.Lost
-                state["before"] == true -> TextWatch.WasThere
-                else -> (state["seenAt"] as? Number)?.let { TextWatch.Seen(origin.harnessTime(it.toDouble())) } ?: TextWatch.NotYet
+                origin == null || state == null -> {
+                    TextWatch.Lost
+                }
+
+                state["before"] == true -> {
+                    TextWatch.WasThere
+                }
+
+                else -> {
+                    (state["seenAt"] as? Number)?.let { TextWatch.Seen(origin.harnessTime(it.toDouble())) }
+                        // It came into a frame, which is not watched: that it is there now does not say since when.
+                        ?: if (inFrames(origin.target)) TextWatch.Lost else TextWatch.NotYet
+                }
             }
         }
 
@@ -571,11 +581,12 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun downloads(
         since: HarnessTimestamp,
         patience: Duration,
+        named: Regex?,
     ): List<DownloadedFile> =
         perform("read the downloaded files") {
             // As above: the round trip dispatches a download already begun, so it is noted first.
             runCatching { page.title() }.onFailure { if (PlaywrightFailures.isLostContext(it.message.orEmpty())) throw it }
-            downloads.since(since, patience).map(::redacted)
+            downloads.since(since, patience, named).map(::redacted)
         }
 
     override suspend fun health(
@@ -613,10 +624,14 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
+    // A list may stand in a frame, where the text itself is looked for too: both must look at the same places.
     override suspend fun rowsWith(text: String): TextRows? =
         perform("look for a text in the page's lists") {
+            fun holds(raw: Any?) = ((raw as? Map<*, *>)?.get("rows") as? Number)?.toInt() ?: 0
             surviveNavigation {
-                (page.evaluate(BundledScripts.textRows, text) as? Map<*, *>)?.let { raw ->
+                val own = page.evaluate(BundledScripts.textRows, text)
+                val found = if (holds(own) > 0) own else frames.first(BundledScripts.textRows, text) { holds(it) > 0 } ?: own
+                (found as? Map<*, *>)?.let { raw ->
                     TextRows(
                         rows = (raw["rows"] as? Number)?.toInt() ?: 0,
                         alike = (raw["alike"] as? Number)?.toInt() ?: 0,
@@ -1297,6 +1312,8 @@ internal class PlaywrightBrowserSession private constructor(
 
     /** A text watch's start: the page's `performance.now()` then ([pageMillis]) and the harness time it matches. */
     private class WatchOrigin(
+        /** The text watched for, as [textProbe] asks for it. */
+        val target: Map<String, Any>,
         val pageMillis: Double,
         val harness: HarnessTimestamp,
     ) {

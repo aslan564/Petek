@@ -331,13 +331,20 @@ class FakeBrowserSession(
     /** What [downloads] lists, whatever moment is asked from. */
     @Volatile var downloaded: List<DownloadedFile> = emptyList()
 
+    /** Every call of [downloads]: the name asked for, and how many [actions] had been done by then. */
+    val downloadsAsked: MutableList<Pair<String?, Int>> = CopyOnWriteArrayList()
+
     /** What [downloads] throws instead, when set. */
     @Volatile var downloadsFail: Exception? = null
 
     override suspend fun downloads(
         since: HarnessTimestamp,
         patience: Duration,
-    ): List<DownloadedFile> = downloadsFail?.let { throw it } ?: downloaded
+        named: Regex?,
+    ): List<DownloadedFile> {
+        downloadsAsked += named?.pattern to actions.size
+        return downloadsFail?.let { throw it } ?: downloaded
+    }
 
     override suspend fun health(
         since: HarnessTimestamp,

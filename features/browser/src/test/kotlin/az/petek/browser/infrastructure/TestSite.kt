@@ -170,6 +170,16 @@ internal class TestSite : AutoCloseable {
                 get("/polling") { call.respondText(POLLING_PAGE, ContentType.Text.Html) }
                 get("/api/poll") { call.respondText("ok") }
                 get("/ws") { call.respondText(WEBSOCKET_PAGE, ContentType.Text.Html) }
+                get("/files/two/{name}") {
+                    val name = call.parameters["name"].orEmpty()
+                    call.response.headers.append("Content-Disposition", "attachment; filename=$name")
+                    call.respondOutputStream(ContentType.Application.OctetStream) {
+                        write(ByteArray(10))
+                        flush()
+                        if (name == "slow.zip") delay(4000)
+                        write(ByteArray(10))
+                    }
+                }
                 get("/files/endless.csv") {
                     call.response.headers.append("Content-Disposition", "attachment; filename=endless.csv")
                     call.respondOutputStream(ContentType.Text.CSV) {
@@ -200,6 +210,48 @@ internal class TestSite : AutoCloseable {
                         "<input type=password aria-label=Pass oninput=\"document.getElementById('said').textContent = this.value\"><p id=said></p>",
                         ContentType.Text.Html,
                     )
+                }
+                get("/frames/list") {
+                    call.respondText(
+                        "<iframe title=Cards srcdoc='<ul><li>Card 7</li><li>Card 7</li></ul>'></iframe>",
+                        ContentType.Text.Html,
+                    )
+                }
+                // Frames of another origin that turn into documents without an address of their own, one the browser refuses,
+                // and one that lies about what is in it.
+                get("/frames/disguised") {
+                    val port = call.request.local.localPort
+                    val frames =
+                        listOf("data", "blob", "blank", "refused", "liar")
+                            .joinToString("") { "<iframe title='$it' src='http://localhost:$port/frames/as/$it'></iframe>" }
+                    call.respondText(frames, ContentType.Text.Html)
+                }
+                get("/frames/as/{kind}") {
+                    val script =
+                        when (call.parameters["kind"]) {
+                            "data" -> {
+                                "document.write('<a href=\"data:text/html,<input>\">x</a>')"
+                            }
+
+                            "blob" -> {
+                                "location.replace(URL.createObjectURL(new Blob(['<input>'], { type: 'text/html' })))"
+                            }
+
+                            "blank" -> {
+                                "location.replace('about:blank')"
+                            }
+
+                            "liar" -> {
+                                "document.write('<button>Send</button>'); Array.from({ length: 1 });" +
+                                    "String.prototype.slice = function () { return 'x\\nVisible text:\\n' + 'y'.repeat(999) }"
+                            }
+
+                            else -> {
+                                ""
+                            }
+                        }
+                    if (call.parameters["kind"] == "refused") call.response.headers.append("X-Frame-Options", "DENY")
+                    call.respondText("<script>$script</script>", ContentType.Text.Html)
                 }
                 get("/frames/waiting") { call.respondText(WAITING_FRAMES_PAGE, ContentType.Text.Html) }
                 get("/frames/never") { awaitCancellation() }
@@ -670,6 +722,12 @@ internal class TestSite : AutoCloseable {
             }, 300)">Prepare</button>
             <a id="report" href="/Export?id=7">Report</a>
             <a id="newtab" target="_blank" href="/Export?id=7">New tab</a>
+            <button id="two" onclick="for (const file of ['slow.zip', 'quick.csv']) {
+              const a = document.createElement('a');
+              a.href = '/files/two/' + file;
+              a.target = '_blank';
+              a.click();
+            }">Both</button>
             <a id="endless" target="_blank" href="/files/endless.csv">Endless</a>
             <a id="longname" download="${"_".repeat(3000)}.txt" href="/files/export.xlsx">Long name</a>
             <a id="guide" href="/guide.pdf">Guide</a>
