@@ -28,6 +28,7 @@ import az.petek.evidence.domain.CAPACITY_ACTION
 import az.petek.evidence.domain.RunResult
 import az.petek.evidence.domain.StepStatus
 import az.petek.explorer.domain.RobotsRules
+import az.petek.orchestration.domain.RunAbort
 import az.petek.orchestration.domain.RunOutcome
 import az.petek.orchestration.domain.RunSummary
 import az.petek.ownership.domain.OwnershipMethod
@@ -49,7 +50,12 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -99,6 +105,82 @@ class RunCommandTest {
             ExitCodes.CONFIG_OR_ABORTED
         RunCommand.exitCodeOf(listOf(summary(RunOutcome.PASSED))) shouldBe ExitCodes.OK
     }
+
+    @Test
+    fun `a run this machine could not carry exits with 4, but never hides a failure or another abort`() {
+        fun aborted(machineLimit: Boolean) =
+            RunSummary(RunId("run_x"), RunOutcome.ABORTED, 0, 0, 0, 0, null, 10, abort = RunAbort("why", machineLimit))
+        val failed = RunSummary(RunId("run_y"), RunOutcome.FAILED, 1, 1, 0, 0, null, 10)
+
+        RunCommand.exitCodeOf(listOf(aborted(machineLimit = true))) shouldBe ExitCodes.MACHINE_LIMIT
+        RunCommand.exitCodeOf(listOf(failed, aborted(machineLimit = true))) shouldBe ExitCodes.FAILURE
+        RunCommand.exitCodeOf(listOf(failed), machineLimit = true) shouldBe ExitCodes.FAILURE
+        RunCommand.exitCodeOf(emptyList(), machineLimit = true) shouldBe ExitCodes.MACHINE_LIMIT
+        RunCommand.exitCodeOf(listOf(aborted(machineLimit = true), aborted(machineLimit = false))) shouldBe
+            ExitCodes.CONFIG_OR_ABORTED
+        ExitCodes.MACHINE_LIMIT shouldBe 4
+    }
+
+    @Test
+    fun `too little memory and a mistake in the scenario end with different codes, and the JSON says which it was`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir).apply { hostResources = HostResourceProbe { HostResources(2L shl 30, 256L shl 20, 1) } }
+            // More than 100 testers: counting such a run used to stop it, also with telemetry off.
+            cli.env["PETEK_TELEMETRY"] = "off"
+            cli.write("many.yaml", tinyCampaign(testers = 200))
+            cli.write("mistake.yaml", tinyCampaign().replace("actor: employee[*]", "actor: nobody"))
+            cli.write("suite.yaml", "suite:\n  name: night\nscenarios:\n  - many.yaml\n  - next.yaml\n")
+
+            cli.write("next.yaml", tinyCampaign())
+
+            val memory = cli.run("--json", "run", "many.yaml")
+            val mistake = cli.run("--json", "run", "mistake.yaml")
+            val suite = cli.run("--json", "run", "suite.yaml")
+
+            memory.statusCode shouldBe ExitCodes.MACHINE_LIMIT
+            val document = Json.parseToJsonElement(memory.stdout.trim()).jsonObject
+            document["exitCode"]!!.jsonPrimitive.int shouldBe ExitCodes.MACHINE_LIMIT
+            val run = document["runs"]!!.jsonArray.single().jsonObject
+            run["outcome"]!!.jsonPrimitive.content shouldBe "ABORTED"
+            run["abortReason"]!!.jsonPrimitive.content shouldStartWith
+                "200 testers would be live at once, more than this machine's memory is advised to carry"
+            mistake.statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
+            mistake.stdout shouldContain "nobody"
+            suite.statusCode shouldBe ExitCodes.MACHINE_LIMIT
+            cli.browser.sessions.shouldBeEmpty()
+        }
+
+    @Test
+    fun `the reason of an aborted run is printed without the secrets a command line carries`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir)
+            val command = "before_run: [[\"sh\", \"-c\", \"exit 3\", \"http://127.0.0.1/reset?token=abc123\"]]"
+            cli.write("tiny.yaml", tinyCampaign().replace("  seed: 7", "  seed: 7\n  $command"))
+
+            val asJson = cli.run("--json", "run", "tiny.yaml")
+            val asText = cli.run("run", "tiny.yaml")
+
+            asJson.statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
+            asJson.stdout shouldContain "reset?token=*** exited 3"
+            asJson.stdout shouldNotContain "abc123"
+            asText.stdout shouldContain "Stopped: before_run: sh -c exit 3"
+            asText.stdout shouldNotContain "abc123"
+        }
+
+    @Test
+    fun `a run whose evidence does not fit on the disk exits as one the machine could not carry`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir)
+            cli.write("tiny.yaml", tinyCampaign())
+
+            // So many repeats of it that no disk has the room; the timeout only guards against a disk that claims it has.
+            val result =
+                withTimeout(60.seconds) { cli.run("--json", "run", "tiny.yaml", "--repeat", Int.MAX_VALUE.toString()) }
+
+            result.statusCode shouldBe ExitCodes.MACHINE_LIMIT
+            result.stdout shouldContain "free on this disk"
+            cli.browser.sessions.shouldBeEmpty()
+        }
 
     @Test
     fun `PETEK_KEEP_DATA keeps the test data of every run, as --keep-data does`() =
@@ -387,7 +469,8 @@ class RunCommandTest {
 
             val result = cli.run("run", "tiny.yaml")
 
-            result.statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
+            result.statusCode shouldBe ExitCodes.MACHINE_LIMIT
+            result.stdout shouldContain "Stopped: 4 testers would be live at once"
             result.stderr shouldContain "4 testers live at once is more than this machine is advised to carry"
             result.stderr shouldContain "the run stops before a browser opens"
             cli.browser.sessions.shouldBeEmpty()

@@ -30,6 +30,14 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **More of what can be pressed is listed.** The `summary` of a part that opens ("Details", with `expanded` or `collapsed`), a
   button without a box of its own (`display: contents`), one the browser has not drawn yet far down the page
   (`content-visibility: auto`), and up to 3000 elements of a page instead of 1000; if there are more, the tester is told.
+- **A run your machine cannot carry has an exit code of its own, 4.** Too little memory for the testers at once, or no room
+  on the disk for the evidence, ended with 2, the code of a mistake in the scenario, so a script could not tell them apart.
+  Both now end `petek run` and a suite with 4, and too little memory ends `petek test` with 4. A failure still wins: when
+  another run of the same command failed, the code is 1. If your script treats 2 as "stopped", add 4. In
+  `petek --json run` every run has `abortReason` (null when it was not stopped), and the text output says `Stopped: ...`.
+- **More than 100 testers work again.** Every such run ended with "telemetry tags carry machine words only", also with
+  telemetry off, and that hid the real reason when memory was short. Nothing was sent anywhere: telemetry is only ever a
+  file on your machine. In that file the group is now `101-up`, and a run that cannot be counted goes on.
 - **A passed step that ended on a refused page says so.** A page answered with `403` or another `4xx` that shows a text
   is not a failure by itself, and the report did not show the answer. The step's `page_errors` line now names the method,
   address and status and becomes a finding to look into; the step and the run stay passed. A step that expects a refusal, or

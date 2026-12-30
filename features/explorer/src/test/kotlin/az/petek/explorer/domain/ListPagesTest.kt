@@ -35,6 +35,14 @@ class ListPagesTest {
     }
 
     @Test
+    fun `a page with a button that sorts is a list, whatever its entries are built of`() {
+        val pages = listOf(Models.page("/about"), Models.page("/milestones"), Models.page("/users").copy(table = true))
+        val sort = Models.action("sort", ActionKind.OTHER, "/milestones", name = "Sort")
+
+        ListPages.of(Models.model(pages, listOf(sort))).map { it.open } shouldContainExactly listOf("/milestones", "/users")
+    }
+
+    @Test
     fun `an object's page is taken through the list that leads to it, once for all objects`() {
         val project = Models.page("/projects/{id}").copy(table = true)
 

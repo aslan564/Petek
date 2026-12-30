@@ -40,8 +40,9 @@ import kotlin.time.Duration.Companion.milliseconds
  * scenario file. The parts are the panel's own operations over the same object graph, so their rules hold here too
  * (the target policy, the proof of ownership before anything is written, a site that must answer). Progress goes to
  * stdout, the report path at the end. Exit code 0 when the run PASSED, 1 when it FAILED, 3 when it did not pass only
- * because checks could not be decided, 2 when the test stopped before a run ended (no site, a refused or silent site,
- * an exploration without a model, a draft that does not validate, a run that was refused or ABORTED).
+ * because checks could not be decided, 4 when this machine's memory does not carry the run, 2 when the test stopped
+ * before a run ended for another reason (no site, a refused or silent site, an exploration without a model, a draft that
+ * does not validate, a run that was refused or ABORTED).
  */
 class TestCommand : PetekSubcommand(NAME) {
     private val target by option("--target", help = "the site to test (default: PETEK_TARGET)", metavar = "URL")
@@ -150,12 +151,13 @@ class TestCommand : PetekSubcommand(NAME) {
                     put("scenarioId", shown.scenarioId)
                     put("runId", shown.runId?.value)
                     put("note", shown.note)
+                    put("machineLimit", shown.machineLimit)
                     put("report", report?.toString())
                     put("nextScenarioId", shown.nextScenarioId)
                 },
             )
         } else {
-            shown.note?.let { echo(it, err = code == ExitCodes.CONFIG_OR_ABORTED) }
+            shown.note?.let { echo(it, err = shown.stage == TestStage.STOPPED) }
             report?.let { echo("  Report: $it") }
             shown.nextScenarioId?.let { echo("  Next run's scenario (a draft to approve): $it") }
         }
@@ -198,14 +200,15 @@ class TestCommand : PetekSubcommand(NAME) {
         private val POLL = 500.milliseconds
 
         /**
-         * 0 when the run PASSED, 1 when it FAILED, 3 when it did not pass only because checks could not be decided, 2 when
-         * the test stopped before a run ended.
+         * 0 when the run PASSED, 1 when it FAILED, 3 when it did not pass only because checks could not be decided, 4 when
+         * this machine's memory does not carry the run, 2 when the test stopped before a run ended for another reason.
          */
         fun exitCodeOf(view: TestFlowView): Int =
             when {
                 view.stage == TestStage.FINISHED && view.result == RunResult.PASSED -> ExitCodes.OK
                 view.stage == TestStage.FINISHED && view.result == RunResult.FAILED && view.undecided -> ExitCodes.INCONCLUSIVE
                 view.stage == TestStage.FINISHED && view.result == RunResult.FAILED -> ExitCodes.FAILURE
+                view.machineLimit -> ExitCodes.MACHINE_LIMIT
                 else -> ExitCodes.CONFIG_OR_ABORTED
             }
     }

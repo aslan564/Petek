@@ -291,6 +291,9 @@ internal class RecordSite(
             "<label>Kind <select name=kind>$kinds</select></label>" +
             "<label>Notes <textarea name=notes>\n${value("notes")}</textarea></label>" +
             "<label>Write a note about this page update (optional) <input name=summary></label>" +
+            // An editor takes this one over as soon as somebody works with the form.
+            "<label>Script <textarea name=script></textarea></label>" +
+            "<script>document.querySelector('[name=name]').onfocus = () => document.querySelector('[name=script]').hidden = true</script>" +
             "<label>Start date <input name=start type=date value=\"${value("start")}\"></label>" +
             "<label>End date <input name=end type=date value=\"${value("end")}\"></label>" +
             "<button id=save>Save</button>${if (values.isEmpty()) "" else "<button name=cancel value=1>Cancel</button>"}</form>"

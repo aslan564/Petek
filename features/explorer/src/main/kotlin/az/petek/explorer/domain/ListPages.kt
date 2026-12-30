@@ -23,6 +23,9 @@ object ListPages {
     /** The most pages of one draft: each takes a tester a few minutes. */
     const val MAX = 8
     private const val LISTED = '>'
+
+    /** The most letters of a button that only sorts or filters ("Sort by newest"). */
+    private const val SHORT = 24
     private val CHOICES =
         Regex(
             "sort|order|filter|status|category|sırala|süzgəc|kateqoriya|filtre|kategori|durum(?!\\p{L})|сортир|фильтр|категор",
@@ -47,12 +50,16 @@ object ListPages {
         page: PageModel,
         model: SiteModel,
     ): Int {
-        val lists = page.lists.isNotEmpty() || model.pages.any { it.urlPattern == "${page.urlPattern.trimEnd('/')}/${UrlPatterns.ID}" }
+        // A button that sorts or filters stands by a list, whatever the list is built of.
+        val sorts = model.actions.any { it.pageId == page.id && it.name.length <= SHORT && CHOICES.containsMatchIn(it.name) }
+        val lists =
+            sorts || page.lists.isNotEmpty() || model.pages.any { it.urlPattern == "${page.urlPattern.trimEnd('/')}/${UrlPatterns.ID}" }
         if (!page.table && (!lists || UrlPatterns.hasId(page.urlPattern))) return 0
         val chooses =
-            page.forms.any { form ->
-                form.fields.any { it.type == "search" || CHOICES.containsMatchIn("${it.name} ${it.label}") }
-            }
+            sorts ||
+                page.forms.any { form ->
+                    form.fields.any { it.type == "search" || CHOICES.containsMatchIn("${it.name} ${it.label}") }
+                }
         return listOf(lists to 1, page.table to 2, chooses to 4).sumOf { (has, worth) -> if (has) worth else 0 }
     }
 

@@ -38,6 +38,24 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `wait_text` və `visible_text` oradakı mətni tapa bilər, çərçivədəki linkin kliki onu bağlı səhifəyə aparanda isə klik
   geri qaytarılmır (`ClosedPathsBrowserSession` yalnız səhifənin öz ünvanına baxır).
 - **Oxunmayan çərçivə və `not_visible: {text}`:** yüklənməmiş çərçivədə axtarmaq olmur, yoxlama isə bunu demədən keçir.
+- **Cavab verməyən çərçivə skripti:** başqa saytın çərçivəsi (və ya səhifənin özü) sonsuz dövrə girsə, brauzerə verilən sual
+  qayıtmır; Playwright-ın `evaluate`-inin vaxt həddi yoxdur.
+- **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
+  gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
+- **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not
+  attached" deyir və oxuma təkrarlanmır, tester bir gediş itirir (`FrameReader.framesOf`).
+- **İki dəfə yazılan qeyd çərçivədə:** `double_click` sətir sayını səhifədən, eyni sətirləri çərçivədən götürə bilər; siyahı həm
+  səhifədə, həm saytın çərçivəsində olanda ikiqat yazı görünməyə bilər (`PlaywrightBrowserSession.rowsWith`).
+- **`java.net.URI`-nin qəbul etmədiyi ünvanlar:** sorğusunda `{`, `}`, `|` olan səhifəni agent saytdan kənar sayır, `links()` isə
+  xəta verir. `ProductionHosts.hostOf` kimi dözümlü oxuma lazımdır (`DefaultAgentLoop.hostOf`, `StepEvidence`).
+- **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
+  dondura bilər. Xətti axtarış lazımdır.
+- **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
+  (`DiskGuard` yalnız `RunCommand.checkDisk`-dən çağırılır); ortaq başlanğıc yoluna keçməlidir.
+- **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və
+  `postgres://ad:parol@host` şəklini yox; belə `before_run` düşəndə sirr sübutda, loqda və `abortReason`-da görünür.
+- **AI sayğacı:** `UsageMeter` telemetriya sayğacını qorumasız çağırır; provayder mənfi token sayı qaytarsa,
+  `PETEK_TELEMETRY=local` olanda AI çağırışı xəta ilə bitər.
 - **Qapının xırdaları:** `gate.sh review` "docs/TECH_DEBT" sözündən sonrakı mətni oxumur; `pre-push` sonu `/` ilə bitən
   layihə ünvanını tanımır (artıq rədd edir, buraxmır); `CodeRulesTest` `(?:(?:ə|a) fin)\\b` kimi düzgün şablonu da
   qaytarır.

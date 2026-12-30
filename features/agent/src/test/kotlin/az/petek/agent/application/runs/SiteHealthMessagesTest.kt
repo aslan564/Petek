@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
@@ -73,8 +74,17 @@ class SiteHealthMessagesTest {
         @TempDir folder: Path,
     ) = runTest {
         val saved = Files.writeString(folder.resolve("session.json"), "{}")
-        val signedIn = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, savedSession = saved)
-        signedIn.browser.onAction = { if (it.startsWith("navigate")) signedIn.browser.url = "https://site.test/auth/login" }
+        val signedIn =
+            RunFunctionFixture(
+                AgentTestData.itEmployee,
+                contractSite = false,
+                savedSession = saved,
+                session = { page ->
+                    object : BrowserSession by page {
+                        override suspend fun navigate(pathOrUrl: String) = page.navigate("https://site.test/auth/login")
+                    }
+                },
+            )
         signedIn.browser.pageHealth = PageHealth(emptyList(), listOf("GET /api/user -> 401"), emptyList())
 
         val outcome = signedIn.run("site_health", mapOf("checks" to "console", "pages" to "/admin"))

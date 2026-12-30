@@ -64,8 +64,11 @@ internal object PlaywrightFailures {
         return BrowserActionException("$action failed: $reason", cause)
     }
 
+    /** Playwright's own words when a document went away under a question. */
+    const val NAVIGATED = "Execution context was destroyed"
+
     /** Whether [raw] says that the document went away under the question: the next one can be asked. */
-    fun isNavigation(raw: String): Boolean = raw.contains("Execution context was destroyed")
+    fun isNavigation(raw: String): Boolean = raw.contains(NAVIGATED)
 
     /** Whether [raw] says that the page, context or browser is gone, so nothing asked of it can be judged. */
     fun isLostContext(raw: String): Boolean = LOST_CONTEXT.any { raw.contains(it, ignoreCase = true) }

@@ -188,9 +188,15 @@ internal class RecordCheck(
         values += texts.mapValues { it.value.whole }
         val replaced = instead(form)
         values += replaced
-        FormValues.fill(trace, form.fields, values)
+        val filled =
+            form.fields.filter { field ->
+                // An editor drawn after the page hides the field it took over: nobody could type into that one.
+                val shown = field.selector in values && (field.type in BOXES || trace.isVisible(field.selector))
+                if (shown) FormValues.fill(trace, listOf(field), values)
+                shown
+            }
         val typed =
-            form.fields.filter { it.selector in values && it.type !in BOXES }.mapNotNull { field ->
+            filled.filter { it.type !in BOXES }.mapNotNull { field ->
                 val stood = session.fieldValue(field.selector) ?: return@mapNotNull null
                 val text = texts[field.selector]?.takeIf { field.selector !in replaced && RecordTexts.inField(stood, it) == null }
                 TypedField(field, stood, text)

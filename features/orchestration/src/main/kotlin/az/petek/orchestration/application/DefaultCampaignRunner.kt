@@ -373,6 +373,7 @@ class DefaultCampaignRunner(
                 "capacity): too many browsers run out of memory and can take the site's server down with them. Set " +
                 "campaign.wave_size (waves of fewer testers), run fewer testers (--testers), or allow it with " +
                 "--over-capacity (PETEK_OVER_CAPACITY=true)",
+            machineLimit = true,
         )
         return false
     }
@@ -1041,6 +1042,7 @@ class DefaultCampaignRunner(
                     run.tally.knownIssues
                         .filter { it.outcome == KnownIssueState.Outcome.FIXED }
                         .map(::noted),
+                abort = run.abort,
             )
         board.finished(summary)
         return summary

@@ -16,6 +16,8 @@ import az.petek.app.testing.PanelHarness
 import az.petek.app.testing.PanelWaits
 import az.petek.app.testing.PanelWaits.ended
 import az.petek.app.testing.PanelWaits.exploration
+import az.petek.capacity.domain.HostResourceProbe
+import az.petek.capacity.domain.HostResources
 import az.petek.dashboard.domain.ExplorationStatus
 import az.petek.dashboard.domain.PanelConflictException
 import az.petek.dashboard.domain.PanelInstructions
@@ -287,6 +289,22 @@ class PanelTestFlowTest {
             run.runId shouldBe runId
             run.result shouldBe RunResult.ABORTED
             run.reportAvailable shouldBe true
+        }
+
+    @Test
+    fun `a test whose run this machine's memory does not carry says so, and is told apart from one stopped otherwise`() =
+        runBlocking<Unit> {
+            val small = HostResourceProbe { HostResources(2L shl 30, 256L shl 20, 1) }
+            val panel =
+                PanelHarness(dir, site = PanelWaits.site(), decorate = { it.copy(hostResources = small) }).also { open += it }
+            panel.backend.startTest(panel.form(testers = 40))
+
+            val ended = panel.ended()
+
+            ended.stage shouldBe TestStage.STOPPED
+            ended.result shouldBe RunResult.ABORTED
+            ended.machineLimit shouldBe true
+            ended.note shouldContain "bu kompüterin yaddaşı eyni anda bu qədər testeri götürmür"
         }
 
     private companion object {

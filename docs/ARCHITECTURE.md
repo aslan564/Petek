@@ -409,7 +409,7 @@ of another site that names no token of its own has none.
 
 **Test et** (Faza 25.3) is the main path, the same on three faces: the instruction screen's button (`POST /api/test`,
 `GET /api/test`, `POST /api/test/cancel`), `petek test` (`TestCommand` over `PanelCore`, exit code by the run's
-result) and MCP `test_site`/`get_test`/`cancel_test`. `PanelTestFlow` (`PanelTestFlowAdapter` in the app) chains the
+result, 4 when this machine could not carry it) and MCP `test_site`/`get_test`/`cancel_test`. `PanelTestFlow` (`PanelTestFlowAdapter` in the app) chains the
 ordinary panel operations: it starts the exploration (`PanelExplorerAdapter.begin`), waits until that exploration has
 let go of its sessions and browser, drafts from that exploration only (`PanelScenariosAdapter.generateFor`, never an
 earlier one), approves the draft and starts the run on the same site with the form's tester count

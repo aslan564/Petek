@@ -684,20 +684,26 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
-    // A list may stand in a frame, where the text itself is looked for too: both must look at the same places.
+    // A list may stand in a frame of the site, where the text itself is looked for too: both must look at the same places.
     override suspend fun rowsWith(text: String): TextRows? =
         perform("look for a text in the page's lists") {
-            fun holds(raw: Any?) = ((raw as? Map<*, *>)?.get("rows") as? Number)?.toInt() ?: 0
+            fun number(
+                raw: Any?,
+                key: String,
+            ) = ((raw as? Map<*, *>)?.get(key) as? Number)?.toInt() ?: 0
             surviveNavigation {
                 val own = page.evaluate(BundledScripts.textRows, text)
-                val found = if (holds(own) > 0) own else frames.first(BundledScripts.textRows, text) { holds(it) > 0 } ?: own
+                val framed = frames.ofSameHost(BundledScripts.textRows, text).maxByOrNull { number(it, "alike") }
+                // The page's own list speaks for itself; a frame's adds only that something stands there twice.
+                val found = if (number(own, "rows") > 0 || number(framed, "rows") == 0) own else framed
                 (found as? Map<*, *>)?.let { raw ->
                     TextRows(
-                        rows = (raw["rows"] as? Number)?.toInt() ?: 0,
-                        alike = (raw["alike"] as? Number)?.toInt() ?: 0,
+                        rows = number(raw, "rows"),
+                        alike = maxOf(number(own, "alike"), number(framed, "alike")),
                         view = SecretRedactor.redactText(raw["view"] as? String ?: "", masked()),
                         partial = raw["partial"] as? Boolean ?: false,
                         keeps = raw["keeps"] as? Boolean ?: true,
+                        inFrame = found !== own,
                         links =
                             (raw["links"] as? List<*>).orEmpty().filterIsInstance<String>().map {
                                 SecretRedactor.redactText(

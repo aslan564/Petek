@@ -1580,12 +1580,28 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `a number read in a frame is void once the frame shows another page, even one with the same numbers`() =
+        withSession { session ->
+            session.navigate("/frames/swap")
+            val (other, login) = session.snapshot().frames
+            URI(login.address).host shouldBe "127.0.0.1"
+
+            session.click(other.elements.single().ref)
+            session.waitForText("Trap", 5.seconds).found shouldBe true
+
+            shouldThrow<BrowserActionException> { session.fill(login.elements.single().ref, "Gizli-42", submit = false) }
+                .message
+                .orEmpty() shouldContain "take a new snapshot"
+        }
+
+    @Test
     fun `a list inside a frame is counted like one of the page, where its text is found`() =
         withSession { session ->
-            session.navigate("/frames/list")
+            // An address the browser takes as it is, though it is no valid URI.
+            session.navigate("/frames/list?f={a|b}")
 
             session.isTextVisible("Card 7") shouldBe true
-            session.rowsWith("Card 7")!!.rows shouldBe 2
+            session.rowsWith("Card 7")!!.let { Triple(it.rows, it.alike, it.inFrame) } shouldBe Triple(1, 2, false)
         }
 
     @Test
