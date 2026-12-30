@@ -94,6 +94,17 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   buraxılmamış sorğular açılır; səhifə göndərə bilmədiyini `localStorage`-də saxlayıb sonra göndərsə, bu görünmür; adi ünvan
   sorğusu ilə (GET) nəsə dəyişən düymə saxlanmır, yalnız `href`-i olan düymə link sayılır (`OwnWorkRemoval.leads`). Ortaq
   hostinqdəki qonşu ünvanlar (`a.host.example`, `b.host.example`) eyni sayt sayılır (`OwnWork.sameSite`).
+- **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
+  doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
+- **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud
+  birinci səhifədə də tək `0` varsa (səbət nişanı), səhifə səhvən "boş" deyilir. Aralıqsız keçid sətri (`Previous12Next`) isə
+  cümlə sayılır və səhifə qiymətləndirilmir.
+- **Düşmən səhifədə yavaşlıq:** `WordMatching.fold` yüz minlərlə qarışıq vurğu işarəsində, `SiteNumbers.of` bir sətirdə on
+  minlərlə ayrı rəqəmdə saniyələrlə işləyə bilər; söz uzunluğuna hədd qoyulmalı, rəqəmdən əvvəl yalnız iki işarəyə baxılmalıdır.
+- **«Kəsilib» yoxlaması (`page-facts.js`, `clippedTexts`):** səhifənin altında qalan menyunun, yalnız işarələrə yığılmış
+  menyunun, bir sətirlik bağlı menyunun, səhifənin yuxarısında gözləyən və `clip-path` ilə gizlədilən menyunun sözləri hələ
+  də kəsilmiş sayıla bilər. Hündür sətirdə (şəkilli siyahı) və ya birbaşa `body`-də heçə sıxılmış ad, sondan başlayan
+  sürüşən hissədə (`rtl`, `column-reverse`) ekrandan kənar kəsilmiş mətn isə deyilmir.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
   bunu ayırmaq üçün səhifə yenidən açılıb sahə bir də oxunmalıdır. `/.well-known` və `/-admin` ünvanı göstərişdən oxunmur,
   `/{id}/admin` isə `/admin` kimi oxunur; cəm qeyd adları ("Qeydlərinizi yazın") tanınmır. `double_click`: məbləğli forma

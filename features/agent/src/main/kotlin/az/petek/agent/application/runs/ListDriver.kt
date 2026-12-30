@@ -63,10 +63,10 @@ internal class ListDriver(
         return view
     }
 
-    /** The page of a list with nothing in it, by its own words; what stands beside the list can be asked all the same. */
+    /** The page of a list with nothing in it, by its own words, or of a search alone: what stands beside the list can be asked. A list asked for by [named] is not another one. */
     private suspend fun empty(): ListView? {
         mark = NO_LIST
-        return settled(null)?.takeIf { it.isEmptyList }
+        return settled(null)?.takeIf { it.isEmptyList || (named == null && it.isSearchOnly) }
     }
 
     /** Keeps the page from changing anything from now on; why it cannot be judged so, or null. */
@@ -264,6 +264,19 @@ internal class ListDriver(
     /** What stands in the field [selector] now. */
     suspend fun typedIn(selector: String): String? = session.fieldValue(selector)
 
+    /** The `value` attribute of the field [selector]: what the page wrote there, whatever was typed over it since. */
+    suspend fun valueAttribute(selector: String): String? = trace.attribute(selector, "value")
+
+    /** Every line a visitor reads on the page, any number but none at all alike: times and counters differ between two looks. */
+    suspend fun lines(): Set<String> =
+        session
+            .readText("body")
+            .orEmpty()
+            .lines()
+            .map { line -> line.trim().replace(NUMBER) { if (it.value.all { sign -> sign == '0' || !sign.isDigit() }) NONE else "1" } }
+            .filter { it == NONE || it.any(Char::isLetter) }
+            .toSet()
+
     /** The list as it was after its row [opened] was opened and left again. */
     class Returned(
         val view: ListView,
@@ -312,18 +325,24 @@ internal class ListDriver(
         ids == other.ids && address == other.address && facts.lines == other.facts.lines && facts.columns == other.facts.columns &&
             facts.rows.map { it.text } == other.facts.rows.map { it.text } && facts.lost == other.facts.lost
 
-    private companion object {
-        val GAP = 200.milliseconds
-        val WORDS = listOf("value", "name", "title", "aria-label")
-        const val CALM = 2
+    companion object {
+        /** How [lines] writes a count of zero. */
+        const val NONE = "0"
+
+        private val GAP = 200.milliseconds
+
+        /** Gives nothing back, so a page cannot make it slow or deep with a long row of numbers. */
+        private val NUMBER = Regex("\\d++(?:[.,:]\\d++)*+")
+        private val WORDS = listOf("value", "name", "title", "aria-label")
+        private const val CALM = 2
 
         /** A mark no list has. */
-        const val NO_LIST = "{\"kind\":\"none\"}"
-        const val LONG_CALM = 6
-        const val MAX_LOOKS = 60
-        const val MAX_OPENING = 15
+        private const val NO_LIST = "{\"kind\":\"none\"}"
+        private const val LONG_CALM = 6
+        private const val MAX_LOOKS = 60
+        private const val MAX_OPENING = 15
 
         /** The field an open menu puts the cursor in. */
-        const val TYPED_INTO = "input:focus"
+        private const val TYPED_INTO = "input:focus"
     }
 }
