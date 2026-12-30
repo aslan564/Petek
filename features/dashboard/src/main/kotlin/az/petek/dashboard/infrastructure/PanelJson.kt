@@ -213,6 +213,7 @@ internal object PanelJson {
                 put("note", it.note)
                 put("nextScenarioId", it.nextScenarioId)
                 put("undecided", it.undecided)
+                put("machineLimit", it.machineLimit)
             }
         } ?: JsonNull
 

@@ -19,7 +19,10 @@ object ExitCodes {
     /** A check or run found problems (run FAILED, invalid campaign for `plan`, doctor/probe not green). */
     const val FAILURE = 1
 
-    /** Nothing could be done: wrong command line, invalid configuration, refused target, or a run that was ABORTED. */
+    /**
+     * Nothing could be done: wrong command line, invalid configuration, refused target, or a run ABORTED for a reason
+     * other than [MACHINE_LIMIT].
+     */
     const val CONFIG_OR_ABORTED = 2
 
     /**
@@ -27,6 +30,14 @@ object ExitCodes {
      * failed. CI can tell a gap of the test from a defect of the site (the owner's decision of 2026-09-30).
      */
     const val INCONCLUSIVE = 3
+
+    /**
+     * This machine could not carry the run: too little memory for the testers live at once, or no room on the disk for the
+     * evidence. Nothing was tested, and nothing is wrong with the scenario or the site: the same command works on a bigger
+     * machine, with fewer testers or with `--over-capacity`. A script can so tell it from a mistake in the campaign
+     * ([CONFIG_OR_ABORTED]).
+     */
+    const val MACHINE_LIMIT = 4
 
     /** Interrupted (Ctrl+C); the run was still torn down and reported. */
     const val INTERRUPTED = 130

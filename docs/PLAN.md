@@ -1365,6 +1365,9 @@ etmir, yanlış parol mesajda görünmür.
   (`DownloadRecorder`, `DownloadCheck`); mətnli `4xx` səhifəsində bitən keçmiş addım `page_errors` sətrində kodu və ünvanı deyir.
   P27: `summary` siyahıdadır; P28: görünən çərçivələrin içi oxunur, saytın öz çərçivələrində basılır (`FrameReader`, `PageSnapshot.frames`); #23: qutusuz
   (`display: contents`) və hələ çəkilməmiş düymələr. Qalır: bağlı (closed) shadow DOM, çərçivədə `count` və axın selektorları.
+- [x] Testerlərin P29 və P30 problemləri (2026-12-30): yaddaş və ya disk çatmayanda çıxış kodu 4-dür (`ExitCodes.MACHINE_LIMIT`,
+  `RunAbort.machineLimit`), ssenari səhvi 2 qalır; `--json`-da `abortReason` var. 100-dən çox testerli hər run telemetriya etiketi
+  (`101+`) üzündən düşürdü, telemetriya söndürüləndə də: etiket `101-up` oldu, sayğacın xətası isə run-ı daha dayandırmır.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

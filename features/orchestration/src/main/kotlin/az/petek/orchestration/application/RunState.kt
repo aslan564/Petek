@@ -30,6 +30,7 @@ import az.petek.identity.domain.Identity
 import az.petek.identity.domain.IdentityStatus
 import az.petek.orchestration.domain.EventBus
 import az.petek.orchestration.domain.PublishedEvent
+import az.petek.orchestration.domain.RunAbort
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
 import java.time.LocalDate
@@ -289,14 +290,22 @@ internal class RunState(
 
     private val statuses = ConcurrentHashMap<AgentId, IdentityStatus>()
     private val failureReasons = ConcurrentHashMap<AgentId, String>()
-    private val abortReason = AtomicReference<String?>(null)
+    private val abortState = AtomicReference<RunAbort?>(null)
 
-    val aborted: Boolean get() = abortReason.get() != null
+    val aborted: Boolean get() = abortState.get() != null
 
-    val abortedBecause: String? get() = abortReason.get()
+    val abort: RunAbort? get() = abortState.get()
 
-    /** Marks the run ABORTED; the first reason wins. Returns true if this call aborted the run. */
-    fun abort(reason: String): Boolean = abortReason.compareAndSet(null, reason)
+    val abortedBecause: String? get() = abort?.reason
+
+    /**
+     * Marks the run ABORTED; the first reason wins. [machineLimit]: this machine could not carry the run
+     * ([RunAbort.machineLimit]). Returns true if this call aborted the run.
+     */
+    fun abort(
+        reason: String,
+        machineLimit: Boolean = false,
+    ): Boolean = abortState.compareAndSet(null, RunAbort(reason, machineLimit))
 
     fun status(agentId: AgentId): IdentityStatus = statuses[agentId] ?: IdentityStatus.PLANNED
 

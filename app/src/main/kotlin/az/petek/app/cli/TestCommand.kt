@@ -130,7 +130,7 @@ class TestCommand : PetekSubcommand(NAME) {
                 },
             )
         } else {
-            shown.note?.let { echo(it, err = code == ExitCodes.CONFIG_OR_ABORTED) }
+            shown.note?.let { echo(it, err = shown.stage == TestStage.STOPPED) }
             report?.let { echo("  Report: $it") }
             shown.nextScenarioId?.let { echo("  Next run's scenario (a draft to approve): $it") }
         }
@@ -173,14 +173,15 @@ class TestCommand : PetekSubcommand(NAME) {
         private val POLL = 500.milliseconds
 
         /**
-         * 0 when the run PASSED, 1 when it FAILED, 3 when it did not pass only because checks could not be decided, 2 when
-         * the test stopped before a run ended.
+         * 0 when the run PASSED, 1 when it FAILED, 3 when it did not pass only because checks could not be decided, 4 when
+         * this machine's memory does not carry the run, 2 when the test stopped before a run ended for another reason.
          */
         fun exitCodeOf(view: TestFlowView): Int =
             when {
                 view.stage == TestStage.FINISHED && view.result == RunResult.PASSED -> ExitCodes.OK
                 view.stage == TestStage.FINISHED && view.result == RunResult.FAILED && view.undecided -> ExitCodes.INCONCLUSIVE
                 view.stage == TestStage.FINISHED && view.result == RunResult.FAILED -> ExitCodes.FAILURE
+                view.machineLimit -> ExitCodes.MACHINE_LIMIT
                 else -> ExitCodes.CONFIG_OR_ABORTED
             }
     }

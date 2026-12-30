@@ -72,6 +72,7 @@ time (open the form, fill it, save) is a brick: a flow of your own under `target
 | 1 | failed: a step or a check did not pass |
 | 2 | did not start, or was stopped: configuration, refused target, aborted run |
 | 3 | undecided: nothing failed, but some checks could not be judged |
+| 4 | this machine could not carry it: too little memory or disk; nothing was tested, the scenario is not at fault |
 | 130 | interrupted with Ctrl+C |
 
 Read it right after `petek`. If the command ends in `grep` or `tee`, you get their code and a failed pass looks like 0.

@@ -18,6 +18,7 @@ import az.petek.app.config.PetekConfig
 import az.petek.app.di.AppContainer
 import az.petek.app.runs.DiskGuard
 import az.petek.app.runs.EvidenceCleanup
+import az.petek.app.runs.MachineLimitException
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignValidationException
 import az.petek.campaign.domain.DefaultCampaignValidator
@@ -29,7 +30,6 @@ import az.petek.campaign.domain.VisitorRun
 import az.petek.campaign.domain.apiOriginInUse
 import az.petek.campaign.infrastructure.YamlSuiteSource
 import az.petek.capacity.application.RecommendCapacityUseCase
-import az.petek.core.error.PetekException
 import az.petek.evidence.domain.ReleaseNames
 import az.petek.identity.domain.Identity
 import az.petek.orchestration.domain.ClosedPaths
@@ -114,8 +114,12 @@ class RunCommand : PetekSubcommand("run") {
 
     override fun help(context: Context): String = "Run a campaign with its tester agents and write the report."
 
-    /** Nothing a run command fails with is a test finding: a run that could not start counts as aborted. */
-    override fun exitCodeFor(error: Exception): Int = ExitCodes.CONFIG_OR_ABORTED
+    /**
+     * Nothing a run command fails with is a test finding: a run that could not start counts as aborted, one this machine
+     * has no room for as [ExitCodes.MACHINE_LIMIT].
+     */
+    override fun exitCodeFor(error: Exception): Int =
+        if (error is MachineLimitException) ExitCodes.MACHINE_LIMIT else ExitCodes.CONFIG_OR_ABORTED
 
     override suspend fun execute(): Int =
         withContainer { container ->
@@ -478,7 +482,7 @@ class RunCommand : PetekSubcommand("run") {
             )
         val free = withContext(Dispatchers.IO) { container.evidenceFolders.freeBytes() }
         val advice = DiskGuard.advise(free, need, allowed)
-        if (advice.stop) throw PetekException(advice.message ?: "Not enough disk for the run's evidence.")
+        if (advice.stop) throw MachineLimitException(advice.message ?: "Not enough disk for the run's evidence.")
         advice.message?.let { echo("Warning: $it", err = true) }
     }
 
@@ -493,6 +497,7 @@ class RunCommand : PetekSubcommand("run") {
                 (if (summary.knownIssues.isNotEmpty()) ", known issues ${summary.knownIssues.size}" else "") + "; " +
                 "failed agents ${summary.failedAgents})",
         )
+        summary.abort?.let { echo("  Stopped: ${it.reason}") }
         summary.knownIssues.forEach { echo("  Known issue ${it.id} still shows (step '${it.scenarioStep}').") }
         summary.fixedKnownIssues.forEach {
             echo("  Known issue ${it.id} no longer shows (step '${it.scenarioStep}'): remove its known_issue note from the scenario.")
@@ -538,6 +543,7 @@ class RunCommand : PetekSubcommand("run") {
                 addJsonObject {
                     put("runId", summary.runId.value)
                     put("outcome", summary.outcome.name)
+                    put("abortReason", summary.abort?.reason)
                     put("durationMs", summary.durationMs)
                     put("stepsPassed", summary.stepsPassed)
                     put("stepsFailed", summary.stepsFailed)
@@ -590,12 +596,13 @@ class RunCommand : PetekSubcommand("run") {
         private const val MANUAL_MAIL_TESTERS = 3
 
         /**
-         * The worst outcome decides: any ABORTED run is 2, any FAILED run with a failure of its own is 1, a run that did
-         * not pass only because checks could not be decided is 3, else 0.
+         * The worst outcome decides: any ABORTED run is 2, or 4 when this machine could not carry it, any FAILED run
+         * with a failure of its own is 1, a run that did not pass only because checks could not be decided is 3, else 0.
          */
         fun exitCodeOf(summaries: List<RunSummary>): Int =
             when {
-                summaries.any { it.outcome == RunOutcome.ABORTED } -> ExitCodes.CONFIG_OR_ABORTED
+                summaries.any { it.outcome == RunOutcome.ABORTED && it.abort?.machineLimit != true } -> ExitCodes.CONFIG_OR_ABORTED
+                summaries.any { it.outcome == RunOutcome.ABORTED } -> ExitCodes.MACHINE_LIMIT
                 summaries.any { it.outcome == RunOutcome.FAILED && !it.undecidedOnly } -> ExitCodes.FAILURE
                 summaries.any { it.outcome == RunOutcome.FAILED } -> ExitCodes.INCONCLUSIVE
                 else -> ExitCodes.OK
