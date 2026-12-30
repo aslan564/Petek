@@ -582,8 +582,10 @@ class PageReadingTest {
                         "<div style='position:relative;height:90px;$it'><nav class=beside>" +
                             "<a href=/e>Beside a part with $it</a></nav></div>"
                     } +
-                    "<div style='height:90px;overflow:auto'><nav style='height:0'><a href=/f>Folded in a part that scrolls</a></nav></div>" +
-                    "<section style='height:200px'><nav class=short style='width:0'><b>Folded beside the page</b></nav><p>Text</p></section>",
+                    "<div style='height:90px;overflow:auto'><nav style='height:0'>" +
+                    "<a href=/f>Folded in a part that scrolls</a></nav></div>" +
+                    "<section style='height:200px'><nav class=short style='width:0'>" +
+                    "<b>Folded beside the page</b></nav><p>Text</p></section>",
                 "/cut-further-down" to
                     "<style>b{display:block;width:80px;white-space:nowrap;overflow:hidden}</style>" +
                     "<div style='height:300px;overflow:hidden'><main style='height:300px;overflow-y:auto'>" +
