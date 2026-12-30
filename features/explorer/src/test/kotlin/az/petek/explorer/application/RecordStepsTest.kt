@@ -185,6 +185,12 @@ class RecordStepsTest {
             Triple("/shop/settings/integrity", "Generate key", "Label"),
             Triple("/shop/settings/integrity", "Connect", "Name"),
             Triple("/shop/settings/integrity", "Save", "Name"),
+            Triple("/shop/settings/labels", "Generate key", "Label"),
+            Triple("/shop/settings/firewall", "Add rule", "Rule name"),
+            Triple("/shop/settings/ip-allowlist", "Add rule", "Name"),
+            Triple("/shop/settings/accessRules", "Save rule", "Name"),
+            Triple("/shop/settings/automations", "Add rule", "Name"),
+            Triple("/shop/settings/tag-manager", "Save", "Container"),
         ).forEach { (path, button, label) ->
             listOf(ActionKind.UPDATE, ActionKind.CREATE).forEach { kind ->
                 withClue("$path, $button, $kind") { settingsForm(kind, path, button, label).shouldBeEmpty() }
@@ -195,6 +201,7 @@ class RecordStepsTest {
             withClue(button) { settingsForm(ActionKind.CREATE, "/shop/settings/branches/edit", button, label).size shouldBe 1 }
         }
         settingsForm(ActionKind.UPDATE, "/shop/settings/labels", "Save", "Name").size shouldBe 1
+        settingsForm(ActionKind.CREATE, "/shop/settings/rules", "Save", "Name").size shouldBe 1
     }
 
     private fun settingsForm(

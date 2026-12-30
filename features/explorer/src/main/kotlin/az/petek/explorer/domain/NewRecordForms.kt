@@ -161,7 +161,7 @@ object NewRecordForms {
         area: AskedArea,
     ): Boolean {
         val under = settingsOf(page)
-        val letsIn = under.any { part -> LETS_IN_BY_WORD.containsMatchIn(part) || part.split('-', '_').any { it in LETS_IN } }
+        val letsIn = under.any { part -> LETS_IN_BY_WORD.containsMatchIn(part) || WordMatching.words(part).any { it in LETS_IN } }
         return under.isNotEmpty() && !letsIn && area.covers(page.urlPattern) &&
             form.kind in setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
             form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
@@ -185,10 +185,10 @@ object NewRecordForms {
     /** The parts of the address of [page] below its settings: `tags` of `/shop/settings/tags`. */
     private fun settingsOf(page: PageModel): List<String> =
         page.urlPattern
-            .lowercase()
             .split('/')
-            .dropWhile { it != "settings" }
+            .dropWhile { !it.equals("settings", ignoreCase = true) }
             .drop(1)
+            .map { it.replace(GLUED, "-") }
 
     /** What `record_checks` asks of the page itself before it sends anything, asked of the model. */
     private fun about(
@@ -251,7 +251,8 @@ object NewRecordForms {
         return lists?.address ?: page.address.takeIf { listsItself(model, page) && !UrlPatterns.hasId(page.urlPattern) }
     }
 
-    private val PATTERNS = listOf("rule", "pattern", "qayda", "şablon", "правил", "шаблон", "kural", "desen")
+    private val GLUED = Regex("(?<=[\\p{Ll}\\p{N}])(?=\\p{Lu})")
+    private val PATTERNS = listOf("rule", "rules", "pattern", "qayda", "şablon", "правил", "шаблон", "kural", "desen")
     private val KEPT =
         PATTERNS + listOf("tag", "tags", "label", "teq", "teqlər", "etiket", "тег", "теги", "метка", "метки", "метку")
 
@@ -259,11 +260,22 @@ object NewRecordForms {
     private val LETS_IN_BY_WORD =
         Regex(
             "key|pass|auth|token|secret|credential|saml|sso|ldap|2fa|mfa|factor|account|bank|payout|payment|billing|card|" +
+                "firewall|allowlist|whitelist|denylist|blacklist|automation|forward|integration|" +
                 "açar|parol|şifrə|ключ|парол|anahtar|şifre",
             RegexOption.IGNORE_CASE,
         )
+
+    /** Whole words of an address: what lets somebody or something in, sends something out, or is not the tester's to change. */
     private val LETS_IN =
         setOf(
+            "ip",
+            "network",
+            "networks",
+            "cors",
+            "proxy",
+            "routing",
+            "sharing",
+            "manager",
             "collaboration",
             "collaborators",
             "security",
