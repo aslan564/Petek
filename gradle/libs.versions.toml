@@ -13,6 +13,8 @@ kotlinx-html = "0.12.0"
 kotlin-logging = "8.0.4"
 logback = "1.6.4"
 anthropic = "2.65.0"
+# Not used by Pətək itself: the SDK above brings an older Jackson with known vulnerabilities (scripts/check-dependencies.py).
+jackson = "2.21.7"
 # IMAP reader for the owner's own test inbox (Faza 16); approved by the owner 2026-09-26 (AGENTS.md rule 11).
 angus-mail = "2.0.5"
 # A real IMAP/SMTP server for the IMAP inbox's tests only, never shipped; approved by the owner 2026-09-30 (rule 11).
@@ -56,6 +58,7 @@ kotlinx-html = { module = "org.jetbrains.kotlinx:kotlinx-html-jvm", version.ref 
 kotlin-logging = { module = "io.github.oshai:kotlin-logging-jvm", version.ref = "kotlin-logging" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 anthropic-java = { module = "com.anthropic:anthropic-java", version.ref = "anthropic" }
+jackson-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
