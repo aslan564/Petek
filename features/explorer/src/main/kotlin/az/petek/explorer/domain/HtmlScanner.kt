@@ -73,12 +73,15 @@ data class ScannedField(
 )
 
 /**
- * Where a field or button outside any `<form>` stands: [order] among the page's elements and the elements [around] it,
- * outermost first. [LooseForms] tells by it which button sends which fields.
+ * Where a field or button stands: [order] among the page's elements and the elements [around] it, outermost first;
+ * [section] counts the headings and lines before it. [LooseForms] tells by it which button sends which fields outside any
+ * `<form>`. [within] are the selectors of the elements around it that have a test id or an id, the nearest first.
  */
 data class DomPlace(
     val order: Int,
     val around: List<Int>,
+    val section: Int = 0,
+    val within: List<String> = emptyList(),
 )
 
 /**
@@ -119,9 +122,11 @@ object HtmlScanner {
     private val ATTRIBUTE = Regex("""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
     private val RAW_TEXT = setOf("script", "style", "template", "noscript")
     private val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr")
+    private val SECTION_STARTS = setOf("h1", "h2", "h3", "h4", "h5", "h6", "hr", "legend")
     private val BUTTON_INPUTS = setOf("submit", "button", "reset", "image")
     private val ENTITY = Regex("&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z]+);")
     private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+    private val PLAIN_ID = Regex("[A-Za-z][A-Za-z0-9_-]*")
     private val WHITESPACE = Regex("\\s+")
     private val PASSWORD =
         Regex("password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])", RegexOption.IGNORE_CASE)
@@ -221,6 +226,12 @@ object HtmlScanner {
         var methodOverride: String? = null
     }
 
+    private class OpenElement(
+        val name: String,
+        val number: Int,
+        val scope: String?,
+    )
+
     private class ScanState {
         private val links = mutableListOf<ScannedLink>()
         private val forms = mutableListOf<FormBuilder>()
@@ -238,8 +249,9 @@ object HtmlScanner {
         private var hasTable = false
 
         /** The open elements, outermost first, each with the number it got when it was opened. */
-        private val around = ArrayDeque<Pair<String, Int>>()
+        private val around = ArrayDeque<OpenElement>()
         private var elements = 0
+        private var sections = 0
 
         private var form: FormBuilder? = null
         private var anchor: Pair<Map<String, String>, StringBuilder>? = null
@@ -265,7 +277,8 @@ object HtmlScanner {
             attributes["data-testid"]?.takeIf { it.isNotBlank() }?.let(testIds::add)
             if (REF_ATTRIBUTE in attributes) hasRefs = true
             elements++
-            if (name !in VOID) around.addLast(name to elements)
+            if (name !in VOID) around.addLast(OpenElement(name, elements, scopeOf(attributes)))
+            if (name in SECTION_STARTS) sections++
             table(name, attributes["role"])
             when (name) {
                 "form" -> {
@@ -321,7 +334,7 @@ object HtmlScanner {
                 "option" -> closeOption()
                 "button" -> closeButton()
             }
-            val at = around.indexOfLast { it.first == name }
+            val at = around.indexOfLast { it.name == name }
             if (at >= 0) while (around.size > at) around.removeLast()
         }
 
@@ -379,14 +392,20 @@ object HtmlScanner {
 
         private fun addField(field: FieldBuilder) {
             label?.third?.add(field)
-            form?.fields?.add(field) ?: looseFields.add(field.also { it.place = place() })
+            field.place = place()
+            (form?.fields ?: looseFields).add(field)
         }
 
         private fun addButton(scanned: ScannedButton) {
-            form?.buttons?.add(scanned) ?: looseButtons.add(scanned.copy(place = place()))
+            (form?.buttons ?: looseButtons).add(scanned.copy(place = place()))
         }
 
-        private fun place() = DomPlace(elements, around.map { it.second })
+        private fun place() = DomPlace(elements, around.map { it.number }, sections, around.mapNotNull { it.scope }.asReversed().toList())
+
+        /** An id is written as `#id` here: before another selector `[id="…"]` would read as the element itself. */
+        private fun scopeOf(attributes: Map<String, String>): String? =
+            attributes["data-testid"]?.takeIf { it.isNotBlank() }?.let(Selectors::testId)
+                ?: attributes["id"]?.takeIf(PLAIN_ID::matches)?.let { "#$it" }
 
         private fun button(
             tag: String,
