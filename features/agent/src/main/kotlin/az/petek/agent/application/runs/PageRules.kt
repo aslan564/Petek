@@ -96,7 +96,10 @@ internal object PageRules {
     private val CONDITION =
         Regex(
             "(?<!\\p{L})(?:only|if|unless|when|together|combination|yalniz|eger|birlikde|" +
-                "если|только|вместе|сочетани\\p{L}*|sadece|birlikte)(?!\\p{L})",
+                "если|только|вместе|сочетани\\p{L}*|sadece|birlikte|" +
+                "within|per|for (?:each|every|a|an|one|the)|in (?:the|its|a|an|one|each|every) (?!\\p{L}* ?system)|" +
+                "daxilinde|ucun|icerisinde|icinde|icin|basina|erazisinde|" +
+                "в пределах|в рамках|внутри|для (?:кажд|одн|вс)\\p{L}*|в (?:кажд|одн|сво)\\p{L}*)(?!\\p{L})",
         )
     private const val WORDS_BESIDE = "((?:\\p{L}+ ){0,2})"
     private val UNIQUE =

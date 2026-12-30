@@ -189,8 +189,14 @@ class ListSite : AutoCloseable {
                 if (it == page) "<span aria-current=page>$it</span>" else "<a href='${address("page" to "$it")}'>$it</a>"
             }
         val previousPage = if (has("previous stays")) page else page - 1
+        val find =
+            if (has("several buttons")) {
+                "<button name=keep value=1>Keep this query</button><button title='Search...'>&#128269;</button>"
+            } else {
+                "<button>Find</button>"
+            }
         return "<h1>Issues</h1><ul class=tabs>${listOf("All", "Open", "Closed", "In progress").joinToString("", transform = ::tab)}</ul>" +
-            "<form><input type=search name=q aria-label=Search value='$word'><button>Find</button></form>" +
+            "<form><input type=search name=q aria-label=Search value='$word'>$find</form>" +
             "<table><thead><tr>${heading("Title", "title")}${heading("Status", "status")}<th>Owner</th>" +
             "${heading("Cost", "cost")}${heading("Created", "created")}</tr></thead><tbody>$body</tbody></table><p>$range</p>" +
             "<nav class=pagination>${if (page > 1) "<a href='${address("page" to "$previousPage")}'>Previous</a> " else ""}$numbers" +
@@ -245,7 +251,8 @@ class ListSite : AutoCloseable {
             document.getElementById('status').onchange = () => {
               if (has('counts visits')) fetch('/api/track', { method: 'POST', body: 'x' }).catch(() => {});
               if (has('filters by the socket') && refused) return;
-              if (has('saves the filter')) fetch('/preferences', { method: 'POST', body: 'x' }).then(draw).catch(() => { document.getElementById('rows').innerHTML = ''; });
+              if (has('asks for events by a post')) fetch('/api/events', { method: 'POST', body: 'x' }).then(draw).catch(() => {});
+              else if (has('saves the filter')) fetch('/preferences', { method: 'POST', body: 'x' }).then(draw).catch(() => { document.getElementById('rows').innerHTML = ''; });
               else if (!has('filter needs all') || document.getElementById('status').value) draw();
             };
             document.getElementById('sort').onchange = () => { by = null; draw(); };

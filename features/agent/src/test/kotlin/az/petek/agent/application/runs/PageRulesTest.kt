@@ -59,6 +59,12 @@ class PageRulesTest {
             "Название не должно быть уникальным",
             "The code, type and name must be unique together",
             "The combination of code and name must be unique",
+            "Name must be unique within the category",
+            "Title must be unique per project",
+            "Name must be unique for each customer",
+            "Название должно быть уникальным в пределах категории",
+            "Ad kateqoriya daxilində unikal olmalıdır",
+            "İsim her proje için benzersiz olmalıdır",
         ],
     )
     fun `a page that says a name may be taken twice, or only names the field, has no such rule`(line: String) {

@@ -2000,6 +2000,21 @@ class GenerateScenarioUseCaseTest {
                 // A comment field beside the button makes a form of another kind of it.
                 listOf("/requests", "/requests/{id}").flatMap { path ->
                     listOf("Approve", "Təsdiqlə", "Одобрить", "Accept", "Onayla", "Rədd et").map { path to (ActionKind.CREATE to it) }
+                } +
+                listOf(
+                    "Suspend",
+                    "Ban",
+                    "Block user",
+                    "Mark as paid",
+                    "Dondur",
+                    "Заморозить",
+                    "Check out",
+                    "Check in",
+                    "Add to blacklist",
+                    "Add strike",
+                    "Send invoice",
+                ).map {
+                    "/requests/{id}" to (ActionKind.CREATE to it)
                 }
         cases.forEach { (path, action) ->
             val site = oneForm(path, action.first, action.second, Models.field("days", "number"))

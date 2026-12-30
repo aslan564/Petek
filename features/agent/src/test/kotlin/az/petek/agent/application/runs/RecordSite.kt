@@ -46,6 +46,9 @@ internal enum class Defect {
 
     /** No defect: the script sends its form to another server, and goes on to the record's own page. */
     SAVES_ELSEWHERE,
+
+    /** No defect: each thing needs a tag no other has, and a refusal is answered with 200. */
+    NEEDS_OWN_TAG,
 }
 
 /**
@@ -65,6 +68,7 @@ internal class RecordSite(
         var end: String,
     ) {
         var listedAs = name
+        var tag = ""
         val since = System.currentTimeMillis()
     }
 
@@ -126,7 +130,7 @@ internal class RecordSite(
                 )
             }
 
-            path == "/team" -> {
+            path == "/crew" -> {
                 page(exchange, 200, formPage("/things", emptyMap(), null).replace(">Save<", ">Send invitation<"))
             }
 
@@ -173,6 +177,8 @@ internal class RecordSite(
     ): String? {
         val name = form.getValue("name")
         return when {
+            has(Defect.NEEDS_OWN_TAG) && self == null && things.any { it.tag == form["tag"].orEmpty() } -> "A thing with this tag exists"
+
             name.isEmpty() || (name.isBlank() && !has(Defect.TAKES_BLANKS)) -> "Name is required"
 
             has(Defect.REFUSES_SIGNS) && name.any { !it.isLetter() && it != ' ' } -> "Name must hold letters only"
@@ -208,6 +214,7 @@ internal class RecordSite(
         val thing = Thing(ids.incrementAndGet(), "", "", "", "", "", "")
         put(thing, form)
         thing.listedAs = thing.name
+        thing.tag = form["tag"].orEmpty()
         if (has(Defect.KEEPS_ANOTHER_NUMBER)) thing.amount = thing.amount.dropLast(2)
         if (!has(Defect.WAITS_FOR_APPROVAL)) things += thing
         if (script) return json(exchange, 202, if (has(Defect.SAVES_ELSEWHERE)) "{\"open\":\"/things/${thing.id}\"}" else "{}")
@@ -254,7 +261,15 @@ internal class RecordSite(
         form: Map<String, String>,
         why: String,
         script: Boolean,
-    ) = if (script) json(exchange, 422, "{\"error\":\"$why\"}") else page(exchange, 422, formPage(action, form, why))
+    ) = if (script) {
+        json(
+            exchange,
+            422,
+            "{\"error\":\"$why\"}",
+        )
+    } else {
+        page(exchange, if (has(Defect.NEEDS_OWN_TAG)) 200 else 422, formPage(action, form, why))
+    }
 
     private fun valuesOf(thing: Thing) =
         mapOf(
@@ -307,6 +322,7 @@ internal class RecordSite(
         return "<h1>Thing</h1>${error?.let { "<p role=alert>$it</p>" }.orEmpty()}<form method=post action='$action' novalidate>" +
             "<p>A name must be unique.</p>" +
             "<label>Name * <input name=name value=\"${value("name")}\"></label>" +
+            (if (has(Defect.NEEDS_OWN_TAG)) "<label>Tag * <input name=tag required value=\"${value("tag")}\"></label>" else "") +
             "<label>Amount <input name=amount type=number min=0 step=0.01 value=\"${value("amount")}\"></label>" +
             "<label>Kind <select name=kind>$kinds</select></label>" +
             "<label>Notes <textarea name=notes>\n${value("notes")}</textarea></label>" +

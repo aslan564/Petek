@@ -180,6 +180,11 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `a search is sent by the button whose title says so`() {
+        check("/issues", "search", "search misses", "several buttons").summary shouldContain "does not find"
+    }
+
+    @Test
     fun `a search that knows titles only misses nothing when it does not find an owner`() {
         val outcome = check("/issues", "search", "owner first")
 
@@ -260,6 +265,13 @@ class ListChecksRunFunctionTest {
 
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
         outcome.summary shouldContain "the filter 'Open'"
+    }
+
+    @Test
+    fun `a list that asks for its rows where counters listen too, and stands still when held, is not judged`() {
+        val outcome = check("/app", "filter", "asks for events by a post")
+
+        withClue(outcome.summary) { outcome.judged shouldBe false }
     }
 
     @Test

@@ -85,6 +85,67 @@ object MaySend {
                     texts.flatMap(::saidBy).any(FormClassifier::decides)
             )
 
+    /**
+     * Whether nobody can tell that a form of the [kind] on the page of one thing ([urlPattern]) only adds something to it: "Suspend"
+     * or "Mark as paid" beside a comment does something to the thing. [says] is the button's name.
+     */
+    fun mayChangeTheThing(
+        kind: ActionKind,
+        urlPattern: String,
+        says: String,
+    ): Boolean =
+        (kind == ActionKind.CREATE || kind == ActionKind.SUBMIT) && UrlPatterns.ID in urlPattern &&
+            FormClassifier.READING_FORMS.none(says::startsWith) &&
+            saidBy(says).none { Keywords.containsStem(it, ADDS) && !DEED.containsMatchIn(it) }
+
+    /** Words of adding and sending that do something to the thing or to its owner all the same. */
+    private val DEED =
+        Regex(
+            "check[- ]?(?:in|out)\\b|\\b(?:un)?enroll? (?:out|off)|(?:black|block|ban|deny) ?-?list|strike|penalt|warning|invoice|" +
+                "reminder|refund|credit note|\\bto (?:trash|archive)|qara siyahı|faktura|xəbərdarlıq|cərimə|" +
+                "ч[её]рный список|штраф|предупрежд|сч[её]т|kara liste|fatura|uyarı|ceza",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** What only adds something beside the thing, or takes part in it; everything else is left alone. */
+    private val ADDS =
+        setOf(
+            "add",
+            "new",
+            "create",
+            "save",
+            "send",
+            "submit",
+            "post!",
+            "comment",
+            "reply",
+            "answer",
+            "ask!",
+            "review",
+            "rate!",
+            "sign up",
+        ) +
+            setOf("register", "join!", "apply!", "book!", "upload", "attach", "calculate", "check!", "search", "find!", "log!", "enter!") +
+            setOf(
+                "əlavə",
+                "yarat",
+                "yeni",
+                "göndər",
+                "yaz!",
+                "şərh",
+                "cavab",
+                "qeydiyyat",
+                "qoşul",
+                "yadda",
+                "hesabla",
+                "yoxla",
+                "axtar",
+                "yazıl!",
+            ) +
+            setOf("добавить", "создать", "новый", "новая", "отправить", "написать", "ответить", "коммент", "отзыв", "записаться") +
+            setOf("регистр", "зарегистр", "сохранить", "рассчитать", "проверить", "найти", "участвовать") +
+            setOf("ekle", "oluştur", "gönder", "yorum", "yanıtla", "cevap", "kaydet", "kayıt", "katıl", "başvur", "hesapla", "ara!")
+
     private val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
 
     /** A page where the site is run, though anybody may open it: its forms change the site for everyone. */

@@ -183,7 +183,7 @@ internal class RecordCheck(
             }
         }
         val needed = form.fields.filter { (it.required && it.value.isBlank()) || (it.type == "checkbox" && trace.mustBeFilled(it)) }
-        val values = FormValues.of(needed, trace.runtime.identity, trace.now(), OwnTexts.MARK).toMutableMap()
+        val values = FormValues.of(needed, trace.runtime.identity, trace.now(), "${OwnTexts.MARK}-${code()}").toMutableMap()
         if (awkward) {
             for (field in form.numbers) {
                 if (field.value.toBigDecimalOrNull()?.signum() in
@@ -595,7 +595,7 @@ internal class RecordCheck(
                 if (!went) return field.selector != form.name.selector && pages.stands(made)
                 // Another text of the same record, found in the site, proves it; else the same way on as the valid one.
                 if (field.selector != form.name.selector) return pages.find(made)
-                return made.typed.any { it.text != null && pages.shows(it.text.code) } || result.sameAs(valid.result)
+                return made.typed.any { shownAfter(it) } || result.sameAs(valid.result)
             }
             val needed = field in marked || !taken("")
             if (needed && taken(BLANKS)) {
@@ -604,6 +604,12 @@ internal class RecordCheck(
             }
             judged++
         }
+    }
+
+    /** Whether the page shows what was typed into [field] and not only the form that still holds it, as after a refusal. */
+    private suspend fun shownAfter(field: TypedField): Boolean {
+        val code = field.text?.code ?: return false
+        return code !in session.fieldValue(field.field.selector).orEmpty().lowercase() && session.waitForText(code, SAVED_WAIT).found
     }
 
     private suspend fun long(form: RecordForm) {

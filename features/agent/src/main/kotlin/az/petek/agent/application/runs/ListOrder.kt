@@ -70,6 +70,8 @@ internal object ListOrder {
     private val AGREED = listOf("abdefhklmnprtvz", "абвгдежзиклмнопрстуфхцчшщъыьэюя")
     private const val DOTTED = "iıIİ"
     private const val MIN_BREAKS = 2
+    private const val MAX_NAMES = 3
+    private val BLANKS = Regex("\\s+")
     private val RANK_WORDS =
         setOf(
             "low",
@@ -191,8 +193,13 @@ internal object ListOrder {
 
     /** Whether [texts] are in no order whatever part of them they are sorted by. */
     private fun isOutOfOrder(texts: List<String>): Boolean {
-        val last = texts.map { it.trim().substringAfterLast(' ') }
-        return (readings(texts) + listOf(last)).all(::isBroken)
+        // A surname may be the second of three words or the third of four; what is shorter goes by its last one.
+        val words = texts.map { it.trim().split(BLANKS) }
+        val later = (1..MAX_NAMES).map { from -> words.map { (it.drop(from).ifEmpty { listOf(it.last()) }).joinToString(" ") } }
+        val last = words.map { it.last() }
+        // One given name or two before two surnames: the first of them is the last but one.
+        val first = words.map { if (it.size > 2) it.takeLast(2).joinToString(" ") else it.last() }
+        return (readings(texts) + later + listOf(last, first)).all(::isBroken)
     }
 
     /** Whether neighbours in [reading] go up and go down, more than once each, at letters no alphabet disagrees on. */

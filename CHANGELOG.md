@@ -26,8 +26,11 @@ every page, and raises fewer false alarms. A test also says before it explores w
   dayandır", "Отменить запись", "Refund" and a plain "Cancel" are pressed by no step. Approving, rejecting, assigning and "Close ticket" are done only to
   an object the draft itself created. The draft names what it left out.
 - **`record_checks` keeps off forms that pay, order, invite or write to somebody**, by the address, the button and the fields: a
-  contact form gets none, wherever it stands. A button that only says "Send" or "Submit" needs a list of such things, or an address
+  contact form gets none, wherever it stands, and neither does one that asks for an e-mail, a phone or a user name, books a place or
+  joins something. A button that only says "Send" or "Submit" needs a list of such things, or an address
   such as `/items/new`, before a record is made with it. The draft and the run follow the same rule; the draft names what it left out.
+- **A button on the page of one thing is pressed only when it adds, sends or answers something.** "Suspend", "Mark as paid",
+  "Check out" and "Add to blacklist" are left to scenarios you write yourself.
 - **A form with several buttons is sent by its main one**: "Publish", not "Save draft" or "Create tag only".
 - **A draft leaves no webhook behind.** Forms that connect the site to another service are not sent by a draft or the trial
   touch: once saved, such a connection sends the site's data out long after the run. Write the step by hand if it may.
@@ -47,7 +50,8 @@ every page, and raises fewer false alarms. A test also says before it explores w
   `abortReason` (null when it was not stopped), and the text output says `Stopped: ...`.
 - **`--max-pages N` holds for the whole test.** Each pass (the visitor, every role, the explorer during the run) had N
   pages of its own. N is now the number of different pages read in all. The visitor takes at most half when roles follow,
-  and with a target such as `/shop` the pages under it come first. Without the option nothing changes.
+  and with a target such as `/shop` the pages under it come first. An
+  existing command with the option reads fewer pages than before: raise N to keep its reach. Without the option nothing changes.
 - **When nobody can tell what `robots.txt` closes, less is done.** A file that moved is followed, up to five redirects. A
   server error or no answer used to count as "nothing is closed". Now the explorer reads the first page only and says why,
   and a full test of a site open for testing does not start.

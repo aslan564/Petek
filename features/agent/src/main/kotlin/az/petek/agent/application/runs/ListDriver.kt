@@ -34,7 +34,9 @@ internal class ListDriver(
     private var address = ""
     private var base: Pair<List<String>, Int?>? = null
     private var asked: Set<String> = emptySet()
-    private var everStopped = false
+
+    /** Whether a press since [stopped] was last asked left the list as it was. */
+    private var stoodStill = false
 
     /** The sockets the page wants by only being opened. */
     private var usual: Set<String> = emptySet()
@@ -72,36 +74,43 @@ internal class ListDriver(
         return "$page does not show its list without its open connection".takeIf { view == null || view.ids to view.stated?.total != base }
     }
 
-    private suspend fun collect(): List<String> =
-        session.stoppedWrites().also {
-            if (it.isNotEmpty()) everStopped = true
-            pending += it
-        }
+    private suspend fun collect(): List<String> = session.stoppedWrites().also { pending += it }
 
     /** Tells what the page just opened wants by itself: a socket for that is no trial's. */
     private suspend fun noteOpening() {
         usual = usual + collect().filter { it.startsWith(SOCKET) }
     }
 
-    /** What was stopped since this was last asked, without what only counts visits and what every opening wants. */
+    /**
+     * What was stopped since this was last asked, without what only counts visits and what every opening wants. What merely looks
+     * like a counter (`/api/events`) counts as one only when the list showed something else all the same: a list that stood still
+     * may have asked for its rows there.
+     */
     suspend fun stopped(): List<String> {
         collect()
         val all = pending.toList().also { pending.clear() }
-        return all.filterNot { it in usual || (!it.startsWith(SOCKET) && VisitCounters.probablyCovers(it, address)) }
+        val moved = !stoodStill
+        stoodStill = false
+        return all.filterNot {
+            it in usual || (!it.startsWith(SOCKET) && (VisitCounters.covers(it) || (moved && VisitCounters.probablyCovers(it, address))))
+        }
     }
 
     /**
      * What a press showed. A page that lives by a socket may ask for its rows there: that nothing came says nothing then.
      */
-    private fun ListView?.after(from: ListView): ListView? = takeUnless { usual.isNotEmpty() && it?.sameAs(from) == true }
+    private fun ListView?.after(from: ListView): ListView? {
+        val same = this?.sameAs(from) == true
+        if (same) stoodStill = true
+        return takeUnless { usual.isNotEmpty() && same }
+    }
 
     /** Lets the tester's browser write again, whatever ended the checks: the steps after this one need it. */
     suspend fun release() =
         withContext(NonCancellable) {
             try {
-                stopped()
-                // A page that still wants to send something is left first.
-                if (everStopped) leave()
+                // What the page puts off for a moment must not go out behind the last trial.
+                leave()
             } catch (e: BrowserActionException) {
                 logger.debug { "The page was not left before writes were let out again: ${e.message}" }
             } finally {

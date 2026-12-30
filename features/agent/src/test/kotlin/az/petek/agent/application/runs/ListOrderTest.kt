@@ -141,6 +141,12 @@ class ListOrderTest {
         wish("Stock: low to high", "Title", "Stock") shouldBe (SortWish.By.COLUMN to Way.UP)
         wish("Comments", "Title", "Comments") shouldBe (SortWish.By.COLUMN to null)
         wish("Relevance", "Title").shouldBeNull()
+        for (label in listOf("A-Z", "Title: A to Z", "Alphabetically, A-Z", "Ad (A-Z)", "По названию: А–Я", "İsme göre (A-Z)")) {
+            withClue(label) { wish(label, "Name", "Brand") shouldBe (SortWish.By.NAME to Way.UP) }
+        }
+        wish("Brand A-Z", "Name", "Brand") shouldBe (SortWish.By.COLUMN to Way.UP)
+        for (label in listOf("Brand name A-Z", "Category name: A to Z")) withClue(label) { wish(label, "Name", "Price").shouldBeNull() }
+        for (label in listOf("Brand A-Z", "City: A to Z", "Marka (A-Z)", "Бренд: А–Я")) withClue(label) { wish(label).shouldBeNull() }
         wish("Most popular", "Title").shouldBeNull()
     }
 
@@ -266,6 +272,20 @@ class ListOrderTest {
         )) {
             withClue(column) { (ways(*column.toTypedArray())?.contains(Way.UP) ?: true) shouldBe true }
         }
+    }
+
+    @Test
+    fun `people with two surnames go by the first of them`() {
+        val lists =
+            listOf(
+                "Pedro Alonso Vega, Ana Benítez Cruz, Zoe Castro Prieto, Marta Díaz Blanco, Luis Fernández Prado, Diego Herrera Alba, " +
+                    "Raúl López Vidal, Elena Martín Bravo",
+                "Zeynep Aydın Kaya, Mehmet Bulut, Fatma Demir Arslan, Pelin Erdem, Ali Kaplan, Tuba Koç Bayram, Hakan Polat, " +
+                    "Berna Tekin Aksoy",
+                "Pedro Alonso Vega, Ana María Blanco Ruiz, Luis Delgado Marín, Marta Elena Fuentes Pérez, Eva Herrera Lara, " +
+                    "Pablo Andrés Medina Torres, Laura Navarro Blanco, Rosa María Prieto Vidal",
+            )
+        lists.forEach { names -> withClue(names) { ListOrder.ways(names.split(", ").map { ListCell(it) })?.isEmpty() shouldBe null } }
     }
 
     @Test
@@ -477,9 +497,22 @@ class ListOrderTest {
             "View" to "/index.php?page=delete&id=5",
             "View" to "/orders/5/finish",
             "View" to "/hide?id=5",
+            "View" to "/jobs/trigger/7",
+            "View" to "/people/promote/7",
+            "View" to "/tickets/open/5",
         )) {
             withClue("$text $address") { row(text, address, "Lamp") shouldBe false }
         }
+        // The one row whose button says something else is not called by it.
+        val tasks =
+            listOf("Done", "Done", "Undo").mapIndexed { at, said ->
+                ListRow("", said, leaves = listOf(said), links = listOf(ListLink("a", said, "/tasks/$at/${said.lowercase()}")))
+            }
+        ListActs.opening(tasks, "https://site.test/tasks").shouldBeNull()
+        for ((text, address) in listOf("Undo" to "/tasks/3/undo", "Start" to "/servers/1/start", "Ping" to "/servers/1/ping")) {
+            withClue(address) { row(text, address) shouldBe false }
+        }
+        row("Backup", "/jobs/trigger/7") shouldBe false
         // What every row says is no name.
         val rows = listOf("4", "5").map { ListRow("", "Go", leaves = listOf("Go"), links = listOf(ListLink("a", "Go", "/x/$it"))) }
         ListActs.opening(rows, "https://site.test/orders").shouldBeNull()

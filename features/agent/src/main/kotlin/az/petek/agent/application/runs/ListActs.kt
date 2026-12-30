@@ -52,6 +52,10 @@ internal object ListActs {
                 "görüntüle göster detay detaylar detayları incele"
         ).split(' ').map(WordMatching::fold).toSet()
 
+    private val NOUNS =
+        setOf("product", "item", "article", "page", "blog", "news", "catalog", "catalogue", "shop", "app", "admin", "ru", "az", "en", "tr")
+    private val PLURAL = Regex("[a-z-]{3,}(?<![sui])s|[a-zəğçöüşı-]{2,}l[aə]r|[a-zğçöüşı-]{2,}ler")
+
     /** What may stand behind the id of a thing in the address of its page. */
     private val VIEW_PART = setOf("view", "show", "detail", "details", "info")
     private val ID_KEY = Regex("(?:\\w*[_-])?(?:id|uuid|slug|code|key|no|number)|\\p{Ll}+Id", RegexOption.IGNORE_CASE)
@@ -113,8 +117,10 @@ internal object ListActs {
         val said = foldedWords(link.text)
         val named = name.isNotEmpty() && said.take(name.size) == name
         if (said.isEmpty() || !(named || said.any { it in VIEW }) || !said.all { it in VIEW || it in name }) return false
-        return ShownList.pathOf(link.address) != ShownList.pathOf(here) && !acts(link.text) &&
-            changesOf(link.address, here).none(::acts) && isPageOfOne(link.address, said, here)
+        // Where the first thing in a row is its button ("Done", "Undo"), the button is what the row seems to be called.
+        return ShownList.pathOf(link.address) != ShownList.pathOf(here) && !acts(link.text) && said.none { it in ROW_ACTS } &&
+            changesOf(link.address, here).none { part -> acts(part) || foldedWords(part.replace(CAMEL, " ")).any { it in ROW_ACTS } } &&
+            isPageOfOne(link.address, said, here)
     }
 
     /** Whether [address] ends in the id of a thing, or in a name of it that shares a word with what the link [said]. */
@@ -137,12 +143,28 @@ internal object ListActs {
         val folders =
             when {
                 id >= 0 && parts.drop(id + 1).all { it.lowercase() in VIEW_PART } -> parts.take(id)
-                named -> parts.dropLast(1)
+
+                // The name of a thing in its address needs no id; beside one, the last part is a folder or a deed.
+                named && id < 0 && asked.isEmpty() -> parts.dropLast(1)
+
                 asked.isNotEmpty() && id < 0 -> parts
+
                 else -> return false
             }
-        return folders.none { folder -> foldedWords(folder.replace(CAMEL, " ")).any { it in ROW_ACTS } }
+        val (herePath, _, hereFragment) = partsOf(here)
+        val known = (herePath.split('/') + hereFragment.substringBefore('?').split('/')).map(::plainNoun).toSet()
+        return folders.all { folder -> plainNoun(folder) in known || isNoun(folder) }
     }
+
+    /** `/tickets/7` and `/ticket/7` are pages of the list at `/tickets`. */
+    private fun plainNoun(folder: String): String = folder.substringBeforeLast('.').lowercase().removeSuffix("s")
+
+    /**
+     * Whether [folder] of an address is known to name things and not a deed: in `/jobs/trigger/7` and `/people/promote/7` the word
+     * before the id does something, and no list names every such verb. The plural of a noun is no verb.
+     */
+    private fun isNoun(folder: String): Boolean =
+        folder.substringBeforeLast('.').lowercase().let { it in NOUNS || PLURAL.matches(it) || it in VIEW_PART }
 
     private fun foldedWords(text: String): List<String> = WordMatching.words(text).map(WordMatching::fold)
 

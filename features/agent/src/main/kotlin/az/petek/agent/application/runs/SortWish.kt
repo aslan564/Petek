@@ -49,7 +49,7 @@ internal data class SortWish(
                 }
 
                 By.COLUMN -> {
-                    columns.indices.singleOrNull { names(columns[it].text) }
+                    columns.indices.singleOrNull { isIn(columns[it].text, label) }
                 }
             }
         return index?.let(cells::get)
@@ -58,12 +58,6 @@ internal data class SortWish(
     private fun isDates(cells: List<ListCell>): Boolean {
         val shown = cells.filterNot { ListValues.isBlank(it.text) && it.exact.isBlank() }
         return shown.isNotEmpty() && ListValues.dates(shown.map { it.exact.ifBlank { it.text } }).isNotEmpty()
-    }
-
-    private fun names(heading: String): Boolean {
-        val asked = stems(label)
-        val said = stems(heading)
-        return said.isNotEmpty() && said.all { it in asked }
     }
 
     /** Whether [words] name the moment this sorting goes by: when a thing was made or, for "recently updated", changed. */
@@ -259,6 +253,37 @@ internal data class SortWish(
             return (words - told.toSet()).all { ONLY_WHEN.matches(it) || (told.isNotEmpty() && BARELY.matches(it)) }
         }
 
+        /** "A-Z" alone goes by the name; "Brand A-Z" by the brand, which only a column of that name shows. */
+        private fun byLetters(
+            label: String,
+            way: Way,
+            headings: List<String>,
+        ): SortWish? {
+            val about = LETTERS.findAll(label.replace(A_TO_Z, " ").replace(Z_TO_A, " ")).map { it.value }.toList()
+            // "Brand name A-Z" is about the brand: a column called "Name" alone does not show it.
+            val other = about.filterNot { BY_NAME.matches(it) }.joinToString(" ")
+            return when {
+                other.isEmpty() -> SortWish(By.NAME, way, label)
+                headings.count { isIn(it, other) } == 1 -> SortWish(By.COLUMN, way, other)
+                else -> null
+            }
+        }
+
+        private val BY_NAME =
+            Regex(
+                "name|names|title|titles|alphabet\\p{L}*|sort(?:ed)?|order(?:ed)?|by|from|to|the|in|asc(?:ending)?|desc(?:ending)?|" +
+                    "ad|adı|adına|ada|başlıq|başlığa|əlifba|sırala|sıra|sırası|sırasına|görə|üzrə|ilə|artan|azalan|" +
+                    "по|от|до|имя|имени|название|названию|наименованию|алфавит\\p{L}*|" +
+                    "isim|isme|ismine|başlık|başlığa|alfabetik|göre",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** Whether [label] says every word of [heading]. */
+        private fun isIn(
+            heading: String,
+            label: String,
+        ): Boolean = stems(heading).let { it.isNotEmpty() && stems(label).containsAll(it) }
+
         /** What the option [label] promises of a list with [headings]; null when it is no sorting that can be judged. */
         fun of(
             label: String,
@@ -268,10 +293,10 @@ internal data class SortWish(
             val time = one(OLDEST.containsMatchIn(label), NEWEST.containsMatchIn(label))
             val alphabet = one(A_TO_Z.containsMatchIn(label), Z_TO_A.containsMatchIn(label))
             val way = one(RISING.containsMatchIn(label), FALLING.containsMatchIn(label))
-            val heading = headings.count { heading -> stems(heading).let { it.isNotEmpty() && stems(label).containsAll(it) } } == 1
+            val heading = headings.count { isIn(it, label) } == 1
             return when {
                 time != null -> SortWish(By.DATE, time, label).takeIf { saysOnlyWhen(label) }
-                alphabet != null -> SortWish(By.NAME, alphabet, label)
+                alphabet != null -> byLetters(label, alphabet, headings)
                 price != null -> SortWish(By.PRICE, price, label)
                 way != null && heading -> SortWish(By.COLUMN, way, label)
                 heading && stems(label).size <= 2 -> SortWish(By.COLUMN, null, label)

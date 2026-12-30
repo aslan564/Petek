@@ -91,7 +91,8 @@ class RecordChecksRunFunctionTest {
     private val leavesOut = check(things + ("leave_out" to "below_zero"), Defect.TAKES_BELOW_ZERO)
     private val turnedOnly = check(things, Defect.TAKES_TURNED_DATES)
     private val elsewhere = check(notes, Defect.SAVES_ELSEWHERE)
-    private val invites = check(mapOf("page" to "/team", "submit" to "#save"))
+    private val ownTag = check(things, Defect.NEEDS_OWN_TAG)
+    private val invites = check(mapOf("page" to "/crew", "submit" to "#save"))
     private val breaks = check(things, Defect.BREAKS_ON_SIGNS, Defect.BREAKS_ON_LONG)
     private val notOurs =
         listOf("/users/new", "/payments/new", "/settings/webhooks").map { check(mapOf("page" to it, "submit" to "#save")) }
@@ -279,6 +280,11 @@ class RecordChecksRunFunctionTest {
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "was shown and kept as typed"
         }
+    }
+
+    @Test
+    fun `a refusal that is answered like a success is no record of blanks`() {
+        outcomeOf(ownTag).shouldBeClean()
     }
 
     @Test

@@ -13,8 +13,10 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.FormField
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 
 class RecordFormTest {
     @ParameterizedTest
@@ -131,6 +133,50 @@ class RecordFormTest {
 
         (RecordForm.refusal("/", "#go", fields, button, listed = true) != null) shouldBe true
         (RecordForm.refusal("/things/new", "#go", answered, button) != null) shouldBe true
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Записаться", "Записаться на приём", "Make an appointment", "Make a reservation", "Save my seat", "Yer saxla", "Masa saxla",
+            "Yeni randevu", "Новая запись", "Add me to the list", "Randevu oluştur", "Görüş yarat", "Create", "Save", "Add",
+        ],
+    )
+    fun `whoever asks for a phone or an address gets no invented visitor`(button: String) {
+        val name = FormField("#name", "text", "Name", optional = false)
+        for (contact in listOf(FormField("#c", "tel", "", optional = false), FormField("#c", "text", "E-mail", optional = false))) {
+            (RecordForm.refusal("/", "#go", listOf(name, contact), button) != null) shouldBe true
+            (RecordForm.refusal("/visits/new", "#go", listOf(name, contact), button, listed = true) != null) shouldBe true
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Add member", "Add user", "Add administrator", "Create employee", "Üzv əlavə et", "İstifadəçi yarat",
+            "Добавить участника", "Создать пользователя", "Kullanıcı ekle", "Book now", "Yer saxla", "Reserve", "Забронировать",
+            "Book", "Book room", "Bron et", "Enroll", "Join", "Записаться", "Katıl", "Qoşul",
+        ],
+    )
+    fun `a button that lets somebody in or books something makes no record`(button: String) {
+        val fields = listOf(FormField("#name", "text", "Name", optional = false))
+
+        (RecordForm.refusal("/things/new", "#go", fields, button, listed = true) != null) shouldBe true
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Add book", "New book", "Create", "Bronze əlavə et"])
+    fun `a book in a library is a record`(button: String) {
+        val fields = listOf(FormField("#name", "text", "Title", optional = false))
+
+        RecordForm.refusal("/books/new", "#go", fields, button, listed = true) shouldBe null
+    }
+
+    @Test
+    fun `who is added by a username is no record`() {
+        val fields = listOf(FormField("#name", "text", "Username", optional = false))
+
+        (RecordForm.refusal("/groups", "#go", fields, "Add", listed = true) != null) shouldBe true
     }
 
     @ParameterizedTest

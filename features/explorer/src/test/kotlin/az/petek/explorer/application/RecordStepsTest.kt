@@ -213,8 +213,21 @@ class RecordStepsTest {
                     "Bildirim oluştur",
                 )
         reaches.forEach { withClue(it) { one("/items/new", it, "name").shouldBeEmpty() } }
+        val visitors = listOf("Записаться", "Make an appointment", "Save my seat", "Yer saxla", "Новая запись", "Randevu oluştur", "Add")
+        visitors.forEach { withClue(it) { one("/", it, "name", "phone", action = "/").shouldBeEmpty() } }
+        listOf("Add member", "Add administrator").forEach { withClue(it) { one("/crew/new", it, "name").shouldBeEmpty() } }
         val pages =
-            listOf("/support", "/request-demo", "/notifications/new", "/sms", "/geri-bildirim", "/contact.php", "/contactUs") +
+            listOf(
+                "/support",
+                "/request-demo",
+                "/appointments/new",
+                "/team/new",
+                "/notifications/new",
+                "/sms",
+                "/geri-bildirim",
+                "/contact.php",
+                "/contactUs",
+            ) +
                 listOf("/sendMessage", "/pay.php", "/payments.aspx", "/feedback.html", "/users.php")
         pages.forEach { withClue(it) { one(it, "Save", "name").shouldBeEmpty() } }
     }

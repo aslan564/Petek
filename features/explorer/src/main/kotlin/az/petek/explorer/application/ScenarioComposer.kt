@@ -375,7 +375,12 @@ internal class ScenarioComposer(
         action: ActionModel?,
         page: PageModel,
     ): Boolean {
-        if (!MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), action?.name.orEmpty())) return false
+        val name = action?.name?.takeIf { it.isNotBlank() } ?: form.purpose
+        if (!MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), action?.name.orEmpty()) &&
+            !MaySend.mayChangeTheThing(form.kind, page.urlPattern, name)
+        ) {
+            return false
+        }
         if (UrlPatterns.ID !in page.urlPattern) return true
         // Without anything to try, no object is made for it.
         return (form.trials != null || form.opener != null) && !isOwnObject(page)
@@ -477,7 +482,9 @@ internal class ScenarioComposer(
     private fun decides(
         action: ActionModel,
         page: PageModel,
-    ): Boolean = MaySend.decides(action.kind, action.name, action.httpPath.orEmpty(), purposeOf(action, page))
+    ): Boolean =
+        MaySend.decides(action.kind, action.name, action.httpPath.orEmpty(), purposeOf(action, page)) ||
+            MaySend.mayChangeTheThing(action.kind, page.urlPattern, action.name)
 
     /** Whether [page] is that of one object a step of this draft makes ([objectPage]). */
     private fun isOwnObject(page: PageModel): Boolean = UrlPatterns.ID in page.urlPattern && objectPage(page) != null

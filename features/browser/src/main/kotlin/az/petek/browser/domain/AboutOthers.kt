@@ -46,19 +46,35 @@ object AboutOthers {
     fun refusal(form: RecordCandidate): String? {
         val typed = form.fields.filter { it.type !in CHOSEN }
         return when {
-            page(form.page) || page(form.action) -> "its page is about people, access, money or messages"
+            page(
+                form.page,
+            ) ||
+                page(
+                    form.action,
+                ) || listOf(form.page, form.action).any(::takesPart) -> "its page is about people, access, money or messages"
+
             (form.says + form.button + form.opener).any(::doesMore) -> "its button does more than save a record"
-            typed.any { MESSAGE.containsMatchIn(split(it.words)) } || leavesContact(typed) -> "its form writes to somebody"
+
+            listOf(form.button, form.opener).any { WordMatching.containsStem(split(it), PEOPLE) } -> "it lets somebody in"
+
+            listOf(form.button, form.opener).any { TAKES_PART.containsMatchIn(split(it)) } -> "it books a place or joins something"
+
+            typed.any { MESSAGE.containsMatchIn(split(it.words)) } -> "its form writes to somebody"
+
+            typed.any(::isContact) -> "its form asks how to reach somebody"
+
             !makesRecord(form) -> "nothing on its page says that it makes a record"
+
             else -> null
         }
     }
 
-    /** An address or a number to answer to beside a text of any length is how people are written to. */
-    private fun leavesContact(typed: List<RecordCandidate.Asked>): Boolean {
-        val contacts = typed.filter { it.type in CONTACT_TYPES || CONTACT.containsMatchIn(split(it.words)) }
-        return contacts.isNotEmpty() && (typed - contacts.toSet()).any { it.type == "textarea" || SUBJECT.containsMatchIn(split(it.words)) }
-    }
+    /**
+     * Who leaves an e-mail address or a phone number is answered, booked, invited or written to, whatever the button says ("Записаться",
+     * "Save my seat"): such a form is about a person, never a thing of the tester's own.
+     */
+    private fun isContact(field: RecordCandidate.Asked): Boolean =
+        field.type in CONTACT_TYPES || CONTACT.containsMatchIn(split(field.words))
 
     private fun makesRecord(form: RecordCandidate): Boolean {
         val typed = form.fields.filter { it.type !in CHOSEN }
@@ -71,6 +87,9 @@ object AboutOthers {
 
     /** Whether [path] (an address or its pattern) leads to such a page: `/users/new`, `/contactUs`, `/pay.php`. */
     private fun page(path: String): Boolean = segments(path).any { segment -> segment in PAGES || segment.split('-').any { it in ACTS } }
+
+    /** `/rooms/7/book`, `/clubs/join`: the last part books or joins; `/books/new` makes a record. */
+    private fun takesPart(path: String): Boolean = segments(path).lastOrNull() in PARTAKING
 
     /** The parts of an address as people read them: `/contactUs`, `/contact_us` and `/contact-us.php` are one page. */
     private fun segments(path: String): List<String> =
@@ -97,13 +116,7 @@ object AboutOthers {
         Regex("(?<!\\p{L})(?:messages?|msg|mesaj\\p{L}*|сообщени\\p{L}*|ileti(?:niz|n|yi)?)(?!\\p{L})", RegexOption.IGNORE_CASE)
     private val CONTACT =
         Regex(
-            "(?<!\\p{L})(?:e ?mail|phone|telephone|mobile|telefon\\p{L}*|e ?poçt\\p{L}*|e ?posta\\p{L}*|почт\\p{L}*|телефон\\p{L}*)(?!\\p{L})",
-            RegexOption.IGNORE_CASE,
-        )
-    private val SUBJECT =
-        Regex(
-            "(?<!\\p{L})(?:subject|topic|questions?|enquiry|inquiry|mövzu\\p{L}*|sual\\p{L}*|" +
-                "тема|вопрос\\p{L}*|konu\\p{L}*|soru\\p{L}*)(?!\\p{L})",
+            "(?<!\\p{L})(?:e ?mail|user ?name|nickname|istifadəçi adı|имя пользователя|kullanıcı adı|phone|telephone|mobile|telefon\\p{L}*|e ?poçt\\p{L}*|e ?posta\\p{L}*|почт\\p{L}*|телефон\\p{L}*)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
     private val COMMENT =
@@ -121,16 +134,19 @@ object AboutOthers {
 
     /** How a button says that it keeps or adds a thing; one that only sends says nothing of the kind. */
     private val SAVES =
-        setOf("save", "create", "add", "new", "make", "insert", "publish", "commit", "yarat", "yaradın", "əlavə", "saxla", "yadda") +
+        setOf("save", "create", "add", "new", "insert", "publish", "commit", "yarat", "yaradın", "əlavə", "yadda") +
             setOf("yeni", "dərc", "создать", "создайте", "добавить", "добавьте", "сохранить", "новый", "новая", "новое", "опубликовать") +
-            setOf("записать", "oluştur", "ekle", "ekleyin", "kaydet", "yayınla")
+            setOf("записать!", "oluştur", "ekle", "ekleyin", "kaydet", "yayınla")
 
     /** What a page does to others, also as a part of its name (`/contact-us`, `/send-message`). */
     private val ACTS =
         folded("contact", "message", "messages", "invite", "invites", "invitation", "invitations", "feedback", "lead", "leads") +
             folded("pay", "payment", "payments", "checkout", "transfer", "transfers", "subscribe", "unsubscribe", "newsletter") +
             folded("sms", "email", "mail", "notification", "notifications", "appeal", "appeals", "request", "quote", "apply") +
-            folded("donate", "donation", "donations", "enquiry", "inquiry") +
+            folded("donate", "donation", "donations", "enquiry", "inquiry", "newsletters", "campaigns", "mailing", "mailings") +
+            folded("appointment", "appointments", "reservation", "reservations", "booking", "bookings", "reserve", "rsvp") +
+            folded("randevu", "randevular", "rezervasiya", "rezervasiyalar", "rezervasyon", "rezervasyonlar", "görüş", "görüşlər") +
+            folded("бронирование", "бронирования", "бронь", "запись-на-прием", "complaint", "complaints") +
             folded("dəvət", "dəvətlər", "ödəniş", "ödənişlər", "köçürmə", "köçürmələr", "mesaj", "mesajlar", "əlaqə") +
             folded("bildiriş", "bildirişlər", "müraciət", "müraciətlər", "şikayət", "şikayətlər", "dəstək", "ianə") +
             folded("davet", "davetler", "ödeme", "ödemeler", "transferler", "iletişim", "abonelik", "bildirim", "bildirimler") +
@@ -142,24 +158,56 @@ object AboutOthers {
     private val PAGES =
         folded("users", "user", "members", "admins", "accounts", "roles", "permissions", "webhooks", "hooks", "integrations") +
             folded("billing", "settings", "tokens", "api-keys", "login", "signin", "register", "signup", "password", "emails") +
-            folded("support", "help", "order", "orders", "review", "reviews", "application", "applications") +
+            folded(
+                "team",
+                "staff",
+                "people",
+                "employees",
+                "support",
+                "help",
+                "order",
+                "orders",
+                "review",
+                "reviews",
+                "application",
+                "applications",
+            ) +
             folded("istifadəçilər", "üzvlər", "rollar", "icazələr", "sifariş", "sifarişlər", "rəylər", "geri-bildirim", "geri-əlaqə") +
             folded("пользователи", "участники", "роли", "заказ", "заказы", "обратная-связь") +
             folded("kullanıcılar", "üyeler", "roller", "izinler", "sipariş", "siparişler", "yorumlar") + ACTS
 
     /** What reaches somebody else, as a button names it; stems of [WordMatching.containsStem]. */
     private val REACHES =
-        setOf("sms!", "email!", "emails!", "notify!", "notification", "application!", "apply!", "review!", "request!", "appeal!") +
+        setOf("appointment", "reservation", "reserve", "booking", "seat!", "seats!", "offer!", "rsvp!", "randevu", "rezerv", "бронь!") +
+            setOf("заброни", "бронирова", "записаться!", "запишитесь", "görüş!", "görüşü!", "növbə!", "növbəyə!", "növbəsi") +
+            setOf("sms!", "email!", "emails!", "notify!", "notification", "application!", "apply!", "review!", "request!", "appeal!") +
             setOf("donate!", "donation", "order!", "complaint", "enquiry", "inquiry", "quote!", "feedback", "comment!", "reply!") +
             setOf("bildiriş", "müraciət", "ərizə", "şikayət", "sorğu!", "sorğunu!", "rəy!", "rəyi!", "rəyini!", "ianə!", "sifariş") +
             setOf("şərh!", "cavab!", "уведомлени", "заявк", "заявлени", "обращени", "жалоб", "отзыв", "запрос", "пожертв", "заказ") +
             setOf("коммент", "ответить!", "bildirim", "başvur", "talep!", "talebi", "şikayet", "yorum", "bağış!", "bağışla", "sipariş")
 
+    private val PARTAKING = folded("book", "enroll", "enrol", "join", "attend", "bron", "qoşul", "yazıl", "записаться", "katıl", "kayıt-ol")
+
+    /** "Book room" books and "Add book" does not. */
+    private val TAKES_PART =
+        Regex(
+            "^\\W*book\\b(?! (?:title|name))|(?<!\\p{L})(?:enrol|join(?!\\p{L})|attend(?!\\p{L})|bron(?!z)|qoşul|yazıl(?!\\p{L})|" +
+                "вступить|присоедин|записаться|участвовать|katıl(?!\\p{L})|kayıt ol)",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** Whom a button adds: that gives access, or sends an invitation. */
+    private val PEOPLE =
+        setOf("user!", "users!", "member!", "members!", "teammate", "admin!", "administrator", "employee", "collaborator", "guest!") +
+            setOf("istifadəçi", "üzv!", "üzvü!", "işçi!", "əməkdaş", "пользовател", "участник", "администратор", "сотрудник") +
+            setOf("kullanıcı", "üye!", "üyesi!", "yönetici", "çalışan")
+
     /** "Göndər", "Отправить" and "Gönder" alone are how a form of any kind is submitted; with money or a letter they are not. */
     private val BUTTONS =
         Regex(
             "delete|remove|destroy|\\bpay(?:ments?)?\\b|\\bbuy\\b|purchase|checkout|transfer|\\binvit|\\bsend\\b|message|" +
-                "\\bcontact (?:us|sales|support|the)\\b|" +
+                "\\bcontact (?:us|sales|support|the)\\b|\\bbook (?:now|an?|my|your|this|online)\\b|" +
+                "(?:yer|masa|otaq|vaxt) (?:saxla|ayır|ayırt)|" +
                 "(?<!\\p{L})sil(?!\\p{L})|(?<!\\p{L})ödə|köçür|dəvət|(?:pul|məktub\\p{L}*|poçt\\p{L}*) göndər|mesaj|satın al|" +
                 "əlaqə saxla|bizimlə əlaqə|" +
                 "удалить|оплат|(?<!\\p{L})платеж|перевести|приглас|приглаш|купить|отправить (?:деньги|письмо|перевод|средства)|" +

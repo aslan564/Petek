@@ -299,6 +299,7 @@ object FormClassifier {
         )
 
     /** A search reads; a form a script sends names no method. */
+    private val SEARCH_WORDS = SEARCH.map(Keywords::fold).toSet()
     private const val SHORT_WORD = 5
     private val NO_LETTER = Regex("[^\\p{L}]+")
     private val SEARCH_METHODS = setOf("GET", "")
@@ -492,7 +493,7 @@ object FormClassifier {
                 field.label,
                 field.ariaLabel,
                 field.placeholder,
-            ).any { Keywords.fold(it.trim()).split(NO_LETTER).first() in SEARCH }
+            ).any { Keywords.fold(it.trim()).split(NO_LETTER).first() in SEARCH_WORDS }
 
     /** Whether [button] may send a search: it says so, or says no more than "Go" or "OK". */
     fun searches(button: ScannedButton): Boolean {

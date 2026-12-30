@@ -268,14 +268,14 @@
     return flat(own) || flat(el.getAttribute('aria-label')) || flat(el.innerText && el.tagName !== 'SELECT' ? el.innerText : '') ||
       flat(el.title) || flat(el.placeholder) || flat(el.name) || flat(el.id);
   };
-  const APPLY = /^((apply|show|search|filter|find|sort)( (now|filters?|results?))?|go|tətbiq et|göstər|axtar|tap|süz|filtrlə|sırala|применить( фильтры?)?|показать|найти|искать|поиск|фильтровать|сортировать|перейти|uygula|filtrele|ara|bul|süzgeçle|listele)$/i;
+  const APPLY = /^((apply|show|search|filter|find|sort)( (now|filters?|results?))?|go|tətbiq et|göstər|axtar|tap|süz|filtrlə|sırala|применить( фильтры?)?|показать|найти|искать|поиск|фильтровать|сортировать|перейти|uygula|filtrele|ara|bul|süzgeçle|listele)[\s.…:!]*$/i;
   // Null: nothing has to be pressed. Empty: a form with several buttons, none of which says that it applies the choice; the
   // Enter key would press the first of them.
   const submitOf = (el) => {
     const inside = el.form ? Array.from(el.form.elements) : [];
     const near = inside.length > 0 ? inside : Array.from((el.parentElement.parentElement || el.parentElement).querySelectorAll('button, input[type="button"]'));
     const applies = near.find((other) => other.matches('button, input[type="submit"], input[type="button"]') && visible(other) && !other.disabled &&
-      !inRows(other) && APPLY.test(flat(other.innerText || other.value || other.getAttribute('aria-label'))));
+      !inRows(other) && [other.innerText || other.value, other.getAttribute('aria-label'), other.title].some((said) => APPLY.test(flat(said))));
     if (applies) return selectorOf(applies);
     const sends = inside.filter((other) => other.matches('button, input') && other.type === 'submit')
       .concat(el.form ? Array.from(document.querySelectorAll('input[type="image"]')).filter((other) => other.form === el.form) : []);
