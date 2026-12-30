@@ -104,6 +104,9 @@ internal enum class Defect {
     /** A second thing of a name leads to the first one, whose other values it wrote over. */
     SAME_NAME_WRITES_OVER,
 
+    /** No defect of the record: something lies over the edit form, so its buttons cannot be pressed. */
+    EDIT_COVERED,
+
     /** No defect: each thing needs a tag no other has, and a refusal is answered with 200. */
     NEEDS_OWN_TAG,
 }
@@ -505,7 +508,9 @@ internal class RecordSite(
             KINDS.entries.joinToString(
                 "",
             ) { (id, name) -> "<option value='$id' ${if (values["kind"] == id) "selected" else ""}>$name</option>" }
-        return "<h1>Thing</h1>${error?.let { "<p role=alert>$it</p>" }.orEmpty()}<form method=post action='$action' novalidate>" +
+        val cover =
+            if (has(Defect.EDIT_COVERED) && action.endsWith("/edit")) "<div style='position:fixed;inset:0;z-index:9'></div>" else ""
+        return "$cover<h1>Thing</h1>${error?.let { "<p role=alert>$it</p>" }.orEmpty()}<form method=post action='$action' novalidate>" +
             (if (saysNoRule) "" else "<p>A name must be unique.</p>") +
             "<label>Name * <input name=name id=thing_name $locked value=\"${value("name")}\"></label>" +
             (if (has(Defect.NEEDS_OWN_TAG)) "<label>Tag * <input name=tag required value=\"${value("tag")}\"></label>" else "") +

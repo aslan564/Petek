@@ -197,6 +197,10 @@ sonrakıların hamısını sındırır.
   `run: {function: record_checks, args: {page: /items/new, submit: "#save", list: /items}}`. Forma siyahının üstündə və ya
   yanındadırsa, `list` yazılmaya bilər. Kiməsə yazan forma (mesaj, cavab üçün ünvan) göndərilmir. Düyməsində yalnız "Göndər" yazılan
   forma da göndərilmir, əgər nə `list`, nə də ünvan (`/items/new`) onun qeyd yaratdığını göstərir: addım buraxılır. Yaratdığı birinci qeydi silmənin işlədiyini yoxlamaq üçün özü silir; qalanları saytda qalır, adları "Pətək" sözü ilə başlayır.
+  Formanın yox, "Yeni" düyməsinin köməyi ilə nəsə qurulan yerdə (lövhə, hesabat, görünüş) yazın:
+  `run: {function: build_checks, args: {page: /home, button: "role=button[name='Yeni']", about: "lövhə"}}`. Birini qurur, yenidən açır,
+  adını və sahələrini dəyişir, sonra silir, amma yalnız başqa heç nəyin silinməyəcəyinə əmin olanda. Silə bilmədiyi saytda qalır,
+  adı "Pətək" sözü ilə başlayır.
   Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
   göndərmir, özünün yaratmadığı heç nəyi ləğv etmir, dayandırmır və pulunu qaytarmır. Yalnız özünün yaratdığını təsdiqləyir, rədd edir və ya bağlayır; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
   yoxlanmayanların arasında adı ilə göstərir.

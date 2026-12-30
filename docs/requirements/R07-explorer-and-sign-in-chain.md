@@ -47,6 +47,8 @@ must be able to register, read the OTP, and fall back to provided credentials if
 - `record_checks` is drafted once per kind of record (`NewRecordForms`): a form that makes the same thing in many places
   (`/files/new/<branch>`) counts once, and an empty form under `/settings/<part>` counts only when the instructions gave that
   address. Access, keys, security, people and secrets are never such a part.
+- `build_checks` is drafted for at most two buttons that start something new and show no form (`Makers`): "New" with a menu, "Create new
+  view". They never stand on a page a visitor sees, and the step builds only what `AboutOthers` lets through.
 - Behind a page's buttons and cards the explorer looks while no request that writes is let out (`OpenedForms`,
   `BrowserSession.lookBehind`): a press that leads to another page of the site makes that page one of the crawl's, a form that
   opens is a form of the page (`opener`). A form whose button only leads on (`FormSteps`, `FormModel.leadsOn`) is filled in with
