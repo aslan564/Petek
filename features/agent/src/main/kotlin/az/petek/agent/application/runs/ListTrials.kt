@@ -30,6 +30,7 @@ internal class ListTrials(
     fun all(): List<ListTrial> =
         buildList {
             // Nothing can be compared in an empty list but what its address keeps.
+            if (base.isSearchOnly) return ListAddressTrials(driver, base, journal).ofSearchOnly(checks)
             if (base.isEmptyList) return ListAddressTrials(driver, base, journal).all(checks.intersect(setOf(ListChecksRunFunction.STATE)))
             if (ListChecksRunFunction.COUNTS in checks && base.stated != null) add(ListTrial("the count of the list", ::counts))
             if (ListChecksRunFunction.FILTER in checks) addAll(filters())

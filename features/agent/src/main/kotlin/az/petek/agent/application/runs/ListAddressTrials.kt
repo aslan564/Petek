@@ -44,7 +44,7 @@ internal class ListAddressTrials(
                 add(ListTrial("the way back from a choice", ::choiceTakenBack))
             }
             if (ListChecksRunFunction.STATE in checks && base.facts.search != null) {
-                add(ListTrial("the search field after going back", ::searchGoesBack))
+                add(wayBackToSearch())
                 if (base.ids.isNotEmpty() && base.facts.ways.isNotEmpty()) {
                     add(ListTrial("a search among the rows of a choice", ::searchAmongChoice))
                     add(ListTrial("a search in a sorted list", ::searchAmongSorted))
@@ -52,6 +52,12 @@ internal class ListAddressTrials(
             }
             if (ListChecksRunFunction.PAGING in checks && base.ids.isNotEmpty()) add(ListTrial("a page after the last", ::pastTheEnd))
         }
+
+    /** What can be asked of a page whose rows nobody can tell: whether its search says what it searched for. */
+    fun ofSearchOnly(checks: Set<String>): List<ListTrial> =
+        if (ListChecksRunFunction.STATE in checks) listOf(wayBackToSearch()) else emptyList()
+
+    private fun wayBackToSearch() = ListTrial("the search field after going back", ::searchGoesBack)
 
     /**
      * Asks the list for several things at once (a sorting, a filter, a word) and reads what its own search and links make of
@@ -386,8 +392,8 @@ internal class ListAddressTrials(
         )
     }
 
-    /** What the rows can be searched by; any word does where there are none. */
-    private fun words(): List<String> = if (base.isEmptyList) ANY_WORDS else base.rows.mapNotNull { ListWords.of(it, null) }.distinct()
+    /** What the rows can be searched by, then any word: a list with nothing in it gives none, one of one thing too few to go back. */
+    private fun words(): List<String> = (base.rows.mapNotNull { ListWords.of(it, null) } + ANY_WORDS).distinctBy { it.lowercase() }
 
     private fun isHere(view: ListView) = ShownList.pathOf(view.address) == ShownList.pathOf(base.address)
 

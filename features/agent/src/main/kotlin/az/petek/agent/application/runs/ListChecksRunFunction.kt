@@ -73,7 +73,7 @@ internal class ListChecksRunFunction(
             val base = driver.first() ?: return@execute notJudged("${addressOf(page)} shows no list")
             // One row has no order, but a search and the choices beside it can still be asked.
             val least =
-                if (base.isEmptyList) {
+                if (base.isEmptyList || base.isSearchOnly) {
                     0
                 } else if (base.facts.search == null) {
                     2
@@ -126,6 +126,11 @@ internal class ListChecksRunFunction(
             return failed(reason, "The list of $where, seen twice each: $said.$rest")
         }
         if (journal.changed) return notJudged("the list of $where is not the same on two loads")
+        if (base.isSearchOnly) {
+            val only = "$where shows no list that can be read"
+            if (journal.judged.isEmpty()) return notJudged(only)
+            return succeeded("$only; judged was only ${journal.judged.joinToString()}.$rest")
+        }
         if (journal.judged.isEmpty()) return notJudged("nothing of the list of $where can be compared")
         return succeeded("The list of $where does what it says: ${journal.judged.joinToString()}.$rest")
     }

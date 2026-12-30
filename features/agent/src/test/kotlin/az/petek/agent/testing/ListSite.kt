@@ -89,6 +89,7 @@ class ListSite : AutoCloseable {
                 path == "/app" -> inBrowser()
                 path == "/notes" -> notes(query)
                 path == "/shop" -> shop()
+                path == "/marks" -> marks(query)
                 path == "/plain" -> "<h1>About</h1><p>Nothing to list here.</p>"
                 path == "/admin" -> admin()
                 path == "/mail" -> mail(query, exchange.requestURI.toString())
@@ -313,6 +314,15 @@ class ListSite : AutoCloseable {
             </script>"""
     }
 
+    /** A search over names in one column: with a single one there, nothing says that a list stands here. */
+    private fun marks(query: Map<String, String>): String {
+        val word = query["q"].orEmpty()
+        val fresh = if (has("field stays")) "" else " autocomplete=off"
+        val rows = listOf("v1.0.0").filter { word in it }.joinToString("") { "<tr><td><a href='/marks/$it'>$it</a></td></tr>" }
+        return "<h1>Marks</h1><form><input name=q$fresh placeholder='Search marks' value='$word'><button>Search</button></form>" +
+            "<table><tbody>$rows</tbody></table>"
+    }
+
     /** Notes without a table: the sortings are links of a closed menu, the choices stay in the address, some notes have no due date. */
     private fun notes(query: Map<String, String>): String {
         val state = query["state"] ?: "open"
@@ -330,6 +340,7 @@ class ListSite : AutoCloseable {
         val rows =
             issues
                 .filter { !has("nothing in it") }
+                .filter { !has("one thing only") || it.id == issues.first { one -> one.status != "Closed" }.id }
                 .map { if (has("search turns the order")) it.copy(title = "${it.title} ${if (it.id % 2 == 0) "even" else "odd"}") else it }
                 .filter { (it.status == "Closed") == (state == "closed") }
                 .filter { query["author"].isNullOrEmpty() || it.owner == query["author"] }

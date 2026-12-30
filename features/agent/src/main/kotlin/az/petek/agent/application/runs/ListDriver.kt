@@ -62,10 +62,10 @@ internal class ListDriver(
         return view
     }
 
-    /** The page of a list with nothing in it, by its own words; what stands beside the list can be asked all the same. */
+    /** The page of a list with nothing in it, by its own words, or of a search alone: what stands beside the list can be asked. */
     private suspend fun empty(): ListView? {
         mark = NO_LIST
-        return settled(null)?.takeIf { it.isEmptyList }
+        return settled(null)?.takeIf { it.isEmptyList || it.isSearchOnly }
     }
 
     /** Keeps the page from changing anything from now on; why it cannot be judged so, or null. */

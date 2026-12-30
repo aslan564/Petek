@@ -221,6 +221,32 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `a list of one thing is searched for a second word, so the way back between two searches is judged there too`() {
+        val healthy = check("/notes", "state", "one thing only")
+        withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
+        healthy.summary shouldContain "the search field after going back"
+
+        val outcome = check("/notes", "state", "one thing only", "field stays")
+        outcome.summary shouldContain "leaves 'petek' in the search field"
+        outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+    }
+
+    @Test
+    fun `a page with a search and no list that can be read is asked for the way back only`() {
+        val outcome = check("/marks", "", "field stays")
+        outcome.summary shouldContain "going back from the search for 'tester' to the one for 'petek' leaves 'tester' in the search field"
+        outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+
+        val healthy = check("/marks")
+        withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
+        healthy.summary shouldContain "shows no list that can be read; judged was only the search field after going back"
+
+        val asked = check("/marks", "sort,search")
+        asked.summary shouldContain "shows no list"
+        asked.judged shouldBe false
+    }
+
+    @Test
     fun `a word every row says, such as the place it is in, is not what a row is searched by`() {
         val outcome = check("/issues", "search", "place first")
         withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
