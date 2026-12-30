@@ -97,6 +97,7 @@ internal class HeldWrites(
     internal companion object {
         private const val EVERYTHING = "**/*"
         private const val NO_CONTENT = 204
+        private const val HEXADECIMAL = 16
         private const val NO_SOCKETS =
             "() => { const wanted = window.__petekSockets = []; window.WebSocket = class { constructor(url) { " +
                 "wanted.push(String(url).split('?')[0]); throw new DOMException('not opened', 'SecurityError'); } }; }"
@@ -108,6 +109,9 @@ internal class HeldWrites(
         // "query" is a word, GraphQL's opens a brace or says that it is a query.
         private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
+
+        // JSON writes a new line as `\n`, whose letter would stand right before the word on the next line.
+        private val ESCAPED = Regex("\\\\(?:u([0-9a-fA-F]{4})|[bfnrt])")
 
         private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")
@@ -121,7 +125,13 @@ internal class HeldWrites(
         /** Whether [body] asks a GraphQL service for data and nothing in it could change any. */
         fun isGraphQlQuery(body: String): Boolean {
             val start = QUERY.find(body) ?: return false
-            return body.indexOf('{', start.range.last) >= 0 && !WRITES.containsMatchIn(body)
+            return body.indexOf('{', start.range.last) >= 0 && !WRITES.containsMatchIn(unescaped(body))
         }
+
+        private fun unescaped(json: String): String =
+            ESCAPED.replace(json) { found ->
+                val code = found.groupValues[1]
+                if (code.isEmpty()) " " else code.toInt(HEXADECIMAL).toChar().toString()
+            }
     }
 }
