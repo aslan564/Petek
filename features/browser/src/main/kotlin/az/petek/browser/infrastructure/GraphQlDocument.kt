@@ -34,7 +34,7 @@ internal class GraphQlDocument(
             val fits =
                 when {
                     sign.isWhitespace() || sign == ',' || sign == BYTE_ORDER_MARK -> skip(1)
-                    sign == '#' -> skip(text.indexOf('\n', at).let { if (it < 0) text.length else it } - at)
+                    sign == '#' -> skip(text.indexOfAny(LINE_ENDS, at).let { if (it < 0) text.length else it } - at)
                     brackets > 0 -> argument(sign)
                     sign.isLetter() || sign == '_' -> word()
                     else -> structure(sign, named)
@@ -59,7 +59,19 @@ internal class GraphQlDocument(
     private fun string(): Boolean {
         val quote = if (text.startsWith(BLOCK, at)) BLOCK else "\""
         at += quote.length
-        while (at < text.length && !text.startsWith(quote, at)) at += if (text[at] == '\\') 2 else 1
+        while (at < text.length && !text.startsWith(quote, at)) {
+            at +=
+                when {
+                    text[at] != '\\' -> 1
+
+                    quote != BLOCK -> 2
+
+                    // A block of text knows this one escape; any other backslash stands for itself.
+                    text.startsWith(BLOCK, at + 1) -> 1 + BLOCK.length
+
+                    else -> 1
+                }
+        }
         at += quote.length
         return at <= text.length
     }
@@ -108,6 +120,7 @@ internal class GraphQlDocument(
     private companion object {
         const val BLOCK = "\"\"\""
         const val BYTE_ORDER_MARK = '\uFEFF'
+        val LINE_ENDS = charArrayOf('\n', '\r')
         val ASKING = setOf("query", "fragment")
     }
 }

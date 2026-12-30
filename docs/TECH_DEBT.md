@@ -99,6 +99,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   menyunun, bir sətirlik bağlı menyunun, səhifənin yuxarısında gözləyən və `clip-path` ilə gizlədilən menyunun sözləri hələ
   də kəsilmiş sayıla bilər. Hündür sətirdə (şəkilli siyahı) və ya birbaşa `body`-də heçə sıxılmış ad, sondan başlayan
   sürüşən hissədə (`rtl`, `column-reverse`) ekrandan kənar kəsilmiş mətn isə deyilmir.
+- **GraphQL sorğusunu mətn kimi yadda saxlayan sorğu (`GraphQlBodies.onlyAsks`):** adi ünvana göndərilən
+  `{"name":"Mine","query":"query Q { a }"}` sual sayılır və saxlanmır; eyni açar iki dəfə və ya fərqli hərflə (`Query`) yazılanda
+  yalnız biri oxunur.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
   bunu ayırmaq üçün səhifə yenidən açılıb sahə bir də oxunmalıdır. `/.well-known` və `/-admin` ünvanı göstərişdən oxunmur,
   `/{id}/admin` isə `/admin` kimi oxunur; cəm qeyd adları ("Qeydlərinizi yazın") tanınmır. `double_click`: məbləğli forma

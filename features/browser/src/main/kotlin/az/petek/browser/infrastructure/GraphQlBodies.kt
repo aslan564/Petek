@@ -28,14 +28,16 @@ internal object GraphQlBodies {
     // a word, GraphQL's opens a brace or says what it is.
     private val BODY =
         Regex("\"operationName\"\\s*+:|\"query\"\\s*+:\\s*+\"(?:\\s|\\\\[nrt])*+(?:\\{|(?:query|fragment|mutation|subscription)\\b)")
-    private val CHANGES = Regex("\\b(?:mutation|subscription)\\b")
-    private val ESCAPED = Regex("\\\\(?:u([0-9a-fA-F]{4})|[bfnrt])|%[0-9a-fA-F]{2}")
+
+    // As a change begins: a word of its own, and what is changed after it. A list of subscriptions is none.
+    private val CHANGES = Regex("\\b(?:mutation|subscription)\\b[\\s,+]*+[\\w{(@#]")
+    private val ESCAPED = Regex("\\\\(?:u([0-9a-fA-F]{4})|[bfnrt])|%([0-9a-fA-F]{2})")
     private const val HEXADECIMAL = 16
 
     /** What a GraphQL client sends beside its question; a saved filter has a name or an owner there. */
-    private val KEYS = setOf("query", "variables", "operationName", "extensions", "id", "documentId", "doc_id")
+    private val KEYS = setOf("query", "variables", "operationName", "extensions")
 
-    /** Whether [body], sent to [address], speaks GraphQL, or has a word in it that GraphQL starts a change with. */
+    /** Whether [body], sent to [address], speaks GraphQL, or begins a change as GraphQL does. */
     fun speaks(
         address: String,
         body: String,
@@ -54,7 +56,7 @@ internal object GraphQlBodies {
 
     private fun unescaped(text: String): String =
         ESCAPED.replace(text) { found ->
-            val code = found.groupValues[1]
+            val code = found.groupValues[1] + found.groupValues[2]
             if (code.isEmpty()) " " else code.toInt(HEXADECIMAL).toChar().toString()
         }
 }

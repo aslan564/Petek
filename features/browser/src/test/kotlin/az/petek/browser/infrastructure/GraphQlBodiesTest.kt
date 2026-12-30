@@ -29,6 +29,8 @@ class GraphQlBodiesTest {
             """{"query":"query Plan(${'$'}at: [Int!]! = [1], ${'$'}by: In = {a: \"}\"}) @live {\n\tsubscription { mutation: plan(at: ${'$'}at) }\n}"}""",
             """{"query":"# mutation\nquery A { a(text: \"\"\"x \" mutation {\"\"\") }","variables":{"text":"x\nmutation"}}""",
             """[{"query":"query A { a }"},{"query":"{ b }"}]""",
+            """{"operation":"A","id":"7","query":"query A { a # mutation\r b }"}""",
+            """{"query":"{ a(t: \"\"\"x \\\"\"\"\" b\"\"\") c(t: \"\"\"C:\\\\ \"\"\") }"}""",
         )
     }
 
@@ -40,6 +42,8 @@ class GraphQlBodiesTest {
             """{"query":"query A { a }\r\n\tsubscription B { b }"}""",
             """{"query":"query A { a }\u000a\u006dutation B { b }"}""",
             """{"query":"query A { a(x: \"{\") }mutation B { b }"}""",
+            """{"query":"query A { a } # note\rmutation B { b }"}""",
+            """{"query":"{ a(t: \"\"\"x \\\"\"\"\"b\"\"\") } mutation M { m(t: \"\"\"y \\\"\"\"\"c\"\"\") }"}""",
             """[{"query":"query A { a }"},{"operationName":"Drop","extensions":{"persistedQuery":{"sha256Hash":"ab"}}}]""",
             """{"operationName":"Drop","id":"hash","variables":{"query":"{ a }"}}""",
         )
@@ -54,6 +58,7 @@ class GraphQlBodiesTest {
             """{"name":"Mine","query":"{\"status\":\"open\"}"}""",
             """{"name":"Mine","query":"{status} = open"}""",
             """{"name":"Mine","query":"{status}"}""",
+            """{"id":7,"query":"{status}"}""",
             """{"query":"{}"}""",
             """{"query":"query A { a"}""",
             """{"query":7}""",
@@ -78,6 +83,8 @@ class GraphQlBodiesTest {
         GraphQlBodies.speaks("/api", """{"query":"{ a }"}""") shouldBe true
         GraphQlBodies.speaks("/api", """{"query":"# c\nmutation AddCard { add }"}""") shouldBe true
         GraphQlBodies.speaks("/api", "query=%0Amutation+AddCard") shouldBe true
+        GraphQlBodies.speaks("/api", "query=%6dutation%7Badd%7D") shouldBe true
         GraphQlBodies.speaks("/api", """{"query":"shoes"}""") shouldBe false
+        GraphQlBodies.speaks("/api", """{"type":"subscription","page":1}""") shouldBe false
     }
 }
