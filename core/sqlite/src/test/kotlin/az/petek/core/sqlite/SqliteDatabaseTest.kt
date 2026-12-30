@@ -45,6 +45,54 @@ class SqliteDatabaseTest {
     }
 
     @Test
+    fun `looking for a table never creates or changes a file`(
+        @TempDir dir: Path,
+    ) = runBlocking<Unit> {
+        val database = dir.resolve("petek.db")
+        SqliteDatabase.open(database).use { it.createMissing(Items) }
+        val text = Files.writeString(dir.resolve("notes.txt"), "not a database, but long enough to be looked into ".repeat(20))
+
+        SqliteDatabase.hasTable(database, "items") shouldBe true
+        SqliteDatabase.hasTable(database, "run") shouldBe false
+        SqliteDatabase.hasTable(text, "items") shouldBe false
+        SqliteDatabase.hasTable(dir, "items") shouldBe false
+        SqliteDatabase.hasTable(dir.resolve("missing.db"), "items") shouldBe false
+        Files.exists(dir.resolve("missing.db")) shouldBe false
+        // The database is in WAL mode, as Pətək's are: reading one must leave no log files beside it.
+        Files.list(dir).use { files -> files.map { it.fileName.toString() }.sorted().toList() } shouldBe listOf("notes.txt", "petek.db")
+    }
+
+    @Test
+    fun `a copy holds what was committed, also while somebody writes, and the original stays as it is`(
+        @TempDir dir: Path,
+    ) = runBlocking<Unit> {
+        val database = dir.resolve("petek.db")
+        SqliteDatabase.open(database).use { db ->
+            db.createMissing(Items)
+            db.write {
+                Items.insert {
+                    it[id] = 1
+                    it[name] = "committed"
+                }
+            }
+            val before = Files.readAllBytes(database)
+
+            db.write {
+                Items.insert {
+                    it[id] = 2
+                    it[name] = "not yet"
+                }
+                SqliteDatabase.copy(database, dir.resolve("copy.db"))
+            }
+
+            Files.readAllBytes(database) contentEquals before shouldBe true
+        }
+        SqliteDatabase.open(dir.resolve("copy.db")).use { copy ->
+            copy.read { Items.selectAll().map { it[Items.name] } } shouldBe listOf("committed")
+        }
+    }
+
+    @Test
     fun `concurrent writers are serialized and every row is stored`(
         @TempDir dir: Path,
     ) = runBlocking<Unit> {

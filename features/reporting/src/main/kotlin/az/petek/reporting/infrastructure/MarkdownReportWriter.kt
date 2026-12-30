@@ -381,10 +381,10 @@ class MarkdownReportWriter : ReportWriter {
         append(text).append('\n')
     }
 
-    private companion object {
-        val MARKDOWN_SPECIAL = Regex("""[\\`*\[\]|<#]""")
-        val LINE_BREAKS = Regex("\\s*[\\r\\n]+\\s*")
-        val DESTINATION_SPECIAL = Regex("""[\\<>]""")
+    internal companion object {
+        private val MARKDOWN_SPECIAL = Regex("""[\\`*\[\]|<#]""")
+        private val LINE_BREAKS = Regex("\\s*[\\r\\n]+\\s*")
+        private val DESTINATION_SPECIAL = Regex("""[\\<>]""")
 
         /**
          * Escapes untrusted text for a single-line, mid-line Markdown context (table cell, heading, list item):
@@ -394,6 +394,6 @@ class MarkdownReportWriter : ReportWriter {
         fun md(text: String): String = text.replace(LINE_BREAKS, " ").replace(MARKDOWN_SPECIAL) { "\\" + it.value }
 
         /** Link destinations in angle brackets tolerate spaces; `<`, `>` and `\` are escaped inside. */
-        fun destination(path: String): String = "<" + path.replace(DESTINATION_SPECIAL) { "\\" + it.value } + ">"
+        private fun destination(path: String): String = "<" + path.replace(DESTINATION_SPECIAL) { "\\" + it.value } + ">"
     }
 }

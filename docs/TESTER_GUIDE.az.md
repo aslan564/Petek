@@ -94,6 +94,8 @@ echo "week-1 rc=$rc"
 - Saymaq üçün loqu `grep` etməyin. `petek --json run ...` nəticəni bir JSON sənədi kimi verir, loqlar stderr-də qalır.
 - Keçdi/düşdü sayı, hər addımın sübutu və gecikməsi `evidence/<run>/report/` altındadır: `index.html`, `summary.html`,
   `report.md`, `junit.xml`, `findings.sarif`. `petek run --ci` bu yolları çap edir.
+- Eyni vaxtda gedən iki run-ın hər birinə ayrıca `PETEK_EVIDENCE_DIR` verin. Sonra `petek report <run|latest> --with <o biri qovluq>`
+  ikisini bir səhifədə toplayır: `joined/<run>/index.html`. CI üçün hər iki run-ın `junit.xml` faylını verin.
 - `petek --json findings <run|latest>` hər tapıntını addımı, sorğusu, cavabı və screenshot yolu ilə verir.
 
 ## 4. Növbəni suite faylı ilə qurun
@@ -149,6 +151,11 @@ sonrakıların hamısını sındırır.
   günü keçəndə yoxlama yenidən qırmızı olur. Yanında səhifənin açıldığını göstərən qeydsiz bir yoxlama saxlayın. Qeyd
   yalnız yoxlamaya yazılır, `do` və `run` işinə yox.
 - Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
+- Fayl ixrac edən addımın özündə faylı da yoxlayın: `download: {name_matches: "\\.xlsx$", min_bytes: 1000, within_s: 15}`.
+  Üç açarın hər biri buraxıla bilər. Hesabat gələn faylların adını yazır.
+- Çərçivənin (`<iframe>`: ödəniş formu, redaktor) içi oxunur, `visible_text` oradakı mətni tapır. Testerlər orada yalnız çərçivənin
+  hostu saytınkı olanda və ya hədəf profilinin `allowed_hosts` siyahısında olanda klikləyir və yazır. `count` və axın
+  selektorları çərçivəyə baxmır.
 - Nəsə yaradan addımın yoxlamalarını `saved_once: {text: "... {pass}", within_s: 10}` ilə bitirin: şey iki dəfə
   saxlanıbsa və ya görünüb səhifə yenilənəndə itirsə, addım keçmir. Hər forma üçün
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı və ya

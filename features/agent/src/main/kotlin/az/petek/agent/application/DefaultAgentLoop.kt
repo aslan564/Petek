@@ -298,7 +298,9 @@ class DefaultAgentLoop(
         /** The page still said "Loading…" after a whole wait: it is part of the page, and no turn waits for it again. */
         private var alwaysLoading = false
 
-        private val PageSnapshot.hasContent: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
+        private val PageSnapshot.hasContent: Boolean get() =
+            reachable.isNotEmpty() || visibleText.isNotBlank() ||
+                frames.any { it.holdsSomething }
 
         /** Stops the agent when recorded model cost has reached the campaign cap. Null cost never stops a run. */
         private fun overBudget(): ActionOutcome? {
@@ -690,9 +692,10 @@ class DefaultAgentLoop(
                     is AgentAction.UploadFile -> action.ref
                     else -> null
                 }
-            if (ref != null && snapshot.elements.none { it.ref == ref }) {
+            if (ref != null && snapshot.reachable.none { it.ref == ref }) {
                 return Preparation.Rejected("Element [$ref] is not on the current page. Use a ref from the Elements list.")
             }
+            if (ref != null) strangeFrame(ref, snapshot)?.let { return Preparation.Rejected(it) }
             if (action is AgentAction.UploadFile) {
                 // The resolved path travels as the action's "typed text"; only a file of the test files folder.
                 return when (val found = uploads.find(action.file)) {
@@ -709,6 +712,23 @@ class DefaultAgentLoop(
                 is PlaceholderResolver.Resolution.Resolved -> Preparation.Ready(resolution.text)
                 is PlaceholderResolver.Resolution.Unresolved -> Preparation.Rejected(resolution.message)
             }
+        }
+
+        /**
+         * Why nothing may be done with [ref] when it is inside a frame of another site (a payment, chat or sign-in service):
+         * the page around it is the site's, but a click or a typed password would go to somebody nobody asked. Null when
+         * it may; the text of such a frame is read all the same.
+         */
+        private fun strangeFrame(
+            ref: Int,
+            snapshot: PageSnapshot,
+        ): String? {
+            val frame = snapshot.frames.firstOrNull { view -> view.elements.any { it.ref == ref } } ?: return null
+            val host = hostOf(frame.address)
+            if (runtime.siteHosts.isEmpty() || (host != null && host in runtime.siteHosts)) return null
+            val whose = host ?: "an unknown address"
+            return "Element [$ref] is inside a frame of another site ($whose), where nothing may be clicked or typed. " +
+                "If the task needs it, call report_problem and say that $whose has to be added to allowed_hosts."
         }
 
         /**
@@ -735,7 +755,7 @@ class DefaultAgentLoop(
                     is Preparation.Ready -> {
                         val text = requireNotNull(preparation.typedText)
                         val select =
-                            snapshot.elements
+                            snapshot.reachable
                                 .firstOrNull { it.ref == field.ref }
                                 ?.tag
                                 .equals(SELECT_TAG, ignoreCase = true)
@@ -1359,10 +1379,12 @@ class DefaultAgentLoop(
 
     /**
      * The page as a key for the loop detector: the address without its fragment and the whole page, not only what the
-     * model was shown of it, so a change beyond the listed elements (a dialog, a new row) is progress too.
+     * model was shown of it, so a change beyond the listed elements (a dialog, a new row) is progress too. The text of a frame is
+     * left out: an advertisement or a clock there changes by itself and would hide that the tester is stuck.
      */
     private fun PageSnapshot.fingerprint(): String =
-        url.substringBefore('#') + "|" + render(maxElements = Int.MAX_VALUE, maxTextChars = Int.MAX_VALUE).hashCode()
+        url.substringBefore('#') + "|" +
+            copy(frames = frames.map { it.copy(text = "") }).render(maxElements = Int.MAX_VALUE, maxTextChars = Int.MAX_VALUE).hashCode()
 
     /**
      * A path always resolves against the session's base URL (a `//host` or `/\host` form is another host, not a path);

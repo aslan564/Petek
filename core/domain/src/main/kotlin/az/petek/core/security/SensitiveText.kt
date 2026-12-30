@@ -51,6 +51,9 @@ object SensitiveText {
         Regex("(%3[Ff]|%26|%23)([A-Za-z0-9_.\\-]{1,64})%3[Dd]((?:(?!%26|%23)[^&#\\s\"'<>)\\]])+)")
     private val JWT = Regex("eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}")
     private val LINK = Regex("https?://[^\\s\"'<>?#]+")
+
+    /** A request as evidence tells it, `GET /reset/9f8e…`: its path is not part of a link. */
+    private val REQUEST = Regex("\\b(?:GET|POST|PUT|PATCH|DELETE|HEAD) /[^\\s\"'<>?#]+")
     private val PATH_TOKEN = Regex("(?<=/)(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}(?=/|$)")
 
     fun scrub(text: String): String {
@@ -66,7 +69,8 @@ object SensitiveText {
                 val (separator, name, value) = match.destructured
                 if (isSecretName(name) && value != MASK) "$separator$name%3D$MASK" else match.value
             }
-        return LINK.replace(withoutEncoded) { link ->
+        val withoutRequests = REQUEST.replace(withoutEncoded) { PATH_TOKEN.replace(it.value, MASK) }
+        return LINK.replace(withoutRequests) { link ->
             val schemeEnd = link.value.indexOf("://") + 3
             val pathStart = link.value.indexOf('/', schemeEnd).takeIf { it >= 0 } ?: return@replace link.value
             link.value.substring(0, pathStart) + PATH_TOKEN.replace(link.value.substring(pathStart), MASK)

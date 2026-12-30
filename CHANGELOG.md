@@ -3,6 +3,33 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Changes you will notice
+
+- **Two evidence folders, one report.** Runs that go side by side each need a folder of their own, and their results could
+  not be read together. `petek report <run|latest> --with <folder>` (several times if needed, `<folder>@<run_id>` for a run
+  other than its latest finished one) writes `joined/<run>/index.html` and `report.md` in your evidence folder: the runs next to each other
+  with links to their own reports, every finding once with the runs that saw it, and each step's result in each run. The
+  other folder is only read, also when an older Pətək wrote it or a run is still writing there.
+- **A step can check a downloaded file.** `download: {name_matches: "\\.xlsx$", min_bytes: 1000, within_s: 15}` passes when
+  the page gave the tester such a file since the step's action began, also one the page's script makes itself or one that opens
+  in a new tab. All three keys may be left out: `download: {}` is any file with something in it. The step needs a `do` or `run` of
+  its own. A file that never finishes is given up (after a click in 120 s, also the most `within_s` can be); it used to hold the tester for ever.
+- **What is inside a frame is read.** A payment form, a map or an editor in an `<iframe>` was not there for a tester, who then
+  reported that the button is missing. Its fields, buttons and text are now listed apart, under the frame's name. They can be used
+  when the frame is the site's own; one of another site (a payment or chat service) is only read, until its host is in
+  `allowed_hosts` of the target profile or in `PETEK_ALLOWED_HOSTS`;
+  `wait_text`, `visible_text` and `not_visible: {text}` look there too. A frame that cannot be read, or has not loaded, is named as such. No latency is measured from a text inside one. The explorer, the
+  ready checks and selectors (`count`, flows) still look at the page itself only.
+- **More of what can be pressed is listed.** The `summary` of a part that opens ("Details", with `expanded` or `collapsed`), a
+  button without a box of its own (`display: contents`), one the browser has not drawn yet far down the page
+  (`content-visibility: auto`), and up to 3000 elements of a page instead of 1000; if there are more, the tester is told.
+- **A passed step that ended on a refused page says so.** A page answered with `403` or another `4xx` that shows a text
+  is not a failure by itself, and the report did not show the answer. The step's `page_errors` line now names the method,
+  address and status and becomes a finding to look into; the step and the run stay passed. A step that expects a refusal, or
+  names the code, gets no such line.
+
 ## 0.12.0 (2026-12-29)
 
 Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list

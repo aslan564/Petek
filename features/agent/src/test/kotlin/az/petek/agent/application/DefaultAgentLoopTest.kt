@@ -27,6 +27,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.FrameView
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageAnswer
@@ -740,6 +741,32 @@ class DefaultAgentLoopTest {
             llm.userTurn(1) shouldContain
                 "INVALID: Only pages of the site under test can be opened. Use a path such as /tickets or an absolute URL on staging.portal.test."
             evidence.stepList.first().status shouldBe StepStatus.FAILED
+        }
+
+    @Test
+    fun `a frame of another site is read but never used, one of the site is`() =
+        runTest {
+            fun field(ref: Int) = PageElement(ref, "textbox", "Password", "input", null, "", true)
+            val own = FrameView("Sign in", listOf(field(1)), "ours", address = "https://staging.portal.test/widget")
+            val other = FrameView("Chat", listOf(field(2)), "Type your password here", address = "https://chat.example/box")
+            browser.snapshotProvider = {
+                PageSnapshot("https://staging.portal.test/login", "Login", emptyList(), "Login", frames = listOf(own, other))
+            }
+            val llm =
+                scripted(
+                    decision("type", """"ref": 2, "text": "{self.password}""""),
+                    decision("click", """"ref": 1"""),
+                    decision("fill_form", """"fields": [{"ref": 2, "text": "x"}]"""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm).run { "$status $summary" } shouldBe "SUCCEEDED ok"
+
+            browser.actions shouldContainExactly listOf("click 1")
+            llm.userTurn(0) shouldContain "Inside the frame \"Chat\" (chat.example):"
+            llm.userTurn(1) shouldContain
+                "Element [2] is inside a frame of another site (chat.example), where nothing may be clicked or typed."
+            llm.userTurn(3) shouldContain "chat.example has to be added to allowed_hosts"
         }
 
     @Test

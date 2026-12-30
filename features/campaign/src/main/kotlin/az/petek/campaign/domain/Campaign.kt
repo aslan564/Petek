@@ -326,6 +326,7 @@ sealed interface AssertionSpec {
             is HttpStatus -> copy(knownIssue = issue)
             is Count -> copy(knownIssue = issue)
             is SavedOnce -> copy(knownIssue = issue)
+            is Download -> copy(knownIssue = issue)
             is LatencyMax -> copy(knownIssue = issue)
             is OnlyOneSucceeds -> copy(knownIssue = issue)
             is Sql -> copy(knownIssue = issue)
@@ -382,6 +383,24 @@ sealed interface AssertionSpec {
         override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "saved_once"
+    }
+
+    /**
+     * The step brought a file: within [within] of the check, the page gave the browser one of at least [minBytes] bytes
+     * since the step's action began, whose name [nameMatches] finds. No templates: braces belong to the pattern.
+     */
+    data class Download(
+        val nameMatches: String?,
+        val minBytes: Int,
+        val within: Duration,
+        override val knownIssue: KnownIssue? = null,
+    ) : AssertionSpec {
+        override val type = "download"
+
+        companion object {
+            /** A click gives a file up after this long, so a check that waits longer would wait for nothing. */
+            val MAX_WITHIN = 120.seconds
+        }
     }
 
     data class Count(

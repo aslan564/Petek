@@ -70,6 +70,8 @@ class FileSystemEvidenceFolders(
         if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) return
         aliasesOf(folder).forEach { Files.deleteIfExists(it) }
         deleteTree(folder)
+        val joined = root.resolve(EvidenceFolders.JOINED).resolve(folder.name)
+        if (Files.isDirectory(joined, LinkOption.NOFOLLOW_LINKS)) deleteTree(joined)
     }
 
     override fun keep(

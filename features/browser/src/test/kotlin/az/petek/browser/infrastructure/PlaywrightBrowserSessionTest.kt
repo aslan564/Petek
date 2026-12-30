@@ -24,6 +24,7 @@ import az.petek.browser.domain.LookSelector
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.PageAnchor
 import az.petek.browser.domain.PageAnswer
+import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.browser.domain.RunText
 import az.petek.browser.domain.SessionOptions
@@ -33,6 +34,7 @@ import az.petek.core.time.HarnessTimestamp
 import az.petek.core.time.SystemHarnessClock
 import com.microsoft.playwright.options.ScreenshotScale
 import com.microsoft.playwright.options.ScreenshotType
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -432,9 +434,10 @@ class PlaywrightBrowserSessionTest {
 
             val snapshot = session.snapshot()
 
-            snapshot.elements.size shouldBe 1000
+            snapshot.elements.size shouldBe 3000
+            snapshot.unlisted shouldBe 201
             snapshot.elements.last().name shouldBe "Növbəti səhifə"
-            snapshot.render() shouldContain "[1000] button \"Növbəti səhifə\""
+            snapshot.render() shouldContain "[3000] button \"Növbəti səhifə\""
         }
 
     @Test
@@ -1502,6 +1505,142 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `the head of a part that opens is listed with its state and can be clicked`() =
+        withSession { session ->
+            session.navigate("/frames")
+            val summary = session.snapshot().elements.single { it.name == "Ətraflı bax" }
+            summary.role shouldBe PageSnapshot.DISCLOSURE
+            summary.value shouldBe "collapsed"
+
+            session.click(summary.ref)
+
+            session.isTextVisible("Gizli mətn") shouldBe true
+            session
+                .snapshot()
+                .elements
+                .single { it.name == "Ətraflı bax" }
+                .value shouldBe "expanded"
+        }
+
+    @Test
+    fun `what is inside a visible frame is listed apart, used by its number and waited for`() =
+        withSession { session ->
+            session.navigate("/frames")
+
+            val snapshot = session.snapshot()
+
+            snapshot.elements.map { it.name } shouldBe listOf("Adi düymə", "Ətraflı bax")
+            snapshot.visibleText shouldNotContain "Çərçivə"
+            val frame = snapshot.frames.single()
+            frame.label shouldBe "Kart"
+            frame.elements.map { it.ref to it.name } shouldBe listOf(3 to "Ad", 4 to "Kartla ödə")
+            frame.text shouldContain "Çərçivə mətni"
+            session.isTextVisible("Çərçivə mətni") shouldBe true
+            session.isTextVisible("Ödənildi") shouldBe false
+
+            frame.address shouldEndWith "/frames/pay"
+            session.fill(3, "Aysel", submit = false)
+            session.click(4)
+
+            session.waitForText("Ödənildi: Aysel", 5.seconds).found shouldBe true
+            session.waitForText("Belə mətn yoxdur", 600.milliseconds).found shouldBe false
+        }
+
+    @Test
+    fun `a frame that has not loaded is named, and holds neither the tester nor the end of the session`() =
+        withSession { session ->
+            session.navigate("/frames/waiting")
+            session.waitForSelector("iframe[title=Never]", 5.seconds).found shouldBe true
+
+            val frames = withTimeout(5.seconds) { session.snapshot().frames }
+
+            frames.associate { it.label to it.readable } shouldBe mapOf("Never" to false, "Lazy" to false)
+            withTimeout(5.seconds) { session.isTextVisible("Çərçivə mətni") } shouldBe false
+            withTimeout(5.seconds) { session.waitForText("Çərçivə mətni", 1.seconds).found } shouldBe false
+            withTimeout(5.seconds) { session.close() }
+        }
+
+    @Test
+    fun `a text a frame shows already is no news for a watch, and one found there has only an upper bound`() =
+        withSession { session ->
+            session.navigate("/frames")
+
+            session.watchText("old", "Çərçivə mətni", exact = false) shouldBe TextWatch.WasThere
+            session.waitForText("Çərçivə mətni", 5.seconds).inFrame shouldBe true
+            session.waitForText("Adi düymə", 5.seconds).inFrame shouldBe false
+        }
+
+    @Test
+    fun `a button without a box of its own or not drawn yet is listed and clicked, a hidden one is not`() =
+        withSession { session ->
+            session.navigate("/hard-to-see")
+
+            val elements = session.snapshot().elements
+
+            elements.map { it.name } shouldBe listOf("Boxless", "No details", "Far below", "Save", "Boxless far below")
+            elements[1].value shouldBe null
+            for ((element, title) in listOf(elements[0] to "boxless", elements[2] to "far")) {
+                session.click(element.ref)
+                session.snapshot().title shouldBe title
+            }
+        }
+
+    @Test
+    fun `every file the page gave is listed since a moment, also one its script made after the click`() =
+        withSession { session ->
+            session.navigate("/export")
+            val begin = clock.now()
+            session.clickSelector("#report")
+            session.clickSelector("#late")
+
+            eventually(5.seconds) {
+                session.downloads(begin, 5.seconds).map { it.name to it.bytes } shouldBe
+                    listOf("report.xlsx" to 12L, "late.csv" to 3L)
+            }
+            session.downloads(clock.now(), 5.seconds).shouldBeEmpty()
+        }
+
+    @Test
+    fun `a file that never ends is given up and holds neither the next file nor the session`() =
+        withSession { session ->
+            session.navigate("/export")
+            val begin = clock.now()
+            session.clickSelector("#endless")
+            eventually(5.seconds) { session.downloads(begin, 1.seconds).size shouldBe 1 }
+            session.clickSelector("#report")
+
+            val files = withTimeout(10.seconds) { session.downloads(begin, 1.seconds) }
+
+            files.map { it.name } shouldBe listOf("endless.csv", "report.xlsx")
+            files.first().failure shouldBe "still coming after 1 s"
+            files.last().failure shouldBe null
+            withTimeout(5.seconds) { session.currentUrl() } shouldEndWith "/export"
+        }
+
+    @Test
+    fun `an endless file name is shortened and keeps its ending`() =
+        withSession { session ->
+            session.navigate("/export")
+            val begin = clock.now()
+            session.clickSelector("#longname")
+
+            val name = session.downloads(begin, 5.seconds).single().name
+
+            name.length shouldBe 200
+            name shouldEndWith ".txt"
+        }
+
+    @Test
+    fun `a file that opens in a tab of its own is listed`() =
+        withSession { session ->
+            session.navigate("/export")
+            val begin = clock.now()
+            session.clickSelector("#newtab")
+
+            eventually(5.seconds) { session.downloads(begin, 5.seconds).map { it.name } shouldBe listOf("report.xlsx") }
+        }
+
+    @Test
     fun `a link the server answers with nothing stays on the page and is not taken for a download`() =
         withSession { session ->
             session.navigate("/export")
@@ -1774,7 +1913,7 @@ class PlaywrightBrowserSessionTest {
         withSession { session ->
             session.navigate("/long")
             val before = session.snapshot()
-            before.elements.size shouldBe 1000
+            before.elements.size shouldBe 3000
             before.elements.first().inView shouldBe true
             before.elements.last().inView shouldBe false
             before.dialogText shouldBe ""
@@ -1782,7 +1921,7 @@ class PlaywrightBrowserSessionTest {
             session.click(before.elements.first { it.name == "Recall 1" }.ref)
             val after = session.snapshot()
 
-            after.elements.size shouldBe 1000
+            after.elements.size shouldBe 3000
             after.elements.filter { it.inDialog }.map { it.name } shouldContainExactly listOf("Keep it", "Confirm the recall")
             after.dialogText shouldContain "Recall the leave?"
             after.dialogText shouldNotContain "Never shown"

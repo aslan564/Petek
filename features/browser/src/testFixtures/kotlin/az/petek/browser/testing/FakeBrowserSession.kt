@@ -15,6 +15,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
@@ -326,6 +327,17 @@ class FakeBrowserSession(
     /** Overflow reported by [horizontalOverflow]; null plays a session that cannot measure. */
     @Volatile
     var overflow: Int? = 0
+
+    /** What [downloads] lists, whatever moment is asked from. */
+    @Volatile var downloaded: List<DownloadedFile> = emptyList()
+
+    /** What [downloads] throws instead, when set. */
+    @Volatile var downloadsFail: Exception? = null
+
+    override suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+    ): List<DownloadedFile> = downloadsFail?.let { throw it } ?: downloaded
 
     override suspend fun health(
         since: HarnessTimestamp,

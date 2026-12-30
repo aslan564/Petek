@@ -459,7 +459,7 @@ internal class CrawlPass(
         val selector =
             element.testId?.let(Selectors::testId)
                 ?: domIdOf(document, ref)?.let(Selectors::id)
-                ?: element.name.takeIf { it.isNotBlank() && element.role != PageSnapshot.CLICKABLE }?.let {
+                ?: element.name.takeIf { it.isNotBlank() && element.role !in PageSnapshot.OWN_ROLES }?.let {
                     Selectors.role(
                         element.role,
                         it,

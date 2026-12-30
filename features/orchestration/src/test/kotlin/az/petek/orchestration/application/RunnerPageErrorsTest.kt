@@ -13,6 +13,7 @@ package az.petek.orchestration.application
 
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
+import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
 import az.petek.campaign.domain.Flow
@@ -38,15 +39,17 @@ class RunnerPageErrorsTest {
         console: List<String> = emptyList(),
         requests: List<String> = emptyList(),
         status: ActionStatus = ActionStatus.SUCCEEDED,
+        lastPage: PageAnswer? = null,
+        told: List<String> = emptyList(),
     ): List<Pair<StepStatus, String?>> {
         var found = emptyList<Pair<StepStatus, String?>>()
         runTest {
             val f = RunnerFixture(VirtualClock(testScheduler))
             f.agents.script = { _, runtime ->
                 val session = f.browser.session(runtime.identity.agentId.value)
-                session.pageHealth = PageHealth(console, requests, emptyList())
+                session.pageHealth = PageHealth(console, requests, emptyList(), lastPage = lastPage)
                 session.snapshotProvider = { PageSnapshot("https://staging.example.test/cart", "Cart", emptyList(), text) }
-                ActionOutcome(status, "done")
+                ActionOutcome(status, "done", pageErrors = told)
             }
             val base = campaign(managers = 0, employees = 1, steps = listOf(step("buy", employees(), action)))
             val flows = mapOf("buy" to Flow(listOf(FlowStep.Goto("/cart"))), "refused" to Flow(listOf(FlowStep.Goto("/error"))))
@@ -72,6 +75,21 @@ class RunnerPageErrorsTest {
         for (action in listOf(StepAction.Do("Order tea"), StepAction.Run("buy"))) {
             errorsOf(action, requests = requests) shouldBe listOf(StepStatus.SKIPPED to "the site answered GET /api/cart -> 500")
         }
+    }
+
+    @Test
+    fun `a page that opened with 403 in words is told with its address, unless the step speaks of an error`() {
+        val forbidden = PageAnswer("GET", "/billing", 403, byAddress = false)
+        val words = "Bu səhifə sizə bağlıdır"
+        for (action in listOf(StepAction.Do("Open the bill"), StepAction.Run("buy"))) {
+            errorsOf(action, text = words, lastPage = forbidden) shouldBe
+                listOf(StepStatus.SKIPPED to "the page GET /billing answered 403")
+        }
+        errorsOf(StepAction.Do("Open the bill"), lastPage = forbidden.copy(status = 200)).shouldBeEmpty()
+        errorsOf(StepAction.Do("Open the bill, an error page must come"), lastPage = forbidden).shouldBeEmpty()
+        errorsOf(StepAction.Do("Open the bill, the site must answer 403"), lastPage = forbidden).shouldBeEmpty()
+        val blank = listOf("the page /billing is blank; failed: GET /billing answered 403")
+        errorsOf(StepAction.Do("Open the bill"), lastPage = forbidden, told = blank) shouldBe listOf(StepStatus.SKIPPED to blank.single())
     }
 
     @Test

@@ -12,6 +12,9 @@
 package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.FrameView
+import az.petek.browser.domain.PageElement
+import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.orchestration.domain.ClosedPaths
 import io.kotest.assertions.throwables.shouldThrow
@@ -37,6 +40,22 @@ class ClosedPathsBrowserSessionTest {
             shouldThrow<BrowserActionException> { session.navigate("https://practice.example/auth?next=1") }
 
             page.actions.shouldBeEmpty()
+        }
+
+    @Test
+    fun `a closed page inside a frame is not read, so nothing in it can be used`() =
+        runTest {
+            val button = PageElement(1, "button", "Sign in", "button", null, null, true)
+            val frames =
+                listOf(
+                    "/auth/login",
+                    "/products",
+                ).map { FrameView(it, listOf(button), "text", address = "https://practice.example$it") }
+            page.snapshotProvider = { PageSnapshot(page.url, "", emptyList(), "", frames = frames) }
+
+            val seen = session.snapshot().frames
+
+            seen.map { it.readable to it.elements.size } shouldBe listOf(false to 0, true to 1)
         }
 
     @Test
