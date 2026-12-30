@@ -61,6 +61,8 @@ object PromptRedaction {
             title = scrub(snapshot.title),
             elements = snapshot.elements.map(::element),
             visibleText = scrub(snapshot.visibleText),
+            // The explorer learns the site; what another site shows inside a frame is not part of it.
+            frames = emptyList(),
         )
 
     /** Replaces URL query strings and long random tokens in free text. */

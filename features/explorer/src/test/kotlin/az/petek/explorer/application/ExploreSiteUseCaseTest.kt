@@ -13,6 +13,7 @@ package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.PageHealth
+import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.security.TargetPolicy
 import az.petek.core.testing.SequentialIdGenerator
@@ -1313,6 +1314,7 @@ class ExploreSiteUseCaseTest {
                 button("Ödə", "pay")
                 clickable("Plătește")
                 clickable("Azərsu, iyul")
+                clickable("Yeni hesab", PageSnapshot.DISCLOSURE)
                 button("Yenilə", "refresh")
                 button("Sil", "remove")
             }
@@ -1334,7 +1336,12 @@ class ExploreSiteUseCaseTest {
             home.forms.single().submitSelector shouldBe "[data-testid=\"confirm\"]"
             result.model.actions.none { it.onlyShows } shouldBe true
             site.sessions.flatMap { it.actions }.filter { it.startsWith("lookBehind") } shouldContainExactlyInAnyOrder
-                listOf("[data-testid=\"pay\"]", "[data-testid=\"refresh\"]", ":text-is(\"Plătește\")").map { "lookBehind $it" }
+                listOf(
+                    "[data-testid=\"pay\"]",
+                    "[data-testid=\"refresh\"]",
+                    ":text-is(\"Plătește\")",
+                    ":text-is(\"Yeni hesab\")",
+                ).map { "lookBehind $it" }
             site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true
         }
 

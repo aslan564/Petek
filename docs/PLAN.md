@@ -260,12 +260,13 @@ steps:
 
 | Assert | Parametrlər | Necə yoxlanır |
 |---|---|---|
-| `visible_text` | `text`, `within_s`, `exact` (default `false`; `true`: yalnız bütöv sözlər, "Ad boş" "Soyad boş" içində tapılmır, 2026-12-28) | receiver-in səhifəsi mətni yazıdan əvvəl izləyir (və ya hadisədən sonra gözləyir); gecikmə = t1 − t0; yazıdan əvvəl görünən mətn `stale_text` |
-| `not_visible` | `text` (`exact` ilə də) və ya `selector` | element DOM-da yoxdur və ya gizlidir |
+| `visible_text` | `text`, `within_s`, `exact` (default `false`; `true`: yalnız bütöv sözlər, "Ad boş" "Soyad boş" içində tapılmır, 2026-12-28) | receiver-in səhifəsi mətni yazıdan əvvəl izləyir (və ya hadisədən sonra gözləyir); gecikmə = t1 − t0; yazıdan əvvəl görünən mətn `stale_text`; çərçivədəki (`<iframe>`) mətn də tapılır, amma ondan gecikmə ölçülmür |
+| `not_visible` | `text` (`exact` ilə də) və ya `selector` | element DOM-da yoxdur və ya gizlidir (`text` görünən çərçivələrdə də axtarılır, `selector` yox) |
 | `oracle` | `path`, `field`, `equals` / `contains` | oracle API cavabı ilə müqayisə |
 | `http_status` | `path`, `method` (default `GET`), `equals` | agentin sessiyası ilə birbaşa HTTP çağırışı; gövdəsiz `POST`/`PUT`/`PATCH` boş forma kimi gedir. İcazə yoxlamasında (`equals` 401/403) sayt başqa səbəblə rədd edəndə (400, 404, 415, 422…) hökm `INCONCLUSIVE`-dir (`refused_otherwise`): icazənin qorunduğu nə sübut, nə inkar olunub |
 | `count` | `selector`, `equals` | elementlərin sayı |
 | `saved_once` | `text`, `within_s` | addımın yaratdığı şey saxlanıb və bir dəfə saxlanıb (2026-12-29): mətn görünür, bir siyahıda rəqəmlərindən başqa eyni olan iki sətir yoxdur, səhifə yenidən açılanda sətir qalır. Mətn yalnız bu addımın yazdığı olmalıdır (`{pass}`). Tester özü formanı iki dəfə göndəribsə `INCONCLUSIVE`; mətn siyahıda deyildisə, səhifə başqa görünüşlə açılıbsa və ya siyahının yalnız bir hissəsi görünürsə, yenidən açma hökm vermir və qeyd bunu deyir. Səhifəni yenidən açdığı üçün addımın son yoxlaması kimi yazın |
+| `download` | `name_matches` (ad üçün regex), `min_bytes` (default 1), `within_s` | addımın hərəkəti başlayandan sonra səhifə testerə belə fayl verib (2026-12-30): serverin göndərdiyi, skriptin özünün yaratdığı və ya ayrı vərəqdə açılan. Eyni addımda `do` və ya `run` tələb edir; bitməyən fayl gözlənib buraxılır, brauzer itibsə `INCONCLUSIVE` |
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |
 | `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil. `{last_id}` kimi yer tutucu SQL mətninə yapışdırılmır, parametr kimi bağlanır (`'{last_id}'` və `{last_id}` hər ikisi `?` olur); uzun mətnin içində (`'%{last_id}%'`) qəbul olunmur, `'%' \|\| {last_id} \|\| '%'` yazılır. Dırnaq içindəki söz (`'update'`) yazma sayılmır. Server bazası yalnız oxuma tranzaksiyasında soruşulur və geri qaytarılır |
@@ -1359,7 +1360,11 @@ etmir, yanlış parol mesajda görünmür.
   saytın uğursuzluğudur (`error_page`, `PageHealth.lastPage`); uğursuz addımın səbəbində kəsilən sorğular, keçən addımda
   `5xx` ayrıca qeyd; `select` yalnız istənilən variantı seçir; `find_element` böyük dialoqda da tapdığını göstərir;
   `junit.xml` və "Səbəb" sətri addımı öz nəticəsinə görə sayır; məşğul sübut qovluğunun mesajı ikinci run-ın yolunu deyir.
-  Qalır: iki sübut bazasını bir hesabatda birləşdirən əmr.
+- [x] Testerlərin 0.12.0-dan sonra açıq qalanları (2026-12-30): `petek report <run> --with <qovluq>` ayrı sübut
+  qovluqlarının run-larını bir hesabatda toplayır (`JoinReportsUseCase`, `EvidenceFolder`); `download` assertion-u
+  (`DownloadRecorder`, `DownloadCheck`); mətnli `4xx` səhifəsində bitən keçmiş addım `page_errors` sətrində kodu və ünvanı deyir.
+  P27: `summary` siyahıdadır; P28: görünən çərçivələrin içi oxunur, saytın öz çərçivələrində basılır (`FrameReader`, `PageSnapshot.frames`); #23: qutusuz
+  (`display: contents`) və hələ çəkilməmiş düymələr. Qalır: bağlı (closed) shadow DOM, çərçivədə `count` və axın selektorları.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı

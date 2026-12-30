@@ -86,5 +86,6 @@ class RunLockBusyException(
     val holder: String,
 ) : PetekException(
         "Another run is going over this evidence store ($holder); wait for it to end. To run both at once, give this one a " +
-            "store of its own: another folder in PETEK_EVIDENCE_DIR, and another file in PETEK_DB if you set it.",
+            "store of its own: another folder in PETEK_EVIDENCE_DIR, and another file in PETEK_DB if you set it; " +
+            "`petek report <run> --with <that folder>` then tells both in one report.",
     )

@@ -112,6 +112,10 @@ internal object RunPlans {
                 "saved_once '${assertion.text}' within ${assertion.within}"
             }
 
+            is AssertionSpec.Download -> {
+                "download ${assertion.nameMatches ?: "of any name"}, at least ${assertion.minBytes} bytes, within ${assertion.within}"
+            }
+
             is AssertionSpec.InView -> {
                 "in_view ${assertion.target}"
             }

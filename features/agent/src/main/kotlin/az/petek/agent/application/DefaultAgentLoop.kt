@@ -30,6 +30,7 @@ import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.agent.domain.StepContext
 import az.petek.agent.domain.UploadFiles
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.FrameView
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.awaitDrawn
@@ -315,7 +316,9 @@ class DefaultAgentLoop(
         /** The page still said "Loading…" after a whole wait: it is part of the page, and no turn waits for it again. */
         private var alwaysLoading = false
 
-        private val PageSnapshot.hasContent: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
+        private val PageSnapshot.hasContent: Boolean get() =
+            reachable.isNotEmpty() || visibleText.isNotBlank() ||
+                frames.any { it.holdsSomething }
 
         /** Stops the agent when recorded model cost has reached the campaign cap. Null cost never stops a run. */
         private fun overBudget(): ActionOutcome? {
@@ -429,7 +432,7 @@ class DefaultAgentLoop(
                     "snapshot mismatch announced=${before.fingerprint()} live=${live.fingerprint()} reaction=log-and-continue"
                 }
             }
-            val sentence = ObservationDiff.sentence(before, live) ?: return
+            val sentence = ObservationDiff.sentence(before.withOwnFrames(), live.withOwnFrames()) ?: return
             val last = history.removeLastOrNull() ?: return
             history += last.copy(observation = "${last.observation} ${runtime.redact(sentence)}")
         }
@@ -723,9 +726,10 @@ class DefaultAgentLoop(
                     is AgentAction.UploadFile -> action.ref
                     else -> null
                 }
-            if (ref != null && snapshot.elements.none { it.ref == ref }) {
+            if (ref != null && snapshot.reachable.none { it.ref == ref }) {
                 return Preparation.Rejected("Element [$ref] is not on the current page. Use a ref from the Elements list.")
             }
+            if (ref != null) strangeFrame(ref, snapshot)?.let { return Preparation.Rejected(it) }
             if (action is AgentAction.UploadFile) {
                 // The resolved path travels as the action's "typed text"; only a file of the test files folder.
                 return when (val found = uploads.find(action.file)) {
@@ -742,6 +746,42 @@ class DefaultAgentLoop(
                 is PlaceholderResolver.Resolution.Resolved -> Preparation.Ready(resolution.text)
                 is PlaceholderResolver.Resolution.Unresolved -> Preparation.Rejected(resolution.message)
             }
+        }
+
+        /** Whether a tester may act in [frame]: the site's own, or of a host the owner allowed. */
+        private fun isOurs(frame: FrameView): Boolean = runtime.siteHosts.isEmpty() || hostOf(frame.address) in runtime.siteHosts
+
+        /**
+         * The page as a key for the loop detector: the address without its fragment and the whole page, not only what the
+         * model was shown of it, so a change beyond the listed elements (a dialog, a new row) is progress too. The text of
+         * another site's frame is left out: an advertisement there changes by itself and would hide that the tester is stuck.
+         */
+        private fun PageSnapshot.fingerprint(): String =
+            url.substringBefore('#') + "|" +
+                copy(frames = frames.map { if (isOurs(it)) it else it.copy(text = "") })
+                    .render(maxElements = Int.MAX_VALUE, maxTextChars = Int.MAX_VALUE)
+                    .hashCode()
+
+        /** The page with the text of the frames a tester works in: what an action changed there is told as well. */
+        private fun PageSnapshot.withOwnFrames(): PageSnapshot =
+            copy(
+                visibleText = (listOf(visibleText) + frames.filter(::isOurs).map { it.text }).filter { it.isNotEmpty() }.joinToString("\n"),
+            )
+
+        /**
+         * Why nothing may be done with [ref] when it is inside a frame of another site (a payment, chat or sign-in service):
+         * the page around it is the site's, but a click or a typed password would go to somebody nobody asked. Null when
+         * it may; the text of such a frame is read all the same.
+         */
+        private fun strangeFrame(
+            ref: Int,
+            snapshot: PageSnapshot,
+        ): String? {
+            val frame = snapshot.frames.firstOrNull { view -> view.elements.any { it.ref == ref } } ?: return null
+            if (isOurs(frame)) return null
+            val whose = hostOf(frame.address) ?: "an unknown address"
+            return "Element [$ref] is inside a frame of another site ($whose), where nothing may be clicked or typed. " +
+                "If the task needs it, call report_problem and say that $whose has to be added to allowed_hosts."
         }
 
         /**
@@ -768,7 +808,7 @@ class DefaultAgentLoop(
                     is Preparation.Ready -> {
                         val text = requireNotNull(preparation.typedText)
                         val select =
-                            snapshot.elements
+                            snapshot.reachable
                                 .firstOrNull { it.ref == field.ref }
                                 ?.tag
                                 .equals(SELECT_TAG, ignoreCase = true)
@@ -1391,13 +1431,6 @@ class DefaultAgentLoop(
     }
 
     private fun JsonObject.reason(): String? = (this["reason"] as? JsonPrimitive)?.contentOrNull
-
-    /**
-     * The page as a key for the loop detector: the address without its fragment and the whole page, not only what the
-     * model was shown of it, so a change beyond the listed elements (a dialog, a new row) is progress too.
-     */
-    private fun PageSnapshot.fingerprint(): String =
-        url.substringBefore('#') + "|" + render(maxElements = Int.MAX_VALUE, maxTextChars = Int.MAX_VALUE).hashCode()
 
     /**
      * A path always resolves against the session's base URL (a `//host` or `/\host` form is another host, not a path);

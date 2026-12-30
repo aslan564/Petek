@@ -84,6 +84,8 @@ echo "week-1 rc=$rc"
 
 - Do not count by searching logs: the JSON holds the outcome and the passed and failed steps of every run. Logs stay
   on stderr.
+- Two runs at the same time need a `PETEK_EVIDENCE_DIR` each. Afterwards `petek report <run|latest> --with <other folder>`
+  writes both into one page, `joined/<run>/index.html`. For CI give both runs' `junit.xml`.
 - `evidence/<run>/report/` has `index.html`, `summary.html`, `report.md`, `junit.xml` and `findings.sarif`.
 - `petek --json findings <run|latest>` gives each finding with its step, request, answer and screenshot path.
 
@@ -124,6 +126,11 @@ petek run suite.yaml
   ago), written as `2026-12-15` and fixed for the whole run. They work in `do`, in `run` arguments and in checks. A
   flow gets them as an argument: `args: {from: "{date.plus_7}"}`, then `{args.from}` in the flow.
 - `{pass}` makes a text different in every pass and run, so an old one is not taken for the new one.
+- In the step that exports something, check the file too: `download: {name_matches: "\\.xlsx$", min_bytes: 1000, within_s: 15}`.
+  All three keys may be left out. The report names the files that came.
+- What is inside a frame (`<iframe>`: a payment form, an editor) is read, and `visible_text` finds its text. Testers click and type
+  in it only when its host is the site's or in `allowed_hosts` of the target profile. `count` and the selectors of a flow do not
+  look into frames.
 - After a step that creates something, end its checks with `saved_once: {text: "... {pass}", within_s: 10}`: it fails when
   the thing was saved twice, or shown and gone after a reload. For each form add
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}`: it fails when the site takes the form empty

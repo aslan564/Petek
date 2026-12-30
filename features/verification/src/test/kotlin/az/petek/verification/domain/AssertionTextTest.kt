@@ -15,6 +15,7 @@ import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.OracleCondition
 import az.petek.campaign.domain.RequestPattern
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
 import kotlin.time.Duration.Companion.seconds
 
@@ -49,6 +50,7 @@ class AssertionTextTest {
     @Test
     fun `descriptions name what each assertion expects`() {
         AssertionText.describe(AssertionSpec.VisibleText("Salam", 5.seconds)) shouldBe "\"Salam\" visible within 5000 ms"
+        AssertionText.describe(AssertionSpec.Download("x$", 10, 5.seconds)) shouldContain "x$"
         AssertionText.describe(AssertionSpec.NotVisible(null, "#approve")) shouldBe "selector `#approve` not visible"
         AssertionText.describe(AssertionSpec.Oracle("/test/x", null, null, "a")) shouldBe "GET /test/x contains \"a\""
         AssertionText.describe(AssertionSpec.HttpStatus("/api/x", "POST", 409)) shouldBe "POST /api/x -> 409"

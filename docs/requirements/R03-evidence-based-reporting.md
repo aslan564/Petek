@@ -50,7 +50,9 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   steps that could not judge what they sent (2026-12-29), so a passed
   run is never read as "everything was checked"; the report prints as a PDF when asked for (`report.pdf`: the
   panel's PDF button and `index.html`'s "PDF yüklə", `petek report --pdf`), from `share.html` by Chromium's own print
-  (`ExportReportPdfUseCase`, `PlaywrightPdfPrinter`; 2026-09-30); a run is compared with an earlier run or release of
+  (`ExportReportPdfUseCase`, `PlaywrightPdfPrinter`; 2026-09-30); finished runs of several evidence stores are told in one page
+  (`petek report <run> --with <folder>[@<run_id>]`, `JoinReportsUseCase`, `joined/<run>/`; 2026-12-30): nothing is judged again and
+  the other stores are only read; a run is compared with an earlier run or release of
   its scenario (`petek compare`, the panel's Müqayisə, MCP `compare_runs`; `compare-<baseline run>.html` and `.md`, one pair per file): only what the
   site did is a change, a step a lost tester left undecided is not comparable, and speed is compared only where the
   site sets it (`RunComparer`, 2026-10-01): real-time delivery, the deterministic `run` steps and the pages' own timing

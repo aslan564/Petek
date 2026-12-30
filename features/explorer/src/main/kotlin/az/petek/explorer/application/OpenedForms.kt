@@ -74,7 +74,7 @@ internal class OpenedForms(
             page.snapshot.elements
                 .filter { it.enabled && mayOpen(it.name) }
                 // A text that only reacts to a click is pressed when it says what it opens.
-                .filter { it.role == "button" || (it.role == PageSnapshot.CLICKABLE && Keywords.containsStem(it.name, OPENING)) }
+                .filter { it.role == "button" || (it.role in PageSnapshot.OWN_ROLES && Keywords.containsStem(it.name, OPENING)) }
                 .distinctBy { it.name.trim().lowercase() }
                 .mapNotNull { button -> selectorOf(button, page)?.let { button.name to it } }
                 .sortedBy { (name, selector) ->

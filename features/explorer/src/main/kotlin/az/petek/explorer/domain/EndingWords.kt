@@ -26,7 +26,8 @@ internal object EndingWords {
     private val ACCOUNT = Regex("^(?:(?:account|membership)s?$|hesa[bp](?!at|la(?!r))|uzvlu[kqy]|uyeli[gk]|аккаунт|счет(?!чик)|учетн)")
     private val ENDS =
         Regex(
-            "^(?:close$|cancel$|dayandir|durdur|ayril|terminate|deactivate|disable$|bagla(?!nt|yici)|kapat|sonlandir|dondur|deaktiv|devre$|legv$|iptal$|" +
+            "^(?:close$|cancel$|dayandir|durdur|ayril|terminate|deactivate|disable$|bagla(?!nt|yici)|kapat|" +
+                "sonlandir|dondur|deaktiv|devre$|legv$|iptal$|" +
                 "закры(?!т[ыо])|закрои|отключ|деактив|аннулир)",
         )
     private val ORDER = Regex("^(?:(?:order|subscription|booking|reservation)s?$|sifaris|abune|rezerv|заказ|подписк|брон|siparis|abonel)")
@@ -41,7 +42,9 @@ internal object EndingWords {
     fun endsAccount(text: String): Boolean = both(text, ACCOUNT, ENDS)
 
     /** Cancelling an order or a subscription, or ending the session, whatever stands between the words. */
-    fun cancels(text: String): Boolean = (both(text, ORDER, CANCELS) && Keywords.words(text).none { RULES.containsMatchIn(Keywords.fold(it)) }) || both(text, SESSION, ENDS_SESSION)
+    fun cancels(text: String): Boolean =
+        (both(text, ORDER, CANCELS) && Keywords.words(text).none { RULES.containsMatchIn(Keywords.fold(it)) }) ||
+            both(text, SESSION, ENDS_SESSION)
 
     private fun both(
         text: String,

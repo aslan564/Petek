@@ -14,6 +14,7 @@ package az.petek.orchestration.application
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.PageSnapshot
 import az.petek.orchestration.domain.ClosedPaths
 import java.net.URI
 import java.nio.file.Path
@@ -33,6 +34,24 @@ class ClosedPathsBrowserSession(
         delegate.navigate(pathOrUrl)
         refuseKeptOff()
         leaveClosed()
+    }
+
+    /** A closed page inside a frame of an open one is not read either, so nothing in it has a number to act on. */
+    override suspend fun snapshot(): PageSnapshot {
+        val page = delegate.snapshot()
+        if (page.frames.none { closedPath(resolve(it.address)) != null }) return page
+        return page.copy(
+            frames =
+                page.frames.map { frame ->
+                    if (closedPath(resolve(frame.address)) ==
+                        null
+                    ) {
+                        frame
+                    } else {
+                        frame.copy(elements = emptyList(), text = "", readable = false)
+                    }
+                },
+        )
     }
 
     override suspend fun click(ref: Int) = acting { delegate.click(ref) }

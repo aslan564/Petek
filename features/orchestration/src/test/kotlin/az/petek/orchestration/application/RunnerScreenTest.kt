@@ -19,6 +19,7 @@ import az.petek.browser.domain.Viewport
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.campaign.domain.ScreenSize
 import az.petek.campaign.domain.StepAction
+import az.petek.core.testing.FakeHarnessClock
 import az.petek.orchestration.testing.RunnerFixture
 import az.petek.orchestration.testing.VirtualClock
 import az.petek.orchestration.testing.campaign
@@ -56,7 +57,7 @@ class RunnerScreenTest {
                 object : BrowserSession by first {
                     override suspend fun clickSelector(selector: String): Unit = throw BrowserContextLostException("Target crashed")
                 }
-            val session = RestoringBrowserSession(lost, { second }, { _, _, _ -> })
+            val session = RestoringBrowserSession(lost, { second }, { _, _, _ -> }, FakeHarnessClock())
 
             session.resizeViewport(390, 844)
             session.clickSelector("#a")

@@ -24,7 +24,7 @@ destroying a customer's data.
   a tester may be only on the target's host and the hosts the owner allowed (`allowed_hosts` of the target profile,
   `PETEK_ALLOWED_HOSTS`: a sign-in service, the host of an e-mail link). An absolute URL elsewhere is refused before
   the browser moves, a page a click or redirect took elsewhere is brought back before the model sees it (`off_site`
-  when it keeps leaving), and each browser context refuses to open a production host or write to one
+  when it keeps leaving), nothing is clicked or typed inside a frame of another host (its text is read), and each browser context refuses to open a production host or write to one
   (`SessionOptions.blockedHosts`), the target itself excepted when it was allowed. Hosts are compared by
   `ProductionHosts` (case, a trailing dot and the IDN form do not matter) and the block fails closed: a web address
   whose host cannot be read counts as production.

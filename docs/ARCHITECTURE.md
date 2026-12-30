@@ -25,7 +25,7 @@ ordered by number everywhere.
 | `features/browser` | Isolated browser sessions, snapshots for the LLM, real-time transport detection, accepted-and-recorded JavaScript dialogs, localStorage seeded before page scripts, the mutating requests each page sends to the target (race evidence), the credential headers the page itself sends the target (`PageCredentials`: its token for `http_status` probes, masked everywhere), a click the server answers with a file (a `download` link or any attachment) saved and told to the agent as `downloaded <name> (<size>, <type>)` | `BrowserEngine`, `BrowserSessionFactory`, `BrowserSession` | Playwright (browser servers sharded by load, thread-confined sessions) |
 | `features/llm` | Structured-output LLM calls, retries, concurrency limit, usage metering; open provider keys (`LlmProviderKey`) | `LlmClient` | Command-line AI agents through one `CliAgentLlmClient` with a profile each (any tool the owner describes in `.env`, `codex exec`, `gemini -p`, `opencode run`), the Anthropic Java SDK, and one Ktor `OpenAiCompatibleLlmClient` (OpenAI, Ollama, Groq, Mistral, OpenRouter, LM Studio; strict `json_schema` → `json_object` → schema in the prompt) |
 | `features/agent` | Tool whitelist, decision protocol, agent loop, deterministic `run` functions that execute the target's flows | `DecisionProtocol`, `LoopDetector`, `AgentLoop`, `RunFunction`, `TesterAgent` | — |
-| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, saved_once, latency_max, only_one_succeeds, sql, db), `known_issue` notes (`KnownIssueRule`), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe`, `DbProbe` (`JdbcDatabases`: `PETEK_SQL_URL[_<NAME>]`) | JDBC for `sql` and `db` (SQLite, PostgreSQL) |
+| `features/verification` | Typed assertions (visible_text, not_visible, oracle, http_status, count, saved_once, download, latency_max, only_one_succeeds, sql, db), `known_issue` notes (`KnownIssueRule`), race evidence from each actor's own requests | `AssertionEvaluator`, `VerifyStepUseCase`, `RaceEvidence`, `SqlProbe`, `DbProbe` (`JdbcDatabases`: `PETEK_SQL_URL[_<NAME>]`) | JDBC for `sql` and `db` (SQLite, PostgreSQL) |
 | `features/orchestration` | Run lifecycle, actor resolution, event bus, scheduler with pacing, watchdog, teardown, repeat, live board, the orchestrator's task plan for live views | `EventBus`, `ActorResolver`, `MonitorView`, `CampaignRunner`, `RunFinalizer` | in-process bus, Mordant board |
 | `features/reporting` | Three-source judge, stability analysis, Markdown + HTML report | `Judge`, `ReportWriter` | kotlinx.html |
 | `features/capacity` | Recommends (never enforces) the maximum number of testers for this machine | `HostResourceProbe`, `SessionCostProbe`, `CapacityAdvisor` | `/proc` + cgroup v2 memory, measured browser sessions |
@@ -213,7 +213,7 @@ views may ignore them; the methods have no-op defaults):
 
 ## What a tester sees of a page
 
-`page-indexer.js` numbers the visible interactive elements (up to 1000; an open dialog's are always kept) and marks
+`page-indexer.js` numbers the visible interactive elements (up to 3000; an open dialog's are always kept) and marks
 those in a dialog and those in the browser window. Interactive is what the page marks as such (links, buttons, fields, ARIA
 roles, `onclick`) and, as `clickable`, the outermost element with a hand cursor: a row or card whose click only a script
 handles. Those come after real controls whenever not everything fits. `PageSnapshot.render` lists at most 150 of them: the ones
@@ -231,9 +231,9 @@ those that did not pass always leave a screenshot. Below `full` the prompts of t
 are written only when the step fails, so a failure can be read without running the test again (the testers' P7).
 
 The prompt's text is for the model and for a person reading a failure, not for other programs: it may change in any
-release. Every user turn names its version (`Page format: 4`, `PageSnapshot.FORMAT`), raised whenever the page text
+release. Every user turn names its version (`Page format: 5`, `PageSnapshot.FORMAT`), raised whenever the page text
 changes visibly (0.6.0 put an open dialog first, unannounced; the testers' P6; 3 brought accname names, descriptions
-and named gaps; 4 the true length of a cut text, `read_page` and script-made clickable rows), and CHANGELOG.md says what changed.
+and named gaps; 4 the true length of a cut text, `read_page` and script-made clickable rows; 5 what is inside frames and how many elements were left out), and CHANGELOG.md says what changed.
 A program that needs a stable view of the run reads the MCP tools (`petek mcp`) or the evidence database.
 
 ## When the site itself fails under a tester
@@ -242,9 +242,26 @@ A program that needs a stable view of the run reads the MCP tools (`petek mcp`) 
 whether an address was opened or the page led there; redirects are skipped. When a `do` or flow step fails while that
 answer is a `5xx`, or a `4xx` on an empty page the tester did not open by address, `StepExecutor.siteAnswers` changes its
 reason to `error_page`, a site defect. Reasons that are not about the page (AI, budget, rate limit) and steps that expect
-a refusal keep theirs. `FailedRequests` adds the failed requests of the step to its reason, and a passed step with a `5xx`
-leaves a `page_errors` record. The agent loop tells the model the same after each action and records a page without text
+a refusal keep theirs. `FailedRequests` adds the failed requests of the step to its reason, and a passed step with a `5xx`,
+or one that ended on a page the site refused (`4xx`, unless the step expects a refusal), leaves a `page_errors` record. The agent loop tells the model the same after each action and records a page without text
 and elements as `blank_page`.
+
+A snapshot numbers the page's own elements first and then those of its visible frames (`FrameReader`: at most 10, nested ones too,
+none smaller than 20 px a side), by the same script run inside each. They stay apart in `PageSnapshot.frames`, because a frame is often another site's:
+the explorer and the checks of the page itself read `elements` and `visibleText`, the agent works with `reachable`. A text is waited for in the
+page, and once a second in its frames, so no latency is taken from one (`WaitOutcome.inFrame`). A frame that has shown no document yet
+is never asked anything, because Playwright would wait for it without a limit. The agent loop refuses to act inside a frame whose
+host is not one of the site's (`FrameView.address`), and `ClosedPathsBrowserSession` empties one whose page is closed to testers.
+
+`BrowserSession.downloads(since, patience)` lists the files the session's pages gave (`DownloadRecorder`: noted when Playwright reports
+them, from the first page and every tab, measured through a temporary copy when asked for; Playwright's wait for a file has no limit, so `Alarm` cancels one that takes too
+long, or it would hold the session's thread and with it the end of the run). The `download` assertion
+(`DownloadCheck`) waits for one that began after the step's action.
+
+`petek report <run> --with <folder>[@<run_id>]` reads other evidence stores through a temporary copy of their database
+(`EvidenceFolder`; a folder without one is refused, never created), and `JoinReportsUseCase` sets the finished runs side by side: the gravest result, each
+finding once with the runs that saw it, each scenario step's outcome per run. It writes `<evidence>/joined/<run>/`, with links to the runs'
+own reports where they exist. There is no joined `junit.xml`; CI systems take one file per run.
 
 `resolve-option.js` picks a list's option by label or value, letter case and accents aside, by the name before a bracket,
 or without the label's first letter; it never takes an option that only contains the words. `BrowserSession.select`
@@ -516,7 +533,7 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
 - **Target policy.** Hosts listed in `PETEK_PRODUCTION_HOSTS` are refused unless `PETEK_ALLOW_PRODUCTION=true`; the
   refusal names both variables. Oracle deletes require `is_test=true`.
 - **Testers stay on the site.** A tester may be only on the target's host and the hosts the owner allowed
-  (`allowed_hosts` of the target profile, `PETEK_ALLOWED_HOSTS`): `navigate` elsewhere is an invalid decision, a page
+  (`allowed_hosts` of the target profile, `PETEK_ALLOWED_HOSTS`): `navigate` elsewhere and any action inside a frame of another host are invalid decisions, a page
   that a click or redirect took away is brought back before the model sees it (`off_site` when it keeps leaving), and
   every browser context answers a navigation to a production host with `204` (the tab stays) and aborts a write there
   (`SessionOptions.blockedHosts`). A typed e-mail address or phone number must be the test team's (`ContactPolicy`).

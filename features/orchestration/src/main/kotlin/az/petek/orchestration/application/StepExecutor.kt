@@ -630,12 +630,25 @@ internal class StepExecutor(
         val description = describe(action)
         board.update(actor.agentId, AgentState.WORKING, actor.step.id, description)
         tasks.update(actor.step.id, actor.agentId, TaskState.RUNNING, description)
+        if (actor.step.assertions.any { it is AssertionSpec.Download }) hearEarlierDownloads(actor)
         val started = clock.now()
         val outcome = if (action is StepAction.None) NOTHING_TO_DO else execute(actor, action, templates)
         val limited = rateLimited(actor, outcome, started)
         val answered = botCheck(actor, limited) ?: siteAnswers(actor, limited, started)
         val checked = refusalBreached(actor, answered, forbidden, watchStart)
         return Performed(action, description, started, clock.now(), judgeRefusal(actor.step, checked))
+    }
+
+    /**
+     * A file an earlier step's page made after that step's last call is only reported at the next one, and would then count
+     * for this step: one call before the action begins takes it in.
+     */
+    private suspend fun hearEarlierDownloads(actor: ActorContext) {
+        try {
+            actor.session.downloads(clock.now(), Duration.ZERO)
+        } catch (e: BrowserActionException) {
+            logger.debug { "${actor.agentId}: the earlier downloads could not be read (${e.message})" }
+        }
     }
 
     /**
@@ -746,7 +759,10 @@ internal class StepExecutor(
         if (page.broken) return true
         if (page.byAddress || isRefusal(outcome)) return false
         return try {
-            actor.session.snapshot().let { it.elements.isEmpty() && it.visibleText.isBlank() }
+            actor.session.snapshot().let {
+                it.elements.isEmpty() && it.visibleText.isBlank() &&
+                    it.frames.none { frame -> frame.holdsSomething }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -807,7 +823,8 @@ internal class StepExecutor(
      * What the page reported while the action completed ([PAGE_ERRORS_ACTION]). A flow only waits for what it was told
      * to, so "Order taken" with "Error: payment failed" beside it passes; the error text is read there. A `do` step's
      * agent read the page itself. A request the site broke on (status 500 or more) is kept for both, since the page may
-     * not show it at all. An error the scenario names (a refusal it tests) is none.
+     * not show it at all, and so is a page that opened with a `4xx`: its text alone does not say with which code. An error
+     * the scenario names (a refusal it tests, the code itself) is none.
      */
     private suspend fun notePageErrors(
         actor: ActorContext,
@@ -823,13 +840,14 @@ internal class StepExecutor(
                 val health = actor.session.health(performed.startedAt, Duration.INFINITE)
                 val thrown = PageErrors.uncaught(health.consoleErrors)
                 val broken = FailedRequests.serverErrors(health.failedRequests).map { "the site answered $it" }
+                val refused = health.lastPage?.let { refusedPage(it, actor.step, expected, performed.outcome.pageErrors) }
                 val shown =
                     when {
                         flow == null -> performed.outcome.pageErrors
                         PageErrors.speaksOfErrors(expected) -> emptyList()
                         else -> performed.outcome.pageErrors + PageErrors.shown(actor.session.snapshot().visibleText, expected)
                     }
-                (thrown + broken + shown).distinct()
+                (thrown + broken + listOfNotNull(refused) + shown).distinct()
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${actor.agentId}: the page's own errors could not be read (${e.message})" }
@@ -838,6 +856,21 @@ internal class StepExecutor(
         if (seen.isEmpty()) return
         val record = evidence.system(run, actor.agentId, PAGE_ERRORS_ACTION, StepStatus.SKIPPED, seen.joinToString("; "), actor.step.id)
         evidence.screenshot(run, record, actor.agentId, actor.session)
+    }
+
+    /**
+     * A page that answered `4xx` in words, in one line; null when the step speaks of it, or the agent told it already (it
+     * notes a page without text). A server error is not told here: it is among the failed requests.
+     */
+    private fun refusedPage(
+        answer: PageAnswer,
+        step: ScenarioStep,
+        expected: String,
+        told: List<String>,
+    ): String? {
+        if (!answer.failed || answer.broken || step.expectsRefusal || PageErrors.speaksOfErrors(expected)) return null
+        if (Regex("\\b${answer.status}\\b").containsMatchIn(expected)) return null
+        return if (told.any { answer.describe() in it }) null else "the page ${answer.describe()}"
     }
 
     private suspend fun recordAction(
