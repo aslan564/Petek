@@ -14,6 +14,10 @@ package az.petek.app.cli
 import az.petek.app.testing.CliHarness
 import az.petek.app.testing.PanelLlm
 import az.petek.app.testing.PanelWaits
+import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.capacity.application.RecommendCapacityUseCase
+import az.petek.capacity.domain.HostResourceProbe
+import az.petek.capacity.domain.HostResources
 import az.petek.core.ids.RunId
 import az.petek.dashboard.domain.TestFlowView
 import az.petek.dashboard.domain.TestStage
@@ -21,6 +25,7 @@ import az.petek.evidence.domain.RunResult
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -82,6 +87,43 @@ class TestCommandTest {
         TestCommand.exitCodeOf(failed) shouldBe ExitCodes.FAILURE
         TestCommand.exitCodeOf(failed.copy(result = RunResult.PASSED)) shouldBe ExitCodes.OK
     }
+
+    /** A machine whose free memory carries [testers] at most, as `petek capacity` counts it. */
+    private suspend fun CliHarness.carries(testers: Int) {
+        val mib = 1L shl 20
+        val fitting =
+            (1L..64L).map { it * 128 * mib }.first { free ->
+                RecommendCapacityUseCase(HostResourceProbe { HostResources(8L shl 30, free, 8) })
+                    .execute(contextsPerBrowser = BrowserEngineConfig.DEFAULT_CONTEXTS_PER_BROWSER)
+                    .memoryBound == testers
+            }
+        hostResources = HostResourceProbe { HostResources(8L shl 30, fitting, 8) }
+    }
+
+    @Test
+    fun `without a tester count of the owner the test takes as many as the machine carries, and says so`() =
+        runBlocking<Unit> {
+            val cli = cli().apply { carries(2) }
+
+            val result = cli.run("test", "--max-pages", "5")
+
+            result.stdout shouldContain "2 tester(s) instead of 6"
+            result.stdout shouldContain "is going with 2 tester(s)"
+            result.stdout shouldContain "Test bitdi"
+        }
+
+    @Test
+    fun `more testers than the machine carries are refused before the site is explored, unless allowed`() =
+        runBlocking<Unit> {
+            val cli = cli().apply { carries(1) }
+
+            val refused = cli.run("test", "--testers", "2", "--max-pages", "5")
+
+            refused.statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
+            refused.stderr shouldContain "--over-capacity"
+            refused.stdout shouldNotContain "Exploration exp_"
+            cli.run("test", "--testers", "2", "--max-pages", "5", "--over-capacity").stdout shouldContain "Test bitdi"
+        }
 
     @Test
     fun `without a site nothing starts and the owner is asked for one`() =
