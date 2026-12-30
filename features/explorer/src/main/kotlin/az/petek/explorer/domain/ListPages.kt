@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.explorer.domain.SiteModelAccumulator.Companion.ANONYMOUS
+
 /** A page whose list a tester works with: [open] is how a run function opens it, [urlPattern] the page's own pattern. */
 data class ListPage(
     val urlPattern: String,
@@ -23,7 +25,6 @@ object ListPages {
     /** The most pages of one draft: each takes a tester a few minutes. */
     const val MAX = 8
     private const val LISTED = '>'
-    private const val EVERYONE = "anonymous"
 
     /** Before a table with nothing to choose, after one with a search or a filter. */
     private const val FILLED = 6
@@ -110,7 +111,7 @@ object ListPages {
 
     /**
      * How [page] is opened and by whom: the page of an object through a list that may be opened too, by those who can open both,
-     * rather those who signed in; a list everyone sees is open to them as well, though they were not seen on it.
+     * rather one that those who signed in were seen on; failing that, a list everyone sees is open to them as well.
      */
     private fun listPageOf(
         page: PageModel,
@@ -120,9 +121,12 @@ object ListPages {
         if (!UrlPatterns.hasId(page.urlPattern)) return ListPage(page.urlPattern, page.address, page.reachableBy)
         return model.pages
             .filter { page.urlPattern in it.lists && !UrlPatterns.hasId(it.urlPattern) && open(it, area) }
-            .map { it to if (EVERYONE in it.reachableBy) page.reachableBy else it.reachableBy intersect page.reachableBy }
-            .maxByOrNull { (_, roles) -> (roles - EVERYONE).size }
-            ?.takeIf { (_, roles) -> roles.isNotEmpty() }
+            .map { it to (it.reachableBy intersect page.reachableBy) }
+            .maxByOrNull { (_, seen) -> (seen - ANONYMOUS).size }
+            ?.let { (list, seen) ->
+                val open = (seen - ANONYMOUS).isEmpty() && ANONYMOUS in list.reachableBy
+                list to if (open) page.reachableBy else seen
+            }?.takeIf { (_, roles) -> roles.isNotEmpty() }
             ?.let { (list, roles) ->
                 ListPage(page.urlPattern, "${list.address}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}", roles)
             }

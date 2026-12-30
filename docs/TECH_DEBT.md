@@ -98,6 +98,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   buraxmaq təxminən 9 saniyə çəkə bilər (ümumi hədd lazımdır); `site_health` menyunu açanda çıxan skript xətası deyilmir.
 - **`list_checks` başqa siyahıya keçəndə müqayisə:** `petek compare` addımları yalnız adına görə tutuşdurur. Bir işləmədə bir siyahı,
   o birində onun əvəzinə (`instead`) başqası yoxlanıbsa, addım səhvən "ləngiyib" və ya "yeni xəta" görünə bilər.
+- **`list_checks` və yazıların saxlanması:** `ListDriver.visit` yazıların hələ də saxlandığını yenidən yoxlamır (`start` və `reload`
+  yoxlayır); service worker-li səhifədə ünvanla açılan sınaq bunu bilməyə bilər. Obyekt səhifəsinin siyahıdan götürülən linki
+  `//` ilə başlaya bilər (`RunTrace.open`), belə link açılmamalıdır.
 - **Səhifənin proqram xətasından sonra nə dayanır:** hesabat xətanın oxuyan üçün mənasını yazır, amma dayanan hissəni (məsələn,
   yenilənməyən sayğacı) özü tapmır. Bunun üçün səhifə dəyişəndən sonra yenidən yüklənib əvvəlki hal ilə tutuşdurulmalıdır.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;

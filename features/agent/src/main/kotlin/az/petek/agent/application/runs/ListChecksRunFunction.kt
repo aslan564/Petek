@@ -59,7 +59,10 @@ internal class ListChecksRunFunction(
         engine.execute(name, runtime, step) {
             val page =
                 args["page"]?.trim()?.takeIf(::isPath)
-                    ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "list_checks needs a page argument starting with '/'")
+                    ?: throw RunFailure(
+                        FailureReason.MISSING_PREREQUISITE,
+                        "list_checks needs a page argument, a path of the site such as /orders",
+                    )
             val checks =
                 args["checks"]
                     .orEmpty()
@@ -171,10 +174,11 @@ internal class ListChecksRunFunction(
                 journal.changed = true
                 break
             } catch (e: RunFailure) {
-                // What was found before was seen twice all the same.
-                if (journal.findings.isEmpty()) throw e
+                val guarded = e.reason == FailureReason.BOT_CHECK
+                if (guarded && journal.findings.isEmpty()) throw e
                 note(trial.name, StepStatus.SKIPPED, e.message)
-                if (e.reason != FailureReason.BOT_CHECK) continue
+                if (!guarded) continue
+                // Every page stands behind the check now; what was found before was seen twice all the same.
                 left += all.drop(all.indexOf(trial)).map { it.name }
                 break
             } catch (e: BrowserActionException) {
@@ -229,8 +233,9 @@ internal class ListChecksRunFunction(
 
     private fun addressBarePath(address: String): String = ShownList.pathOf(address)
 
-    /** An address of the site under test: a browser reads `//host` and `/\host` as another site. */
-    private fun isPath(address: String): Boolean = address.startsWith("/") && address.getOrNull(1).let { it != '/' && it != '\\' }
+    /** An address of the site under test: a browser reads `//host` and `/\host` as another site, and skips a tab between. */
+    private fun isPath(address: String): Boolean =
+        address.startsWith("/") && address.getOrNull(1).let { it != '/' && it != '\\' } && address.none(Char::isISOControl)
 
     private fun notJudged(why: String) = couldNotJudge("the list", "$why.")
 

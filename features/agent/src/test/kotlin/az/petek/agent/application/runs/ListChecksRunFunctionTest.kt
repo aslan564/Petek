@@ -179,6 +179,27 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `a trial that cannot go on does not end those after it`() {
+        val stuck: (BrowserSession) -> BrowserSession = { real ->
+            object : BrowserSession by real {
+                override suspend fun goBack(): Boolean = false
+            }
+        }
+        val outcome =
+            within(ListSite(), "/notes", "state,paging", "blank past the end", around = stuck)!!
+
+        outcome.summary shouldContain "page 999 of it is blank"
+    }
+
+    @Test
+    fun `an address that a browser reads as another site is no page of this one`() {
+        for (address in listOf("//other.test/x", "/\\other.test/x", "/\t/other.test/x")) {
+            on(ListSite(), address).failureReason shouldBe FailureReason.MISSING_PREREQUISITE
+            on(ListSite(), "/plain", "counts", others = address).summary shouldBe "could not judge the list: /plain shows no list."
+        }
+    }
+
+    @Test
     fun `another list that does not open is passed over, and none is begun without time for it`() {
         val broken: (BrowserSession) -> BrowserSession = { real ->
             object : BrowserSession by real {

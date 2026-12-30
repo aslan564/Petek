@@ -79,10 +79,13 @@ class ListPagesTest {
             vararg roles: String,
         ) = Models.page(address, reachableBy = roles.toSet()).copy(lists = mapOf("/products/{id}" to 9))
 
-        fun roles(vararg pages: PageModel) =
-            ListPages.of(Models.model(pages.toList(), emptyList())).single { it.urlPattern == "/products/{id}" }.reachableBy
-        roles(list("/catalog", "anonymous"), product) shouldBe setOf("anonymous", "employee")
-        roles(list("/", "anonymous"), list("/products", "anonymous", "employee"), product) shouldBe setOf("anonymous", "employee")
+        fun product(vararg pages: PageModel) =
+            ListPages.of(Models.model(pages.toList(), emptyList())).single { it.urlPattern == "/products/{id}" }
+        product(list("/catalog", "anonymous"), product).reachableBy shouldBe setOf("anonymous", "employee")
+        // The first page may send them elsewhere: nobody saw them there.
+        val seen = product(list("/", "anonymous"), list("/products", "anonymous", "employee"), product)
+        seen.open shouldBe "/products>/products/*"
+        seen.reachableBy shouldBe setOf("anonymous", "employee")
     }
 
     @Test
