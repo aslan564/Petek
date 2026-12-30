@@ -54,10 +54,14 @@ class TestCommand : PetekSubcommand(NAME) {
         "--allow-writes",
         help = "let the explorer submit each create form once, so the draft can check what the site's test API saw (test data only)",
     ).flag()
-    private val maxPages by option("--max-pages", help = "the explorer's page budget (default 40)", metavar = "N")
-        .int()
+    private val maxPages by option(
+        "--max-pages",
+        help =
+            "how many pages the explorer may read in the whole test, whoever looks; the pages under the target's own path " +
+                "come first (default: up to 40 as a visitor and as each role)",
+        metavar = "N",
+    ).int()
         .restrictTo(min = 1, max = PanelBudget.MAX_PAGES)
-        .default(DEFAULT_PAGES)
     private val maxMinutes by option("--max-minutes", help = "the explorer's time budget in minutes (default 10)", metavar = "N")
         .int()
         .restrictTo(min = 1, max = PanelBudget.MAX_MINUTES)
@@ -97,11 +101,18 @@ class TestCommand : PetekSubcommand(NAME) {
                 target = site,
                 instructions = instructions,
                 testers = testers,
-                budget = PanelBudget(maxMinutes = maxMinutes, maxStepsPerAgent = DEFAULT_STEPS, maxPages = maxPages),
+                budget =
+                    PanelBudget(
+                        maxMinutes = maxMinutes,
+                        maxStepsPerAgent = DEFAULT_STEPS,
+                        maxPages = maxPages ?: DEFAULT_PAGES,
+                        wholeTest = maxPages != null,
+                    ),
                 allowWrites = trialTouch,
             )
         var shown = backend.startTest(form)
-        say("Testing $site with $testers tester(s): the explorer learns the site first (at most $maxPages pages, $maxMinutes min).")
+        val pages = maxPages?.let { "at most $it pages in all" } ?: "at most $DEFAULT_PAGES pages as a visitor and as each role"
+        say("Testing $site with $testers tester(s): the explorer learns the site first ($pages, $maxMinutes min).")
         while (!shown.stage.isFinal) {
             delay(POLL)
             val now = backend.testFlow() ?: break

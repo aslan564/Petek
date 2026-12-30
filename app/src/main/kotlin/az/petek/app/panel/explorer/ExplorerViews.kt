@@ -34,6 +34,8 @@ import az.petek.explorer.domain.SiteKinds
 import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.SiteModelDiff
 import az.petek.explorer.domain.TestPatternLibrary
+import az.petek.explorer.domain.UrlPatterns
+import java.net.URI
 import az.petek.dashboard.domain.Provenance as ViewProvenance
 import az.petek.explorer.domain.Provenance as ModelProvenance
 
@@ -44,6 +46,9 @@ import az.petek.explorer.domain.Provenance as ModelProvenance
 internal object ExplorerViews {
     /** Ideas shown per exploration; the library orders them by importance. */
     const val MAX_IDEAS = 30
+
+    /** Pages named for a message that stood on several. */
+    private const val SHOWN_PAGES = 5
 
     fun model(model: SiteModel): SiteModelView {
         val patterns = model.pages.associate { it.id to it.urlPattern }
@@ -90,6 +95,13 @@ internal object ExplorerViews {
             triggersRealtime = action.triggersRealtime,
         )
 
+    /** On how many pages a message stood, with the first ones; empty for a finding of one page. */
+    private fun spread(finding: ExplorationFinding): String {
+        if (finding.otherPages.isEmpty()) return ""
+        val shown = finding.pages.take(SHOWN_PAGES).joinToString { runCatching { UrlPatterns.pathOf(URI(it)) }.getOrDefault(it) }
+        return " (${finding.pages.size} səhifədə: $shown${if (finding.pages.size > SHOWN_PAGES) ", …" else ""})"
+    }
+
     fun finding(finding: ExplorationFinding): ExplorationFindingView =
         ExplorationFindingView(
             kind = finding.kind.name,
@@ -100,7 +112,7 @@ internal object ExplorerViews {
                     Severity.HIGH -> FindingSeverity.HIGH
                 },
             pageUrl = finding.pageUrl,
-            detail = finding.detail,
+            detail = finding.detail + spread(finding),
             artifactIds = finding.evidence,
         )
 

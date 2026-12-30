@@ -11,6 +11,7 @@
 
 package az.petek.app.panel.explorer
 
+import az.petek.core.ids.FindingId
 import az.petek.core.time.HarnessTimestamp
 import az.petek.dashboard.domain.ExplorationEventView
 import az.petek.dashboard.domain.ExplorationFindingView
@@ -72,6 +73,9 @@ internal class ExplorationTracker(
     private val pages = LinkedHashMap<String, LivePage>()
     private val actions = LinkedHashMap<String, ActionModel>()
     private val findings = ArrayList<ExplorationFindingView>()
+
+    /** Where each finding stands in [findings], or null for one past the limit of the list. */
+    private val shownFindings = HashMap<FindingId, Int?>()
     private val unknowns = LinkedHashMap<String, Unknown>()
     private val answers = HashMap<String, String>()
     private val activity = ArrayDeque<ExplorationEventView>()
@@ -134,8 +138,15 @@ internal class ExplorationTracker(
             }
 
             is ExplorationEvent.FindingRecorded -> {
-                if (findings.size < FINDINGS_LIMIT) findings += ExplorerViews.finding(event.finding)
-                log(at, FINDING_RECORDED, "${ExplorerTexts.finding(event.finding.kind)}: ${event.finding.detail}")
+                val told = event.finding.id in shownFindings
+                if (told) {
+                    // The same finding again: more pages showed it since.
+                    shownFindings[event.finding.id]?.let { findings[it] = ExplorerViews.finding(event.finding) }
+                } else {
+                    shownFindings[event.finding.id] = findings.size.takeIf { it < FINDINGS_LIMIT }
+                    if (findings.size < FINDINGS_LIMIT) findings += ExplorerViews.finding(event.finding)
+                    log(at, FINDING_RECORDED, "${ExplorerTexts.finding(event.finding.kind)}: ${event.finding.detail}")
+                }
             }
 
             is ExplorationEvent.UnknownRaised -> {
@@ -250,7 +261,7 @@ internal class ExplorationTracker(
             status = status,
             startedAt = startedAt.wall,
             elapsedMs = endedMs ?: startedAt.elapsedUntil(now).inWholeMilliseconds.coerceAtLeast(0),
-            budget = budget.copy(maxPages = budget.maxPages * crawlPasses()),
+            budget = if (budget.wholeTest) budget else budget.copy(maxPages = budget.maxPages * crawlPasses()),
             phases =
                 phases.map { (phase, track) ->
                     PhaseProgress(ViewPhase.valueOf(phase.name), track.state, track.pages, track.roles)
@@ -271,7 +282,8 @@ internal class ExplorationTracker(
     // --- helpers --------------------------------------------------------------------------------------------------
 
     private fun pageVisited(event: ExplorationEvent.PageVisited) {
-        runningPhase?.let { phases.getValue(it).pages++ }
+        // Under a limit of the whole test a page counts once, whoever looks at it, as the explorer counts it.
+        if (!budget.wholeTest || event.urlPattern !in pages) runningPhase?.let { phases.getValue(it).pages++ }
         visited.addFirst(
             VisitedPageView(
                 url = event.url,
