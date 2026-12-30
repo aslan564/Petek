@@ -19,4 +19,6 @@ target:
   # reads it as {shared.company_code}).
   # accounts:
   #   - {role: admin, email: owner@example.com, password: '${PETEK_ACC_PORTAL_ADMIN}', fields: {company_code: ABC123}}
+  # The profile names the element that shows only the user's name (session.user_name). On a site without one write
+  # `names_user: false` in the target_profile: a tester then counts as signed in once the sign-in form is gone.
   profile: docs/examples/company-portal.yaml

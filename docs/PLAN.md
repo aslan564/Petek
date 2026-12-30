@@ -1308,8 +1308,8 @@ etmir, yanlış parol mesajda görünmür.
   testerdə boş ola bilər, bu xəta deyil), yalnız masaüstü ekranda (telefon düzümü siyahını gizlədə bilər). Obyekt linkini
   sözdən ayıran qayda (`/posts/17` obyekt, `/posts/archive` deyil) kəşfiyyatçı ilə testerlərin ortaq qaydasıdır
   (`core` `PathSegments`). Vitrinin üç naxışı beləcə tamdır: ölü link (`BROKEN_LINKS`, `OUTBOUND_LINKS`), dil
-  güzgüləri (`LANGUAGE_MIRRORS`), boş siyahı (`EMPTY_LISTS`); "ölü düymə" isə hələ yox: klik etmədən düymənin heç nə
-  etmədiyini kod bilə bilmir.
+  güzgüləri (`LANGUAGE_MIRRORS`), boş siyahı (`EMPTY_LISTS`).
+- [ ] "Ölü düymə" kodla: klik etmədən düymənin heç nə etmədiyini kod bilə bilmir (yuxarıdakı bənddən ayrılıb).
 - [x] Müqayisə sınağının qaçırdıqları kodla (2026-12-29): `page_checks`-in `leaks` yoxlaması (dəyər yerinə `undefined`,
   `NaN`, `[object X]`, `{{ad}}`; proqramlaşdırmadan danışan səhifə qiymətləndirilmir), `empty_form` səhv e-poçtu da
   göndərir (`wrong_email_accepted`), yeni `search_form` axtarışı yoxlayır (`search_ignored`); `BOUNDARY` naxışı axtarış
@@ -1327,8 +1327,9 @@ etmir, yanlış parol mesajda görünmür.
   və qalan saydan böyük ədəd göndərir (`wrong_number_accepted`, `left_unchanged`), `search_form` süzgəc və qiymətə görə
   sıralamanı yoxlayır (`filter_ignored`, `wrong_sorting`), yeni `edit_form` düzəlişin saxlandığını (`edit_lost`),
   `page_checks` növbəti səhifəni, siyahı ilə obyekt səhifəsinin qiymət və tarixini, `site_health` telefonda örtülmüş
-  düyməni. Ləğv etmə (silmə) xətaları qalır: draftlar heç vaxt silmir. `PageDrawnTest`, `PageReadingTest`,
+  düyməni. `PageDrawnTest`, `PageReadingTest`,
   `EditFormRunFunctionTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
+- [ ] Ləğv etmə (silmə) xətaları: draftlar heç vaxt silmir, ona görə bu xətalar tapılmır (yuxarıdakı bənddən ayrılıb).
 - [x] Giriş, qeydiyyat və ödəniş formaları ssenarisiz (2026-12-29): `<form>` olmayan səhifədə hər düymə öz hissəsinin
   sahələrini göndərir (`LooseForms`); yeni `wrong_login` boş giriş və səhv şifrəni (`wrong_login_accepted`), `empty_form`
   fərqli təkrar şifrəni (`password_mismatch_accepted`), sahənin `max`-ından və balansdan böyük ədədi yoxlayır. Kodun
@@ -1367,13 +1368,14 @@ etmir, yanlış parol mesajda görünmür.
   draftda yoxlanır (hansı addımlarla, hansı səviyyədə, "qismən" varsa nəyi buraxır), bu saytda çağıran bir şey yoxdur
   (səbəbi ilə, məs. "sayt təsdiq linki göndərmir"), və ya hələ kodla yox. Ümumi 14 kartdan: iki klik
   (`IDEMPOTENCY`), təsdiq linkinin ilk istifadəsi (setup-dakı hər qeydiyyat, sayt link göndərirsə), bildiriş sayı
-  (qismən: `REALTIME` məzmunun çatmasını ölçür), iki tab (qismən: `SESSION_EXPIRY`) yoxlanır; qalan 10-u hələ yox:
+  (qismən: `REALTIME` məzmunun çatmasını ölçür), iki tab (qismən: `SESSION_EXPIRY`) yoxlanır. `GenerateScenarioUseCaseTest`.
+  Yol üstündə: `IDEMPOTENCY` siyahı elementini formanın yaratdığı obyektlə axtarır (məqalə səhifəsindəki forma şərh
+  yaradır, "şərh" elementləri sayılır, məqalələr yox).
+- [ ] Ümumi kataloqun hələ kodla yoxlanmayan 10 kartı (yuxarıdakı bənddən ayrılıb):
   geri düyməsi ilə təkrar göndərmə, yenilənəndə itən xəta, mobil klaviatura (brauzer göstərə bilmir), OTP boşluq/defis,
   girişdən sonra dərin link (giriş axınları giriş səhifəsini özü açır), `https`/`www` sessiyası, silinmiş obyektin
   boş 200-ü (draftlar heç vaxt silmir), "yadda saxla" sahəni itirir, e-poçtun hərf böyüklüyü ilə ikinci hesab,
-  şifrə menecerinin doldurduğu sahə — hər birinin səbəbi kartın öz sətrindədir. `GenerateScenarioUseCaseTest`.
-  Yol üstündə: `IDEMPOTENCY` siyahı elementini formanın yaratdığı obyektlə axtarır (məqalə səhifəsindəki forma şərh
-  yaradır, "şərh" elementləri sayılır, məqalələr yox).
+  şifrə menecerinin doldurduğu sahə — hər birinin səbəbi kartın öz sətrindədir.
 - [ ] Sayt növünə görə ilk üç naxış: mağaza (stok yarışı, səbət və login, kupon), xəbər (dərc, qaralama, şərh),
   vitrin (ölü link, dil güzgüsü, boş siyahı).
   **Vəziyyət:** vitrin tamdır (ölü link, dil güzgüsü, boş siyahı yuxarıda; "ölü düymə" hələ yox). Xəbər: qaralama

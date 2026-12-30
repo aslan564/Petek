@@ -85,11 +85,16 @@ must be able to register, read the OTP, and fall back to provided credentials if
   asks for more than an e-mail and a password (a company code, a workspace, a consent box) works: an account's
   `fields:` (non-secret values, e.g. `{company_code: ACME-42}`) fill its `{self.<name>}`, `{shared.<name>}` and
   `{vars.<name>}` templates. Page steps are played (`goto`, `fill`, `select`, `check`, `click`, `click_if_visible`,
-  `wait_for`, `expect_url`, `if_visible`, `assert_identity`); a flow that needs a tester's run (an e-mail or phone
+  `hover`, `back`, `wait_for`, `expect_url`, `if_visible`, `assert_identity`); a flow that needs a tester's run (an e-mail or phone
   code, `read`, a journey) or a value the account lacks falls back to the form's main fields plus every field the
   profile names a `login.<name>` selector for. When the form stays, the owner reads why: how many required fields the
   browser holds invalid and the first one's name, else the site's own `login.error` text — never a bare "could not
   sign in".
+- `hover: <selector>` puts the pointer on an element, for a menu that opens only under it; `back` (a step without
+  arguments) is the browser's back button and fails when there is no page to go back to.
+- `names_user: false` in the target profile says that nobody knows an element which shows only the user's name. The
+  explorer writes it into a draft when neither the profile nor a page names one (`session.user_name`). A tester then
+  counts as signed in once the sign-in form is gone, and whose session it is stays unchecked. The default is `true`.
 - `SelfRegisterRoleSessions`: the explorer registers its own account through the site's registration flow, only with
   the owner's permission for writes and only on the configured site.
 - Mail sources `test-api`, `mailpit`, `imap` and `manual` (the panel asks the owner for a code).
