@@ -96,14 +96,19 @@ object MaySend {
     ): Boolean =
         (kind == ActionKind.CREATE || kind == ActionKind.SUBMIT) && UrlPatterns.ID in urlPattern &&
             FormClassifier.READING_FORMS.none(says::startsWith) &&
-            saidBy(says).none { Keywords.containsStem(it, ADDS) && !DEED.containsMatchIn(it) && !MOVES.containsMatchIn(it) }
+            saidBy(says).none {
+                (Keywords.containsStem(it, ADDS) || SIGNS_UP.containsMatchIn(it)) && !DEED.containsMatchIn(it) &&
+                    !MOVES.containsMatchIn(it)
+            }
 
     /** Words of adding and sending that do something to the thing or to its owner all the same. */
     private val DEED =
         Regex(
             "check[- ]?(?:in|out)\\b|\\b(?:un)?enroll? (?:out|off)|(?:black|block|ban|deny) ?-?list|strike|penalt|warning|invoice|" +
                 "reminder|refund|credit note|trash|archiv|recycle|spam|password|(?<!\\p{L})(?:un)?ban(?:ned)?(?!\\p{L})|" +
-                "block(?:ed)?(?!\\p{L})|suspen|" +
+                "block(?:ed)?(?!\\p{L})|suspen|\\band (?:close|resolve)|\\bas (?:solved|resolved|closed|done|paid)|" +
+                "\\bfor approval|\\bback\\b|" +
+                "və (?:bağla|həll)|təsdiqə|(?<!\\p{L})geri(?!\\p{L})|и закрыть|обратно|на (?:согласование|утверждение)|ve kapat|onaya|" +
                 "arxiv|zibil|səbətə göndər|(?<!\\p{L})blok(?:a|la\\p{L}*)?(?!\\p{L})|qadağa|parol|şifrə|" +
                 "архив|мусор|спам|парол|(?<!\\p{L})(?:бан(?:лист)?|блок)(?!\\p{L})|блокир|arşiv|yasak|çöp|şifre|engel|" +
                 "qara siyahı|faktura|xəbərdarlıq|cərimə|" +
@@ -111,17 +116,20 @@ object MaySend {
             RegexOption.IGNORE_CASE,
         )
 
+    private val SIGNS_UP = Regex("\\bsign ?up\\b", RegexOption.IGNORE_CASE)
+
     /**
      * What is added or sent "to" somewhere is the thing itself, and no list names every place ("to bin", "в мусор"). A cart, a list
      * to remember things by and a comparison are the tester's own.
      */
     private val MOVES =
         Regex(
-            "\\b(?:add|send|submit)(?: \\p{L}+)? to (?!(?:the |my |your )?(?:cart|basket|bag|wish ?list|favou?rites|list|compar))|" +
-                "(?<!\\p{L})отправить (?:в|на) |(?<!\\p{L})добавить (?:в|на) (?!(?:корзин|избранн|список|сравнен|закладк))|" +
-                "(?<!\\p{L})(?!(?:səbətə|sevimlilərə|seçilmişlərə|siyahıya|müqayisəyə) )\\p{L}+(?:lərə|lara|yə|ya|nə|na|ivə|ibə) " +
+            "\\b(?:add|send|submit)(?: this| it)? to " +
+                "(?!(?:the |my |your )?(?:(?:shopping )?cart|calendar|basket|bag|wish ?list|favou?rites|list|compar))|" +
+                "(?<!\\p{L})отправить (?:в|на) |(?<!\\p{L})добавить (?:в|на) (?!(?:корзин|календар|избранн|список|сравнен|закладк))|" +
+                "(?<!\\p{L})(?!(?:səbətə|sevimlilərə|seçilmişlərə|siyahıya|müqayisəyə) )\\p{L}+(?:lərə|lara|ivə|ibə) " +
                 "(?:əlavə|göndər)|" +
-                "(?<!\\p{L})(?!(?:sepete|favorilere|listeye|karşılaştırmaya|dosya) )\\p{L}+(?:lere|lara|suna|sına|ye|ya) (?:ekle|gönder)",
+                "(?<!\\p{L})(?!(?:sepete|favorilere|listeye|karşılaştırmaya|dosya) )\\p{L}+(?:lere|lara|suna|sına) (?:ekle|gönder)",
             RegexOption.IGNORE_CASE,
         )
 
@@ -141,7 +149,6 @@ object MaySend {
             "ask!",
             "review",
             "rate!",
-            "sign up",
         ) +
             setOf("register", "join!", "apply!", "book!", "upload", "attach", "calculate", "check!", "search", "find!", "log!", "enter!") +
             setOf(

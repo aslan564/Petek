@@ -21,7 +21,10 @@ class MaySendWordsTest {
         val own =
             listOf("Add comment", "Şərh yaz", "Şərh əlavə et", "Ответить", "Yorum ekle", "Submit", "Save", "Add item", "Dosya ekle") +
                 listOf("Add to cart", "Add to my wishlist", "Səbətə əlavə et", "Добавить в корзину", "Добавить в избранное") +
-                listOf("Sepete ekle", "Favorilere ekle", "Отправить", "Göndər", "Gönder", "Yazıl", "Send message")
+                listOf("Sepete ekle", "Favorilere ekle", "Отправить", "Göndər", "Gönder", "Yazıl", "Send message") +
+                listOf("Üye ekle", "Medya ekle", "Kampanya ekle", "Kateqoriya əlavə et", "Hədiyyə əlavə et", "Rezervasiya göndər") +
+                listOf("Send message to seller", "Add to calendar", "Add to shopping cart", "Добавить в календарь", "Sign up") +
+                listOf("İstək siyahısına əlavə et")
         for (button in own) {
             withClue(button) { MaySend.mayChangeTheThing(ActionKind.CREATE, "/requests/{id}", button) shouldBe false }
         }
@@ -29,7 +32,12 @@ class MaySendWordsTest {
 
     @Test
     fun `what moves the thing somewhere may not, also in capitals`() {
-        for (button in listOf("Send to bin", "ARXİVƏ GÖNDƏR", "ОТПРАВИТЬ В КОРЗИНУ", "Add to blacklist", "Çöpe gönder", "Check out")) {
+        val closes =
+            listOf("Reply and close", "Submit as solved", "Göndər və bağla", "Ответить и закрыть", "Yanıtla ve kapat") +
+                listOf("Submit for approval", "Send back", "Təsdiqə göndər", "Geri göndər", "Отправить обратно", "Geri gönder") +
+                listOf("Bloklananlara əlavə et", "Yasaklılara ekle", "Add to banned")
+        for (button in closes +
+            listOf("Send to bin", "ARXİVƏ GÖNDƏR", "ОТПРАВИТЬ В КОРЗИНУ", "Add to blacklist", "Çöpe gönder", "Check out")) {
             withClue(button) { MaySend.mayChangeTheThing(ActionKind.CREATE, "/requests/{id}", button) shouldBe true }
         }
     }
