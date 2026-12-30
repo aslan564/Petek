@@ -19,7 +19,6 @@ import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
-import az.petek.browser.domain.OwnNetwork
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.isBotCheck
 import az.petek.core.model.PathSegments
@@ -27,6 +26,7 @@ import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -245,7 +245,8 @@ internal class PageChecksRunFunction(
                 val skipped =
                     if (unverified.isEmpty()) "" else " ${unverified.size} link(s) to sites that refuse automated visitors were not judged."
                 if (unasked.isNotEmpty()) {
-                    advice += "the pictures from ${unasked.joinToString()} could not be judged: this network does not reach that address"
+                    advice +=
+                        "the pictures from ${unasked.joinToString()} could not be judged: the network of this machine lets nobody through to it"
                 }
                 if (advice.isNotEmpty()) note("advice", StepStatus.PASSED, advice.joinToString("; "))
                 if (problems.isEmpty()) {
@@ -519,7 +520,8 @@ internal class PageChecksRunFunction(
                 .filterNot { it.loaded }
                 .map { it.src }
                 .take(MAX_LISTED)
-        val answers = broken.associateWith { answerOf(it) }
+        val keptAway = if (broken.isEmpty()) emptySet() else runtime.session.health(now(), Duration.INFINITE).keptAway
+        val answers = broken.associateWith { if (it in keptAway && hostOf(it) != hostOf(currentUrl())) UNREACHED else answerOf(it) }
         // What stands behind a bot check cannot be told to be missing.
         val told = broken.filter { answers[it] != BOT_CHECKED && answers[it] != UNREACHED }
         broken.filter { answers[it] == UNREACHED }.forEach { unreached(hostOf(it).orEmpty()) }
@@ -538,9 +540,8 @@ internal class PageChecksRunFunction(
             act("ask for the image $src") { runtime.session.request("GET", src) }.judgedStatus()
         } catch (_: ClosedPageException) {
             BOT_CHECKED
-        } catch (e: BrowserActionException) {
-            val host = hostOf(src)
-            if (host != null && host != hostOf(currentUrl()) && OwnNetwork.keepsAway(e.message.orEmpty())) UNREACHED else NO_ANSWER
+        } catch (_: BrowserActionException) {
+            NO_ANSWER
         }
 
     /** The status of the answer, or [BOT_CHECKED]: a bot check's `403` says nothing about what stands behind it. */

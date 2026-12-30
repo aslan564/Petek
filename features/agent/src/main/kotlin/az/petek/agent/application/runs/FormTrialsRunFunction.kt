@@ -18,6 +18,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.ContactPolicy
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import java.math.BigDecimal
 import java.time.ZoneOffset
@@ -142,13 +143,19 @@ internal class FormTrialsRunFunction(
             // A filter sent as it stands changes nothing; what the page shows for other values can be compared all the same.
             val looked = trial.expected == Expected.ACCEPTED && filled?.refused == false && (trial.shows + trial.hides).isNotEmpty()
             if (trial.expected != Expected.TYPED && taken == null && !looked) continue
-            val seen = attempt(form, trial.values, trial.expected != Expected.TYPED, trial.changes) ?: continue
-            if (taken == null && seen.result != null &&
-                (seen.result.refused || !runtime.session.isSelectorVisible(form.submit) || seen.heldBack)
-            ) {
-                continue
-            }
-            val verdict = wrong(form, trial, seen, taken)
+            val (seen, verdict) =
+                try {
+                    val seen = attempt(form, trial.values, trial.expected != Expected.TYPED, trial.changes) ?: continue
+                    if (taken == null && seen.result != null &&
+                        (seen.result.refused || !runtime.session.isSelectorVisible(form.submit) || seen.heldBack)
+                    ) {
+                        continue
+                    }
+                    seen to wrong(form, trial, seen, taken)
+                } catch (_: ClosedPageException) {
+                    // What the trials before it found is told all the same; this one is counted as not judged.
+                    continue
+                }
             if (verdict.broken.isEmpty()) {
                 places += trial.shows.filter { seen.shown.find(it) == ShownBefore.Found.NEW }.mapNotNull(seen.shown::placeOf)
                 // The site may have turned it down, so what it shows is not this trial's result.

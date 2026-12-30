@@ -18,6 +18,7 @@ import az.petek.browser.domain.FormField
 import az.petek.core.time.HarnessTimestamp
 import az.petek.identity.domain.Identity
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** Harmless values for the fields of a form that code fills in (`empty_form`, `double_click`). */
@@ -81,16 +82,19 @@ internal object FormValues {
             "(?:.*\\()?\\s*(?:(?:minute|hour|day|week|month|year)s|mins|dəqiqə|минут[аы]?|час(?:ы|ов)|дн(?:и|ей)|dakika)[\\s)*:]*",
             RegexOption.IGNORE_CASE,
         )
-    private val BIRTH = startsWith("dob(?!\\p{L})|doğum|рожден", anywhere = "birth")
-    private const val BIRTHDAY = "1990-01-15"
+    private val BIRTH = startsWith("dob(?!\\p{L})|doğum|doğulduğ|təvəllüd|рожден", anywhere = "birth(?!day (?:party|event|cake))")
+    private val BIRTHDAY = LocalDate.of(1990, 1, 15)
+
+    /** A plain text field whose example shows a day. */
+    private const val DAY = "day"
+    private val ISO_DAY = Regex("\\d{4}-\\d\\d-\\d\\d(?:T\\d\\d:\\d\\d)?")
     private val DAYS = setOf("date", "datetime-local")
 
-    /** The example is a telephone number or an e-mail address. */
-    private val PHONE_EXAMPLE = Regex("\\+\\d[\\d() .xX#_-]{6,}|\\(\\d{3}\\)[\\d .xX#_-]{6,}")
+    /** The example is an e-mail address. */
     private val MAIL_EXAMPLE = Regex("[^\\s@]+@[^\\s@]+\\.\\p{L}+")
-    private val CODE_LIKE = Regex("\\d{6,}|\\d+(?:-\\d+)+")
     private const val DIGITS = "1234567890"
     private const val USUAL_DIGITS = 10
+    private const val MOST_DIGITS = 20
     private const val OPEN_DIGIT = "xX#_"
     private const val MIN_OPEN = 4
     private val OPEN_DIGITS = Regex("[+\\d() .\\-xX#_]{7,24}")
@@ -167,9 +171,9 @@ internal object FormValues {
         // A stay ends after it began: every next day of the form is a later one.
         val days =
             fields
-                .filter { it.type in DAYS && !says(it, BIRTH) }
+                .filter { (it.type in DAYS || kindOf(it) == DAY) && !says(it, BIRTH) }
                 .withIndex()
-                .associate { (at, field) -> field.selector to today.plusDays(at + 1L).toString() }
+                .associate { (at, field) -> field.selector to today.plusDays(at + 1L) }
         return fields
             .mapNotNull { field ->
                 val value =
@@ -186,7 +190,7 @@ internal object FormValues {
 
                         "colour" -> field.value.trim().ifEmpty { USUAL_COLOUR }
 
-                        "date" -> within(field, days[field.selector] ?: BIRTHDAY)
+                        "date" -> within(field, "${days[field.selector] ?: BIRTHDAY}")
 
                         "datetime-local" -> within(field, "${days[field.selector] ?: BIRTHDAY}T10:00")
 
@@ -196,7 +200,9 @@ internal object FormValues {
 
                         "personal number" -> personalNumber(field)
 
-                        "digits" -> FieldExample.digits(field.example)
+                        DAY -> FieldExample.day(field.example, days[field.selector] ?: BIRTHDAY)
+
+                        "code" -> FieldExample.code(field.example, named = says(field, FieldWords.CODE))
 
                         "post code" -> FieldWords.USUAL_POST_CODE
 
@@ -231,16 +237,22 @@ internal object FormValues {
         day: String,
     ): String =
         when {
-            field.max.isNotEmpty() && day > field.max -> field.max
-            field.min.isNotEmpty() && day < field.min -> field.min
+            field.max.isDayLike(day) && day > field.max -> field.max
+            field.min.isDayLike(day) && day < field.min -> field.min
             else -> day
         }
 
-    /** The page's own example when it shows one, else as many digits as the field takes. */
+    /** Whether the page's bound is written as [day] is; any other one the browser passes over, too. */
+    private fun String.isDayLike(day: String): Boolean = ISO_DAY.matches(this) && length == day.length
+
+    /**
+     * The page's own example when it shows one, else as many digits as the field takes. The one place where an example is typed as
+     * it stands: such a number carries a birthday and a check digit, and a working site refuses a made-up one.
+     */
     private fun personalNumber(field: FormField): String {
         val example = field.example.filter { it.isDigit() }
-        if (example.length >= USUAL_DIGITS) return example
-        val length = field.length.takeIf { it > 0 } ?: USUAL_DIGITS
+        if (example.length in USUAL_DIGITS..MOST_DIGITS) return example
+        val length = field.length.takeIf { it > 0 }?.coerceAtMost(MOST_DIGITS) ?: USUAL_DIGITS
         return DIGITS.repeat(length / DIGITS.length + 1).take(length)
     }
 
@@ -325,10 +337,11 @@ internal object FormValues {
     private fun kindOfExample(field: FormField): String? {
         val example = field.example.trim()
         return when {
-            PHONE_EXAMPLE.matches(example) -> "tel"
+            FieldExample.isTelephone(example) -> "tel"
             MAIL_EXAMPLE.matches(example) -> "email"
-            // A sum or a count in a field for numbers stays small; a code has no small form.
-            FieldExample.digits(example)?.takeIf { !field.numeric || CODE_LIKE.matches(it) } != null -> "digits"
+            FieldExample.day(example, BIRTHDAY) != null -> DAY
+            FieldExample.code(example, named = says(field, FieldWords.CODE)) != null -> "code"
+            FieldExample.isNumber(example) -> "number"
             else -> null
         }
     }

@@ -133,16 +133,22 @@ class RunnerSetupTest {
         runTest {
             val f = fixture()
             val closed =
-                ActionOutcome(ActionStatus.SUCCEEDED, "could not judge goto: closed", failureReason = FailureReason.BROWSER_ERROR, judged = false)
+                ActionOutcome(
+                    ActionStatus.SUCCEEDED,
+                    "could not judge goto: closed",
+                    failureReason = FailureReason.BROWSER_ERROR,
+                    judged = false,
+                )
             f.agents.script = { call, _ -> if (call.scenarioStep == "closed") closed else ActionOutcome(ActionStatus.SUCCEEDED, "ok") }
             val step =
-                step("closed", employees(), StepAction.Run("goto"))
+                step("closed", employees(), StepAction.Run("goto"), emits = "thing_made")
                     .copy(assertions = listOf(AssertionSpec.Oracle("/test/x", null, null, null)))
 
             f.runner().run(campaign(setup = setup(), steps = listOf(step)))
 
+            f.evidence.eventList.shouldBeEmpty()
             f.steps("closed", StepKind.RUN).map { it.status }.distinct() shouldBe listOf(StepStatus.SKIPPED)
-            f.evidence.assertions
+            f.evidence.assertionList
                 .filter { it.scenarioStep == "closed" }
                 .map { it.verdict }
                 .distinct() shouldBe listOf(Verdict.SKIPPED)

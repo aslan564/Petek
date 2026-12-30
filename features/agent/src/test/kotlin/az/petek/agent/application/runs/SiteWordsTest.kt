@@ -275,6 +275,8 @@ class SiteWordsTest {
         listOf(
             "Issued: 12.03.2026",
             "No permission was granted",
+            "No refund will be issued",
+            "To be issued after review",
             "Not issued yet",
         ).filter { SiteWords.DONE.containsMatchIn(it) }.shouldBeEmpty()
         wrong(listOf("Профиль обновлён", "Заявка создана", "Письма отправлены", "Заказ оформлен.")) {

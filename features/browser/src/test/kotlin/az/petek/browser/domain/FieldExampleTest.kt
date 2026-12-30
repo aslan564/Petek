@@ -13,37 +13,128 @@ package az.petek.browser.domain
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 
 /** What an empty field's example says about what belongs in it. */
 class FieldExampleTest {
     @Test
-    fun `digits are written in the form the example shows`() {
+    fun `made-up digits are written in the form the example shows`() {
         mapOf(
             "NNNN-NNNN-NNNN" to "1234-5678-9012",
             "XXX XXX" to "123 456",
+            "4111 1111 1111 XXXX" to "1234 5678 9012 3456",
+            "12-3456789" to "12-3456789",
+            "98-7654321" to "12-3456789",
+            "1234" to "1234",
+            "2026" to "2026",
             "000000" to "123456",
-            "e.g. 1001-2002-9999" to "1001-2002-9999",
-            "Məsələn: 95" to "95",
-            "например, 1 000,50" to "1 000,50",
+            "0000 0000" to "1234 5678",
+            "e.g. 1001-2002-9999" to "1234-5678-9012",
+            "Example: 4000 1234 5678 9010" to "1234 5678 9012 3456",
             "5 digits" to "12345",
             "6-digit code" to "123456",
             "6 rəqəmli kod" to "123456",
             "16 haneli" to "1234567890123456",
             "6-значный код" to "123456",
-        ).filter { (example, digits) -> FieldExample.digits(example) != digits } shouldBe emptyMap()
+        ).filter { (example, digits) -> FieldExample.code(example) != digits } shouldBe emptyMap()
     }
 
     @Test
-    fun `words, addresses, codes with letters and a bare zero are no digits`() {
-        listOf("", "Your name", "10 Main Street", "xx", "NNN Ltd", "SAVE10", "0", "0.00", "2 digits", "Search 500 products", "Example text")
-            .filter { FieldExample.digits(it) != null } shouldBe emptyList()
+    fun `a sum, a day, a telephone, words and codes with letters get no made-up digits`() {
+        val numbers =
+            listOf(
+                "0",
+                "0.00",
+                "Məsələn: 95",
+                "Example: 95",
+                "Örn: 95",
+                "ex. 4.500,00",
+                "например, 1 000,50",
+                "20000",
+                "10000000",
+                "100-500",
+                "321",
+            )
+        val others =
+            listOf(
+                "",
+                "Your name",
+                "10 Main Street",
+                "xx",
+                "NNN Ltd",
+                "SAVE10",
+                "2 digits",
+                "Search 500 products",
+                "Example text",
+                "2026-01-31",
+            )
+        val telephones = listOf("050 123 45 67", "555-123-4567", "(555) 000-0000", "+1 (555) 000-0000", "0501234567")
+
+        (numbers + others + telephones).filter { FieldExample.code(it) != null } shouldBe emptyList()
+        numbers.filterNot(FieldExample::isNumber) shouldBe emptyList()
+        (others + telephones).filter(FieldExample::isNumber) shouldBe emptyList()
+        telephones.filterNot(FieldExample::isTelephone) shouldBe emptyList()
+        (numbers + others).filter(FieldExample::isTelephone) shouldBe emptyList()
+    }
+
+    @Test
+    fun `the words on a field make a short number a code`() {
+        FieldExample.code("321", named = true) shouldBe "123"
+        FieldExample.code("5,000.00", named = true) shouldBe null
+    }
+
+    @Test
+    fun `a day is written as the example writes it, and is no telephone`() {
+        val date = LocalDate.of(2031, 2, 3)
+        mapOf(
+            "2026-01-31" to "2031-02-03",
+            "01.01.2026" to "03.02.2031",
+            "31 12 2026" to "03 02 2031",
+            "məs. 31/12/2026" to "03/02/2031",
+            "12/31/2026" to "02/03/2031",
+            "31.12" to null,
+            "050 123 45 67" to null,
+        ).filter { (example, day) -> FieldExample.day(example, date) != day } shouldBe emptyMap()
+        listOf("01.01.2026", "01-02-2026", "01 01 2026", "00-00-00", "09.00-18.00").filter(FieldExample::isTelephone) shouldBe emptyList()
+        FieldExample.takesNoText("31.12.2026") shouldBe true
+    }
+
+    @Test
+    fun `nobody's name, address, telephone or account is kept`() {
+        mapOf(
+            "Jane Roe" to "",
+            "jane@company.example" to "",
+            "050 123 45 67" to "+1 (555) 000-0000",
+            "4000 1234 5678 9010" to "1234 5678 9012 3456",
+            "e.g. 95" to "95",
+            "SAVE10" to "SAVE10",
+        ).filter { (example, kept) -> FieldExample.toKeep(example) != kept } shouldBe emptyMap()
     }
 
     @Test
     fun `a number and a code leave no room for a text`() {
-        listOf("0.00", "e.g. 95", "NNNN-NNNN", "e.g. SAVE10", "INV-2026-001", "6-digit code").filterNot(FieldExample::isCode) shouldBe
+        listOf(
+            "0.00",
+            "e.g. 95",
+            "NNNN-NNNN",
+            "e.g. SAVE10",
+            "INV-2026-001",
+            "6-digit code",
+            "050 123 45 67",
+        ).filterNot(FieldExample::takesNoText) shouldBe
             emptyList()
-        listOf("", "Your name", "e.g. Milk", "NEW YORK", "10 Main Street", "e.g. Team 5", "ACME").filter(FieldExample::isCode) shouldBe
+        listOf("", "Your name", "e.g. Milk", "NEW YORK", "10 Main Street", "e.g. Team 5", "ACME").filter(FieldExample::takesNoText) shouldBe
             emptyList()
+    }
+
+    @Test
+    fun `an endless example is read quickly`() {
+        for (endless in listOf(
+            "AA1" + "-A".repeat(9_000),
+            "0000" + " 00".repeat(9_000),
+            "1".repeat(50_000),
+        )) {
+            FieldExample.takesNoText(endless)
+        }
     }
 }

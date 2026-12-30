@@ -1083,7 +1083,7 @@ internal class ScenarioComposer(
     /** Whether a text of the tester's own fits the field: no amount, date, phone number, code or address of one kind. */
     private fun takesText(field: FieldModel): Boolean =
         field.type in setOf("text", "textarea") && !FormClassifier.SHAPED.containsMatchIn("${field.label} ${field.name}") &&
-            !FieldWords.COUPON.containsMatchIn("${field.label} ${field.name}") && !FieldExample.isCode(field.example) &&
+            !FieldWords.COUPON.containsMatchIn("${field.label} ${field.name}") && !FieldExample.takesNoText(field.example) &&
             // An input the page says nothing of may as well be a number of pieces.
             (field.type == "textarea" || (field.label + field.name + field.example).isNotBlank())
 

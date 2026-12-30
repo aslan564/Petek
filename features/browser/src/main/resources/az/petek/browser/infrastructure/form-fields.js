@@ -42,15 +42,22 @@
     [other, ...other.querySelectorAll(PRESSED)].some((el) => el.matches(PRESSED) && called(el) === called(button)));
   // Words are compared without marks: "ŞİFRƏ", "Şifrə" and "sifre" are one, whatever the page's language makes of its capitals.
   const plain = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/ə/g, 'e');
-  // Two forms of one part without <form>: a heading or a line after another button that sends begins the next one, as the
-  // explorer's LooseForms says too. A switch, a sign and a button that clears or cancels send nothing.
-  const HELPS = /^(cancel|close|clear|show|hide|reset|back|previous|legv|temizle|goster|gizle|geri|отмен|очист|показать|скрыть|назад|iptal|vazgec)/;
-  const sends = (el) => visible(el) && !el.matches('[role="tab"], [role="switch"], [aria-pressed], [aria-expanded], [aria-haspopup], [type="reset"]') &&
-    /\p{L}/u.test(called(el)) && !HELPS.test(plain(called(el)));
+  // Two forms of one part without <form>: a heading or a line after a button that surely sends begins the next one. Fewer
+  // buttons than the explorer's LooseForms.maySend lets through: a form cut in two by a helper ("Change photo", "Add photo") would never
+  // be filled in whole. LooseFormsTest holds these words against that rule.
+  const SENDS = new RegExp('^(' + [
+    'log ?in', 'sign ?in', 'sign ?up', 'register', 'create', 'save', 'update', 'submit', 'send', 'pay', 'transfer', 'verify', 'subscribe',
+    'order', 'place order', 'book', 'add$',
+    'daxil ol', 'qeydiyyatdan kec', 'yadda saxla', 'gonder', 'yenile', 'yarat', 'ode', 'sifaris ver', 'abune ol', 'elave et$',
+    'войти', 'зарегистрироваться', 'сохранить', 'отправить', 'создать', 'обновить', 'оплатить', 'заказать', 'подписаться', 'добавить$',
+    'giris yap', 'kayit ol', 'kaydol', 'kaydet', 'guncelle', 'olustur', 'siparis ver', 'abone ol', 'ekle$',
+  ].map(plain).join('|') + ')( |$)');
+  const sends = (el) => visible(el) && SENDS.test(plain(called(el)));
+  const MOST = 300;
   const isAfter = (el, other) => !!(other.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   const ownOf = (part, all) => {
-    const marks = Array.from(part.querySelectorAll('h1, h2, h3, h4, h5, h6, legend, hr, [role="heading"], [role="separator"]')).filter(visible);
-    const others = Array.from(part.querySelectorAll(PRESSED)).filter((el) => el !== button && el.tagName !== 'A' && sends(el));
+    const marks = Array.from(part.querySelectorAll('h1, h2, h3, h4, h5, h6, legend, hr, [role="heading"], [role="separator"]')).slice(0, MOST).filter(visible);
+    const others = Array.from(part.querySelectorAll(PRESSED)).slice(0, MOST).filter((el) => el !== button && el.tagName !== 'A' && sends(el));
     const parted = (first, last) => marks.some((mark) => isAfter(mark, first) && isAfter(last, mark));
     const earlier = others.filter((el) => isAfter(button, el) && parted(el, button) && all.some((field) => isAfter(el, field))).pop();
     const own = all.filter((field) => (!earlier || isAfter(field, earlier)) &&

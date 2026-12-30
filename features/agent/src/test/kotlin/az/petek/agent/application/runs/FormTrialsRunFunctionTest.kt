@@ -16,6 +16,7 @@ import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import io.kotest.matchers.shouldBe
@@ -100,6 +101,22 @@ class FormTrialsRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "as 3 trials"
+        }
+
+    @Test
+    fun `what the trials before found is told when a later one is led to a closed page`() =
+        runTest {
+            site(takes = { true })
+            val pays = browser.onAction
+            browser.onAction = { action ->
+                if (action == "fillSelector #amount=8") throw ClosedPageException("closed")
+                pays(action)
+            }
+
+            val outcome =
+                run("refused | [id=\"amount\"] = 9 | rule: Minimum 10 AZN", "refused | [id=\"amount\"] = 8 | rule: Minimum 10 AZN")
+
+            outcome.failureReason shouldBe FailureReason.RULE_BROKEN
         }
 
     @Test

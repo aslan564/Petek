@@ -515,6 +515,8 @@ data class PageHealth(
     val errorsElsewhere: List<ErrorElsewhere> = emptyList(),
     /** What the site answered the last page load with (an address, a link, a form); null when no page was loaded. */
     val lastPage: PageAnswer? = null,
+    /** Addresses the tester's own proxy let nobody through to, whenever that was ([OwnNetwork.keptAway]). */
+    val keptAway: Set<String> = emptySet(),
 ) {
     val isHealthy: Boolean get() = consoleErrors.isEmpty() && failedRequests.isEmpty() && slowResponses.isEmpty()
 

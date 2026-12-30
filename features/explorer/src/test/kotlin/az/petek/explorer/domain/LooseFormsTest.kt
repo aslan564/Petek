@@ -12,6 +12,7 @@
 package az.petek.explorer.domain
 
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
@@ -128,8 +129,21 @@ class LooseFormsTest {
     }
 
     @Test
+    fun `every button the script of the browser ends a form at sends one here, too`() {
+        val script = checkNotNull(javaClass.getResource("/az/petek/browser/infrastructure/form-fields.js")).readText()
+        val list = script.substringAfter("const SENDS = ").substringAfter("[").substringBefore("].map(plain)")
+        val words = Regex("'([^']+)'").findAll(list).map { it.groupValues[1].replace(" ?", " ").removeSuffix("$") }.toList()
+
+        words shouldContainAll listOf("log in", "save", "войти", "yadda saxla", "kaydet")
+        words
+            .filterNot {
+                LooseForms.maySend(ScannedButton("button", "button", it, name = null, id = null, testId = null, ref = null))
+            }.shouldBeEmpty()
+    }
+
+    @Test
     fun `a button that goes back a step sends no form, whatever sign stands before it`() {
-        for (back in listOf("Previous", "← Previous", "Prev", "« Əvvəlki", "Предыдущая", "Önceki")) {
+        for (back in listOf("Previous", "← Previous", "Previous step", "« Əvvəlki", "Предыдущая", "Önceki adım")) {
             forms("""<main><div><label><input type="checkbox" name="read"> Mark as read</label><button>$back</button></div></main>""")
                 .shouldBeEmpty()
         }

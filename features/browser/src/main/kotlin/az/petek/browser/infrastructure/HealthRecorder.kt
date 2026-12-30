@@ -43,6 +43,9 @@ internal class HealthRecorder(
     /** When a request failed because the tester's own network was away ([OwnNetwork]). */
     private val ownNetwork = ArrayDeque<Timed<Unit>>()
 
+    /** Addresses the tester's own proxy let nobody through to; the page is as good as it can be here without them. */
+    private val keptAway = LinkedHashSet<String>()
+
     /** The session is opening an address itself. Session thread only, like the browser's own events. */
     private var opening = false
 
@@ -69,7 +72,7 @@ internal class HealthRecorder(
             return
         }
         // The tester's own way out (its proxy) refused the address: nothing the site did or can mend.
-        if (message.startsWith(FAILED_RESOURCE) && OWN_PROXY.any { it in message }) return
+        if (message.startsWith(FAILED_RESOURCE) && OwnNetwork.keptAway(message)) return
         val address = source?.takeIf { message.startsWith(FAILED_RESOURCE) }?.let(SiteOrigins::addressOf)
         add(console, Timed(at, (message + address?.let { " ($it)" }.orEmpty()).take(MAX_TEXT)))
     }
@@ -150,6 +153,9 @@ internal class HealthRecorder(
             add(ownNetwork, Timed(at, Unit))
             return
         }
+        if (OwnNetwork.keptAway(error.orEmpty())) {
+            synchronized(lock) { if (keptAway.size < capacity) keptAway += url }
+        }
         val request = requestOnSite(method, url) ?: return
         if (error == HIDDEN_FAILURE && synchronized(lock) { hidden.remove(request) }) return
         add(failures, Timed(at, "$request -> ${error?.take(MAX_TEXT) ?: "no answer"}"))
@@ -181,6 +187,7 @@ internal class HealthRecorder(
                 slowResponses = timings.after().filter { it.millis >= slowAfter.inWholeMilliseconds },
                 errorsElsewhere = errorsElsewhere.map { it.copy(address = redact(it.address)) },
                 lastPage = pages.after().lastOrNull()?.let { it.copy(address = redact(it.address)) },
+                keptAway = keptAway.toSet(),
             )
         }
 
@@ -209,7 +216,6 @@ internal class HealthRecorder(
         val UNREACHED = Regex("Failed to fetch|NetworkError|Network Error|Load failed|Loading (CSS )?chunk|dynamically imported module")
 
         /** How Chromium starts the console error of a resource that did not load. */
-        val OWN_PROXY = listOf("ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED")
         const val FAILED_RESOURCE = "Failed to load resource"
 
         /** What Playwright calls a request whose answer the browser did not show to the page. */

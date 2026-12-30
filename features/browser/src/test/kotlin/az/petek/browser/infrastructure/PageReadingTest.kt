@@ -611,6 +611,7 @@ class PageReadingTest {
                     "<div><h2>Sign in</h2><input aria-label=Mail><input aria-label=Password type=password><button id=in>Log in</button>" +
                     "<hr><h3>Second step</h3><input aria-label=Code><button id=verify>Verify</button></div>" +
                     "<div><h3>Who</h3><input aria-label=Name><button aria-pressed=false>Company</button><button>+</button>" +
+                    "<button>Change photo</button><button>Remove</button>" +
                     "<h3>Where</h3><input aria-label=City><input aria-label=Street><button id=order>Order</button></div>",
                 "/owned" to
                     "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +

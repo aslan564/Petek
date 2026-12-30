@@ -25,6 +25,9 @@ object FieldWords {
     /** A coupon has a button of its own, beside it, and takes no words of a tester's. */
     val COUPON =
         Regex("promo(?!t)|coupon|voucher|discount code|gift ?card|kupon|промокод|купон|indirim kodu|endirim kodu", RegexOption.IGNORE_CASE)
+
+    /** "CVV", "PIN", "SMS-код": digits that count nothing. */
+    val CODE = Regex("(?<!\\p{L})(?:cvv2?|cvc2?|csc|pin|code|kodu?|код)(?!\\p{L})", RegexOption.IGNORE_CASE)
     private val CHILD =
         Regex("child|(?<!\\p{L})kids?(?!\\p{L})|uşa[qğ]|реб[её]н|(?<!\\p{L})дет(?:и|ей|ск)|çocu[kğ]", RegexOption.IGNORE_CASE)
     private const val CHILDS_AGE = "5"

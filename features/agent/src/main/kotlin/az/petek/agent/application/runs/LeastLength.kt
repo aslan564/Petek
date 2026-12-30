@@ -18,20 +18,40 @@ internal object LeastLength {
     private const val FILLER = " This is a longer text of a test."
     private const val MOST = 1_000
     private const val COUNT = "(\\d{1,4})[\\s-]*(?:characters?|chars|letters|symbols|simvol|hərf|символ|знак|букв|karakter|harf)"
-    private const val LEAST = "at least|min(?!u?te)\\p{L}*|no fewer than|not less than|ən az|не менее|не короче|минимум|минимальн|en az"
+    private const val LEAST =
+        "at least|min(?!u?te)\\p{L}{0,8}|no fewer than|not less than|longer than|ən az|не менее|не короче|минимум|минимальн|en az"
+
+    /** "50 characters or longer", "50 simvoldan az olmamalıdır", "50 karakterden kısa olamaz". */
+    private const val LEAST_AFTER = "long(?:er)?(?!\\p{L})|(?:dan|dən|den) (?:az|kısa) ol(?:mama|ama|masın|maz|a bilməz)"
+
+    /** "no more than 500 characters long" is the other end of the rule; what stands beside it still counts. */
+    private val MOST_SAID =
+        Regex(
+            "(?:at most|no more than|up to|(?:no|not)(?: be)? longer than|(?<!no |not )(?:less|fewer|shorter) than|ma(?:x|ks)\\p{L}{0,6}|" +
+                "ən çox|не более|не длиннее|максимум|en fazla)[^\\d\\n]{0,15}$COUNT(?: long)?",
+            RegexOption.IGNORE_CASE,
+        )
+    private const val LONGEST_LINE = 300
 
     /** The number stands before or after the words; "at most" and "from 5 to 20" name another one first or none at all. */
     private val SAID =
-        Regex("(?:$LEAST)[^\\d\\n]{0,30}$COUNT|$COUNT[^\\d\\n]{0,20}(?:$LEAST|long(?:er)?(?!\\p{L}))", RegexOption.IGNORE_CASE)
+        Regex(
+            "(?<!\\p{L})(?:$LEAST)[^\\d\\n]{0,30}$COUNT|$COUNT[^\\d\\n]{0,20}(?:(?<!\\p{L})(?:$LEAST)|$LEAST_AFTER)",
+            RegexOption.IGNORE_CASE,
+        )
 
+    /** The most of several: a page may tell the least of a password, too. */
     fun saidIn(lines: Collection<String>): Int? =
         lines
-            .firstNotNullOfOrNull { SAID.find(it) }
-            ?.groupValues
-            ?.drop(1)
-            ?.firstOrNull { it.isNotEmpty() }
-            ?.toInt()
-            ?.takeIf { it in 1..MOST }
+            .filter { it.length <= LONGEST_LINE }
+            .mapNotNull { SAID.find(it.replace(MOST_SAID, "")) }
+            .mapNotNull { said ->
+                said.groupValues
+                    .drop(1)
+                    .firstOrNull { it.isNotEmpty() }
+                    ?.toInt()
+            }.filter { it in 1..MOST }
+            .maxOrNull()
 
     /** [values] with [text] made [least] long in the long text fields of [fields], or in the plain ones when there are none. */
     fun lengthened(

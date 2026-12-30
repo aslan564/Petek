@@ -11,6 +11,7 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.FieldExample
 import az.petek.browser.domain.FieldWords
 import az.petek.browser.domain.FormParts
 import java.time.LocalDate
@@ -43,11 +44,19 @@ object FormSteps {
     fun values(
         form: FormModel,
         today: LocalDate,
-    ): Map<String, String> = form.fields.mapNotNull { field -> valueOf(field, today)?.let { field.selector to it } }.toMap()
+    ): Map<String, String> {
+        // A stay ends after it began: every next day of the form is a later one.
+        var day = today
+        return form.fields
+            .mapNotNull { field ->
+                if (field.type == "date" || (field.type == "text" && FieldExample.day(field.example, day) != null)) day = day.plusDays(1)
+                valueOf(field, day)?.let { field.selector to it }
+            }.toMap()
+    }
 
     private fun valueOf(
         field: FieldModel,
-        today: LocalDate,
+        day: LocalDate,
     ): String? {
         val words = "${field.label} ${field.name}"
         return when (field.type) {
@@ -68,7 +77,7 @@ object FormSteps {
             }
 
             "date" -> {
-                today.plusDays(1).toString()
+                day.toString()
             }
 
             "url" -> {
@@ -81,11 +90,30 @@ object FormSteps {
 
             "text", "textarea", "search" -> {
                 when {
-                    MAIL.containsMatchIn(words) -> ADDRESS
-                    PHONE.containsMatchIn(words) -> NUMBER
-                    FieldWords.POST_CODE.containsMatchIn(words) -> FieldWords.USUAL_POST_CODE
-                    FieldWords.AGE.containsMatchIn(words) -> FieldWords.usualAge(words)
-                    else -> "Petek"
+                    MAIL.containsMatchIn(words) -> {
+                        ADDRESS
+                    }
+
+                    PHONE.containsMatchIn(words) -> {
+                        NUMBER
+                    }
+
+                    FieldWords.POST_CODE.containsMatchIn(words) -> {
+                        FieldWords.USUAL_POST_CODE
+                    }
+
+                    FieldWords.AGE.containsMatchIn(words) -> {
+                        FieldWords.usualAge(words)
+                    }
+
+                    FieldExample.isTelephone(field.example) -> {
+                        NUMBER
+                    }
+
+                    else -> {
+                        FieldExample.day(field.example, day) ?: FieldExample.code(field.example, FieldWords.CODE.containsMatchIn(words))
+                            ?: if (FieldExample.isNumber(field.example)) "1" else "Petek"
+                    }
                 }
             }
 

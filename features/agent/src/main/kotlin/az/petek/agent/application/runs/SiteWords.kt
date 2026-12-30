@@ -67,7 +67,8 @@ internal object SiteWords {
         Regex(
             "(?<!un|$NOTHING)success|thank you|thanks|" +
                 "\\b(?<!$NOTHING)" +
-                "(?:(?:saved|created|completed|confirmed|submitted|added|booked|done|filed|placed|scheduled|issued|granted|" +
+                "(?:(?:saved|created|completed|confirmed|submitted|added|booked|done|filed|placed|scheduled|" +
+                "(?<!(?:will|to|can|cannot|may|must) be )(?:issued|granted)|" +
                 "(?:been|successfully) (?:updated|changed|renamed|removed|deleted))\\b$NO_TIME|" +
                 "(?:sent|received)\\b$NO_TIME_BUT_A_SUM)|göndərildi$NO_TIME_BUT_A_SUM|" +
                 "uğur(?!suz|$WAS_NOT)|təşəkkür|" +

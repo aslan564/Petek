@@ -11,45 +11,134 @@
 
 package az.petek.browser.domain
 
+import java.time.LocalDate
+
 /** What the example a field shows while it is empty (its placeholder) says about the value it takes. */
 object FieldExample {
     private const val DIGITS = "1234567890"
+    private const val LONGEST = 100
 
     /** "e.g. 95", "Məsələn: 95". */
     private val SUCH_AS =
         Regex(
-            "^(?:e\\.? ?g\\.?|eg|ex\\.?|example|for example|such as|məsələn|məs\\.|например|напр\\.|örneğin|örn\\.|mesela)[\\s:,]*",
+            "^(?:for example|example|such as|e\\. ?g\\.?|eg|ex|məsələn|məs|например|напр|örneğin|örnek|örn|mesela)(?!\\p{L})[\\s.:,]*",
             RegexOption.IGNORE_CASE,
         )
 
-    /** `NNNN-NNNN-NNNN`, `XXX XXX`, `000000`: how the digits stand, not which. */
-    private val OPEN = Regex("(?=(?:[^NXx#_]*[NXx#_]){3})[NXx#_\\d][NXx#_\\d .-]*|0{4,}(?:[ -]0{2,})*")
-    private val OPEN_DIGIT = Regex("[NXx#_]")
+    /** `NNNN-NNNN-NNNN`, `XXX XXX`: how the digits stand, not which. */
+    private val OPEN = Regex("[NXx#_\\d][NXx#_\\d .-]*+")
+    private const val OPEN_SIGNS = "NXx#_"
+    private const val FEWEST_OPEN = 3
+    private val ZEROS = Regex("0{4,}+(?:[ -]0{2,}+)*+")
+
+    /** `1001-2002-9999`, `12-3456789`, `1234 5678`, `12345678`: a code; "100-500" and "2020-2021" are from one number to another. */
+    private val GROUPED =
+        Regex("\\d{2,}+(?:-\\d{2,}+){2,}+|\\d{4,}+-\\d{4,}+|\\d{2,3}-\\d{5,}+|\\d{5,}+-\\d{2,3}|\\d{4}(?: \\d{4})++|\\d{8,}+")
+    private val YEARS = Regex("(?:19|20)\\d\\d(?:-(?:19|20)\\d\\d)?")
+    private const val ROUND = "0000"
+    private const val SHORTEST = 3
+
+    /** `1,250.50`, `95`: a sum or a count. */
     private val NUMBER = Regex("\\d(?:[\\d .,-]*\\d)?")
 
+    /** `2026-01-31`, `31.12.2026`, `12/31/2026`. */
+    private val YEAR_FIRST = Regex("(?:19|20)\\d\\d([-./ ])\\d\\d?\\1\\d\\d?")
+    private val YEAR_LAST = Regex("\\d\\d?([-./ ])(\\d\\d?)\\1(?:19|20)\\d\\d")
+    private const val MONTHS = 12
+
+    private val TELEPHONE =
+        Regex("0\\d[\\d ().-]{6,14}|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{2}[ .-]?\\d{2}|\\+\\d[\\d() .xX#_-]{6,}|\\(\\d{3}\\)[\\d .xX#_-]{6,}")
+    private const val FEWEST_OF_TELEPHONE = 9
+    private const val NOBODYS_TELEPHONE = "+1 (555) 000-0000"
+
     /** "5 digits", "6-digit code", "6 rəqəmli kod", "16 haneli", "6-значный код". */
-    private val HOW_MANY =
-        Regex("(?<!\\d)(\\d{1,2})[ -]?(?:digits?(?!\\p{L})|rəqəm|hane|цифр|значн)", RegexOption.IGNORE_CASE)
+    private val HOW_MANY = Regex("(?<!\\d)(\\d{1,2})[ -]?(?:digits?(?!\\p{L})|rəqəm|hane|цифр|значн)", RegexOption.IGNORE_CASE)
     private val LENGTHS = 3..20
 
     /** "SAVE10", "INV-2026-001": letters and digits in one word of capitals. */
-    private val CODE = Regex("(?=.*\\d)(?=.*[A-Z])[A-Z\\d]{2,}(?:[-_/][A-Z\\d]+)*")
+    private val CODE = Regex("[A-Z\\d]{2,}+(?:[-_/][A-Z\\d]++)*+")
 
-    /** Digits as [example] wants them: the ones it shows, or made-up ones in its form; null when it asks for no digits. */
-    fun digits(example: String): String? {
-        val shown = example.trim().replace(SUCH_AS, "").trim()
+    /** Whether [example] shows a telephone number. */
+    fun isTelephone(example: String): Boolean {
+        val shown = shown(example)
+        return TELEPHONE.matches(shown) && !ZEROS.matches(shown) && !isDay(shown) &&
+            (!shown.startsWith("0") || shown.count(Char::isDigit) >= FEWEST_OF_TELEPHONE)
+    }
+
+    /** Whether [example] shows a sum or a count, no code. */
+    fun isNumber(example: String): Boolean {
+        val shown = shown(example)
+        return NUMBER.matches(shown) && !isDay(shown) && !isTelephone(example) && code(example) == null
+    }
+
+    /** [date] written as the day that [example] shows, day before month unless the example cannot be read so; null when it shows none. */
+    fun day(
+        example: String,
+        date: LocalDate,
+    ): String? {
+        val shown = shown(example)
+        val (year, month, day) = listOf("${date.year}", two(date.monthValue), two(date.dayOfMonth))
+        YEAR_FIRST.matchEntire(shown)?.let { return listOf(year, month, day).joinToString(it.groupValues[1]) }
+        val last = YEAR_LAST.matchEntire(shown) ?: return null
+        val monthFirst = last.groupValues[2].toInt() > MONTHS
+        return (if (monthFirst) listOf(month, day, year) else listOf(day, month, year)).joinToString(last.groupValues[1])
+    }
+
+    /**
+     * Made-up digits in the form [example] shows or names; null when it asks for no such code. Never the digits of the example
+     * itself, which may be somebody's account; a year alone is nobody's and is kept. [named]: the words on the field say that it
+     * takes a code, so a short one is no count.
+     */
+    fun code(
+        example: String,
+        named: Boolean = false,
+    ): String? {
+        val shown = shown(example)
+        val short = shown.length >= SHORTEST && shown.all(Char::isDigit) && (named || DIGITS.startsWith(shown))
         return when {
-            OPEN.matches(shown) -> filled(shown)
-            NUMBER.matches(shown) -> shown.takeIf { number -> number.any { it in '1'..'9' } }
+            isTelephone(example) || isDay(shown) -> null
+
+            short || ZEROS.matches(shown) -> filled(shown)
+
+            YEARS.matches(shown) -> shown.takeIf { '-' !in it }
+
+            OPEN.matches(shown) && shown.count { it in OPEN_SIGNS } >= FEWEST_OPEN -> filled(shown)
+
+            // Ten million is a sum, 12345678 is not.
+            GROUPED.matches(shown) -> filled(shown).takeUnless { shown.all(Char::isDigit) && shown.endsWith(ROUND) }
+
             else -> digitsNamed(shown)
         }
     }
 
-    /** Whether [example] shows a number or a code, so that no text of a tester's own belongs in the field. */
-    fun isCode(example: String): Boolean {
-        val shown = example.trim().replace(SUCH_AS, "").trim()
-        return NUMBER.matches(shown) || CODE.matches(shown) || digits(example) != null
+    /** Whether [example] shows a number, a day or a code, so that no text of a tester's own belongs in the field. */
+    fun takesNoText(example: String): Boolean {
+        val shown = shown(example)
+        val mixed = CODE.matches(shown) && shown.any(Char::isDigit) && shown.any(Char::isLetter)
+        return NUMBER.matches(shown) || mixed || isDay(shown) || isTelephone(example) || code(example) != null
     }
+
+    /**
+     * As much of [example] as tells what the field takes, for a file that is kept: a signed-in page may show somebody's own name,
+     * address or number there. Words say nothing about the value and are left out.
+     */
+    fun toKeep(example: String): String =
+        when {
+            isTelephone(example) -> NOBODYS_TELEPHONE
+            takesNoText(example) -> code(example) ?: shown(example)
+            else -> ""
+        }
+
+    private fun isDay(shown: String): Boolean = YEAR_FIRST.matches(shown) || YEAR_LAST.matches(shown)
+
+    private fun two(number: Int): String = number.toString().padStart(2, '0')
+
+    private fun shown(example: String): String =
+        example
+            .take(LONGEST)
+            .trim()
+            .replace(SUCH_AS, "")
+            .trim()
 
     private fun digitsNamed(words: String): String? {
         val count =
@@ -62,8 +151,7 @@ object FieldExample {
     }
 
     private fun filled(form: String): String {
-        val open = if (OPEN_DIGIT.containsMatchIn(form)) OPEN_DIGIT else Regex("0")
         var at = 0
-        return form.replace(open) { DIGITS[at++ % DIGITS.length].toString() }
+        return form.map { if (it.isDigit() || it in OPEN_SIGNS) DIGITS[at++ % DIGITS.length] else it }.joinToString("")
     }
 }

@@ -26,10 +26,27 @@ class LeastLengthTest {
             "Mətn ən azı 30 simvol olmalıdır" to 30,
             "Не менее 25 символов" to 25,
             "En az 15 karakter giriniz" to 15,
+            "50 simvoldan az olmamalıdır" to 50,
+            "Mesaj 50 karakterden kısa olamaz" to 50,
+            "Must be no more than 500 characters long" to null,
+            "At least 8 characters, at most 64 characters" to 8,
+            "Title must not be longer than 255 characters" to null,
+            "No longer than 500 characters" to null,
+            "Must be longer than 50 characters" to 50,
+            "50 simvoldan az olmalıdır" to null,
+            "100 karakterden az olmalı" to null,
+            "Maksimum 500 simvol, minimum 10 simvol" to 10,
+            "Не длиннее 500 символов, минимум 20 символов" to 20,
+            "minmin".repeat(20_000) to null,
             "At most 100 characters" to null,
             "0 / 200 characters" to null,
             "5 minutes left" to null,
         ).filter { (said, least) -> LeastLength.saidIn(listOf("Order", said)) != least } shouldBe emptyMap()
+    }
+
+    @Test
+    fun `of two rules the longer one is met`() {
+        LeastLength.saidIn(listOf("Password: at least 8 characters", "Message: at least 50 characters")) shouldBe 50
     }
 
     @Test

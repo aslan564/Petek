@@ -11,26 +11,19 @@
 
 package az.petek.browser.domain
 
-/** Failures of the tester's own network connection: whatever did not load meanwhile, the site had no part in it. */
+/** Failures of the tester's own network, away for a moment or closed by its proxy: the site had no part in what did not load. */
 object OwnNetwork {
     private val ERRORS = listOf("ERR_NETWORK_CHANGED", "ERR_INTERNET_DISCONNECTED", "ERR_NETWORK_IO_SUSPENDED")
 
     /** Whether [error], as the browser words it, says that the tester's own network was away or changed. */
     fun failed(error: String): Boolean = ERRORS.any { it in error }
 
-    private val CLOSED_WAYS =
-        listOf(
-            "ENOTFOUND",
-            "EAI_AGAIN",
-            "ERR_NAME_NOT_RESOLVED",
-            "ERR_TUNNEL_CONNECTION_FAILED",
-            "ERR_PROXY_CONNECTION_FAILED",
-            "HTTP Tunneling",
-        )
+    /** The tester's own way out refused the address: nothing the site did or can mend. */
+    private val PROXY = listOf("ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED")
 
     /**
-     * Whether [error] of a request to another site may as well come from the tester's own network, which knows no such name
-     * or lets nobody through to it: a company's proxy, a closed test environment.
+     * Whether [error] says that the tester's own proxy let nobody through to the address. A name nobody knows
+     * (`ERR_NAME_NOT_RESOLVED`) is no such proof: a visitor may not get there either.
      */
-    fun keepsAway(error: String): Boolean = CLOSED_WAYS.any { it in error }
+    fun keptAway(error: String): Boolean = PROXY.any { it in error }
 }

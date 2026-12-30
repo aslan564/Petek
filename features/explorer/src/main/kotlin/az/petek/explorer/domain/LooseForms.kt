@@ -13,6 +13,7 @@ package az.petek.explorer.domain
 
 import az.petek.browser.domain.EndingWords
 import az.petek.browser.domain.FieldWords
+import az.petek.browser.domain.FormParts
 
 /**
  * The forms of a page that is built without `<form>`, as many single-page apps are: a button sends the fields of the
@@ -63,10 +64,7 @@ object LooseForms {
         ) + EndingWords.DELETES + EndingWords.CLOSES
 
     /** "Back" is no part of "Geri bildirim" (feedback) or "Geri arama" (a call back): it is the whole button or goes somewhere. */
-    private val BACK =
-        setOf("back", "geri", "назад", "previous", "prev", "əvvəlki", "предыдущий", "предыдущая", "предыдущее", "önceki")
-            .map(Keywords::fold)
-            .toSet()
+    private val BACK = setOf("back", "geri", "назад")
     private val GOING_BACK = listOf("go back", "back to", "geri dön", "geri git", "geri qayıt", "вернуться назад")
 
     private val RESET = setOf("reset", "sıfırla", "сбросить")
@@ -173,7 +171,7 @@ object LooseForms {
         val says = Keywords.fold(button.text.trim())
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.
         return says.any(Char::isLetter) && !button.chooses && !namesLanguage(says) && button.type != "reset" &&
-            says.trim { !it.isLetter() } !in BACK && GOING_BACK.none { Keywords.containsPhrase(button.text, it) } &&
+            says !in BACK && !FormParts.leadsBack(button.text) && GOING_BACK.none { Keywords.containsPhrase(button.text, it) } &&
             !Keywords.containsStem(words, NOT_SENDING) && (!Keywords.containsStem(words, RESET) || Keywords.containsStem(words, RENEWED)) &&
             FormClassifier.buttonKind(words).let { it !in DECIDING || it == ActionKind.APPROVE }
     }
