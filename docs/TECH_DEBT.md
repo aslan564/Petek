@@ -41,6 +41,12 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   qayıtmır; Playwright-ın `evaluate`-inin vaxt həddi yoxdur.
 - **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
   gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
+- **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not
+  attached" deyir və oxuma təkrarlanmır, tester bir gediş itirir (`FrameReader.framesOf`).
+- **İki dəfə yazılan qeyd çərçivədə:** `double_click` sətir sayını səhifədən, eyni sətirləri çərçivədən götürə bilər; siyahı həm
+  səhifədə, həm saytın çərçivəsində olanda ikiqat yazı görünməyə bilər (`PlaywrightBrowserSession.rowsWith`).
+- **`java.net.URI`-nin qəbul etmədiyi ünvanlar:** sorğusunda `{`, `}`, `|` olan səhifəni agent saytdan kənar sayır, `links()` isə
+  xəta verir. `ProductionHosts.hostOf` kimi dözümlü oxuma lazımdır (`DefaultAgentLoop.hostOf`, `StepEvidence`).
 - **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
   dondura bilər. Xətti axtarış lazımdır.
 - **Qapının xırdaları:** `gate.sh review` "docs/TECH_DEBT" sözündən sonrakı mətni oxumur; `pre-push` sonu `/` ilə bitən
