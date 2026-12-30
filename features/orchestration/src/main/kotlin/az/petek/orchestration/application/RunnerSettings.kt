@@ -72,6 +72,7 @@ data class RunnerSettings(
         val DEFAULT_CHECKING_RUN_FUNCTIONS: Set<String> =
             setOf(
                 "site_health",
+                "direct_url",
                 "page_checks",
                 "empty_form",
                 "form_trials",

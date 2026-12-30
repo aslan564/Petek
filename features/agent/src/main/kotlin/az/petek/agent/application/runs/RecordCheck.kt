@@ -15,7 +15,6 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.FailureReason
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
-import az.petek.evidence.domain.NOT_JUDGED
 import kotlinx.coroutines.delay
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -118,7 +117,7 @@ internal class RecordCheck(
     private fun notJudged(
         why: String,
         rest: String = "",
-    ) = succeeded("$NOT_JUDGED the records of ${trace.addressOf(page)}: $why.$rest")
+    ) = couldNotJudge("the records of ${trace.addressOf(page)}", "$why.$rest")
 
     // --- making a record -------------------------------------------------------------------------------------------------
 

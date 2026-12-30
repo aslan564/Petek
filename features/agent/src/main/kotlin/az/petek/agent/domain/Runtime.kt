@@ -19,7 +19,7 @@ import az.petek.core.ids.CorrelationId
 import az.petek.core.ids.RunId
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
-import az.petek.evidence.domain.NOT_JUDGED
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.identity.domain.Identity
 import java.nio.file.Path
 import java.time.Instant
@@ -282,26 +282,7 @@ enum class FailureReason(
          * Keys of failures that are a defect of the site a check found, not a tester that could not go on: a setup
          * step that fails with one of them (the pages checked before signing in) leaves its tester in the run.
          */
-        val SITE_DEFECT_KEYS: Set<String> =
-            setOf(
-                UNHEALTHY_PAGE,
-                ACCESS_NOT_REFUSED,
-                FORBIDDEN_ACCEPTED,
-                EMPTY_FORM_ACCEPTED,
-                WRONG_EMAIL_ACCEPTED,
-                SEARCH_IGNORED,
-                WRONG_NUMBER_ACCEPTED,
-                LEFT_UNCHANGED,
-                WRONG_LOGIN_ACCEPTED,
-                RULE_BROKEN,
-                UNEXPECTED_RESULT,
-                PASSWORD_MISMATCH_ACCEPTED,
-                FILTER_IGNORED,
-                WRONG_SORTING,
-                EDIT_LOST,
-                SAVED_TWICE,
-                RECORD_WRONG,
-            ).map { it.key }.toSet()
+        val SITE_DEFECT_KEYS: Set<String> = FailureKeyGroups.SITE_CHECKS
     }
 }
 
@@ -315,9 +296,8 @@ data class ActionOutcome(
     val stepsTaken: Int = 0,
     /** What the page itself showed to be wrong during the action ([PageErrors.shown], a page left blank); it fails nothing. */
     val pageErrors: List<String> = emptyList(),
+    /** Whether a check that did its work could tell what the site did with it; false makes its record neither pass nor fail. */
+    val judged: Boolean = true,
 ) {
     val succeeded: Boolean get() = status == ActionStatus.SUCCEEDED
-
-    /** False for a check that did its work but could not tell what the site did with it ([NOT_JUDGED]). */
-    val judged: Boolean get() = !succeeded || !summary.startsWith(NOT_JUDGED)
 }

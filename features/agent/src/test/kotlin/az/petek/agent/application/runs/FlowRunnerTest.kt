@@ -21,6 +21,7 @@ import az.petek.agent.testing.RunFunctionFixture
 import az.petek.agent.testing.ScriptedSite
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.PageHealth
+import az.petek.browser.domain.PageSnapshot
 import az.petek.campaign.domain.Flow
 import az.petek.campaign.domain.FlowFailure
 import az.petek.campaign.domain.FlowFailureReason
@@ -685,6 +686,107 @@ class FlowRunnerTest {
             fixture.browser.actions shouldContain "clickSelector #terms"
             fixture.browser.actions shouldNotContain "clickSelector #news"
             fixture.steps.single { it.action == "login: check #news" }.detail shouldBe "already checked"
+        }
+
+    @Test
+    fun `click_if_visible and if_visible wait for the page a click opened to be drawn before they decide`() =
+        runTest {
+            val login =
+                Flow(
+                    listOf(
+                        Goto("/login"),
+                        Click("#next"),
+                        ClickIfVisible("#cookies"),
+                        Click("#further"),
+                        IfVisible("#promo", listOf(Click("#promo-close"))),
+                    ),
+                )
+            val (fixture, site) = fixture(employee, FlowNames.LOGIN to login)
+            val browser = fixture.browser
+
+            fun drawnLater(selector: String) {
+                browser.observation = NetworkObservation(emptySet(), emptyList(), pendingCalls = 1)
+                launch {
+                    delay(700)
+                    browser.visibleSelectors += selector
+                    browser.observation = NetworkObservation(emptySet(), emptyList())
+                }
+            }
+            browser.snapshotProvider = { PageSnapshot(browser.url, "", emptyList(), browser.visibleSelectors.joinToString()) }
+            site.on("clickSelector #next") { drawnLater("#cookies") }
+            site.on("clickSelector #further") { drawnLater("#promo") }
+
+            fixture.run("login")
+
+            browser.actions shouldContain "clickSelector #cookies"
+            browser.actions shouldContain "clickSelector #promo-close"
+        }
+
+    @Test
+    fun `what is on the page already is clicked without waiting for the page`() =
+        runTest {
+            val (fixture, _) = fixture(employee, FlowNames.LOGIN to Flow(listOf(ClickIfVisible(SUBMIT))))
+            fixture.browser.visibleSelectors += SUBMIT
+
+            fixture.run("login")
+
+            currentTime shouldBe 0
+        }
+
+    /** A site that takes a signed-in browser from the login page to the inside page [inside], as [who]. */
+    private fun ScriptedSite.leadsInside(
+        inside: String,
+        who: () -> String?,
+    ) {
+        on("navigate /login") { if (who() == null) show("/login") else show(inside) }
+    }
+
+    private val formFirst =
+        Flow(
+            listOf(
+                Goto("/login"),
+                WaitFor(
+                    listOf(LOGIN_PASSWORD),
+                    null,
+                    failure = FlowFailure(FlowFailureReason.LOGIN_FAILED, "The login page shows no form ({url})."),
+                ),
+                Fill(LOGIN_PASSWORD, "{self.password}"),
+                Click(SUBMIT),
+                WaitFor(listOf(USER_NAME), null),
+            ),
+        )
+
+    @Test
+    fun `another person's open session where the login form should be is forgotten, and the right person signs in`() =
+        runTest {
+            val (fixture, site) = fixture(employee, FlowNames.LOGIN to formFirst)
+            var who: String? = "Somebody Else"
+            site.page("/objects/companies", USER_NAME, texts = mapOf(USER_NAME to "Somebody Else"))
+            site.leadsInside("/objects/companies") { who }
+            site.on("forgetSignIn") { who = null }
+            site.on("clickSelector $SUBMIT") { site.show("/home") }
+
+            val outcome = fixture.run("login")
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            fixture.browser.actions shouldContain "forgetSignIn"
+            fixture.browser.actions.count { it.startsWith("fillSelector $LOGIN_PASSWORD") } shouldBe 1
+        }
+
+    @Test
+    fun `the right person's own open session counts as signed in, but never where a refusal is expected`() =
+        runTest {
+            val (fixture, site) = fixture(employee, FlowNames.LOGIN to formFirst)
+            var who: String? = employee.displayName
+            site.page("/objects/companies", USER_NAME, texts = mapOf(USER_NAME to employee.displayName))
+            site.leadsInside("/objects/companies") { who }
+            site.on("forgetSignIn") { who = null }
+
+            fixture.run("login").status shouldBe ActionStatus.SUCCEEDED
+            fixture.browser.actions.none { it == "forgetSignIn" } shouldBe true
+
+            fixture.run("login", mapOf("expect" to "refused"))
+            fixture.browser.actions shouldContain "forgetSignIn"
         }
 
     @Test

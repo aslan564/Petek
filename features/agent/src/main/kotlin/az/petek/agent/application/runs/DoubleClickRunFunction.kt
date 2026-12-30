@@ -17,7 +17,6 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.TextRows
-import az.petek.evidence.domain.NOT_JUDGED
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -119,7 +118,7 @@ internal class DoubleClickRunFunction(
 
     private suspend fun RunTrace.rows(text: String): TextRows? = act("look for '$text' in the lists") { runtime.session.rowsWith(text) }
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the double click: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the double click", "$why.")
 
     private companion object {
         val TEXT_TYPES = setOf("text", "textarea")

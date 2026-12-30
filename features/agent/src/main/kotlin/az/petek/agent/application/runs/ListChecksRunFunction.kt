@@ -17,7 +17,6 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
-import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.StepStatus
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -151,7 +150,7 @@ internal class ListChecksRunFunction(
 
     private fun addressBarePath(address: String): String = ShownList.pathOf(address)
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the list: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the list", "$why.")
 
     companion object {
         const val COUNTS = "counts"

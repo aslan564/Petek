@@ -18,7 +18,6 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
-import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -239,7 +238,7 @@ internal class EditFormRunFunction(
 
     private fun label(field: FormField): String = field.label.ifEmpty { field.type }
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the change: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the change", "$why.")
 
     private companion object {
         const val NUMBERS = "numbers"
