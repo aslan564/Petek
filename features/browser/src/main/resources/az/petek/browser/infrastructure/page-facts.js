@@ -146,23 +146,21 @@
     scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
     return found.slice(0, 10);
   };
-  const sidesOf = (box) => ({ left: box.left, top: box.top, right: box.right, bottom: box.bottom });
   // What the parts around a box leave to be seen of it; with [scrolled], once whatever scrolls is scrolled to it.
   const shownPart = (box, el, scrolled = false) => {
-    let part = sidesOf(box);
+    const part = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+    // Nothing scrolls to what lies before the start of a part, such as a menu that waits on its left.
+    const pass = (start, end, how, size, before, from, to) => {
+      const reached = scrolled && /auto|scroll/.test(how) && size >= 12 && part[end] - part[start] >= 6 && part[end] - from + before >= 6;
+      part[start] = reached ? from : Math.max(part[start], from);
+      part[end] = reached ? to : Math.min(part[end], to);
+    };
     for (const at of up(el)) {
       const style = getComputedStyle(at);
       if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
       const edge = at.getBoundingClientRect();
-      if (scrolled && /auto|scroll/.test(style.overflow) && at.clientWidth >= 12 && at.clientHeight >= 12) {
-        if (part.right - part.left < 6 || part.bottom - part.top < 6) return part;
-        part = sidesOf(edge);
-        continue;
-      }
-      part.left = Math.max(part.left, edge.left);
-      part.top = Math.max(part.top, edge.top);
-      part.right = Math.min(part.right, edge.right);
-      part.bottom = Math.min(part.bottom, edge.bottom);
+      pass('left', 'right', style.overflowX, at.clientWidth, at.scrollLeft, edge.left, edge.right);
+      pass('top', 'bottom', style.overflowY, at.clientHeight, at.scrollTop, edge.top, edge.bottom);
     }
     return part;
   };

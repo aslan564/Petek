@@ -578,6 +578,11 @@ class PageReadingTest {
                     "<p style='margin:0'><a class=short href=/a><b>Folded to nothing</b></a></p></div></nav>" +
                     "<nav class=beside><a href=/b>Waiting beside the screen</a></nav>" +
                     "<main><h1>Profile</h1><nav style='width:80px'><a href=/d>Really cut before its end</a></nav></main>" +
+                    listOf("overflow-x:hidden", "overflow:auto").joinToString("") {
+                        "<div style='position:relative;height:90px;$it'><nav class=beside>" +
+                            "<a href=/e>Beside a part with $it</a></nav></div>"
+                    } +
+                    "<div style='height:90px;overflow:auto'><nav style='height:0'><a href=/f>Folded in a part that scrolls</a></nav></div>" +
                     "<section style='height:200px'><nav class=short style='width:0'><b>Folded beside the page</b></nav><p>Text</p></section>",
                 "/cut-further-down" to
                     "<style>b{display:block;width:80px;white-space:nowrap;overflow:hidden}</style>" +
