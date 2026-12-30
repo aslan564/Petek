@@ -25,12 +25,12 @@ internal object ClaimWords {
     private val EMPTY = "empty blank unset missing none null boş boşdur пусто пустой пустое пустые boştur".split(' ')
     private val UP =
         (
-            "min minimum least from more greater above over after since higher later larger " +
+            "min minimum least from more greater above over after since later larger " +
                 "minimal böyük çox yuxarı sonra от больше более минимум минимальная после выше büyük fazla"
         ).split(' ')
     private val DOWN =
         (
-            "max maximum most to less below under before until till lower fewer earlier smaller " +
+            "max maximum most to less below under before until till fewer earlier smaller " +
                 "maksimum maksimal kiçik aşağı qədər əvvəl до меньше менее максимум максимальная ниже küçük önce kadar"
         ).split(' ')
     private val STARTS = "start starts starting begin begins beginning prefix başlayan başlayır начинается начало".split(' ')
@@ -40,10 +40,13 @@ internal object ClaimWords {
             .split(
                 ' ',
             )
-    private val STRICT = "greater larger higher more less fewer smaller lower böyük kiçik büyük küçük больше меньше".split(' ')
+    private val STRICT = "greater larger more less fewer smaller böyük kiçik büyük küçük больше меньше".split(' ')
     private val EQUAL = "equal equals bərabər eşit равно равен".split(' ')
     private val FILLING =
-        "is are does do be the a value or than with contains contain includes olan ya da и или равно bərabər eşit содержит".split(' ')
+        "is are at does do be the a value or than with contains contain includes exactly exact точно tam dəqiq olan ya da и или равно bərabər eşit содержит"
+            .split(
+                ' ',
+            )
     private val APPLY =
         (
             "apply filter search find go ok show submit update done add save enter run view refresh tətbiq axtar göstər yenilə əlavə " +
@@ -53,6 +56,11 @@ internal object ClaimWords {
     private val JOINS = "or and və ya или и veya ve".split(' ')
     private val BY = "by üzrə görə по göre".split(' ')
     private val SEARCH = "search find axtar axtarış поиск найти искать ara arama".split(' ')
+    private val FOUND =
+        (
+            "result results found match matches matching nəticə tapıldı tapılıb sonuç bulundu найдено найден результат результата " +
+                "результатов"
+        ).split(' ')
     private val TREES =
         (
             "category categories folder group parent section department location region kateqoriya qovluq qrup bölmə категория папка " +
@@ -64,6 +72,22 @@ internal object ClaimWords {
     private val COUNTED = Regex("\\s*[(\\[]\\d[\\d.,  ]*[)\\]]\\s*$")
 
     private val COMPARING = (NOT + EMPTY + UP + DOWN + STARTS + ENDS + EQUAL + FILLING).map(WordMatching::fold).toSet()
+
+    private val EXACT = "is exactly exact dəqiq tam точно ровно tam".split(' ')
+
+    /** What stands around the name of a thing in the name of its filter. */
+    private val CHOOSING =
+        (NARROWS + BY + SEARCH + "operator select choose pick seç seçin выберите seçiniz all any your please".split(' '))
+            .map(WordMatching::fold)
+            .toSet()
+    private val APPLYING =
+        (
+            APPLY + NARROWS +
+                (
+                    "results result changes selection now the and list table nəticə nəticələr nəticələri результат результаты " +
+                        "sonuç sonuçlar sonuçları"
+                ).split(' ')
+        ).map(WordMatching::fold).toSet()
 
     /** `100` in `1,000`, or in `1002`, is no `100`. */
     private val GROUPS = Regex("(?<=\\d)[,  '’](?=\\d{3}(?!\\d))")
@@ -78,6 +102,9 @@ internal object ClaimWords {
     fun saysWhereItLooks(name: String): Boolean = name.has(BY)
 
     fun searches(name: String): Boolean = name.has(SEARCH)
+
+    /** Whether [line] counts what a search or a filter found: "3 results", not "3 records", which may be all there is. */
+    fun saysFound(line: String): Boolean = line.has(FOUND)
 
     fun closes(name: String): Boolean = folded(name) in CLOSES.map(WordMatching::fold)
 
@@ -128,8 +155,33 @@ internal object ClaimWords {
     /** Whether a control called [name] turns the choice round: "Exclude selected". */
     fun turnsRound(name: String): Boolean = isNegated(name)
 
-    /** Whether a button called [name] makes the page go by what was typed, whatever else it does. */
-    fun applies(name: String): Boolean = name.has(APPLY)
+    /** Whether a button called [name] only makes the page go by what was typed: "Show results", not "Show archived". */
+    fun applies(name: String): Boolean {
+        val said = WordMatching.words(name).map(WordMatching::fold)
+        return name.has(APPLY) && said.all { it in APPLYING }
+    }
+
+    /** Whether the controls, which say [used], ask for the very value: a field that says nothing may look for a part of it. */
+    fun saysEqual(used: List<String>): Boolean {
+        val said = used.joinToString(" ")
+        return said.has(EQUAL + EXACT) || Regex("(?<![<>!])=").containsMatchIn(said)
+    }
+
+    /** Whether a control called [name] is about the column [heading] and nothing narrower: "Payment status" is not "Status". */
+    fun isAbout(
+        name: String,
+        heading: String,
+    ): Boolean = same(name, heading) || thing(name).let { it.isNotEmpty() && it == thing(heading) }
+
+    /** Whether [name] says no more than that something is chosen or compared: "Filter", "From". */
+    fun namesNothing(name: String): Boolean = thing(name).isEmpty()
+
+    private fun thing(name: String): Set<String> =
+        WordMatching
+            .words(name.replace(UNIT, " "))
+            .map(WordMatching::fold)
+            .filterNot { it in COMPARING || it in CHOOSING }
+            .toSet()
 
     fun clears(name: String): Boolean = name.has(CLEAR)
 
@@ -169,6 +221,27 @@ internal object ClaimWords {
 
     /** The words of [text], folded, one blank between them. */
     fun folded(text: String): String = WordMatching.words(text).joinToString(" ", transform = WordMatching::fold)
+
+    /** Whether [one] and [other] may be one word written in two ways: "Aliyev" and "Əliyev". */
+    fun alike(
+        one: String,
+        other: String,
+    ): Boolean {
+        if (minOf(one.length, other.length) < MIN_ALIKE) return one == other
+        var row = IntArray(other.length + 1) { it }
+        for (i in one.indices) {
+            val next = IntArray(other.length + 1)
+            next[0] = i + 1
+            for (j in other.indices) {
+                next[j + 1] = minOf(next[j] + 1, row[j + 1] + 1, row[j] + if (one[i] == other[j]) 0 else 1)
+            }
+            row = next
+        }
+        return row.last() <= MAX_APART
+    }
+
+    private const val MIN_ALIKE = 5
+    private const val MAX_APART = 2
 
     private fun String.has(words: List<String>): Boolean {
         val said = WordMatching.words(this).map(WordMatching::fold).toSet()

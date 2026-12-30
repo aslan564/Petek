@@ -68,9 +68,12 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   yalnız açılan səhifənin ünvanına baxır. Eyni kökdən: serverin yönləndirməsi (`/go` ünvanından `/tasks/5/complete` ünvanına)
   dayandırılmır, rəqəmsiz adla iş görən ünvan (`/users/anna/promote`) və naməlum açar (`?promote=5`) iş sayılmır (əks halda yolla
   və ya `?price_min=100` ilə işləyən süzgəclər bağlanardı), «Complete» adlı link və ya tab basılır, çünki o, süzgəc də ola bilər.
+- **Qapalı yolların (`robots.txt`) qəribə ünvanları:** `ClosedPathsBrowserSession` ünvanı `java.net.URI` ilə oxuyur, ona görə
+  `/admin/x?f=a|b` kimi link qapalı sayılmır və link yoxlaması onu soruşur. Səhifənin açılması isə bağlıdır (`KeptOff` ünvanı özü oxuyur).
 - **`suspicions` nəyi deyə bilmir:** seçimdən sonra nə sətirlər, nə də ünvan dəyişirsə, süzgəcin tam işləmədiyi, yoxsa hələ tətbiq
   olunmadığı bilinmir; «Category», «Folder», «Department» sütunları alt bölmələrə görə mühakimə olunmur; süzgəcdən sonra dəyişməyən
-  cəm bütün siyahınınkı sayılır.
+  cəm və «3 records» kimi say bütün siyahınınkı sayılır; süzgəcin seçimləri arasında olmayan dəyər (süzgəc «Open», sətir «In
+  progress») həmin seçimə aid ola bilər deyə xəta sayılmır.
 - **«Toxunma» cümlələrinin xırdaları (`Instructions`):** söz siyahısı bitmir: «Closed: /x», «Protected/Internal/Hidden pages: /x»,
   «Şəxsi səhifələr: /x», «/x только для чтения» hələ qadağan sayılmır; əksinə «Проверь закрытие заявки на /x», «Test the restricted
   role on /x» sahibin istədiyi səhifəni bağlayır (kəşfiyyat qeydində adı çəkilir). `AskedArea.knowsTheWay` düymənin arxasındakı

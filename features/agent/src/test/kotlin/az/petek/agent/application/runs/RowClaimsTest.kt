@@ -37,6 +37,8 @@ class RowClaimsTest {
             listOf("Anna Lee", "15.25", "2025-01-07"),
         )
 
+    private fun cells(rows: List<List<String>>) = rows.flatten()
+
     private fun view(
         rows: List<List<String>>,
         address: String = "/jobs",
@@ -61,7 +63,7 @@ class RowClaimsTest {
     ) = RowClaims.rowsObey(
         Claim(Relation.ROWS_OBEY, "n", column = column, comparison = comparison, value = value),
         view(rows, "/jobs?x=1"),
-        RowClaims.Choosing(used),
+        RowClaims.Choosing(used.first(), offered = cells(rows)),
     )
 
     /** One column "Cost" with [cells]. */
@@ -111,6 +113,7 @@ class RowClaimsTest {
             "AT_LEAST   | 1000         | 1.2k",
             "MORE       | 100          | 1.500;2.500",
             "IS         | Bug          | Bug;UI +2",
+            "IS         | Bug          | Bug;UI (+2)",
             "CONTAINS   | Bug          | Bug;UI +2 more",
             "CONTAINS   | Bug          | Bug;UI and 2 others",
         ],
@@ -159,13 +162,31 @@ class RowClaimsTest {
             },
             choosing,
         )
-        chosen("Status", RowClaims.Choosing(listOf("Status"))).shouldBeInstanceOf<Answer.Wrong>()
-        chosen("Status", RowClaims.Choosing(listOf("Status"), others = listOf("Done"))).shouldBeInstanceOf<Answer.Untold>()
-        chosen("Status", RowClaims.Choosing(listOf("Status"), comparing = listOf("is not"))).shouldBeInstanceOf<Answer.Untold>()
-        chosen("Category", RowClaims.Choosing(listOf("Category"))).shouldBeInstanceOf<Answer.Untold>()
+        chosen("Status", RowClaims.Choosing("Status", offered = listOf("Failed", "Done"))).shouldBeInstanceOf<Answer.Wrong>()
+        chosen(
+            "Status",
+            RowClaims.Choosing("Status", others = listOf("Done"), offered = listOf("Failed", "Done")),
+        ).shouldBeInstanceOf<Answer.Untold>()
+        chosen(
+            "Status",
+            RowClaims.Choosing("Status", comparing = listOf("is not"), offered = listOf("Failed", "Done")),
+        ).shouldBeInstanceOf<Answer.Untold>()
+        chosen("Category", RowClaims.Choosing("Category", offered = listOf("Failed", "Done"))).shouldBeInstanceOf<Answer.Untold>()
+        withClue("a group that holds others") {
+            chosen("Status", RowClaims.Choosing("Status", offered = listOf("Failed", "Open"))).shouldBeInstanceOf<Answer.Untold>()
+        }
+        withClue("something narrower") {
+            chosen("Status", RowClaims.Choosing("Payment status", offered = listOf("Failed", "Done"))).shouldBeInstanceOf<Answer.Untold>()
+        }
         withClue("the nearest control that names a column") {
-            chosen("Status", RowClaims.Choosing(listOf("Pick", "Status", "Name"))).shouldBeInstanceOf<Answer.Wrong>()
-            chosen("Status", RowClaims.Choosing(listOf("Pick", "Name", "Status"))).shouldBeInstanceOf<Answer.Untold>()
+            chosen(
+                "Status",
+                RowClaims.Choosing("Failed", before = listOf("Filter", "Status", "Name"), offered = listOf("Failed", "Done")),
+            ).shouldBeInstanceOf<Answer.Wrong>()
+            chosen(
+                "Status",
+                RowClaims.Choosing("Failed", before = listOf("Name", "Status"), offered = listOf("Failed", "Done")),
+            ).shouldBeInstanceOf<Answer.Untold>()
         }
     }
 
@@ -244,6 +265,7 @@ class RowClaimsTest {
                 .sum("Total: 40", "Cost", view(listOf(listOf("a", "100", "15"), listOf("b", "200", "25"))), 4, listOf("Total: 40"))
                 .shouldBeInstanceOf<Answer.Untold>()
         }
+        withClue("what was spent is taken away") { sum("Total: 170.00", priced("200.00", "30.00")).shouldBeInstanceOf<Answer.Untold>() }
         withClue("two numbers") { sum("3 rows, total 1,290.00").shouldBeInstanceOf<Answer.Untold>() }
     }
 

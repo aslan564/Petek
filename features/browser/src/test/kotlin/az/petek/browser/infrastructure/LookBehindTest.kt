@@ -158,7 +158,9 @@ class LookBehindTest {
                 session.keepOff("127.0.0.1", frames = true) { it.startsWith("/closed") }
                 session.navigate("/")
                 asked.clear()
-                for (link in listOf("#framed", "#bar", "#percent")) {
+                session.clickSelector("#framed")
+                session.takeKeptOff() shouldBe null
+                for (link in listOf("#bar", "#percent")) {
                     session.clickSelector(link)
                     session.takeKeptOff() shouldBe "/closed/page"
                 }

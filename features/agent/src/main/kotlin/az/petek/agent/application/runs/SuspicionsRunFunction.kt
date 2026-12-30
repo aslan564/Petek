@@ -58,10 +58,10 @@ internal class SuspicionsRunFunction(
             // Whatever leads there, a page whose address does something is not even asked for: no hold on writing stops a plain link.
             val hosts = (runtime.siteHosts.map { ProductionHosts.hostOf("https://$it") } + ProductionHosts.hostOf(here)).filterNotNull()
             if (hosts.isEmpty()) return@execute couldNotJudge(addressOf(page), "its address names no site.")
-            hosts.distinct().forEach { host ->
-                runtime.session.keepOff(host, frames = true) { looking && ListActs.asksForDeed(it, here) }
-            }
             try {
+                hosts.distinct().forEach { host ->
+                    runtime.session.keepOff(host, frames = true) { looking && ListActs.asksForDeed(it, here) }
+                }
                 driver.hold()?.let { return@execute couldNotJudge(addressOf(page), "$it.") }
                 val desk = ClaimCheck(this, page, driver)
                 // The rest of the time is for what is under way when the tester's own runs out.

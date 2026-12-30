@@ -16,10 +16,11 @@ fault, and a testing tool that reports what a model believes reports faults that
   "cannot tell". Wrong twice with the same reading is a finding, `unexpected_result`, for a person to look at. Everything else
   the model says or concludes, a `report_problem` or `done(success=false)` included, is no finding.
 - **The page says what a choice means, not the model.** The value of a claim is one the tester typed or chose, whole, and still in
-  force; for `rows_obey` the control the value was chosen with names one column of the list and the comparison ("at least", "is
-  not"; `ClaimWords`). A page that never said it is not judged. Whether "min" leaves out the very value is never guessed.
+  force; for `rows_obey` the control the value was chosen with names the column, exactly it ("Payment status" is not "Status",
+  "Search customers" says what the list holds, not where it looks), and the comparison ("at least", "is not"; `ClaimWords`). A page that never said it is not judged. Whether "min" leaves out the very value is never guessed.
 - **Every other reason goes first.** Numbers with units, days near midnight, cut texts, more pages, tax beside a total, results
-  drawn elsewhere, a second tick in the same filter, a choice not applied yet, a category that holds others, rows that come by a
+  drawn elsewhere, a row whose value could not be chosen itself (it may belong to the one chosen), words a search takes apart, a
+  range typed backwards, a total or a count that was there before the choice, a second tick in the same filter, a choice not applied yet, a category that holds others, rows that come by a
   connection that is held back, fields the browser fills in again on the way back: none of them is a finding. `finds` also needs a part of the
   text to find the row, which shows that the search looks there at all.
 - **It only looks.** Writing requests are held back in the browser as for `list_checks`, and a claim whose replay wanted to send one

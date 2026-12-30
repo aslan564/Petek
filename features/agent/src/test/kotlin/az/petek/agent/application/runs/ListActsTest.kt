@@ -105,6 +105,7 @@ class ListActsTest {
         ListActs.asksForDeed("/tasks/promote?id=5", "/tasks") shouldBe true
         ListActs.asksForDeed("/r?to=%2Ftasks%2F5%2Fcomplete", "/tasks") shouldBe true
         ListActs.asksForDeed("/tasks/5/complete?next=a|b", "/tasks") shouldBe true
+        withClue("a chain of addresses ends") { ListActs.asksForDeed("/x" + "?a=/".repeat(20_000), "/tasks") shouldBe true }
         ListActs.asksForDeed("/orders/5/delete", "/orders/delete") shouldBe true
         ListActs.asksForDeed("http://site.test/tasks/5/complete", "http://site.test/tasks/5") shouldBe true
     }

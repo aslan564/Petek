@@ -75,7 +75,8 @@ internal class ListDriver(
             return "the browser cannot keep $page from changing something"
         }
         noteOpening()
-        if (usual.isEmpty()) return null
+        // A page that had no list to begin with loses none.
+        if (usual.isEmpty() || base == null) return null
         val view = settled(null)
         noteOpening()
         return "$page does not show its list without its open connection".takeIf { view == null || view.ids to view.stated?.total != base }

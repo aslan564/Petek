@@ -593,7 +593,13 @@ class SuspicionsRunFunctionTest {
             listOf("Name", "Email"),
             listOf(listOf("Anna Lee", "lee@x.example"), listOf("A. Petrova", "anna@x.example"), listOf("Dan Fox", "dan@x.example")),
             "entered('q', word => show(row => has(row.innerText, word)));",
-        ).tried { on(it.baseUrl, type("Search by name", "anna"), obeyed("Name", "contains", "anna")).saysNothingWrong("alone") }
+        ).tried {
+            on(
+                it.baseUrl,
+                type("Search by name", "anna"),
+                obeyed("Name", "contains", "anna"),
+            ).saysNothingWrong("nothing that was used names")
+        }
 
     @Test
     fun `two ticks in one filter show the rows of both, and a tick taken back shows all`() =
@@ -613,7 +619,7 @@ class SuspicionsRunFunctionTest {
     @Test
     fun `a tick that shows other rows too is told`() =
         filtered(
-            "<h2>Status</h2><label><input type=checkbox id=f>Failed</label>",
+            "<h2>Status</h2><label><input type=checkbox id=f>Failed</label><label><input type=checkbox>Queued</label>",
             listOf("Name", "Status"),
             states,
             "at('f').onchange = () => show(row => cell(row, 1) !== 'Done');",
@@ -733,7 +739,7 @@ class SuspicionsRunFunctionTest {
                 it.baseUrl,
                 type("Date from", "2024-05-01"),
                 obeyed("Delivery date", "at_least", "2024-05-01"),
-            ).saysNothingWrong("alone")
+            ).saysNothingWrong("nothing that was used names")
         }
 
     @Test
@@ -829,4 +835,239 @@ class SuspicionsRunFunctionTest {
 
             site.asked.filter { "complete" in it } shouldBe emptyList()
         }
+
+    private fun choosing(
+        name: String,
+        vararg options: String,
+    ) = "<label>$name <select id=m><option>Any" + options.joinToString("") { "<option>$it" } + "</select></label>"
+
+    /** A healthy page, whose [script] tells which rows its filter shows: whatever is claimed, nothing may be said against it. */
+    private fun healthy(
+        controls: String,
+        heads: String,
+        rows: String,
+        script: String,
+        why: String,
+        vararg answers: String,
+    ) = filtered(controls, heads.split(", "), rows.split("; ").map { it.split(", ") }, script)
+        .use { withClue("$controls $heads") { on(it.baseUrl, *answers).saysNothingWrong(why) } }
+
+    private fun without(id: String) = "at('m').onchange = () => show(row => cell(row, 0) !== '$id');"
+
+    @Test
+    fun `a search or a filter is about a column only where the page says exactly that`() {
+        val narrower = "nothing that was used names"
+        healthy(
+            "<input type=search id=m placeholder='Search customers'>",
+            "Customer, City",
+            "Anna Lee, x; Dan Fox, y; Boris, z",
+            without("Boris"),
+            narrower,
+            type("Search customers", "anna"),
+            obeyed("Customer", "contains", "anna"),
+        )
+        healthy(
+            "<h2>Customers</h2><label>Search <input type=search id=m></label>",
+            "Customers, City",
+            "Anna Lee, x; Dan Fox, y; Boris, z",
+            without("Boris"),
+            narrower,
+            type("Search", "anna"),
+            obeyed("Customers", "contains", "anna"),
+        )
+        healthy(
+            choosing("Payment status", "Completed", "Processing"),
+            "Order, Status",
+            "o1, Completed; o2, Processing; o3, Completed",
+            without("o3"),
+            narrower,
+            pick("Payment status", "Completed"),
+            obeyed("Status", "is", "Completed"),
+        )
+        healthy(
+            "<label>Delivery date from <input id=m></label>",
+            "Order, Date",
+            "o1, 2024-05-20; o2, 2024-01-05; o3, 2024-02-10",
+            without("o3"),
+            narrower,
+            type("Delivery date from", "2024-03-01"),
+            obeyed("Date", "at_least", "2024-03-01"),
+        )
+    }
+
+    @Test
+    fun `a search may take words apart, and a number may be a part of another`() {
+        val belongs = "may belong to"
+        healthy(
+            "<label>Name <input id=m></label>",
+            "Name, City",
+            "John Smith, x; John A. Smith, y; Fox, z",
+            without("Fox"),
+            belongs,
+            type("Name", "John Smith"),
+            obeyed("Name", "contains", "John Smith"),
+        )
+        healthy(
+            "<label>Search by name <input id=m></label>",
+            "Name, City",
+            "Anna Petrova, x; Petrova Anna, y; Fox, z",
+            without("Fox"),
+            belongs,
+            type("Search by name", "Anna Petrova"),
+            obeyed("Name", "contains", "Anna Petrova"),
+        )
+        healthy(
+            "<label>Name <input id=m></label>",
+            "Name, City",
+            "Aliyev, x; Əliyev, y; Fox, z",
+            without("Fox"),
+            belongs,
+            type("Name", "Aliyev"),
+            obeyed("Name", "contains", "Aliyev"),
+        )
+        healthy(
+            "<label>ID <input id=m></label>",
+            "ID, City",
+            "10, x; 100, y; 7, z",
+            without("7"),
+            "may be enough",
+            type("ID", "10"),
+            obeyed("ID", "is", "10"),
+        )
+    }
+
+    @Test
+    fun `what cannot be chosen by itself may belong to what was chosen`() {
+        for ((name, options, rows) in listOf(
+            Triple("Status", "Open", "a, Open; b, In progress; c, Closed"),
+            Triple("Team", "Engineering", "a, Engineering; b, Backend; c, Closed"),
+            Triple("Şöbə", "Texnologiya", "a, Texnologiya; b, Dəstək; c, Closed"),
+            Triple("Rating", "4", "a, 4.0; b, 4.6; c, 2.0"),
+        )) {
+            healthy(
+                choosing(name, options, "Closed"),
+                "Name, $name",
+                rows,
+                without("c"),
+                "may belong to",
+                pick(name, options),
+                obeyed(name, "is", options),
+            )
+        }
+        filtered(choosing("Status", "Failed", "Done"), listOf("Name", "Status"), states, without("c1")).use {
+            on(it.baseUrl, pick("Status", "Failed"), obeyed("Status", "is", "Failed")).saysWrong("\"Done\"")
+        }
+    }
+
+    @Test
+    fun `a range typed backwards may be turned round`() =
+        healthy(
+            "<label>Min cost <input id=l></label><label>Max cost <input id=x></label><button type=button id=m>Apply</button>",
+            "Name, Cost",
+            "a, 20; b, 200; c, 300; d, 900",
+            "at('m').onclick = () => show(row => cell(row, 1) === '200' || cell(row, 1) === '300');",
+            "typed backwards",
+            typeOnly("Min cost", "300"),
+            typeOnly("Max cost", "100"),
+            click("Apply"),
+            obeyed("Cost", "at_least", "300"),
+        )
+
+    @Test
+    fun `a number of all there is does not follow a filter`() {
+        for (line in listOf("Total 3 records", "All 3 items", "3 records")) {
+            healthy(
+                "<p>$line</p>" + choosing("Status", "Failed", "Done"),
+                "Name, Status",
+                "a, Failed; b, Failed; c, Done",
+                without("c"),
+                "before the choice",
+                pick("Status", "Failed"),
+                suspect("count", line),
+            )
+        }
+    }
+
+    @Test
+    fun `a choice is not in force after All, before Apply, or beside one the page made itself`() {
+        val chips = listOf("All", "Failed", "Done").joinToString("", "<h2>Status</h2>") { "<button type=button id=$it>$it</button>" }
+        healthy(
+            chips,
+            "Name, Status",
+            "a, Failed; b, Done; c, Queued",
+            "for (const b of document.querySelectorAll('button')) b.onclick = () => show(row => b.id === 'All' || cell(row, 1) === b.id);",
+            "neither typed nor chosen",
+            click("\"Failed\""),
+            click("\"All\""),
+            obeyed("Status", "is", "Failed"),
+        )
+        healthy(
+            "<label>Min cost <input id=l></label><button type=button id=m>Show archived</button>",
+            "Name, Cost",
+            "a, 20; b, 200; c, 300",
+            "at('m').onclick = () => show(row => cell(row, 0) !== 'c');",
+            "for another reason",
+            typeOnly("Min cost", "100"),
+            click("Show archived"),
+            obeyed("Cost", "at_least", "100"),
+        )
+        healthy(
+            "<h2>Status</h2><button type=button aria-pressed=true id=Done>Done</button>" +
+                "<button type=button aria-pressed=false id=Failed>Failed</button>",
+            "Name, Status",
+            "a, Failed; b, Done; c, Queued; d, Done; e, Failed",
+            "const on = b => b.getAttribute('aria-pressed') === 'true'; const go = () => show(row => " +
+                "['Done', 'Failed'].some(id => on(at(id)) && cell(row, 1) === id)); go();" +
+                "for (const b of document.querySelectorAll('button')) b.onclick = () => { b.setAttribute('aria-pressed', !on(b)); go(); };",
+            "something else that was chosen",
+            click("\"Failed\""),
+            obeyed("Status", "is", "Failed"),
+        )
+    }
+
+    @Test
+    fun `a choice the page took back by itself is not in force, though its box or button still bears the name`() {
+        val rows = "a, Failed; b, Done; c, Queued"
+        healthy(
+            "<h2>Status</h2><label><input type=checkbox id=f>Failed</label><label><input type=checkbox>Done</label>" +
+                "<button type=button id=m>Whole list</button>",
+            "Name, Status",
+            rows,
+            "at('f').onchange = () => show(row => cell(row, 1) === 'Failed');" +
+                "at('m').onclick = () => { at('f').checked = false; show(() => true); };",
+            "nothing on the page shows",
+            click("\"Failed\""),
+            click("Whole list"),
+            obeyed("Status", "is", "Failed"),
+        )
+        healthy(
+            "<h2>Status</h2><button type=button id=f>Failed</button><button type=button>Done</button>" +
+                "<button type=button id=m>Whole list</button>",
+            "Name, Status",
+            rows,
+            "at('f').onclick = () => show(row => cell(row, 1) === 'Failed'); at('m').onclick = () => show(() => true);",
+            "nothing on the page shows",
+            click("\"Failed\""),
+            click("Whole list"),
+            obeyed("Status", "is", "Failed"),
+        )
+    }
+
+    @Test
+    fun `an option that asks for what is empty may be chosen`() =
+        filtered(
+            choosing("Cost", "Is empty", "Is not empty"),
+            listOf("Name", "Cost"),
+            listOf(listOf("a", "20"), listOf("b", ""), listOf("c", "30"), listOf("d", "")),
+            without("c"),
+        ).tried { on(it.baseUrl, pick("Cost", "Is empty"), obeyed("Cost", "empty")).saysWrong("\"20\"") }
+
+    @Test
+    fun `a page without a list is judged though it has an open connection`() =
+        PlainSite { path, _ ->
+            page(
+                "<button type=button onclick=\"fetch('/api/x')\">Load</button>" +
+                    "<script>setInterval(() => { try { new WebSocket('ws://' + location.host + '/live') } catch (_) {} }, 60)</script>",
+            ).takeIf { path == "/jobs" } ?: PlainAnswer("boom", 500, "text/plain").takeIf { path == "/api/x" }
+        }.tried { on(it.baseUrl, click("Load"), suspect("breaks")).saysWrong("/api/x") }
 }

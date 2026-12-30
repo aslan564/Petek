@@ -31,10 +31,10 @@ internal class KeptOff(
         { route ->
             val request = route.request()
             // Only what a tester opens: a part of an open page the site fetches itself belongs to that page.
-            val opens =
-                request.isNavigationRequest && (frames || runCatching { request.frame().parentFrame() == null }.getOrDefault(true))
-            if (opens) {
-                wanted = closedPathOf(request.url(), host, closed)
+            val top = runCatching { request.frame().parentFrame() == null }.getOrDefault(true)
+            if (request.isNavigationRequest && (top || frames)) {
+                // The page opens its frames itself, so one that stays empty is no answer to what the tester did.
+                if (top) wanted = closedPathOf(request.url(), host, closed)
                 route.fulfill(Route.FulfillOptions().setStatus(HTTP_NO_CONTENT))
             } else {
                 route.fallback()
@@ -57,7 +57,7 @@ internal class KeptOff(
             host: String,
             closed: (String) -> Boolean,
         ): String? {
-            if (ProductionHosts.hostOf(url) != ProductionHosts.hostOf("https://$host")) return null
+            if (ProductionHosts.hostOf(url) != ProductionHosts.normalize(host)) return null
             val (path, query) = PATH.find(url)?.destructured ?: return null
             val asked = path.ifEmpty { "/" }
             return asked.takeIf { closed(it + query) }

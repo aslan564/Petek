@@ -29,6 +29,8 @@ internal class MadeAction private constructor(
     private val text: String?,
     /** As the evidence shows it: placeholders stay placeholders. */
     val said: String,
+    /** What stood beside it to choose from. */
+    val beside: List<String> = emptyList(),
 ) {
     /** The words this action chose: what was typed, the option, or the name of what was pressed. */
     val chosen: List<String> =
@@ -41,11 +43,9 @@ internal class MadeAction private constructor(
     val typed: String? = (action as? AgentAction.Type)?.text?.trim()
     val selects: Boolean get() = action is AgentAction.Select
 
-    /** What the page calls the thing that was used. */
-    val named: String = listOfNotNull(element.name, element.section, element.testId).joinToString(" ")
-
     /** What the page calls it, without what stands around it. */
     val field: String = element.name
+    val section: String = element.section.orEmpty()
 
     /** Whether this puts something else into the field [other] used. */
     fun replaces(other: MadeAction): Boolean = (typed != null || selects) && place == other.place && element.isLike(other.element)
@@ -62,8 +62,9 @@ internal class MadeAction private constructor(
             else -> false
         }
 
-    /** Whether this takes choices away: "Clear filters". */
-    val clears: Boolean get() = action is AgentAction.Click && ClaimWords.clears(element.name)
+    /** Whether this takes choices away: "Clear filters", "All". */
+    val clears: Boolean
+        get() = (action is AgentAction.Click && ClaimWords.clears(element.name)) || (typed == null && chosen.any(Choice::isAll))
 
     /** The words with which this says how to compare; a button "More" says nothing of the kind. */
     val comparing: List<String>
@@ -78,7 +79,7 @@ internal class MadeAction private constructor(
             }
 
     /** The same with [other] typed instead. */
-    fun typing(other: String): MadeAction = MadeAction((action as AgentAction.Type).copy(text = other), element, place, other, said)
+    fun typing(other: String): MadeAction = MadeAction((action as AgentAction.Type).copy(text = other), element, place, other, said, beside)
 
     val asksForEmpty: Boolean get() = typed == null && chosen.any(ClaimWords::saysEmpty)
 
@@ -128,7 +129,8 @@ internal class MadeAction private constructor(
             // What stands in a frame is not looked for again: the next frame may be somebody else's.
             val element = page.elements.firstOrNull { it.ref == ref } ?: return null
             val place = page.elements.filter { it.isLike(element) }.indexOfFirst { it.ref == ref }
-            return MadeAction(action, element, place, text, action.describe(page))
+            val beside = page.elements.filter { it.role == element.role && it.section == element.section }.map { it.name }
+            return MadeAction(action, element, place, text, action.describe(page), beside)
         }
 
         private fun PageElement.isLike(other: PageElement): Boolean =

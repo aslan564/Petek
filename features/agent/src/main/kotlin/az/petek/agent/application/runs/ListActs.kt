@@ -81,6 +81,7 @@ internal object ListActs {
     /** `page=2` turns a page, `page=delete` opens one. */
     private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
     private val HOST = Regex("^https?://[^/?#]*", RegexOption.IGNORE_CASE)
+    private const val MAX_LED = 2
     private val LED_TO = Regex("^(?:https?:/)?/", RegexOption.IGNORE_CASE)
     private val CAMEL = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
 
@@ -122,7 +123,15 @@ internal object ListActs {
     fun asksForDeed(
         address: String,
         here: String,
+    ): Boolean = asksForDeed(address, here, MAX_LED)
+
+    private fun asksForDeed(
+        address: String,
+        here: String,
+        further: Int,
     ): Boolean {
+        // Nobody links through so many pages; it is not opened.
+        if (further < 0) return true
         val (path, query, _) = partsOf(address)
         val (herePath, hereQuery, _) = partsOf(here)
         val folders = path.split('/').filter { it.isNotEmpty() }
@@ -130,7 +139,12 @@ internal object ListActs {
         return pathAsks(folders, herePath.split('/').filter { it.isNotEmpty() }) || asked.any(::queryAsks) ||
             // `/tasks/promote?id=5` names the thing behind the word, `/r?to=/tasks/5/complete` the page it leads on to.
             (path != herePath && folders.lastOrNull()?.let(::isNoun) == false && asked.any { ID_KEY.matches(it.substringBefore('=')) }) ||
-            asked.any { part -> part.substringAfter('=', "").let(::unescaped).let { LED_TO.containsMatchIn(it) && asksForDeed(it, here) } }
+            asked.any { part ->
+                part.substringAfter('=', "").let(::unescaped).let {
+                    LED_TO.containsMatchIn(it) &&
+                        asksForDeed(it, here, further - 1)
+                }
+            }
     }
 
     private fun unescaped(value: String): String = value.replace("%2F", "/", true).replace("%3A", ":", true).replace("%3F", "?", true)

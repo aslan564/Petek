@@ -15,11 +15,13 @@ import az.petek.agent.application.runs.RowClaims.oneLine
 import az.petek.agent.application.runs.RowClaims.plain
 import az.petek.agent.domain.AgentAction
 import az.petek.agent.domain.Claim
+import az.petek.agent.domain.Comparison
 import az.petek.agent.domain.FailedRequests
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.Relation
 import az.petek.agent.domain.SuspicionDesk
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.awaitDrawn
@@ -75,20 +77,37 @@ internal class ClaimCheck(
     ): String? {
         requireHold()
         return when (action) {
-            is AgentAction.UploadFile -> "No file is attached while looking for mistakes."
+            is AgentAction.UploadFile -> {
+                "No file is attached while looking for mistakes."
+            }
 
-            is AgentAction.Navigate -> LOOKING.takeIf { ListActs.asksForDeed(action.url, home) }
+            is AgentAction.Navigate -> {
+                LOOKING.takeIf { ListActs.asksForDeed(action.url, home) }
+            }
 
-            is AgentAction.Select -> LOOKING.takeIf { ListActs.does(action.option) }
+            is AgentAction.Select -> {
+                LOOKING.takeIf { ListActs.does(action.option) && !ClaimWords.compares(action.option) }
+            }
 
-            is AgentAction.Click -> LOOKING.takeIf { snapshot.element(action.ref)?.let(::mayAct) == true }
+            is AgentAction.Click -> {
+                LOOKING.takeIf { snapshot.element(action.ref)?.let(::mayAct) == true }
+            }
 
             // A form filled in at once chooses its options by the same words.
-            is AgentAction.Type -> LOOKING.takeIf { snapshot.element(action.ref)?.tag == "select" && ListActs.does(action.text) }
+            is AgentAction.Type -> {
+                LOOKING.takeIf {
+                    snapshot.element(action.ref)?.tag == "select" && ListActs.does(action.text) &&
+                        !ClaimWords.compares(action.text)
+                }
+            }
 
-            is AgentAction.Press -> LOOKING.takeIf { snapshot.element(action.ref)?.let(::mayAct) == true }
+            is AgentAction.Press -> {
+                LOOKING.takeIf { snapshot.element(action.ref)?.let(::mayAct) == true }
+            }
 
-            else -> null
+            else -> {
+                null
+            }
         }
     }
 
@@ -101,7 +120,9 @@ internal class ClaimCheck(
     private fun mayAct(element: PageElement): Boolean {
         val said =
             listOfNotNull(element.name, element.description, element.value.takeIf { element.tag == "input" && element.role == BUTTON })
-        if (element.role !in PRESSED) return said.any(ListActs::does)
+        // "Is empty" in a menu asks for the empty ones; "Empty" alone may empty something.
+        val compares = ClaimWords.compares(element.name) && element.name.trim().any { !it.isLetter() }
+        if (element.role !in PRESSED) return said.any(ListActs::does) && !compares
         if (element.inDialog && ClaimWords.closes(element.name)) return false
         return said.any(ListActs::sends) && !ClaimWords.narrows(element.name)
     }
@@ -317,10 +338,14 @@ internal class ClaimCheck(
         if (at < 0) return if (valued) notChosen(claim.value) else Answer.Untold("nothing that was used asks for what is empty")
         val trail = follow(made) ?: return NO_LIST
         val after = trail.last ?: return Answer.Untold("the list is not there any more")
-        if (valued && !inForce(claim.value)) return Answer.Untold("nothing on the page shows that \"${claim.value}\" is chosen")
+        if (valued &&
+            !inForce(claim.value, after, made[at])
+        ) {
+            return Answer.Untold("nothing on the page shows that \"${claim.value}\" is chosen")
+        }
         if (!applied(trail, at)) return Answer.Untold("the list shows the same rows as before the choice, or changed for another reason")
         if (trail.before[at]?.hasRowsOf(after) == true && driver.stoodStill()) return LIVES_ELSEWHERE
-        return RowClaims.rowsObey(claim, after, choosing(at))
+        return RowClaims.rowsObey(claim, after, choosing(at, claim.comparison, after))
     }
 
     /** Whether the list went by action [at] when it was made, or by a button that applies it. */
@@ -342,43 +367,76 @@ internal class ClaimCheck(
     /** In another order they are the same rows. */
     private fun ListView.hasRowsOf(other: ListView): Boolean = ids.toSet() == other.ids.toSet()
 
-    private suspend fun choosing(at: Int): RowClaims.Choosing {
+    private suspend fun choosing(
+        at: Int,
+        comparison: Comparison?,
+        view: ListView,
+    ): RowClaims.Choosing {
         val chooser = made[at]
         val now = standing().elements
-        val ticked = now.filter { it.value == CHECKED }.map { it.name }
+        val controls = view.facts.controls
+        // The name of a select in a label may hold all it offers; what was read of it for the lists does not.
+        val select =
+            controls
+                .filter { it.type == ListControl.Type.SELECT && chooser.selects && it.offers(chooser.chosen.first()) }
+                .let { all -> all.singleOrNull { it.name == chooser.field } ?: all.singleOrNull() }
+        val group = controls.filter { it.type != ListControl.Type.SELECT && ClaimWords.same(it.label, chooser.field) }.map { it.group }
+        val besides = controls.filter { it.group in group }
+        val ticked = (now.filter { it.value == CHECKED }.map { it.name } + controls.filter { it.chosen }.map { it.label }).distinct()
         val picked = now.filter { it.role == COMBO }.mapNotNull { it.value }
         val rest = made.withIndex().filter { (i, _) -> i != at && stands(i) }.map { it.value }
+        val opposite = OPPOSITE[comparison]
         return RowClaims.Choosing(
-            names =
-                listOf(chooser.named) +
-                    made
-                        .take(at)
-                        .reversed()
-                        .takeWhile { it.typed == null }
-                        .map { it.named },
+            field = select?.name ?: chooser.field,
+            around = listOf(chooser.section) + besides.map { it.name }.distinct(),
+            before =
+                made
+                    .take(at)
+                    .reversed()
+                    .takeWhile { it.typed == null }
+                    .map { it.field },
             comparing =
                 rest.flatMap { it.comparing } + picked.filter(ClaimWords::compares) + ticked.filter(ClaimWords::turnsRound) +
                     if (chooser.asksForEmpty) chooser.chosen else emptyList(),
             others =
                 (rest.flatMap { it.chosen } + ticked + picked.flatMap { it.split(", ") })
-                    .filterNot { text -> chooser.chosen.any { it.plain() == text.plain() } },
+                    .filterNot { text -> chooser.chosen.any { ClaimWords.same(it, text) } },
+            offered = select?.options?.map { it.label } ?: (chooser.beside + besides.map { it.label }),
+            otherEnd =
+                rest
+                    .filter { it.typed != null && opposite != null && ClaimWords.ask(opposite, listOf(it.field), it.typed) }
+                    .mapNotNull { it.typed },
             typed = chooser.typed != null,
-            field = chooser.field,
         )
     }
 
-    /** A box that is not ticked chooses nothing, and the name of a select may hold all it offers. */
-    private val PageElement.saysItsState: Boolean get() = value != UNCHECKED && (role != COMBO || value == null)
+    private fun ListControl.offers(value: String): Boolean = options.any { it.label.plain() == value.plain() || it.value == value }
 
-    /** Whether a control, the address or a mark of the page (`Price ≥ 80`) says [value] now. */
-    private suspend fun inForce(value: String): Boolean {
+    /**
+     * Whether a control, the address or a mark of the page (`Price ≥ 80`) says [value] now. The name of the button that was pressed
+     * says it whether it is in or out.
+     */
+    private suspend fun inForce(
+        value: String,
+        view: ListView,
+        chooser: MadeAction,
+    ): Boolean {
         val now = standing()
-        return ClaimWords.isIn(now.url, value) ||
+        return ClaimWords.isIn(now.url, value) || view.facts.controls.any { it.chosen && ClaimWords.isIn(it.label, value) } ||
             now.elements.any { element ->
                 element.value?.let { ClaimWords.isIn(it, value) } == true ||
-                    (element.role !in OFFERS && element.saysItsState && ClaimWords.isIn(element.name, value))
+                    (element.role !in OFFERS && element.saysItsState(chooser) && ClaimWords.isIn(element.name, value))
             }
     }
+
+    /** A box that is not ticked chooses nothing, and the name of a select may hold all it offers. */
+    private fun PageElement.saysItsState(chooser: MadeAction): Boolean =
+        when {
+            value == UNCHECKED -> false
+            role == COMBO -> value == null
+            role in PRESSED -> name != chooser.field
+            else -> true
+        }
 
     private suspend fun finds(text: String): Answer {
         val at = made.indices.lastOrNull { made[it].typed?.plain() == text.plain() } ?: return Answer.Untold("\"$text\" was not typed")
@@ -418,7 +476,8 @@ internal class ClaimCheck(
         val now = standing()
         val lines = now.visibleText.lines() + now.dialogText.lines()
         if (lines.none { it.plain() == claim.text.plain() }) return Answer.Untold("no line of the page is \"${claim.text}\"")
-        if (claim.relation == Relation.SUM && moved && opened.any { it.plain() == claim.text.plain() }) {
+        val isOfAll = claim.relation == Relation.SUM || !ClaimWords.saysFound(claim.text)
+        if (isOfAll && moved && opened.any { it.plain() == claim.text.plain() }) {
             return Answer.Untold("\"${claim.text}\" was there before the choice, so it may be about all there is")
         }
         return if (claim.relation == Relation.COUNT) {
@@ -497,9 +556,9 @@ internal class ClaimCheck(
             last = now
             if (calm < CALM) return@repeat
             val list = session.listFacts(null)
-            // An empty list may be one that has not asked for its rows yet, as for `list_checks`.
+            // No list, or an empty one, may be one that has not asked for its rows yet, as for `list_checks`.
             val maySoonDiffer =
-                (from != null && now.visibleText == from.visibleText && now.dialogText == from.dialogText) || list?.rows?.isEmpty() == true
+                (from != null && now.visibleText == from.visibleText && now.dialogText == from.dialogText) || list?.rows.isNullOrEmpty()
             if (list?.busy != true && calm >= (if (maySoonDiffer) LONG_CALM else CALM)) return now.also { shown = it }
         }
         throw Lost("the page never stands still")
@@ -541,6 +600,15 @@ internal class ClaimCheck(
 
         /** Nothing more can be tried after these. */
         val OVER = setOf(FailureReason.BROWSER_ERROR, FailureReason.BOT_CHECK)
+
+        /** The other end of a range. */
+        val OPPOSITE =
+            mapOf(
+                Comparison.AT_LEAST to Comparison.AT_MOST,
+                Comparison.MORE to Comparison.AT_MOST,
+                Comparison.AT_MOST to Comparison.AT_LEAST,
+                Comparison.LESS to Comparison.AT_LEAST,
+            )
         val OFFERS = setOf("link", "option", "menuitem", "menuitemradio", "menuitemcheckbox", "tab") + PageSnapshot.OWN_ROLES
         val GAP = 250.milliseconds
         const val CALM = 2

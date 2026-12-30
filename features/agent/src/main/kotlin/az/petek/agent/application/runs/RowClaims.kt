@@ -48,7 +48,7 @@ internal object RowClaims {
     private val CUT =
         Regex(
             "(?:…|\\.\\.\\.|\\+\\s?\\d+(?:\\s+\\p{L}+)?|(?<!\\p{L})(?:and|və|ve|и)\\s+(?:\\p{L}+\\s+)?\\d+(?:\\s+\\p{L}+)?|" +
-                "(?:ещё|еще|daha)\\s+\\d+|\\d+\\s+(?:more|others?|digər|diğer))\\s*$",
+                "(?:ещё|еще|daha)\\s+\\d+|\\d+\\s+(?:more|others?|digər|diğer))\\s*[)\\]]?\\s*$",
             RegexOption.IGNORE_CASE,
         )
     private val CURRENCY = Regex("[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|tl|manat|руб)(?!\\p{L})\\.?", RegexOption.IGNORE_CASE)
@@ -66,16 +66,36 @@ internal object RowClaims {
 
     /** How the value of a claim was chosen. */
     class Choosing(
-        /** What the page calls the control it was chosen with, then what was used before that, the nearest first. */
-        val names: List<String>,
+        /** What the page calls the control it was chosen with. */
+        val field: String,
+        /** What the page calls the group or the part of the page the control stands in. */
+        val around: List<String> = emptyList(),
+        /** What was used before it, the nearest first. */
+        val before: List<String> = emptyList(),
         /** The words that say how to compare: "is not". */
         val comparing: List<String> = emptyList(),
         /** What else is chosen: two ticks in one filter show the rows of both. */
         val others: List<String> = emptyList(),
+        /** What could be chosen there, the value included. */
+        val offered: List<String> = emptyList(),
+        /** The other end of the range, where one was typed. */
+        val otherEnd: List<String> = emptyList(),
         val typed: Boolean = false,
-        /** The name of the control alone. */
-        val field: String = names.firstOrNull().orEmpty(),
-    )
+    ) {
+        /** All that tells how the page compares. */
+        val said: List<String> get() = listOf(this.field) + around.filter { typed } + comparing
+
+        /** Whether the choice was about the column [heading], by the page's own words. */
+        fun isAbout(heading: String): Boolean {
+            if (ClaimWords.joins(field)) return false
+            // "Search customers" says what the list holds, "Search by name" where it looks.
+            if (typed && ClaimWords.searches(field)) return ClaimWords.saysWhereItLooks(field) && ClaimWords.isAbout(field, heading)
+            if (ClaimWords.isAbout(field, heading)) return true
+            if (typed && !ClaimWords.namesNothing(field)) return false
+            return around.any { ClaimWords.isAbout(it, heading) } ||
+                before.firstOrNull { !ClaimWords.namesNothing(it) }?.let { ClaimWords.isAbout(it, heading) } == true
+        }
+    }
 
     fun rowsObey(
         claim: Claim,
@@ -84,11 +104,17 @@ internal object RowClaims {
     ): Answer {
         val comparison = claim.comparison ?: return Answer.Untold("the claim does not say what the cells must be")
         if (after.facts.rows.isEmpty()) return Answer.Untold("no row is shown")
-        if (!names(claim.column, after, choosing)) return Answer.Untold("nothing that was used names \"${claim.column}\" alone")
-        val said = choosing.names.take(1) + choosing.comparing
+        if (!choosing.isAbout(claim.column)) return Answer.Untold("nothing that was used names \"${claim.column}\" alone")
+        val said = choosing.said
         if (!ClaimWords.ask(comparison, said, claim.value)) return Answer.Untold("what was used does not say ${comparison.key}")
         val index = after.columnCalled(claim.column) ?: return Answer.Untold("the list has no single column \"${claim.column}\"")
         val cells = after.textsOf(index) ?: return Answer.Untold("the rows do not line up with the headings")
+        if (comparison == Comparison.IS && choosing.typed && !ClaimWords.saysEqual(said)) {
+            return Answer.Untold("a part of \"${claim.column}\" may be enough for what was typed")
+        }
+        if (choosing.otherEnd.any { crosses(comparison, claim.value, it) }) {
+            return Answer.Untold("the range is typed backwards, and the page may turn it round")
+        }
         val fits = fitting(comparison, cells, ClaimWords.withoutCount(claim.value), ClaimWords.strict(said))
         if (fits.any { it == null }) return Answer.Untold("\"${claim.column}\" cannot be compared for sure")
         val wrong = cells.indices.filter { fits[it] == false }
@@ -102,25 +128,14 @@ internal object RowClaims {
         if ((comparison in SAYS_IT || comparison == Comparison.IS_NOT) && ClaimWords.isTree(claim.column)) {
             return Answer.Untold("what stands in \"${claim.column}\" may be a part of \"${claim.value}\"")
         }
+        if (comparison in SAYS_IT && wrong.any { mayMean(cells[it], claim.value, choosing) }) {
+            return Answer.Untold("what else stands in \"${claim.column}\" may belong to \"${claim.value}\"")
+        }
         val shown = wrong.take(MAX_SHOWN).joinToString { "\"${cells[it].oneLine()}\"" }
         return Answer.Wrong(
             wrong.map { cells[it].plain() }.toString(),
             "${wrong.size} of ${cells.size} rows do not have $asked: $shown",
         )
-    }
-
-    /** Whether the choice was about [column]: the nearest control that names a column of the list names this one and no other. */
-    private fun names(
-        column: String,
-        view: ListView,
-        choosing: Choosing,
-    ): Boolean {
-        val headings = view.facts.columns.map { it.text }
-        if (ClaimWords.joins(choosing.field)) return false
-        // A search looks where it says, whatever was used before it.
-        val sayers = if (choosing.typed && ClaimWords.searches(choosing.field)) choosing.names.take(1) else choosing.names
-        val named = sayers.firstNotNullOfOrNull { said -> ClaimWords.columnsNamed(said, headings).ifEmpty { null } }
-        return named?.singleOrNull()?.let { ClaimWords.same(it, column) } == true
     }
 
     /** Whether row [at], whose [cell] does not fit, was asked for all the same. */
@@ -149,6 +164,35 @@ internal object RowClaims {
                 .cells
                 .withIndex()
                 .any { (i, other) -> i != index && ClaimWords.folded(value) in ClaimWords.folded(other.text) }
+    }
+
+    /**
+     * Whether [cell], which does not say [value], may be meant by it. A choice may stand for a group ("Open" for what is in
+     * progress) unless what the cell says could have been chosen itself, and a search for words may take them apart.
+     */
+    private fun mayMean(
+        cell: String,
+        value: String,
+        choosing: Choosing,
+    ): Boolean {
+        if (!choosing.typed) {
+            val parts = cell.split('\n', ',', ';')
+            return choosing.offered.none { offer -> parts.any { ClaimWords.same(it, ClaimWords.withoutCount(offer)) } }
+        }
+        val digits = value.filter(Char::isDigit)
+        if (digits.isNotEmpty() && digits in cell.filter(Char::isDigit)) return true
+        val said = ClaimWords.folded(cell).split(' ')
+        return ClaimWords.folded(value).split(' ').any { word -> said.any { word in it || ClaimWords.alike(word, it) } }
+    }
+
+    /** Whether [other], the end of the range on the other side of [value], stands on the wrong side of it, or may. */
+    private fun crosses(
+        comparison: Comparison,
+        value: String,
+        other: String,
+    ): Boolean {
+        val place = compared(listOf(other), value)?.single() ?: return true
+        return if (comparison == Comparison.MORE || comparison == Comparison.AT_LEAST) place < 0 else place > 0
     }
 
     /** For each cell whether it is what [comparison] asks; null where that cannot be told without a guess. */
@@ -499,7 +543,9 @@ internal object RowClaims {
         // A total may leave out the rows that were cancelled, and with many rows some of them always fit.
         if (numbers.size > MOST_ADDED) return Added.PERHAPS
         val some = numbers.fold(setOf(BigDecimal.ZERO)) { sums, number -> sums + sums.map { it + number } }
-        return if (some.any { it.compareTo(total) == 0 }) Added.PERHAPS else Added.OTHER
+        // Or take away what was spent.
+        val net = numbers.fold(setOf(BigDecimal.ZERO)) { sums, number -> sums.flatMap { listOf(it + number, it - number) }.toSet() }
+        return if ((some + net).any { it.compareTo(total) == 0 }) Added.PERHAPS else Added.OTHER
     }
 
     /** Whether a line near the total, which is none of the rows' own, has a number too. */
