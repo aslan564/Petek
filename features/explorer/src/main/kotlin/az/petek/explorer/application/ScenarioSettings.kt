@@ -36,6 +36,8 @@ data class SetupFunctions(
     /** A form sent with its text fields empty, compared with the filled one (2026-12-29). */
     val emptyForm: String = "empty_form",
     val searchForm: String = "search_form",
+    /** A list sorted, filtered, searched and paged, compared with what the page says about it. */
+    val listChecks: String = "list_checks",
     val doubleClick: String = "double_click",
     val editForm: String = "edit_form",
     /** The sign-in form with nothing and with a wrong password (2026-12-29). */

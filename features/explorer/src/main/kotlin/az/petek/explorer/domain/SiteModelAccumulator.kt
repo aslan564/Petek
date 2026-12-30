@@ -30,6 +30,7 @@ data class PageObservation(
     val evidence: List<ArtifactId>,
     /** Object pages the page lists, with how many objects: recorded for the anonymous viewpoint only ([PageModel.lists]). */
     val lists: Map<String, Int> = emptyMap(),
+    val table: Boolean = false,
 )
 
 /**
@@ -311,6 +312,7 @@ class SiteModelAccumulator(
         private var loadMs: Long? = null
         private val evidence = LinkedHashSet<ArtifactId>()
         private val lists = LinkedHashMap<String, Int>()
+        private var table = false
 
         val formCount: Int get() = forms.size
 
@@ -325,6 +327,7 @@ class SiteModelAccumulator(
             loadMs = page.loadMs
             evidence.addCapped(page.evidence)
             lists.putAll(page.lists)
+            table = page.table
         }
 
         fun merge(observation: PageObservation) {
@@ -336,6 +339,7 @@ class SiteModelAccumulator(
             linkCount = maxOf(linkCount, observation.linkCount)
             if (loadMs == null) loadMs = observation.loadMs
             evidence.addCapped(observation.evidence)
+            table = table || observation.table
             observation.lists.forEach { (pattern, count) -> lists.merge(pattern, count, ::maxOf) }
         }
 
@@ -366,6 +370,7 @@ class SiteModelAccumulator(
                 provenance = Provenance.OBSERVED,
                 evidence = evidence.toList(),
                 lists = lists.toMap(),
+                table = table,
             )
     }
 

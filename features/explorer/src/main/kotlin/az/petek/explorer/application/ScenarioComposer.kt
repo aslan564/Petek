@@ -35,6 +35,7 @@ import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.ListPages
 import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
@@ -129,7 +130,10 @@ internal class ScenarioComposer(
     /** Steps that sign their tester out on the way: they come after everything else. */
     private val last = mutableListOf<ScenarioStep>()
 
-    val mainSteps: List<ScenarioStep> get() = steps + edits + last
+    /** The lists of the site, worked before the scenario writes anything into them. */
+    private val listed = mutableListOf<ScenarioStep>()
+
+    val mainSteps: List<ScenarioStep> get() = listed + steps + edits + last
 
     /**
      * The main steps of [ideas]: first the steps of each action idea, in the ideas' order, then the site-wide checks of
@@ -147,6 +151,7 @@ internal class ScenarioComposer(
                     if (action == null) Outcome.Skipped("the action is not in site model v${model.version}") else ideaSteps(idea, action)
             } + siteChecks(siteWide)
         formTrials()
+        listChecks()
         outcomes.forEach { (idea, outcome) ->
             when (outcome) {
                 is Outcome.Covered -> covered += CoveredIdea(idea, outcome.stepIds)
@@ -273,6 +278,17 @@ internal class ScenarioComposer(
                     steps += step(id, StepPhase.MAIN, single(role), run)
                 }
             }
+    }
+
+    /** One `list_checks` step per page with a list ([ListPages]), whatever the ideas: what must hold is said by the page itself. */
+    private fun listChecks() {
+        if (readOnly) return
+        ListPages.of(model).forEach { page ->
+            val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
+            val open = page.open.takeIf(::literal) ?: return@forEach
+            val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-list") { it !in stepIds }
+            listed += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
+        }
     }
 
     /** `valid` and `trial_1`, … as the run function reads them; a trial with braces is left out ([literal]). */
