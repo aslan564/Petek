@@ -20,23 +20,22 @@ import java.math.BigDecimal
  * worse than none.
  */
 internal object PageTotals {
-    private const val NUMBER = "\\d+(?:[.,\\u00a0 ]\\d{3})*(?:[.,]\\d{1,2})?(?!\\d)"
-    private const val CURRENCY = "(?:[$€£₼₽₺]|\\b(?:azn|usd|eur|gbp|rub|try|man|manat|руб|tl)\\b\\.?)"
-    private const val MONEY = "(?:$CURRENCY\\s*($NUMBER)|($NUMBER)\\s*$CURRENCY)"
-    private val AMOUNT = Regex(MONEY, RegexOption.IGNORE_CASE)
-    private val QUANTITY_FIRST = Regex("(?<![\\d.,])(\\d{1,3})\\s*[x×*]\\s*$MONEY", RegexOption.IGNORE_CASE)
-    private val PRICE_FIRST = Regex("$MONEY\\s*[x×*]\\s*(\\d{1,3})(?![\\d.,])", RegexOption.IGNORE_CASE)
+    private val QUANTITY_BEFORE = Regex("(?<![\\d.,])(\\d{1,3})\\s*[x×*]\\s*$", RegexOption.IGNORE_CASE)
+    private val QUANTITY_AFTER = Regex("^\\s*[x×*]\\s*(\\d{1,3})(?![\\d.,])", RegexOption.IGNORE_CASE)
     private val TOTAL =
-        Regex("^(?:grand total|order total|total|cəmi|yekun|ümumi məbləğ|итого|всего|toplam)\\s*:?\\s*$MONEY$", RegexOption.IGNORE_CASE)
+        Regex(
+            "^(?:grand total|order total|total|cəmi|yekun|ümumi məbləğ|итого|всего|toplam)(?!\\p{L})\\s*:?\\s*",
+            RegexOption.IGNORE_CASE,
+        )
 
     /** What is wrong with the total [visibleText] shows; null when it is right or cannot be judged. */
     fun problem(visibleText: String): String? {
-        val lines = visibleText.lines().map { it.trim() }.filter(AMOUNT::containsMatchIn)
+        val lines = visibleText.lines().map { it.trim() }.filter { MoneyTexts.amounts(it).isNotEmpty() }
         // Several orders on one page: each has its own lines and its own total below them.
         val orders = mutableListOf<Pair<List<String>, String>>()
         var items = emptyList<String>()
         for (line in lines) {
-            if (TOTAL.matches(line)) {
+            if (totalOf(line) != null) {
                 if (items.isEmpty()) return null
                 orders += items to line
                 items = emptyList()
@@ -60,7 +59,7 @@ internal object PageTotals {
         total: String,
     ): String? {
         val sums = items.map { sumOf(it) ?: return null }
-        val shown = AMOUNT.find(total)?.let(::money) ?: return null
+        val shown = totalOf(total)?.value ?: return null
         val sum = sums.fold(BigDecimal.ZERO, BigDecimal::add)
         if (sum.compareTo(shown) == 0) return ""
         val lines = items.joinToString("; ")
@@ -70,22 +69,17 @@ internal object PageTotals {
     /** An amount as people write it: `15`, `3.5`. */
     fun plain(amount: BigDecimal): String = amount.stripTrailingZeros().toPlainString()
 
-    /** Every amount of money [text] names, in order. */
-    fun amounts(text: String): List<BigDecimal> = AMOUNT.findAll(text).mapNotNull(::money).toList()
+    /** The amount of a line that says nothing but the total. */
+    private fun totalOf(line: String): Amount? {
+        val said = TOTAL.find(line)?.let { line.drop(it.value.length) } ?: return null
+        return MoneyTexts.amounts(said).singleOrNull()?.takeIf { it.place == said.indices }
+    }
 
     /** Quantity times price of a line that says both and no other amount. */
     private fun sumOf(line: String): BigDecimal? {
-        if (AMOUNT.findAll(line).count() != 1) return null
-        val price = AMOUNT.find(line)?.let(::money) ?: return null
-        val quantity = QUANTITY_FIRST.find(line)?.groupValues?.get(1) ?: PRICE_FIRST.find(line)?.groupValues?.last()
-        return quantity?.toBigDecimalOrNull()?.multiply(price)
-    }
-
-    /** `1,234.50`, `1.234,50` and `3,5` alike: a last group of one or two digits is the fraction. */
-    private fun money(match: MatchResult): BigDecimal? {
-        val text = match.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: return null
-        val fraction = Regex("[.,](\\d{1,2})$").find(text)
-        val whole = text.substring(0, fraction?.range?.first ?: text.length).filter(Char::isDigit)
-        return "$whole.${fraction?.groupValues?.get(1) ?: "0"}".toBigDecimalOrNull()
+        val amount = MoneyTexts.amounts(line).singleOrNull() ?: return null
+        val quantity =
+            QUANTITY_BEFORE.find(line.take(amount.place.first)) ?: QUANTITY_AFTER.find(line.drop(amount.place.last + 1)) ?: return null
+        return amount.value?.multiply(quantity.groupValues[1].toBigDecimal())
     }
 }

@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListCell
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.nulls.shouldBeNull
@@ -142,5 +143,57 @@ class ListOrderTest {
         said("2 open items").shouldBeNull()
         said("12 results", "3 results").shouldBeNull()
         said("Updated 01-02 / 2025").shouldBeNull()
+    }
+
+    @Test
+    fun `only a price is sorted by price, and the least expensive first rises`() {
+        fun wish(
+            label: String,
+            vararg headings: String,
+        ) = SortWish.of(label, headings.toList())?.let { it.by to it.way }
+        wish("Rating: high to low").shouldBeNull()
+        wish("Rating: high to low", "Title", "Rating") shouldBe (SortWish.By.COLUMN to Way.DOWN)
+        val rising =
+            listOf(
+                "Least expensive first",
+                "Cheapest first",
+                "Price: low to high",
+                "Low price to high price",
+                "Qiymət: aşağıdan yuxarı",
+                "Əvvəlcə ucuz",
+                "Сначала недорогие",
+                "Цена: по возрастанию",
+                "Fiyat: düşükten yükseğe",
+                "En ucuz",
+            )
+        for (label in rising) withClue(label) { SortWish.priceWay(label) shouldBe Way.UP }
+        val falling =
+            listOf(
+                "Most expensive first",
+                "Price: high to low",
+                "Qiymət: yuxarıdan aşağı",
+                "Əvvəlcə baha",
+                "Сначала дорогие",
+                "Цена: по убыванию",
+                "Fiyat: yüksekten düşüğe",
+                "En pahalı",
+            )
+        for (label in falling) withClue(label) { SortWish.priceWay(label) shouldBe Way.DOWN }
+        val neither =
+            listOf(
+                "Rating: high to low",
+                "Reytinq: yüksəkdən aşağı",
+                "Рейтинг: по убыванию",
+                "High to low",
+                "Discount price: high to low",
+                "Price drop: high to low",
+                "Least cheap",
+                "Newest",
+            )
+        for (label in neither) withClue(label) { SortWish.priceWay(label).shouldBeNull() }
+        // The name of the list says what "Low to high" is about.
+        SortWish.priceWay("Low to high", "Sort by price") shouldBe Way.UP
+        SortWish.priceWay("Low to high", "Sort by rating").shouldBeNull()
+        SortWish.priceWay("Rating: low to high", "Sort by price").shouldBeNull()
     }
 }

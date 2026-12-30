@@ -425,4 +425,56 @@ class PageChecksRunFunctionTest {
                 "1 problem(s): /events/*: the button 'Sign up' lies under something else on a 375px screen and cannot be pressed"
             visited() shouldContainExactly listOf("/", "/", "/events/1", "/", "/", "/events/1")
         }
+
+    private fun listed(vararg names: String) =
+        clean(title = "Requests", links = names.mapIndexed { at, name -> LinkFact(name, "https://site.test/requests/${at + 1}") })
+
+    @Test
+    fun `an entry whose page does not open is noted, and the others are still looked at`() =
+        runTest {
+            browser.pageFactsByUrl["/requests"] = listed("Lamp", "Door", "Desk")
+            browser.pageFactsByUrl["/requests/3"] = clean(title = "Three").copy(headings = listOf("Lamp"))
+            browser.pageFactsByUrl["/other"] = clean(title = "")
+            browser.failOn = { it == "navigate /requests/1" }
+            browser.onAction = { if (it == "navigate /requests/2") throw ClosedPageException("/requests/2 is closed to testers") }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "objects,meta", "pages" to "/requests,/other"))
+
+            outcome.failureReason shouldBe FailureReason.UNHEALTHY_PAGE
+            outcome.summary shouldContain "'Desk' in its list opens 'Lamp' (/requests/3)"
+            outcome.summary shouldContain "/other has no title"
+            fixture.steps.count { it.status == StepStatus.SKIPPED && it.action.startsWith("page_checks: open /requests/") } shouldBe 2
+        }
+
+    @Test
+    fun `a next page that does not open says nothing about the list`() =
+        runTest {
+            val links = listed("Lamp", "Door", "Desk").links + LinkFact("Next", "https://site.test/requests?page=2")
+            browser.pageFactsByUrl["https://site.test/requests"] = clean(title = "Requests", links = links)
+            browser.failOn = { it == "navigate https://site.test/requests?page=2" }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "next", "pages" to "https://site.test/requests"))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a bot check in front of a link, a version or an image is no answer of theirs`() =
+        runTest {
+            val check = HttpProbeResult(403, "<html><title>Just a moment...</title><body>Verify you are human</body></html>")
+            browser.pageFactsByUrl["/"] =
+                clean(links = listOf(LinkFact("Shop", "https://shop.example/store"))).copy(
+                    images = listOf(ImageFact("/photo.png", "Photo", loaded = false)),
+                    alternates = listOf(AlternateFact("ru", "/ru/"), AlternateFact("de", "https://de.example.org/")),
+                )
+            browser.pageFactsByUrl["/ru/"] = clean(title = "Дом").copy(language = "ru", alternates = listOf(AlternateFact("en", "/")))
+            for (url in listOf("https://shop.example/store", "/ru/", "https://de.example.org/", "/photo.png")) {
+                browser.httpResponses["GET $url"] = if ("shop" in url) check.copy(status = 404) else check
+            }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "outbound,mirrors,images", "pages" to "/"))
+
+            outcome.summary shouldContain "nothing wrong"
+            outcome.summary shouldContain "1 link(s) to sites that refuse automated visitors were not judged"
+        }
 }

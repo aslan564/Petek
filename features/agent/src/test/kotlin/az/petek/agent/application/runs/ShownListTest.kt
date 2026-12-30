@@ -124,4 +124,33 @@ class ShownListTest {
             )
         for ((row, page) in fine) list(1, 2).wrongDetail(entry(row), page).shouldBeNull()
     }
+
+    private fun priced(vararg rows: String): ShownList =
+        checkNotNull(
+            ShownList.of(rows.mapIndexed { at, row -> LinkFact("Thing no $at", "https://site.test/requests/${at + 1}", row) }, here),
+        )
+
+    @Test
+    fun `a number in a name is never taken for a part of the price`() {
+        priced("Phone 15\n900 AZN", "Model 3\n1 200 AZN", "Lamp\n20 AZN").prices()?.map { it.toPlainString() } shouldBe
+            listOf("900", "1200", "20")
+        priced("Phone 15 900 AZN", "Phone 16 100 AZN", "Lamp 20 AZN").prices().shouldBeNull()
+        priced("Model 3 $20", "Model 4 $30", "Lamp $40").prices()?.map { it.toPlainString() } shouldBe listOf("20", "30", "40")
+        priced("Lamp 10-90 AZN", "Door 20 AZN", "Desk 30 AZN").prices().shouldBeNull()
+    }
+
+    @Test
+    fun `a price that can be read in two ways is not held against the object's own page`() {
+        val fine =
+            listOf(
+                "Phone 15 900 AZN" to "Phone 15\nPrice: 900 AZN",
+                "Jazz night\n900 AZN" to "Phone 15 900 AZN",
+                "Jazz night\n1 250 AZN" to "Price: 1 250\nDelivery 5 AZN",
+                "Jazz night\n15 AZN" to "Sizes 10-20 AZN",
+                "Spider man 3" to "Price: 20 AZN",
+            )
+        for ((row, page) in fine) list(1, 2).wrongDetail(entry(row), page).shouldBeNull()
+        list(1, 2).wrongDetail(entry("Model 3 $20"), "Model 3\n$25") shouldBe
+            "'Jazz night' (/events/1) costs 20 in its list, but 25 on its own page"
+    }
 }
