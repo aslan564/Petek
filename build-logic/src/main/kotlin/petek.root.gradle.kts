@@ -17,6 +17,19 @@ plugins {
     id("com.diffplug.spotless")
 }
 
+// `build` puts the repository's own hooks to work (docs/CODE_REVIEW.md): a push of code nobody reviewed is refused.
+val installGitHooks =
+    tasks.register<Exec>("installGitHooks") {
+        group = "build setup"
+        description = "Lets git run the hooks of .githooks in this clone."
+        val repository = layout.projectDirectory.file(".git").asFile
+        val ci = providers.environmentVariable("CI")
+        onlyIf("a clone, not on CI") { repository.exists() && !ci.isPresent }
+        commandLine("git", "config", "core.hooksPath", ".githooks")
+    }
+
+tasks.named("build") { dependsOn(installGitHooks) }
+
 val libs = extensions.getByType<org.gradle.api.artifacts.VersionCatalogsExtension>().named("libs")
 
 spotless {

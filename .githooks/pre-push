@@ -1,0 +1,19 @@
+#!/bin/sh
+# Refuses to push code that has not passed the gate (docs/CODE_REVIEW.md, scripts/gate.sh).
+# Installed by `./gradlew build` (git config core.hooksPath .githooks). Documentation alone needs no gate.
+set -eu
+
+zero=$(git hash-object --stdin </dev/null | tr '0-9a-f' '0')
+remote=$1
+
+while read -r _ local_sha _ remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue
+    if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+        base=$remote_sha
+    else
+        base=$(git merge-base "$local_sha" "refs/remotes/$remote/develop" 2>/dev/null || git hash-object -t tree /dev/null)
+    fi
+    if [ -n "$(git diff --name-only "$base" "$local_sha" -- . ':(exclude)*.md')" ]; then
+        "$(git rev-parse --show-toplevel)/scripts/gate.sh" status "$local_sha"
+    fi
+done

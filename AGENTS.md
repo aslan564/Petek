@@ -17,7 +17,7 @@ başlığı daşıyır — `spotlessApply` qoyur, `spotlessCheck` (build-in içi
 `main` buraxılış branch-ıdır (yalnız `develop`-dan gəlir); `develop` inteqrasiya branch-ıdır; `petek-mvp` və
 `petek-mvp-o6tpsw` MVP tarixçəsidir, dəyişdirilmir. **GitHub Actions heç bir push-da işləmir** (sahibin qərarı:
 dəqiqə limiti, hər şey bitməmiş deploy yoxdur): `build.yml`, `release.yml` və `npm-publish.yml` yalnız əl ilə
-(`workflow_dispatch`) başlayır; hər commit-in qapısı lokal `./gradlew spotlessApply build`-dir. Buraxılış: `gradle.properties` və
+(`workflow_dispatch`) başlayır; hər commit-in qapısı lokal `./gradlew spotlessApply build`, hər push-un qapısı `scripts/gate.sh`-dir (`docs/CODE_REVIEW.md`). Buraxılış: `gradle.properties` və
 `launcher/package.json`-da `version`-ı qaldır, `develop`-dan `main`-ə pull request aç, sahib birləşdirsin (`develop` və `main`-ə
 birbaşa push heç kimə, sahibə də açıq deyil), Actions → Release → Run
 workflow (branch `main`, versiya) — GitHub Release-ə `petek-X.Y.Z-<platform>.tar.gz|zip` (`:app:bundle`, jlink
@@ -76,6 +76,18 @@ Spotless/ktlint, Kover. Paket kökü: `az.petek`.
     ilə öz iş qovluğunda sınayır; onların profili, ssenarisi və nəticəsi repoya düşmür, heç bir xüsusiyyəti koda
     yazılmır.
 
+## Kod review (məcburi, sahibin qaydası 2026-12-30)
+Tam qayda: `docs/CODE_REVIEW.md`. Kod **əvvəl yoxlanır, sonra push olunur, sonra birləşdirilir**:
+1. Kodu və testini yaz, lokal commit et, `./gradlew spotlessApply build` keçsin.
+2. Üç ayrı yoxlayıcı işlət (kodu yazan deyil, bir-birinin rəyini görmür): **A** arxitektura və dizayn, **B** düzgünlük və
+   testlər, **C** təhlükəsizlik. Alt agent işlədə bilirsənsə, üçünü paralel başlat; bu qayda buna icazədir.
+3. Hər tapıntını əvvəl qırmızı testlə sübut et, sonra düzəlt, sonra düzəlişi yenidən yoxlat. Açıq `blocker` və ya `major`
+   qalırsa, irəli getmə.
+4. Son commit-də `scripts/gate.sh check` (build + lint + bütün testlər + e2e) və `scripts/gate.sh review <fayl>`.
+5. Yalnız bundan sonra push et və PR aç (review qeydi PR-da). Birləşdirməni sahib edir.
+`.githooks/pre-push` 4-cü addımı keçməyən kodu push etmir; `--no-verify` yalnız sahibin açıq icazəsi ilə. Yalnız `*.md`
+dəyişəndə qapı tələb olunmur. Buraxılışdan əvvəl və kitabxana dəyişəndə: `python3 scripts/check-dependencies.py`.
+
 ## Əmrlər
     docker compose up -d                                   # Mailpit :1025 / :8025
     ./gradlew build                                        # compile + unit testlər + ktlint + lisenziya başlıqları + arxitektura testləri
@@ -112,6 +124,6 @@ Spotless/ktlint, Kover. Paket kökü: `az.petek`.
 
 ## İş üsulu
 - Plandan kənar arxitektura dəyişikliyi lazımdırsa, əvvəl izah et və təsdiq gözlə.
-- Kiçik, məntiqi commit-lər; hər commit-də `./gradlew build` keçməlidir.
+- Kiçik, məntiqi commit-lər; hər commit-də `./gradlew build` keçməlidir. Push-dan əvvəl kod review (yuxarıda).
 - Bilinməyən bir şey (hədəfin real-time mexanizmi, qeydiyyat axını) varsa uydurma — `docs/PLAN.md`-nin
   "Qərar gözləyən suallar" bölməsinə əlavə et və soruş.

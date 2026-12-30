@@ -1,0 +1,115 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.architecture
+
+import com.lemonappdev.konsist.api.Konsist
+import com.lemonappdev.konsist.api.declaration.KoFileDeclaration
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
+
+/**
+ * Mistakes a machine can see, checked on every build, so no reviewer has to look for them. A mistake a review found and
+ * that has a shape gets its rule here (docs/CODE_REVIEW.md, "Lessons").
+ */
+class CodeRulesTest {
+    private val files: List<KoFileDeclaration> = Konsist.scopeFromProduction().files
+
+    @Test
+    fun `nothing blocks a thread, escapes its scope or prints past the log`() {
+        // LoggingSetup says on the console that there is no log.
+        found(files.filterNot { it.nameWithExtension == "LoggingSetup.kt" }, FORBIDDEN).shouldBeEmpty()
+    }
+
+    @Test
+    fun `use cases and rules suspend, they never block their caller`() {
+        found(files.filter { ".domain" in it.packageName() || ".application" in it.packageName() }, BLOCKING).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a pattern does not use word boundaries where they mean nothing`() {
+        found(files.filterNot { it.nameWithExtension in OLD_PATTERNS }, ASCII_ONLY).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a file that is not large already does not become so`() {
+        files
+            .filterNot { it.nameWithExtension in LARGE_ALREADY }
+            .map { it.nameWithExtension to it.text.lines().size }
+            .filter { it.second > MOST_LINES }
+            .shouldBeEmpty()
+    }
+
+    @Test
+    fun `the pattern rule sees what it is for and leaves the rest`() {
+        listOf("""\\bинн\\b""", """say[ıi]?\\b""", """(?im)^\\W*(loading|загрузка)""").forEach {
+            ASCII_ONLY.containsMatchIn("\"$it\"") shouldBe
+                true
+        }
+        listOf("""\\bfin\\b|vöen""", """(?<!\\p{L})инн(?!\\p{L})""", """^\\W+$""").forEach {
+            ASCII_ONLY.containsMatchIn("\"$it\"") shouldBe
+                false
+        }
+    }
+
+    private fun found(
+        where: List<KoFileDeclaration>,
+        what: Regex,
+    ): List<String> =
+        where.flatMap { file ->
+            file.text
+                .lines()
+                .withIndex()
+                .filterNot { (_, line) -> line.trimStart().startsWith("*") || line.trimStart().startsWith("//") }
+                .filter { (_, line) -> what.containsMatchIn(line) }
+                .map { (at, line) -> "${file.nameWithExtension}:${at + 1}: ${line.trim()}" }
+        }
+
+    private fun KoFileDeclaration.packageName(): String = packagee?.name.orEmpty()
+
+    private companion object {
+        val FORBIDDEN =
+            Regex("""\bGlobalScope\b|Dispatchers\.Unconfined|\bThread\.sleep\(|\.printStackTrace\(|\bSystem\.(?:out|err)\.print""")
+        val BLOCKING = Regex("""\brunBlocking\b""")
+
+        /**
+         * `\b`, `\w` and `\W` know only a to z: next to `ш` or `ə` a `\b` never or always matches, and `\W` takes every
+         * Cyrillic letter for punctuation. `(?<!\p{L})`, `(?!\p{L})` and `[^\p{L}]` say what is meant.
+         */
+        val ASCII_ONLY =
+            Regex(
+                """[\p{L}&&[^A-Za-z]][)]*[?*+]?\\{1,2}b|\[[^\]]*[\p{L}&&[^A-Za-z]][^\]]*][)]*[?*+]?\\{1,2}b|""" +
+                    """\\{1,2}b[(\[]*(?:\?:)?[\p{L}&&[^A-Za-z]]|\\{1,2}[wW].*[\p{L}&&[^A-Za-z]]|[\p{L}&&[^A-Za-z]].*\\{1,2}[wW]""",
+            )
+        const val MOST_LINES = 800
+
+        /** Written before the rule and being put right on another branch; no file is added here. */
+        val OLD_PATTERNS = setOf("FormValues.kt", "PageDrawn.kt")
+
+        /** Larger than [MOST_LINES] before the rule. A file that got smaller leaves the list; none is added. */
+        val LARGE_ALREADY =
+            setOf(
+                "StepExecutor.kt",
+                "PlaywrightBrowserSession.kt",
+                "DefaultAgentLoop.kt",
+                "DefaultCampaignRunner.kt",
+                "ScenarioComposer.kt",
+                "DefaultCampaignValidator.kt",
+                "PanelRunsAdapter.kt",
+                "Browser.kt",
+                "CampaignYamlMapper.kt",
+                "AppContainer.kt",
+                "DefaultAssertionEvaluator.kt",
+                "ExplorationJson.kt",
+            )
+    }
+}
