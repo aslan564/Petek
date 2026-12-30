@@ -151,6 +151,8 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_EMAIL_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.SEARCH_IGNORED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.SAVED_TWICE) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.RECORD_WRONG) shouldBe true
+        FailureKeys.causeOf(FailureKeys.RECORD_WRONG) shouldBe FailureCause.SITE
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_NUMBER_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.LEFT_UNCHANGED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_LOGIN_ACCEPTED) shouldBe true

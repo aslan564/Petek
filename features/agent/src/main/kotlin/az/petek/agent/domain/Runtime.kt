@@ -254,6 +254,9 @@ enum class FailureReason(
     /** `double_click`: one double click on a form's button left the same thing in the list more than once. */
     SAVED_TWICE("saved_twice"),
 
+    /** `record_checks`: a record this run made is not shown, kept or changed as it was typed. */
+    RECORD_WRONG("record_wrong"),
+
     /**
      * A forbidden-action step: the tester's own page sent the very request the step expects the site to refuse, and
      * the site accepted it (status < 400). Decided by code from the browser's requests, whatever the agent said.
@@ -291,6 +294,7 @@ enum class FailureReason(
                 WRONG_SORTING,
                 EDIT_LOST,
                 SAVED_TWICE,
+                RECORD_WRONG,
             ).map { it.key }.toSet()
     }
 }

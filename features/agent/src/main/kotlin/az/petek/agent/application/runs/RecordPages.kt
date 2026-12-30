@@ -1,0 +1,275 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.browser.domain.ClosedPageException
+import az.petek.browser.domain.FormField
+import az.petek.browser.domain.PageElement
+import kotlinx.coroutines.delay
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** What stood in a field when the form was sent; [text] when it is one of the check's own texts. */
+internal class TypedField(
+    val field: FormField,
+    val stood: String,
+    val text: RecordText?,
+)
+
+/** A record `record_checks` made, what the site did with its form, and where the site shows it. */
+internal class MadeRecord(
+    name: RecordText,
+    val typed: List<TypedField>,
+    val result: FormResult,
+    /** The full address the form led to. */
+    val landed: String,
+) {
+    /** What it is called now. */
+    var name: RecordText = name
+        private set
+
+    /** Every name it had, the newest first: a site may show the old one a while longer, or for ever. */
+    val codes = mutableListOf(name.code)
+
+    /** The address of the record's own page. */
+    var own: String? = null
+
+    /** The page that lists it, as [RunTrace.open] takes it. */
+    var listed: String? = null
+
+    /** The list links its name to [own]. */
+    var linked = false
+
+    fun renamed(to: RecordText) {
+        name = to
+        codes.add(0, to.code)
+    }
+}
+
+/** The form a record is changed in: its button, the field with its name, and all fields. */
+internal class EditForm(
+    val submit: String,
+    val name: FormField,
+    val fields: List<FormField>,
+)
+
+/** Finds what `record_checks` made again: on the page its form led to, in the list, on its own page and in its edit form. */
+internal class RecordPages(
+    private val trace: RunTrace,
+    private val form: String,
+    private val submit: String,
+    list: String?,
+) {
+    private val session get() = trace.runtime.session
+    private val plainForm = form.substringBefore(RunTrace.PRESSED)
+    private val lists = listOfNotNull(list, parentOf(plainForm), plainForm).distinct()
+
+    /** Looks for [record] until some page shows it: a site may save, or list, a while after it answered. */
+    suspend fun find(record: MadeRecord): Boolean {
+        repeat(FIND_ROUNDS) { round ->
+            if (round > 0) delay(FIND_GAP)
+            if (record.own == null && record.result.moved) look(record, record.landed, list = null)
+            for (list in lists) if (record.listed == null) look(record, null, list)
+            if (record.own != null || record.listed != null) return true
+        }
+        return false
+    }
+
+    private suspend fun look(
+        record: MadeRecord,
+        address: String?,
+        list: String?,
+    ) {
+        if (!opened { if (address != null) trace.openUrl(address) else trace.open(list!!) }) return
+        val name = record.name.code
+        if (!shows(name)) return
+        val here = pathOf(session.currentUrl())
+        val links = ownLinks(name)
+        when {
+            links.any { pathOf(it) != here } -> {
+                record.listed = record.listed ?: list ?: address
+                if (!record.linked) {
+                    record.own = links.first { pathOf(it) != here }
+                    record.linked = true
+                }
+            }
+
+            list != null -> {
+                if ((session.rowsWith(name)?.rows ?: 0) > 0) record.listed = list
+            }
+
+            else -> {
+                record.own = record.own ?: address
+            }
+        }
+    }
+
+    fun isList(address: String): Boolean = pathOf(address).removePrefix(originOf(address)) in lists
+
+    /** Whether the page shows [code] within a moment, in a text or in a field. */
+    suspend fun shows(
+        code: String,
+        wait: Duration = SHOWN_WAIT,
+    ): Boolean = session.waitForText(code, wait).found || elements().any { code in it.value.orEmpty().lowercase() }
+
+    /** The addresses the page gives the thing whose name holds [code]; a "Delete <name>" is not one. */
+    suspend fun ownLinks(code: String): List<String> {
+        val site = originOf(session.currentUrl())
+        return session
+            .pageFacts()
+            ?.links
+            .orEmpty()
+            .filter {
+                it.text.contains(code, ignoreCase = true) && !NOT_ITS_PAGE.containsMatchIn(it.text) && originOf(it.url) == site &&
+                    !ENDS.containsMatchIn(pathOf(it.url))
+            }.map { it.url }
+    }
+
+    /** Runs [open]; false when the page is closed to testers. */
+    private suspend fun opened(open: suspend () -> Unit): Boolean =
+        try {
+            open()
+            true
+        } catch (_: ClosedPageException) {
+            false
+        }
+
+    /** What the site answered to the page [address], when it is opened; null when the browser cannot say. */
+    suspend fun statusOf(address: String): Int? {
+        val since = trace.now()
+        if (!opened { trace.openUrl(address) }) return null
+        return session.health(since, Duration.INFINITE).lastPage?.status
+    }
+
+    suspend fun openList(record: MadeRecord): Boolean {
+        val list = record.listed ?: return false
+        return opened { if (list.startsWith("/")) trace.open(list) else trace.openUrl(list) }
+    }
+
+    suspend fun openOwn(record: MadeRecord): Boolean {
+        val own = record.own ?: return false
+        return opened { trace.openUrl(own) }
+    }
+
+    /** What the page says once it shows [code], or once the wait for it is over. */
+    suspend fun text(code: String): String {
+        session.waitForText(code, SHOWN_WAIT)
+        return session.snapshot().visibleText
+    }
+
+    /** Opens the page that is about [record] alone, or the list when it has none. */
+    suspend fun openHome(record: MadeRecord): Boolean = if (record.own != null) openOwn(record) else openList(record)
+
+    /**
+     * The form [record] is changed in: on its own page, or behind the "Edit" of that page or of its row in the list. Only a form that holds the record's own
+     * name is ever taken for it, so nothing else can be changed.
+     */
+    suspend fun edit(record: MadeRecord): EditForm? {
+        if (!openHome(record)) return null
+        val shown = record.codes.firstOrNull { shows(it) } ?: return null
+        editForm(record.codes)?.let { return it }
+        if (record.own == null) {
+            val opener = ROW_OPENERS.map { "$ROWS:has-text(\"$shown\") >> $it >> nth=0" }.firstOrNull { session.isSelectorVisible(it) }
+            trace.click(opener ?: return null)
+        } else {
+            val opener = elements().firstOrNull { it.role in PRESSED_ROLES && it.enabled && EDIT.matches(it.name.trim()) } ?: return null
+            trace.paced("press '${opener.name}'") { session.click(opener.ref) }
+        }
+        repeat(EDIT_LOOKS) {
+            delay(EDIT_GAP)
+            editForm(record.codes)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun editForm(codes: List<String>): EditForm? {
+        val buttons =
+            elements()
+                .filter { it.role == "button" && SAVE.containsMatchIn(it.name) && it.name.length <= MAX_BUTTON && '"' !in it.name }
+                .map { "role=button[name=\"${it.name}\"]" }
+        for (button in (listOf(submit) + buttons).distinct()) {
+            if (!session.isSelectorVisible(button)) continue
+            val fields = session.formFields(button).orEmpty()
+            val field = fields.firstOrNull { it.type in TEXTS && codes.any { code -> code in it.value } } ?: continue
+            return EditForm(button, field, fields)
+        }
+        return null
+    }
+
+    /** Presses what leaves the open form without saving; false when nothing says it does. */
+    suspend fun cancel(): Boolean {
+        val all = elements().filter { it.role in PRESSED_ROLES && it.enabled && CANCEL.matches(it.name.trim()) }
+        val button = all.firstOrNull { it.inDialog } ?: all.singleOrNull() ?: return false
+        trace.paced("press '${button.name}'") { session.click(button.ref) }
+        return true
+    }
+
+    /** The open dialog's field that holds [code], when the form stands in a dialog. */
+    suspend fun inDialog(code: String): Boolean = elements().any { it.inDialog && code in it.value.orEmpty() }
+
+    /** The dialog keeps the page behind it closed off, or shows how to close it: then Escape is expected to close it, too. */
+    suspend fun saysItCloses(): Boolean =
+        session.isSelectorVisible(MODAL) || elements().any { it.inDialog && it.role == "button" && CLOSE.matches(it.name.trim()) }
+
+    private suspend fun elements(): List<PageElement> = session.snapshot().elements
+
+    private companion object {
+        const val FIND_ROUNDS = 3
+        const val EDIT_LOOKS = 12
+        const val MAX_BUTTON = 40
+        val FIND_GAP = 2.seconds
+        val EDIT_GAP = 500.milliseconds
+        val SHOWN_WAIT = 4.seconds
+        val TEXTS = setOf("text", "textarea", "search")
+        val PRESSED_ROLES = setOf("link", "button", "menuitem", "clickable")
+        const val ROWS = ":is(li, tr, article, [role=row], [role=listitem])"
+        private const val EDIT_NAME = "[name=/^\\W*(edit|redaktə|düzəliş|dəyiş|düzəlt|редактир|изменить)/i]"
+        val ROW_OPENERS = listOf("role=button$EDIT_NAME", "role=link$EDIT_NAME")
+        const val MODAL = "dialog[open], [aria-modal=\"true\"]"
+        val ENDS = Regex("delete|remove|destroy|logout|archive|/sil(in)?(/|$)|edit", RegexOption.IGNORE_CASE)
+        val EDIT =
+            Regex(
+                "[^\\p{L}]*(edit|modify|change|redaktə( et)?|düzəliş( et)?|dəyiş(dir)?|düzəlt|редактировать|изменить|правка|" +
+                    "editează|modifică|bearbeiten|modifier|editar|düzenle|edytuj)" +
+                    "( (?!my\\b|your\\b|profile|account|settings|password|user|all\\b|columns?|view)[\\p{L}]+){0,2}[^\\p{L}]*",
+                RegexOption.IGNORE_CASE,
+            )
+        val SAVE =
+            Regex(
+                "save|update|apply|submit|\\bdone\\b|\\bok\\b|yadda saxla|saxla|yenilə|təsdiqlə|сохранить|обновить|применить|" +
+                    "salvează|speichern|enregistrer|guardar|kaydet|zapisz",
+                RegexOption.IGNORE_CASE,
+            )
+        val CANCEL =
+            Regex(
+                "[^\\p{L}]*(cancel|discard( changes)?|close|back|ləğv et|imtina( et)?|bağla|geri|отмена|отменить|закрыть|назад|" +
+                    "anulează|abbrechen|annuler|cancelar|vazgeç|anuluj)[^\\p{L}]*",
+                RegexOption.IGNORE_CASE,
+            )
+        val CLOSE = Regex("[×✕✖xX]|.*(close|cancel|bağla|ləğv|imtina|закрыть|отмена).*", RegexOption.IGNORE_CASE)
+        val NOT_ITS_PAGE = Regex("^(delete|remove|edit|sil|redaktə|удалить|изменить)\\b", RegexOption.IGNORE_CASE)
+        private val MAKES = setOf("new", "create", "add", "yeni", "yarat", "elave-et", "novo", "neu")
+
+        /** `/items/new` stands beside its list `/items`. */
+        fun parentOf(page: String): String? =
+            page
+                .takeIf { RunTrace.LISTED !in it && it.substringBefore('?').substringAfterLast('/').lowercase() in MAKES }
+                ?.substringBefore('?')
+                ?.substringBeforeLast('/')
+                ?.ifEmpty { null }
+
+        fun pathOf(url: String): String = url.substringBefore('#').substringBefore('?').trimEnd('/')
+
+        fun originOf(url: String): String = url.split('/').take(3).joinToString("/")
+    }
+}

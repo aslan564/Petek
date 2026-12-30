@@ -38,6 +38,7 @@ object RunFunctions {
     const val EDIT_FORM = "edit_form"
     const val WRONG_LOGIN = "wrong_login"
     const val FORM_TRIALS = "form_trials"
+    const val RECORD_CHECKS = "record_checks"
 
     /** Every built-in name; the campaign validator accepts exactly these (plus any custom additions). */
     val NAMES: Set<String> =
@@ -58,6 +59,7 @@ object RunFunctions {
             EDIT_FORM,
             WRONG_LOGIN,
             FORM_TRIALS,
+            RECORD_CHECKS,
         )
 
     /**
@@ -96,6 +98,7 @@ object RunFunctions {
                 EditFormRunFunction(engine),
                 WrongLoginRunFunction(engine, runner),
                 FormTrialsRunFunction(engine),
+                RecordChecksRunFunction(engine),
             ),
             bricks = BrickRunFunction(engine, runner),
         )

@@ -42,6 +42,8 @@ data class SetupFunctions(
     val wrongLogin: String = "wrong_login",
     /** A form filled in as the page's own rules suggest, each time with what must follow (2026-12-29). */
     val formTrials: String = "form_trials",
+    /** Makes a record of its own with a form and follows it through the site ([RecordSteps]). */
+    val recordChecks: String = "record_checks",
 )
 
 /**
