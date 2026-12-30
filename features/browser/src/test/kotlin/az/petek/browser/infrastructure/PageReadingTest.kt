@@ -335,6 +335,37 @@ class PageReadingTest {
     }
 
     @Test
+    fun `an open password and a consent given ahead are read, a hidden, a filled in or another field is not`() {
+        opened("/open-secrets") { session ->
+            session.pageFacts()?.openSecrets shouldBe listOf("Password", "PIN", "Şifrəniz")
+            session.pageFacts()?.givenConsents shouldBe listOf("Send me special offers")
+        }
+        opened("/kept-secrets") { session ->
+            session.pageFacts()?.openSecrets shouldBe emptyList()
+            session.pageFacts()?.givenConsents shouldBe emptyList()
+        }
+    }
+
+    @Test
+    fun `what can be pressed is read with the reason why a press would prove nothing`() =
+        opened("/to-press") { session ->
+            session.pageControls()?.controls?.map { listOfNotNull(it.name, it.passed, "looks".takeIf { _ -> it.looksOnly }) } shouldBe
+                listOf(
+                    listOf("Go"),
+                    listOf("Forgot it?"),
+                    listOf("Not now", "disabled"),
+                    listOf("Sold", "disabled"),
+                    listOf("Week", "chosen"),
+                    listOf("Month"),
+                    listOf("", "nameless"),
+                    listOf("Shop", "here"),
+                    listOf("Send", "form"),
+                    listOf("Find", "field"),
+                    listOf("Blue mug", "looks"),
+                )
+        }
+
+    @Test
     fun `a menu that opens outside a phone's screen is told, one inside it or a folded part of the page is not`() =
         opened("/menus") { session ->
             session.resizeViewport(375, 812)
@@ -501,6 +532,28 @@ class PageReadingTest {
                     "<div class=card style='cursor:pointer'>Blue mug</div><div class=card style='cursor:pointer'>Green mug</div>" +
                     "<p>Blue mug <button></button></p><button>+</button><button tabindex=1>Send</button>" +
                     "<p style='background:#e0e0e0;color:#c8c8c8'>Sold out</p></main>",
+                "/open-secrets" to
+                    "<main><form><label>Password <input name=a></label><label for=p>PIN</label><input id=p type=tel>" +
+                    "<input placeholder='Şifrəniz *'>" +
+                    "<label><input type=checkbox checked> Send me special offers</label>" +
+                    "<label><input type=checkbox> I accept the terms</label></form></main>",
+                "/kept-secrets" to
+                    "<main><form><label>Password <input type=password></label>" +
+                    "<label>PIN <input style='-webkit-text-security:disc'></label>" +
+                    "<label>PIN code <input name=city value=110001></label><label>Password hint <input>" +
+                    "</label><label>Pinned note <input></label>" +
+                    "<label><input type=checkbox> Send me special offers</label><label>" +
+                    "<input type=checkbox checked> Remember me</label></form>" +
+                    "<section><label><input type=checkbox checked> Newsletter</label></section></main>",
+                "/to-press" to
+                    "<main><h1>Shop</h1><button>Go</button><a href='#'>Forgot it?</a>" +
+                    "<a href='/real'>A page</a><a href='#part'>A part</a>" +
+                    "<button disabled>Not now</button><button style='opacity:.4'>Sold</button><div>" +
+                    "<button class='tab active'>Week</button>" +
+                    "<button class=tab>Month</button></div><button style='width:20px;height:20px'></button><button>Shop</button>" +
+                    "<form><input name=n value=x><button>Send</button></form><div><div><div><div><p>" +
+                    "<input name=q><button>Find</button></p></div></div></div></div>" +
+                    "<div style='cursor:pointer'><b>Blue mug</b></div></main>",
                 "/named-by-a-heading" to
                     "<main><section><h2>Your town</h2><input name=town></section>" +
                     "<section><h2>Pay</h2><div>Sum</div><input name=sum placeholder='0.00'></section></main>",

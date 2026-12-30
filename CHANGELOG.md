@@ -3,6 +3,26 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.12.3 (unreleased)
+
+### Changes you will notice
+
+- **`page_checks` without `checks` tries one more thing:** `privacy`. A site that passed before may now fail on a password field
+  that shows what is typed, a card shown with its whole number, or a box that agrees to advertising ticked ahead on a sign-up
+  form. For the old set name the checks yourself.
+- **A drafted scenario presses the buttons of up to ten pages of each role** (`control_checks`), with nothing let out that could
+  change the site, and **types a harmless tag into up to five of the forms it would send anyway** (`markup_form`): one more
+  record each, named like the others.
+
+### Finds more
+
+- **Buttons and links that do nothing.** `control_checks` presses each button of a page and tells the ones after which nothing
+  changes, nothing is asked of the site and nothing opens, three tries long. A disabled or already chosen one is left alone.
+- **Texts that the site runs as code.** `markup_form` types a tag without any effect into a form and tells a site that makes a
+  part of its page of it. It sends no script and no other attack.
+- **Dates in the order of their first digits.** `order` tells a list where 02.03 stands before 15.01 because the day was
+  compared, not the date, and a list called newest first whose dates run the other way.
+
 ## 0.12.2 (2026-12-30)
 
 Without a scenario Pətək now goes to the part of the site you name, opens the pages behind its cards and buttons, and checks

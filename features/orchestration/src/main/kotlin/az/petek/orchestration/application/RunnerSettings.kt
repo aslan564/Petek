@@ -84,6 +84,8 @@ data class RunnerSettings(
                 "record_checks",
                 "basket_checks",
                 "form_parts",
+                "control_checks",
+                "markup_form",
             )
     }
 }

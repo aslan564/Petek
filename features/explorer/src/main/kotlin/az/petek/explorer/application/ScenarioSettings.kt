@@ -50,6 +50,8 @@ data class SetupFunctions(
     val basketChecks: String = "basket_checks",
     /** Goes through a form in several parts and back ([az.petek.explorer.domain.FormSteps]). */
     val formParts: String = "form_parts",
+    val controlChecks: String = "control_checks",
+    val markupForm: String = "markup_form",
 )
 
 /**

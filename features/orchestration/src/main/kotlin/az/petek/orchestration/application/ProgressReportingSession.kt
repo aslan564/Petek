@@ -24,6 +24,7 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.OpenedPage
+import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -234,6 +235,14 @@ internal class ProgressReportingSession(
     override suspend fun basketFacts(): BasketFacts? = tracked { delegate.basketFacts() }
 
     override suspend fun layersOutside(): List<LayerFact> = tracked { delegate.layersOutside() }
+
+    override suspend fun pageControls(watched: Duration): PageControls? = tracked { delegate.pageControls(watched) }
+
+    override suspend fun pressAndWatch(
+        selector: String,
+        moving: Set<String>,
+        within: Duration,
+    ): String? = tracked { delegate.pressAndWatch(selector, moving, within) }
 
     override suspend fun rowsWith(text: String): TextRows? = tracked { delegate.rowsWith(text) }
 

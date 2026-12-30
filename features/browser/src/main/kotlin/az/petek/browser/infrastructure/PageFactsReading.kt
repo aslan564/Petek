@@ -49,6 +49,8 @@ internal object PageFactsReading {
             overlaps = overlaps(raw["overlaps"], redact),
             textOverlaps = overlaps(raw["textOverlaps"], redact),
             clippedTexts = (raw["clippedTexts"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
+            openSecrets = (raw["openSecrets"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
+            givenConsents = (raw["givenConsents"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
         )
 
     private fun overlaps(

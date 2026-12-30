@@ -29,6 +29,12 @@ internal object BundledScripts {
     /** Page function opening menus and dialogs one by one and returning those outside the screen ([az.petek.browser.domain.LayerFact]). */
     val openLayers: String = load("open-layers.js")
 
+    /** Page function returning what can be pressed or looks so ([az.petek.browser.domain.PageControl]). */
+    val pageControls: String = load("page-controls.js")
+
+    /** Page function (known changes) watching the page for what comes of a press ([ControlPresses]). */
+    val pressWatch: String = load("press-watch.js")
+
     /** Page function (text -> `{rows, alike, view, partial, links}`) finding a text in the page's lists ([az.petek.browser.domain.TextRows]). */
     val textRows: String = load("text-rows.js")
 

@@ -1,0 +1,117 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.ActionStatus
+import az.petek.agent.domain.FailureReason
+import az.petek.agent.testing.AgentTestData
+import az.petek.agent.testing.NoteSite
+import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.browser.domain.SessionOptions
+import az.petek.browser.infrastructure.PlaywrightBrowserEngine
+import az.petek.core.time.SystemHarnessClock
+import io.kotest.assertions.withClue
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import java.net.URI
+import kotlin.time.Duration.Companion.seconds
+
+/** `markup_form` against [NoteSite] in real Chromium: a site that keeps a text a text has nothing to tell. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class MarkupFormRunFunctionTest {
+    private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
+    private lateinit var sessions: BrowserSessionFactory
+
+    @BeforeAll
+    fun startEngine() = runBlocking<Unit> { sessions = engine.start(BrowserEngineConfig()) }
+
+    @AfterAll
+    fun stopEngine() {
+        runBlocking { engine.stop() }
+    }
+
+    private suspend fun run(
+        site: URI,
+        function: String,
+        args: Map<String, String>,
+    ): ActionOutcome {
+        val session = sessions.open(SessionOptions("tester", site, defaultTimeout = 5.seconds))
+        return try {
+            RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session }).run(function, args)
+        } finally {
+            session.close()
+        }
+    }
+
+    private suspend fun type(
+        site: NoteSite,
+        page: String,
+        list: String? = null,
+    ): ActionOutcome =
+        site.use { run(it.baseUrl, "markup_form", mapOf("page" to page, "submit" to "#send") + listOfNotNull(list?.let { "list" to it })) }
+
+    private fun ActionOutcome.fine() = withClue(summary) { status shouldBe ActionStatus.SUCCEEDED }
+
+    private fun ActionOutcome.told(
+        reason: FailureReason,
+        vararg words: String,
+    ) = withClue(summary) {
+        failureReason shouldBe reason
+        words.forEach { summary shouldContain it }
+    }
+
+    @Test
+    fun `a site that shows, takes out or turns down a tag is fine`() =
+        runBlocking<Unit> {
+            listOf(null, "takes tags out", "plain names", "short titles")
+                .map { habit ->
+                    async {
+                        val site = NoteSite(habits = setOfNotNull(habit))
+                        type(site, "/new", "/notes").also { withClue("$habit") { site.notes shouldHaveSize 1 } }
+                    }
+                }.awaitAll()
+                .forEach { it.fine() }
+            listOf("/search", "/order").map { async { type(NoteSite(), it) } }.awaitAll().forEach { it.fine() }
+        }
+
+    @Test
+    fun `a tag that becomes a part of the page is told with its field, wherever it shows`() =
+        runBlocking<Unit> {
+            val cases =
+                listOf(
+                    Triple("title", "/new", "'Title'"),
+                    Triple("text", "/new", "'Text'"),
+                    Triple("preview", "/new", "'Text' becomes a part of the page instead of staying a text while it is typed"),
+                    Triple("search", "/search", "'Look for'"),
+                    Triple("order", "/order", "'Your name'"),
+                )
+            cases
+                .map { (defect, page, words) ->
+                    async { type(NoteSite(setOf(defect)), page, "/notes") to words }
+                }.awaitAll()
+                .forEach { (outcome, words) ->
+                    outcome.told(FailureReason.MARKUP_RUN, words)
+                }
+            type(NoteSite(setOf("text"), setOf("plain names")), "/new", "/notes").told(FailureReason.MARKUP_RUN, "'Text'")
+        }
+}

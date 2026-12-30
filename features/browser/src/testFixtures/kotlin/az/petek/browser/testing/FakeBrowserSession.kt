@@ -24,6 +24,7 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.OpenedPage
+import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -434,6 +435,21 @@ class FakeBrowserSession(
     var basket: BasketFacts? = null
 
     override suspend fun basketFacts(): BasketFacts? = basket
+
+    /** What [pageControls] reports for every page, and what came of pressing each selector ([pressAndWatch]). */
+    var controls: PageControls? = null
+    val pressAnswers = ConcurrentHashMap<String, String>()
+
+    override suspend fun pageControls(watched: Duration): PageControls? = controls
+
+    override suspend fun pressAndWatch(
+        selector: String,
+        moving: Set<String>,
+        within: Duration,
+    ): String? {
+        record("press and watch $selector")
+        return pressAnswers[selector]
+    }
 
     /** What [pageTiming] reports for the current page, by URL, else [timing]; null plays a session that cannot read it. */
     val pageTimingByUrl = ConcurrentHashMap<String, PageTiming>()

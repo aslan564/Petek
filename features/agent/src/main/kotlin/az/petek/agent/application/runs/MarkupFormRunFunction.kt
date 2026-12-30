@@ -1,0 +1,200 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.application.RunFunction
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.AgentRuntime
+import az.petek.agent.domain.FailureReason
+import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.FormField
+import az.petek.browser.domain.FormParts
+import az.petek.evidence.domain.NOT_JUDGED
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+
+/**
+ * `markup_form`: a tester types a harmless tag nobody knows (`<petek-1a2b-1>Petek</petek-1a2b-1>`) into the text fields of the form
+ * that the button `submit` of `page` sends. A site shows it as the text it is, takes it out or turns it down. One that makes an
+ * element of it would do the same with the script of a stranger, and that is told (`markup_run`), with the field it was typed
+ * in. The tag does nothing: it has no script, no address and no look of its own.
+ *
+ * Looked for as it is typed (a preview), after the form is sent, on the parts after it, which are passed as long as they only
+ * lead on ([FormParts]), and on `page` and `list` (optional) opened anew. A field that asks for code is left alone. A site that
+ * refuses such a name gets a plain one the second time, with the tag in its longer texts only.
+ */
+internal class MarkupFormRunFunction(
+    private val engine: RunEngine,
+) : RunFunction {
+    override val name: String = RunFunctions.MARKUP_FORM
+
+    override suspend fun execute(
+        runtime: AgentRuntime,
+        args: Map<String, String>,
+        step: StepContext,
+    ): ActionOutcome =
+        engine.execute(name, runtime, step) {
+            fun needed(key: String): String =
+                args[key]?.trim()?.ifEmpty { null } ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$name needs a $key argument")
+            val list = args["list"]?.trim()?.ifEmpty { null }
+            if (list != null && !list.startsWith("/")) {
+                throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$name: the list argument must start with '/'")
+            }
+            Markup(this, needed("page"), needed("submit"), list, tagOf(this, step)).run()
+        }
+
+    private class Markup(
+        private val trace: RunTrace,
+        private val page: String,
+        private val submit: String,
+        private val list: String?,
+        private val tag: String,
+    ) {
+        private val session = trace.runtime.session
+
+        /** The name of each field by the tag that was typed into it. */
+        private val typed = LinkedHashMap<String, String>()
+
+        suspend fun run(): ActionOutcome {
+            val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
+            if (first.none(::takesMarkup)) return notJudged("it has no field for free text")
+            val sent = go(first, ::takesMarkup)
+            if (typed.isEmpty()) return notJudged("its fields take no text that long")
+            sent.found?.let { return told(it) }
+            var taken = sent.result
+            if (taken.turnedDown && first.any { it.type == LONG_TEXT && takesMarkup(it) } &&
+                first.any { it.type != LONG_TEXT && takesMarkup(it) }
+            ) {
+                val again = trace.formOn(page, submit) ?: return notJudged("the form was not shown again")
+                val second = go(again) { it.type == LONG_TEXT && takesMarkup(it) }
+                second.found?.let { return told(it) }
+                taken = second.result
+            }
+            if (taken.turnedDown) {
+                return succeeded(
+                    "The form on ${trace.addressOf(page)} does not take a tag in a text (${taken.describe()}).",
+                )
+            }
+            for (address in listOfNotNull(list, page).distinct()) {
+                if (!trace.opens(address)) continue
+                settle(session, trace.now(), visibleLines(session))
+                madeOf()?.let { return told("$it on ${trace.addressOf(address)}") }
+            }
+            return succeeded(
+                "What was typed into ${typed.values.distinct().joinToString()} of the form on ${trace.addressOf(page)} stayed a text.",
+            )
+        }
+
+        private class Sent(
+            val result: FormResult,
+            /** Where a tag became an element, in words; null when none did. */
+            val found: String?,
+        )
+
+        /** Fills the form in with tags in the fields [marked] says and sends it, part after part. */
+        private suspend fun go(
+            first: List<FormField>,
+            marked: (FormField) -> Boolean,
+        ): Sent {
+            var fields = first
+            var button = submit
+            var parts = 0
+            while (true) {
+                val values = valuesFor(fields, marked)
+                FormValues.fill(trace, fields, values)
+                delay(PREVIEW)
+                madeOf()?.let { return Sent(EMPTY, "$it while it is typed") }
+                val result = trace.sendForm(button, fields, values)
+                madeOf()?.let { return Sent(result, "$it once the form is sent") }
+                if (++parts >= MOST_PARTS || !(result.moved || result.left)) return Sent(result, null)
+                button = onward() ?: return Sent(result, null)
+                fields = trace.act("read the fields of the next part") { session.formFields(button) }.orEmpty()
+                val words = session.readText(button).orEmpty()
+                val path = ShownList.pathOf(trace.currentUrl())
+                if (FormParts.refusal(path, words, fields.map { "${it.label} ${it.names}" }) != null) return Sent(result, null)
+            }
+        }
+
+        private suspend fun onward(): String? =
+            session
+                .snapshot()
+                .elements
+                .lastOrNull { it.role == "button" && FormParts.leadsOn(it.name, within = true) }
+                ?.let { "[data-petek-ref=\"${it.ref}\"]" }
+
+        private fun valuesFor(
+            fields: List<FormField>,
+            marked: (FormField) -> Boolean,
+        ): Map<String, String> {
+            val identity = trace.runtime.identity
+            val signsUp = FormValues.signsUp(fields)
+            val usual =
+                FormValues.of(fields, identity, trace.now(), PLAIN, signsUp) +
+                    if (signsUp) FormValues.newAccount(fields, identity, tag.substringAfter('-')) else emptyMap()
+            val texts =
+                fields.filter(marked).filter { usual[it.selector] == PLAIN }.mapNotNull { field ->
+                    val own = "$tag-${typed.size + 1}"
+                    val text = "<$own>$PLAIN</$own>"
+                    if (field.length in 1 until text.length) return@mapNotNull null
+                    typed[own] = "'${field.label.trim(' ', '*', ':').ifEmpty { field.example.ifEmpty { field.type } }}'"
+                    field.selector to text
+                }
+            return usual + texts
+        }
+
+        /** The field whose tag is an element of the page now, in words; null when none is. */
+        private suspend fun madeOf(): String? = typed.entries.firstOrNull { session.count(it.key) > 0 }?.let { "${it.value} $MADE" }
+
+        private suspend fun told(what: String): ActionOutcome {
+            trace.captureScreenshot()
+            return failed(
+                FailureReason.MARKUP_RUN,
+                "the form on ${trace.addressOf(
+                    page,
+                )}: a tag typed into $what. The script of a stranger would run there for whoever opens it.",
+            )
+        }
+
+        private fun notJudged(why: String) = succeeded("$NOT_JUDGED the form on ${trace.addressOf(page)}: $why.")
+    }
+
+    private companion object {
+        const val MADE = "becomes a part of the page instead of staying a text"
+        const val PLAIN = "Petek"
+        const val LONG_TEXT = "textarea"
+        const val MOST_PARTS = 5
+        const val MARK_RADIX = 36
+        val PREVIEW = 500.milliseconds
+        val FREE = setOf("text", LONG_TEXT, "search")
+
+        /** Such a field takes code on purpose. */
+        val CODE =
+            Regex(
+                "html|markdown|(?<!\\p{L})(?:css|code|script|template|snippet|query|sql|json|kod|код|şablon|шаблон)(?!\\p{L})",
+                RegexOption.IGNORE_CASE,
+            )
+        val EMPTY = FormResult(emptyList(), false, "", "", emptySet(), false, false, false)
+
+        fun takesMarkup(field: FormField): Boolean =
+            field.type in FREE && FormValues.kindOf(field) in FREE && !CODE.containsMatchIn("${field.label} ${field.example}")
+
+        /** A tag no other step, tester or run types: the same page may show what those left. */
+        fun tagOf(
+            trace: RunTrace,
+            step: StepContext,
+        ): String {
+            val own =
+                listOf(trace.runtime.runId.value, trace.runtime.identity.agentId.value, step.scenarioStep, trace.now().wall.toString())
+            return "petek-" + own.hashCode().toUInt().toString(MARK_RADIX)
+        }
+    }
+}

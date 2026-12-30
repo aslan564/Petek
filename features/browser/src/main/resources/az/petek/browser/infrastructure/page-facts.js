@@ -260,6 +260,36 @@
     }
     return Array.from(found).slice(0, 10);
   };
+  // The words of a field: its label, else what names it.
+  const labelOf = (field) => {
+    const named = (field.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean);
+    const beside = field.labels && field.labels.length > 0 ? Array.from(field.labels) : named;
+    const said = beside.map(text).join(' ').trim() || field.getAttribute('aria-label') || field.getAttribute('placeholder') || '';
+    if (said) return said.replace(/[*:]+\s*$/, '').trim();
+    const before = field.previousElementSibling;
+    return before && before.children.length === 0 ? text(before).replace(/[*:]+\s*$/, '').trim() : '';
+  };
+  const SECRET = /(?<!\p{L})(?:password|passwort|parol(?:a|ă|u|anız|ası)?|şifrə(?:niz|si)?|şifre(?:niz|si)?|пароль)(?!\p{L})|(?<!\p{L})(?:pin|пин)(?:[ -]?(?:kod|kodu|код))?$/iu;
+  // Words about a password that are no password: its hint, its rules, the name of a network.
+  const ABOUT_SECRET = /hint|name|adı|policy|length|uzunlu|strength|manager|generat|link|e-?mail|e-?poçt|expir|reset|zip|post|area|подсказ|длин|ipucu|\?/i;
+  const hides = (field) => {
+    const mark = getComputedStyle(field).webkitTextSecurity;
+    return field.type === 'password' || (mark && mark !== 'none');
+  };
+  const openSecrets = () => Array.from(document.querySelectorAll('input'))
+    .filter((field) => ['text', 'tel', 'number'].includes(field.type) && visible(field) && !field.readOnly && !field.disabled && !field.value && !hides(field))
+    .map(labelOf).filter((label) => label.split(' ').length <= 4 && SECRET.test(label) && !ABOUT_SECRET.test(label)).slice(0, 3);
+  const ADVERTISING = /newsletter|marketing|promotion|promo(?!\p{L})|special offers|(?:offers|deals|news|updates) (?:and|by|via|from|from us)|advertis|reklam|kampaniya|endirim|xəbər bülleten|(?:təklif|yenilik)lər|рассылк|реклам|акци(?:и|ях)|предложени|kampanya|bülten|fırsat|oferte|promo[țt]i|noutăț/iu;
+  const TERMS = /terms|conditions|privacy|şərt|qayda|razıyam|услови|правил|соглас|koşul|sözleşme|termeni|condi[țt]i/iu;
+  // On the page of somebody's settings such a box shows what they chose before; where an account is made they chose nothing yet.
+  const givenConsents = () => Array.from(document.querySelectorAll('input[type="checkbox"]'))
+    .filter((box) => {
+      if (!box.checked || box.disabled || !ADVERTISING.test(labelOf(box))) return false;
+      const scope = box.form || box.closest('section, article, main, [role="main"]') || document.body;
+      const others = Array.from(scope.querySelectorAll('input[type="checkbox"]')).filter((it) => it !== box);
+      const secrets = Array.from(scope.querySelectorAll('input')).filter((it) => it.type === 'password' || SECRET.test(labelOf(it)));
+      return (secrets.length > 0 && secrets.every((it) => !it.value)) || others.some((it) => !it.checked && TERMS.test(labelOf(it)));
+    }).map((box) => labelOf(box).slice(0, 80)).slice(0, 3);
   const missing = new Set();
   for (const a of document.querySelectorAll('a[href^="#"]')) {
     let id = a.getAttribute('href').slice(1);
@@ -276,6 +306,8 @@
     overlaps: overlaps(),
     textOverlaps: textOverlaps(),
     clippedTexts: clippedTexts(),
+    openSecrets: openSecrets(),
+    givenConsents: givenConsents(),
     title: document.title || '',
     headings: Array.from(document.querySelectorAll('h1')).filter(visible).map(text).filter((t) => t.length > 0),
     description: meta ? (meta.getAttribute('content') || '') : null,

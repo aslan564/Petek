@@ -187,7 +187,11 @@ sonrakıların hamısını sındırır.
   vermir: yadda saxlanılanları tanımaq üçün mətn yoxdur. Mağaza üçün `run: {function: basket_checks, args: {page: /shop}}`
   yazın: səbəti doldurur, cəmini və saylarını yoxlayır, sonra boşaldır, heç vaxt ödəmir. Bir neçə addımlı forma üçün
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}` yazın: geri qayıdanda yazılanlar itirsə, keçmir. Belə
-  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın.
+  Heç nə etməyən düymələri tapmaq üçün `run: {function: control_checks, args: {pages: "/,/orders"}}` yazın: bu səhifələrin hər
+  düyməsinə basır, saytda heç nəyi dəyişmir. Saytın yazını yazı kimi göstərdiyini yoxlamaq üçün
+  `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` yazın (`list` aşağıdakı kimidir): formaya zərərsiz bir teq
+  yazır; sayt ondan səhifənin hissəsini düzəldirsə, keçmir. Formanı göndərən hər kəs kimi bir qeyd yaradır. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
   (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
   `shows` mətni yeni olmalıdır: səhifədə forma doldurulmazdan əvvəl də olan mətn heç nə demir və yekunda bu yazılır.

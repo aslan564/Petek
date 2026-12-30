@@ -50,8 +50,11 @@ import kotlin.time.Duration.Companion.seconds
  *   ([ValueFormats]);
  * - `access`: a visitor with a screen reader or without a mouse can use the page: names of fields and buttons, the reach
  *   and the order of the Tab key, contrast ([AccessWords]); told once for all pages that share it;
+ * - `privacy`: a field for a password or a PIN hides what is typed, no card is shown with its whole number, and no box
+ *   that agrees to advertising is ticked ahead on a sign-up form ([PrivacyWords]);
  * - `counts`: the number the page gives for its list is the number of its entries; `order`: a list said to be newest first
- *   does not start with the oldest; `objects`: a list entry opens its own page, not another entry's (the first, middle
+ *   does not start with the oldest, and dates stand by the day, not by their first digits ([DateOrder]);
+ *   `objects`: a list entry opens its own page, not another entry's (the first, middle
  *   and last are opened). All three look at the page's largest list of links on a desktop screen ([ShownList]);
  *   The entry's only price or date must be named on that page too;
  * - `next`: the next page of a list ("Next", `?page=2`) does not show the very same entries again;
@@ -135,6 +138,11 @@ internal class PageChecksRunFunction(
                                 brokenImages(ref, facts).forEach { add("has a broken picture: the image $it does not load") }
                             }
                             if ("alt" in checks) altProblem(facts)?.let(::add)
+                            if (PRIVACY in checks) {
+                                addAll(
+                                    PrivacyWords.problems(facts, act("read what $path tells") { runtime.session.snapshot().visibleText }),
+                                )
+                            }
                         }
                     parts.forEach { shared.getOrPut(it) { linkedSetOf() } += where }
                     if (parts.isNotEmpty() && firstFailing == null) firstFailing = job
@@ -195,7 +203,8 @@ internal class PageChecksRunFunction(
                     small += slips.map { "$where $it" }
                     if (slips.isNotEmpty() && firstFailing == null) firstFailing = job
                     if (checks.any { it in LIST_CHECKS } && (job.device == null || job.device == Device.DESKTOP)) {
-                        problems.addAll(0, listProblems(facts, ref, checks).map { "$where $it" })
+                        val dates = if ("order" in checks) dateOrder(path) else null
+                        problems.addAll(0, (listProblems(facts, ref, checks) + listOfNotNull(dates)).map { "$where $it" })
                     }
                     if ("mirrors" in checks && job.asksLinks) {
                         val here = runtime.session.currentUrl()
@@ -282,6 +291,17 @@ internal class PageChecksRunFunction(
                 null
             }
         }
+    }
+
+    /** The dates of the page's list in an order nobody wants ([DateOrder]); told when they stand so a moment later too. */
+    private suspend fun RunTrace.dateOrder(path: String): String? {
+        suspend fun read(): String? {
+            val list = act("read the dates of the list of $path") { runtime.session.listFacts() } ?: return null
+            return DateOrder.problem(list, runtime.session.snapshot().visibleText)
+        }
+        val first = read() ?: return null
+        delay(LIST_WAIT)
+        return first.takeIf { it == read() }
     }
 
     /** What the page's own list contradicts ([ShownList]); the page is open again afterwards. */
@@ -554,6 +574,7 @@ internal class PageChecksRunFunction(
                 "totals",
                 FORMATS,
                 ACCESS,
+                PRIVACY,
                 PLURAL,
                 REPEATS,
                 "counts",
@@ -566,6 +587,7 @@ internal class PageChecksRunFunction(
             )
         private const val FORMATS = "formats"
         private const val ACCESS = "access"
+        private const val PRIVACY = "privacy"
         private val LIST_CHECKS = setOf("counts", "order", "objects", "next")
         private const val MIN_PAGE = 3
         private val LIST_WAIT = 1.seconds

@@ -23,6 +23,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.net.URI
 import java.nio.file.Path
+import kotlin.time.Duration
 
 /**
  * Keeps a tester off the pages of [target] that are closed to it ([closed]), for `run` and `do` steps alike: such a page
@@ -78,6 +79,12 @@ class ClosedPathsBrowserSession(
 
     // It opens the page's menus.
     override suspend fun layersOutside(): List<LayerFact> = acting { delegate.layersOutside() }
+
+    override suspend fun pressAndWatch(
+        selector: String,
+        moving: Set<String>,
+        within: Duration,
+    ): String? = acting { delegate.pressAndWatch(selector, moving, within) }
 
     // It loads the page again.
     override suspend fun look(request: LookRequest): PageLook? = acting { delegate.look(request) }

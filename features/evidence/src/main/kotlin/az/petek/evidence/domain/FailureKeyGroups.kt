@@ -41,6 +41,8 @@ object FailureKeyGroups {
             "record_wrong",
             "basket_wrong",
             "parts_wrong",
+            "control_dead",
+            "markup_run",
         )
 
     /** Something around the run was out of reach (the inbox, the AI provider, the site's guard), with what it was. */

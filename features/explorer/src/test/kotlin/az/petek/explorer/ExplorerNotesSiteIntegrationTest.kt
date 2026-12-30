@@ -153,6 +153,8 @@ class ExplorerNotesSiteIntegrationTest {
                             "empty_form",
                             "search_form",
                             "list_checks",
+                            "control_checks",
+                            "markup_form",
                             "double_click",
                             "wrong_login",
                         ),

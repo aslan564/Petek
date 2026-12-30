@@ -27,6 +27,7 @@ import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.OpenedPage
+import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -729,6 +730,17 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun layersOutside(): List<LayerFact> =
         perform("open the page's menus") { LayersReading.of(page) { SecretRedactor.redactText(it, masked()) } }
+
+    override suspend fun pageControls(watched: Duration): PageControls? =
+        perform("read what can be pressed") {
+            surviveNavigation { ControlPresses.read(page, watched) { SecretRedactor.redactText(it, masked()) } }
+        }
+
+    override suspend fun pressAndWatch(
+        selector: String,
+        moving: Set<String>,
+        within: Duration,
+    ): String? = performAction("press $selector and watch") { ControlPresses.press(page, firstVisible(selector), selector, moving, within) }
 
     // A list may stand in a frame of the site, where the text itself is looked for too: both must look at the same places.
     override suspend fun rowsWith(text: String): TextRows? =
