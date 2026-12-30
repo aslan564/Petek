@@ -154,6 +154,8 @@ internal data class FormDto(
     val evidence: List<String>,
     val trials: FormTrialsDto? = null,
     val opener: String? = null,
+    val behindForm: Boolean = false,
+    val leadsOn: Boolean = false,
     val seenBy: List<String> = emptyList(),
 )
 
@@ -172,6 +174,7 @@ internal data class PageDto(
     val evidence: List<String>,
     val lists: Map<String, Int> = emptyMap(),
     val table: Boolean = false,
+    val rows: Boolean = false,
 )
 
 @Serializable
@@ -510,6 +513,8 @@ internal object ExplorationJsonMapper {
             evidence.ids(),
             trials?.toDto(),
             opener,
+            behindForm,
+            leadsOn,
             seenBy.sorted(),
         )
 
@@ -525,6 +530,8 @@ internal object ExplorationJsonMapper {
             evidence.artifacts(),
             trials?.toDomain(),
             opener,
+            behindForm,
+            leadsOn,
             seenBy.toSet(),
         )
 
@@ -561,6 +568,7 @@ internal object ExplorationJsonMapper {
             evidence.ids(),
             lists,
             table,
+            rows,
         )
 
     private fun PageDto.toDomain() =
@@ -578,6 +586,7 @@ internal object ExplorationJsonMapper {
             evidence.artifacts(),
             lists,
             table,
+            rows,
         )
 
     private fun TrialTouch.toDto() =

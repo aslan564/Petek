@@ -40,6 +40,9 @@ internal class RecordCheck(
 
     private val session get() = trace.runtime.session
     private val pages = RecordPages(trace, page, submit, list)
+    private val places = RecordPlaces(trace, pages)
+    private val removal = RecordRemoval(trace)
+    private val refusals = RecordRefusals(trace) { words -> found(FailureReason.UNEXPECTED_RESULT, words) }
     private val start = trace.now().wall.toEpochMilli()
     private val today: LocalDate =
         trace
@@ -53,26 +56,38 @@ internal class RecordCheck(
     private var codes = 0
 
     /** How the record is filled in: with all that breaks pages, or like anybody would. */
-    private enum class Style { AWKWARD, PLAIN }
+    private enum class Style { AWKWARD, PLAIN, WORD }
+
+    /** What the site took the first record's name as: every later name is of the same kind. */
+    private var taken = Style.AWKWARD
+
+    /** How the site answered the last first record it did not take. */
+    private var answer: String? = null
 
     suspend fun run(): ActionOutcome {
         val fields = trace.formOn(page, submit) ?: return notJudged("$submit was not shown")
         RecordForm.refusal(page, submit, fields)?.let { return notJudged(it) }
-        val form = RecordForm.of(fields) ?: return notJudged("its form has no empty field for a name")
+        val form = RecordForm.of(fields, page) ?: return notJudged("its form has no empty field for a name")
         if (form.name.length in 1..<LEAST_NAME) return notJudged("its name holds only ${form.name.length} characters")
         val unique = saysUnique()
 
-        val record = create() ?: return outcome("the site did not take the form filled in")
+        val record = create() ?: return outcome("the site did not take the form filled in${answer?.let { " ($it)" }.orEmpty()}")
         if (!pages.find(record)) return outcome("no page shows the new record: ${record.result.describe()}")
         part("the record as typed") { shownAsTyped(record) }
         part("an edit") { edited(record) }
+        part("emptying a field") { emptied(record) }
         part("blanks") { blanks(record) }
+        part("a long word in the name") { longWord(form) }
         part("a long text") { long(form) }
         if (belowZero) part("a number below zero") { belowZero(form) }
+        part("a part of a whole number") { fraction(form) }
         part("an end before its start") { turnedPeriod(form) }
         part("leaving without saving") { left(record) }
+        part("an edit in a sorted list") { editedInSorted(record) }
         part("Escape") { escaped(record) }
-        if (unique != null) part("the same name twice") { twice(record, unique) }
+        part("a bracket nobody closed") { bracket() }
+        part("the same name twice") { if (unique != null) twice(record, unique) else again() }
+        part("deleting it again") { deleted(record) }
         return outcome(null)
     }
 
@@ -124,11 +139,25 @@ internal class RecordCheck(
 
     private fun code(): String = RecordText.code(start * CODES_APART + codes++)
 
-    /** The first record: with an awkward name, or with a plain one when the site refuses that. */
+    /** A name the site has no reason to refuse. */
+    private fun usual(word: String): RecordText = if (taken == Style.WORD) RecordText.word(code()) else RecordText.plain(code(), word)
+
+    private fun oneWord(length: Int): RecordText =
+        if (taken ==
+            Style.WORD
+        ) {
+            RecordText.word(code()).let { it.copy(whole = it.first.padEnd(length, 'w')) }
+        } else {
+            RecordText.oneWord(code(), length)
+        }
+
+    /** The first record: with an awkward name, or with a plain one when the site refuses that, or with one word at last. */
     private suspend fun create(): MadeRecord? {
         for (style in Style.entries) {
-            val made = send("a new record with ${if (style == Style.AWKWARD) "signs of all kinds" else "plain words"}", style) ?: continue
+            taken = style
+            val made = send("a new record with ${NAMED.getValue(style)}", style) ?: continue
             if (!made.result.turnedDown && made.result.writes.none { it.status >= SERVER_ERROR }) return made
+            answer = made.result.describe()
         }
         return null
     }
@@ -146,8 +175,9 @@ internal class RecordCheck(
         var last: MadeRecord? = null
         repeat(2) {
             val fields = trace.formOn(page, submit) ?: return last
-            val form = RecordForm.of(fields) ?: return last
+            val form = RecordForm.of(fields, page) ?: return last
             last = fill(form, style, name, instead)
+            refusals.of(last, form.fields)
             if (last.result.writes.none { it.status >= SERVER_ERROR }) return last
         }
         last?.let {
@@ -164,7 +194,7 @@ internal class RecordCheck(
     ): MadeRecord {
         val awkward = style == Style.AWKWARD
         val texts = LinkedHashMap<String, RecordText>()
-        val called = name?.invoke(form) ?: code().let { if (awkward) RecordText.awkward(it, form.name.length) else RecordText.plain(it) }
+        val called = name?.invoke(form) ?: if (awkward) RecordText.awkward(code(), form.name.length) else usual("qeyd")
         texts[form.name.selector] = called
         for (field in form.others) if (fits(field, PLAIN_LENGTH)) texts[field.selector] = RecordText.plain(code())
         for (field in form.texts) {
@@ -189,6 +219,8 @@ internal class RecordCheck(
         values += texts.mapValues { it.value.whole }
         val replaced = instead(form)
         values += replaced
+        // A page may put an editor of its own in the place of a field after it was read; nobody can type into it then.
+        for (selector in values.keys.toList()) if (selector !in replaced && !session.isSelectorVisible(selector)) values -= selector
         FormValues.fill(trace, form.fields, values)
         val typed =
             form.fields.filter { it.selector in values && it.type !in BOXES }.mapNotNull { field ->
@@ -227,9 +259,22 @@ internal class RecordCheck(
 
     private suspend fun shownAsTyped(record: MadeRecord) {
         val opens = record.own == null || ownPageOpens(record)
-        if (opens && record.own != null) compare("its own page", record, onOwnPage = true) { pages.openOwn(record) }
+        if (opens && record.own != null) {
+            compare("its own page", record, onOwnPage = true) { pages.openOwn(record) }
+            countsOf(record)
+        }
         if (record.listed != null) compare("the list", record, onOwnPage = false) { pages.openList(record) }
         if (opens) editFormHolds(record)
+    }
+
+    /** What a new record's page counts is mostly one of something, so a wrong plural shows there first. */
+    private suspend fun countsOf(record: MadeRecord) {
+        val language = session.pageFacts()?.language
+        val said = CounterText.problem(pages.text(record.name.code), language) ?: return
+        delay(LOOK_AGAIN)
+        if (CounterText.problem(session.snapshot().visibleText, language) == said) {
+            found(FailureReason.UNEXPECTED_RESULT, "its own page $said")
+        }
     }
 
     /** Whether the link the list gives the record opens it. */
@@ -351,6 +396,8 @@ internal class RecordCheck(
             val value = session.fieldValue(field.selector) ?: continue
             val label = label(typed.field)
             val text = typed.text
+            // What was said about one save ("why this change") belongs to that save, and the next one starts anew.
+            if (value.isBlank() && ABOUT_THE_SAVE.containsMatchIn("$label ${field.names}")) continue
             if (text != null) {
                 val fault = RecordTexts.inField(value, text) ?: continue
                 val lost = fault == TextFault.CHANGED && value.isBlank()
@@ -387,8 +434,9 @@ internal class RecordCheck(
     private suspend fun edited(record: MadeRecord) {
         val edit = pages.edit(record) ?: return run { untried += "an edit (no edit form was found)" }
         val before = valuesOf(record, edit)
+        if (!edit.named) return editedText(record, edit, before)
         val old = record.name.code
-        val name = RecordText.plain(code(), "dəyişdi")
+        val name = usual("dəyişdi")
         trace.fill(edit.name.selector, name.whole)
         val number = record.typed.firstNotNullOfOrNull { typed -> edit.like(typed.field)?.takeIf { it.type == "number" } }
         val counted = number?.let { session.fieldValue(it.selector) }?.toBigDecimalOrNull()
@@ -406,6 +454,42 @@ internal class RecordCheck(
         judged++
         othersUntouched(record, before - edit.name.selector - setOfNotNull(number?.selector.takeIf { raised != null }))
         listFollows(record, old)
+    }
+
+    /** Changes a text of a record whose name the site keeps for good, and looks for it in the form opened again. */
+    private suspend fun editedText(
+        record: MadeRecord,
+        edit: EditForm,
+        before: Map<String, String>,
+    ) {
+        val text = usual("dəyişdi")
+        trace.fill(edit.name.selector, text.whole)
+        val result = trace.sendForm(edit.submit, emptyList(), mapOf(edit.name.selector to text.whole))
+        if (result.writes.any { it.status >= SERVER_ERROR }) {
+            found(FailureReason.UNHEALTHY_PAGE, "the site answered with an error to an edit of it (${result.describe()})")
+            return
+        }
+        if (result.refused || result.waits || result.writes.isEmpty()) return run { untried += "an edit (${result.describe()})" }
+        record.retyped(text)
+        val old = before[edit.name.selector] ?: return
+        repeat(KEPT_TRIES) { attempt ->
+            if (attempt > 0) delay(KEPT_GAP)
+            // Without a form that holds the new text or the old one there is nothing to compare.
+            val again = pages.edit(record) ?: return
+            val now = session.fieldValue(again.name.selector).orEmpty()
+            if (text.code in now) {
+                judged++
+                return othersUntouched(record, before - edit.name.selector)
+            }
+            if (now.trim() != old.trim()) return
+        }
+        judged++
+        found(
+            FailureReason.EDIT_LOST,
+            "the site took a new text in '${label(
+                edit.name,
+            )}' (${result.describe()}), but its edit form holds the old one after it was opened again",
+        )
     }
 
     private suspend fun valuesOf(
@@ -498,10 +582,42 @@ internal class RecordCheck(
         found(FailureReason.RECORD_WRONG, "the list still shows its old name after an edit that was kept")
     }
 
+    /** A text the form does not need is taken out again: once the site said it saved that, the text is gone. */
+    private suspend fun emptied(record: MadeRecord) {
+        // A site that loses every edit loses this one too.
+        if (problems.any { it.reason == FailureReason.EDIT_LOST }) return
+        val edit = pages.edit(record) ?: return
+        val field =
+            record.typed
+                .filter { it.text != null && it.text.code != record.name.code && it.field.selector != edit.name.selector }
+                .mapNotNull { edit.like(it.field) }
+                .firstOrNull { it.selector != edit.name.selector && it.value.isNotBlank() && !it.required && !trace.mustBeFilled(it) }
+                ?: return
+        // As it stands in the field: [FormField.value] is one line of it.
+        val before = session.fieldValue(field.selector)?.trim() ?: return
+        trace.fill(field.selector, "")
+        val result = trace.sendForm(edit.submit, emptyList(), mapOf(field.selector to ""))
+        if (result.refused || result.waits || result.writes.isEmpty() || result.writes.any { it.status >= REFUSED }) return
+
+        suspend fun back(): Boolean {
+            val again = pages.edit(record) ?: return false
+            val same = again.fields.singleOrNull { it.selector == field.selector && it.label == field.label } ?: return false
+            return session.fieldValue(same.selector)?.trim() == before
+        }
+        judged++
+        if (!back()) return
+        delay(LOOK_AGAIN)
+        if (!back()) return
+        found(
+            FailureReason.EDIT_LOST,
+            "the site took '${label(field)}' without its text (${result.describe()}), but the old text is there again",
+        )
+    }
+
     /** Types another name into the edit form and leaves it without saving. */
     private suspend fun left(record: MadeRecord) {
-        val edit = pages.edit(record) ?: return
-        val name = RecordText.plain(code(), "saxlanmadı")
+        val edit = pages.edit(record)?.takeIf { it.named } ?: return
+        val name = usual("saxlanmadı")
         if (typedAndSaved(edit.name, name)) return
         val how = if (pages.cancel()) "pressing the button that cancels" else "leaving the page"
         delay(LEFT_WAIT)
@@ -533,16 +649,16 @@ internal class RecordCheck(
     /** Escape closes the dialog a form stands in, and saves nothing; only of a dialog that says it can be closed. */
     private suspend fun escaped(record: MadeRecord) {
         val opened: suspend () -> FormField? = {
-            val edit = pages.edit(record)
+            val edit = pages.edit(record)?.takeIf { it.named }
             if (edit != null && record.codes.any { pages.inDialog(it) }) {
                 edit.name
             } else if (RunTrace.PRESSED in page) {
-                trace.formOn(page, submit)?.let(RecordForm::of)?.name
+                trace.formOn(page, submit)?.let { RecordForm.of(it, page) }?.name
             } else {
                 null
             }
         }
-        val name = RecordText.plain(code(), "saxlanmadı")
+        val name = usual("saxlanmadı")
         val field = opened() ?: return
         if (!session.isSelectorVisible(field.selector) || !pages.saysItCloses()) return
         trace.fill(field.selector, "")
@@ -565,9 +681,10 @@ internal class RecordCheck(
 
     private suspend fun blanks(valid: MadeRecord) {
         val fields = trace.formOn(page, submit) ?: return
-        val form = RecordForm.of(fields) ?: return
+        val form = RecordForm.of(fields, page) ?: return
         val marked = (listOf(form.name) + form.texts + form.others).filter { trace.mustBeFilled(it) }.take(MOST_BLANK)
-        for (field in marked.ifEmpty { listOf(form.name) }) {
+        // What the record is called is asked for even where only the site itself says so.
+        for (field in (listOf(form.name) + form.titles + marked).distinct()) {
             val what = "nothing but blanks in '${label(field)}'"
 
             suspend fun taken(text: String): Boolean {
@@ -589,14 +706,17 @@ internal class RecordCheck(
     }
 
     private suspend fun long(form: RecordForm) {
-        if (form.name.length in 1..<LONG) return
+        // One word of many letters is what [longWord] tries.
+        if (form.name.length in 1..<LONG || taken == Style.WORD) return
+        val before = places.widths(null)
         val made = send("a name of $LONG characters", Style.PLAIN, name = { RecordText.long(code(), LONG) }) ?: return
         if (!kept(made)) return
         judged++
+        places.widened(made, before, "a name of $LONG characters").forEach { found(FailureReason.UNEXPECTED_RESULT, it) }
         val typed = made.typed.firstOrNull { it.text == made.name } ?: return
 
         suspend fun cut(): String? {
-            val edit = pages.edit(made)
+            val edit = pages.edit(made)?.takeIf { it.named }
             if (edit != null) {
                 val value = session.fieldValue(edit.name.selector) ?: return null
                 return value.takeIf { RecordTexts.inField(it, made.name) == TextFault.CUT }
@@ -615,6 +735,70 @@ internal class RecordCheck(
                 typed.field,
             )}' only the first ones are left, and nothing says so: '…${left.takeLast(TAIL)}'",
         )
+    }
+
+    /** A name of one long word is allowed and has nowhere to break: the pages that show it must still hold together. */
+    private suspend fun longWord(form: RecordForm) {
+        val length = if (form.name.length in 1..<LONG_WORD) form.name.length else LONG_WORD
+        val before = places.widths(null)
+        val made = send("a name of one long word", Style.PLAIN, name = { oneWord(length) }) ?: return
+        if (!kept(made)) return
+        judged++
+        places.broken(made, before).forEach { found(FailureReason.UNEXPECTED_RESULT, it) }
+    }
+
+    /** Saving an edit begun in a sorted list leads back to that list, sorted as it was. */
+    private suspend fun editedInSorted(record: MadeRecord) {
+        val sorted = places.openSorted(record) ?: return
+        val edit = pages.editHere(record)?.takeIf { it.named } ?: return
+        val name = usual("sıralandı")
+        trace.fill(edit.name.selector, name.whole)
+        val result = trace.sendForm(edit.submit, emptyList(), mapOf(edit.name.selector to name.whole))
+        if (result.refused || result.waits || result.writes.isEmpty() || result.writes.any { it.status >= REFUSED }) return
+        record.renamed(name)
+        judged++
+        if (places.forgot(sorted)) {
+            found(FailureReason.UNEXPECTED_RESULT, "saving an edit in the list sorted by '${sorted.label}' puts the usual order back")
+        }
+    }
+
+    /** Deletes the record, the check's own, from its list: it is gone everywhere, and the list stays as it was arranged. */
+    private suspend fun deleted(record: MadeRecord) {
+        val sorted = places.openSorted(record)
+        if (sorted == null && !pages.openList(record)) return
+        val code = record.codes.firstOrNull { pages.shows(it) } ?: return
+        val answers = removal.fromRow(code) ?: return
+        if (answers.any { it.status >= SERVER_ERROR }) {
+            found(
+                FailureReason.UNHEALTHY_PAGE,
+                "the site answered with an error to deleting it (${answers.joinToString { it.describe() }})",
+            )
+            return
+        }
+        if (answers.any { it.status >= REFUSED }) return
+        judged++
+        if (sorted != null && places.forgot(sorted)) {
+            found(FailureReason.UNEXPECTED_RESULT, "deleting it from the list sorted by '${sorted.label}' puts the usual order back")
+        }
+        repeat(LIST_TRIES) { attempt ->
+            if (attempt > 0) delay(LIST_GAP)
+            if (pages.openList(record) && pages.shows(code, NOW)) return@repeat
+            return ownPageGone(record, code)
+        }
+        found(FailureReason.RECORD_WRONG, "the list still shows it after the site deleted it")
+    }
+
+    private suspend fun ownPageGone(
+        record: MadeRecord,
+        code: String,
+    ) {
+        val own = record.own ?: return
+
+        suspend fun opens(): Boolean =
+            pages.statusOf(own) in OPENS && pages.shows(code) && !KEPT_ASIDE.containsMatchIn(session.snapshot().visibleText)
+        if (!opens()) return
+        delay(LOOK_AGAIN)
+        if (opens()) found(FailureReason.RECORD_WRONG, "its page $own still opens after the site deleted it")
     }
 
     private suspend fun belowZero(form: RecordForm) {
@@ -644,6 +828,19 @@ internal class RecordCheck(
         }
     }
 
+    /** A field that holds whole numbers only refuses 1.5 or keeps it; a site that makes another number of it has to say so. */
+    private suspend fun fraction(form: RecordForm) {
+        val field = FormValues.counted(form.numbers) ?: form.numbers.firstOrNull() ?: return
+        val what = "$FRACTION in '${label(field)}'"
+        val made = send(what, Style.PLAIN, instead = { mapOf(field.selector to FRACTION) }) ?: return
+        if (made.typed.none { it.field.selector == field.selector && it.stood == FRACTION } || !kept(made)) return
+        val edit = pages.edit(made) ?: return
+        val value = edit.like(field)?.let { session.fieldValue(it.selector) } ?: return
+        judged++
+        if (value.replace(',', '.').toBigDecimalOrNull()?.compareTo(FRACTION.toBigDecimal()) == 0) return
+        found(FailureReason.UNEXPECTED_RESULT, "it took $what, but holds '${short(value)}' there and nothing says so")
+    }
+
     private suspend fun turnedPeriod(form: RecordForm) {
         val (from, until) = form.period ?: return
         val what = "an end before the start ('${label(until)}' before '${label(from)}')"
@@ -664,6 +861,39 @@ internal class RecordCheck(
         if (rows > 1) found(FailureReason.RULE_BROKEN, "it took the same name twice although the page says '$rule'")
     }
 
+    /** A name that is no pattern may be refused with a reason; [send] tells an answer that says the site broke. */
+    private suspend fun bracket() {
+        if (send("a name with a bracket nobody closed", taken, name = { RecordText.bracket(code(), taken == Style.WORD) }) != null) judged++
+    }
+
+    /**
+     * Two records of one name where the page says nothing about it: the site keeps both or refuses the second. One that
+     * takes the second and shows one of them has lost the other without a word.
+     */
+    private suspend fun again() {
+        val name = usual("eyni")
+        val first = send("a new record", taken, name = { name })?.takeIf { kept(it) && it.listed != null } ?: return
+        if (rowsOf(first) != 1) return
+        val second = send("the same name twice", taken, name = { name }) ?: return
+        judged++
+        val result = second.result
+        if (result.refused || result.waits || result.writes.isEmpty() || result.writes.any { it.status >= REFUSED }) return
+        repeat(KEPT_TRIES) { attempt ->
+            if (attempt > 0) delay(KEPT_GAP)
+            if (rowsOf(first) != 1) return
+        }
+        found(
+            FailureReason.UNEXPECTED_RESULT,
+            "a second record with the same name was taken (${result.describe()}), but the list shows one of the two",
+        )
+    }
+
+    /** In how many rows of its list [record] stands; null when the list cannot be read. */
+    private suspend fun rowsOf(record: MadeRecord): Int? {
+        if (!pages.openList(record) || !pages.shows(record.name.code)) return null
+        return session.rowsWith(record.name.first)?.rows
+    }
+
     /** The page's own words that a name may be taken only once. */
     private suspend fun saysUnique(): String? =
         session
@@ -679,6 +909,12 @@ internal class RecordCheck(
     private fun short(text: String): String = text.replace('\n', ' ').let { if (it.length > MAX_SHOWN) it.take(MAX_SHOWN) + "…" else it }
 
     private companion object {
+        val OPENS = 200..299
+
+        /** A page of a thing in a bin, or of one that says itself that it is gone, may rightly open. */
+        val KEPT_ASIDE = Regex("delet|trash|restore|archiv|\\bbin\\b|silin|bərpa|удал|корзин|восстанов", RegexOption.IGNORE_CASE)
+        val NAMED =
+            mapOf(Style.AWKWARD to "signs of all kinds", Style.PLAIN to "plain words", Style.WORD to "one plain word for a name")
         val ORDER =
             listOf(
                 FailureReason.RECORD_WRONG,
@@ -693,11 +929,13 @@ internal class RecordCheck(
         const val PLAIN_LENGTH = 30
         const val LINES_LENGTH = 100
         const val LONG = 300
+        const val LONG_WORD = 80
         const val TAIL = 30
         const val MAX_SHOWN = 100
         const val MOST_BLANK = 2
         const val BLANKS = "   "
         const val BELOW_ZERO = "-2"
+        const val FRACTION = "1.5"
         val MINUS_TWO = Regex("[-−–]\\s?[^\\d\\s]{0,3}\\s?2([.,]0+)?(?![\\d.,]*\\d)")
         const val SERVER_ERROR = 500
         const val REFUSED = 400
@@ -705,9 +943,17 @@ internal class RecordCheck(
         val NOTHING_TYPED = setOf(null, 0)
         val BOXES = setOf("checkbox", "radio", "file", "password")
         val NOT_THERE = Regex("\\b404\\b|not found|doesn't exist|does not exist|tapılmadı|не найден", RegexOption.IGNORE_CASE)
+        val ABOUT_THE_SAVE =
+            Regex(
+                "commit|revision|change ?log|\\b(note|comment|message|reason|summary)s? (about|for|on|of) (this|the|your) |" +
+                    "(change|update|edit|save)[-_ ]?(note|message|comment|summary|reason|description)|" +
+                    "dəyişiklik(lə)? .*qeyd|qeyd.*dəyişiklik|" +
+                    "комментарий к (правке|изменени)|описание (правки|изменени)",
+                RegexOption.IGNORE_CASE,
+            )
         val UNIQUE =
             Regex(
-                "(name|title|\\bad(ı|lar)?\\b|başlıq|имя|название).{0,40}(\\bunique\\b|unikal|təkrarlan|уникальн)",
+                "(name|title|(?<!\\p{L})ad(ı|lar)?(?!\\p{L})|başlıq|имя|название).{0,40}(unique|unikal|təkrarlan|уникальн)",
                 RegexOption.IGNORE_CASE,
             )
         const val KEPT_TRIES = 3

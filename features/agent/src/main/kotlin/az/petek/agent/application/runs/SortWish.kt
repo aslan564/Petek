@@ -24,13 +24,18 @@ internal data class SortWish(
     val way: Way?,
     /** The words of the option, to find its column by. */
     val label: String,
+    /** Whether the words themselves say it; a plain "Name" only leads people to expect A to Z. */
+    val sure: Boolean = true,
 ) {
     enum class By { DATE, PRICE, NAME, COLUMN }
 
     /** What [view]'s rows show of what they are sorted by; null when that cannot be told without a guess. */
     fun column(view: ListView): List<ListCell>? {
         val columns = view.facts.columns
-        if (columns.isEmpty()) return view.rows.map { ofCard(it.title, it.text, it.times, it.leaves) ?: return null }
+        // A thing may have been given a name of blanks: it stands among the others like an empty cell.
+        val named = view.rows.count { it.title.isNotBlank() } * 2 > view.rows.size
+        if (columns.isEmpty() && by == By.NAME) return view.rows.map { ListCell(it.title) }.takeIf { named }
+        if (columns.isEmpty()) return view.rows.map { ofCard(it.text, it.times, it.leaves) ?: return null }
         val cells = columns.indices.associateWith { view.column(it) ?: return null }
         val index =
             when (by) {
@@ -68,16 +73,11 @@ internal data class SortWish(
     }
 
     private fun ofCard(
-        title: String,
         text: String,
         times: List<String>,
         leaves: List<String>,
     ): ListCell? =
         when (by) {
-            By.NAME -> {
-                title.takeIf { it.isNotBlank() }?.let { ListCell(it) }
-            }
-
             By.PRICE -> {
                 text.takeIf { PageTotals.amounts(it).size == 1 }?.let { ListCell(PageTotals.plain(PageTotals.amounts(it).single())) }
             }
@@ -87,7 +87,7 @@ internal data class SortWish(
                     ?: leaves.singleOrNull { ListValues.dates(listOf(it)).isNotEmpty() }?.takeIf { times.isEmpty() }?.let { ListCell(it) }
             }
 
-            By.COLUMN -> {
+            By.NAME, By.COLUMN -> {
                 null
             }
         }
@@ -109,11 +109,19 @@ internal data class SortWish(
         private val PRICE = Regex("\\b(?:price|cost|amount)|qiymət|məbləğ|цена|стоимость|сумма", RegexOption.IGNORE_CASE)
         private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|başlıq|имя|название|наименование)", RegexOption.IGNORE_CASE)
         private val NEWEST =
-            Regex("\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|ən yeni|yenilər|əvvəlcə yeni|новые|недавн", RegexOption.IGNORE_CASE)
+            Regex(
+                "\\b(?:newest|latest|most recent(?:ly)?|recently|f[ua]rthest (?:due )?date)\\b|ən yeni|yenilər|əvvəlcə yeni|новые|недавн",
+                RegexOption.IGNORE_CASE,
+            )
         private val OLDEST =
-            Regex("\\b(?:oldest|least recent(?:ly)?|earliest)\\b|ən köhnə|köhnələr|əvvəlcə köhnə|старые", RegexOption.IGNORE_CASE)
+            Regex(
+                "\\b(?:oldest|least recent(?:ly)?|earliest|(?:closest|soonest|nearest) (?:due )?date)\\b|ən köhnə|köhnələr|əvvəlcə köhnə|старые",
+                RegexOption.IGNORE_CASE,
+            )
         private val A_TO_Z = Regex("(?<!\\p{L})[aа]\\s*(?:-|–|—|→|to|>)\\s*[zя](?!\\p{L})", RegexOption.IGNORE_CASE)
         private val Z_TO_A = Regex("(?<!\\p{L})[zя]\\s*(?:-|–|—|→|to|>)\\s*[aа](?!\\p{L})", RegexOption.IGNORE_CASE)
+        private val ALPHABET = Regex("alphabetic|əlifba|алфавит", RegexOption.IGNORE_CASE)
+        private val REVERSED = Regex("reverse|tərs|əks|обратн", RegexOption.IGNORE_CASE)
         private val RISING = Regex("low(?:est)? (?:to|-|–|→) high|\\basc(?:ending)?\\b|↑|\\bartan|по возраст", RegexOption.IGNORE_CASE)
         private val FALLING =
             Regex(
@@ -144,6 +152,14 @@ internal data class SortWish(
                 else -> null
             }
 
+        /** The same for [label] of a link that sorts, where a bare "Name" is the name of a sorting and nothing else. */
+        fun ofLink(
+            label: String,
+            headings: List<String>,
+        ): SortWish? =
+            of(label, headings)
+                ?: SortWish(By.NAME, Way.UP, label, sure = false).takeIf { NAME.matches(label.trim()) && headings.isEmpty() }
+
         /** What the option [label] promises of a list with [headings]; null when it is no sorting that can be judged. */
         fun of(
             label: String,
@@ -151,7 +167,9 @@ internal data class SortWish(
         ): SortWish? {
             val price = priceWay(label)
             val time = one(OLDEST.containsMatchIn(label), NEWEST.containsMatchIn(label))
-            val alphabet = one(A_TO_Z.containsMatchIn(label), Z_TO_A.containsMatchIn(label))
+            val alphabet =
+                one(A_TO_Z.containsMatchIn(label), Z_TO_A.containsMatchIn(label))
+                    ?: (if (REVERSED.containsMatchIn(label)) Way.DOWN else Way.UP).takeIf { ALPHABET.containsMatchIn(label) }
             val way = one(RISING.containsMatchIn(label), FALLING.containsMatchIn(label))
             val heading = headings.count { heading -> stems(heading).let { it.isNotEmpty() && stems(label).containsAll(it) } } == 1
             return when {

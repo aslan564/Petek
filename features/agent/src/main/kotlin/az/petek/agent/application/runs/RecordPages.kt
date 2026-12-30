@@ -50,17 +50,25 @@ internal class MadeRecord(
     /** The list links its name to [own]. */
     var linked = false
 
+    /** The codes of its other texts, the newest first. */
+    val others = typed.mapNotNullTo(mutableListOf()) { it.text?.code?.takeIf { code -> code != name.code } }
+
+    /** A text that is not its name was changed. */
+    fun retyped(to: RecordText) = others.add(0, to.code)
+
     fun renamed(to: RecordText) {
         name = to
         codes.add(0, to.code)
     }
 }
 
-/** The form a record is changed in: its button, the field with its name, and all fields. */
+/** The form a record is changed in: its button, the field that shows it is this record's, and all fields. */
 internal class EditForm(
     val submit: String,
     val name: FormField,
     val fields: List<FormField>,
+    /** [name] holds what the record is called; else the site keeps that for good, and [name] holds another text of it. */
+    val named: Boolean,
 )
 
 /** Finds what `record_checks` made again: on the page its form led to, in the list, on its own page and in its edit form. */
@@ -156,6 +164,9 @@ internal class RecordPages(
         return opened { if (list.startsWith("/")) trace.open(list) else trace.openUrl(list) }
     }
 
+    /** The list as it is before a record of its own is in it. */
+    suspend fun openFirstList(): Boolean = lists.firstOrNull()?.let { list -> opened { trace.open(list) } } ?: false
+
     suspend fun openOwn(record: MadeRecord): Boolean {
         val own = record.own ?: return false
         return opened { trace.openUrl(own) }
@@ -174,25 +185,71 @@ internal class RecordPages(
      * The form [record] is changed in: on its own page, or behind the "Edit" of that page or of its row in the list. Only a form that holds the record's own
      * name is ever taken for it, so nothing else can be changed.
      */
-    suspend fun edit(record: MadeRecord): EditForm? {
-        if (!openHome(record)) return null
+    suspend fun edit(record: MadeRecord): EditForm? =
+        (if (openHome(record)) editHere(record) else null)
+            // What the list links the name to may show the record without a way to change it.
+            ?: if (record.own != null && openList(record)) editHere(record) else null
+
+    /** The same from the page that is open now. */
+    suspend fun editHere(record: MadeRecord): EditForm? {
         val shown = record.codes.firstOrNull { shows(it) } ?: return null
-        editForm(record.codes)?.let { return it }
-        if (record.own == null) {
-            val opener = ROW_OPENERS.map { "$ROWS:has-text(\"$shown\") >> $it >> nth=0" }.firstOrNull { session.isSelectorVisible(it) }
-            trace.click(opener ?: return null)
-        } else {
-            val opener = elements().firstOrNull { it.role in PRESSED_ROLES && it.enabled && EDIT.matches(it.name.trim()) } ?: return null
-            trace.paced("press '${opener.name}'") { session.click(opener.ref) }
+        editForm(record)?.let { return it }
+        if (!pressInRow(record, shown)) {
+            // A link that holds what the record is called says more than one that only says "Edit": the page may list others.
+            val address = editAddress { url -> record.codes.any { it in url.lowercase() } }
+            if (address != null) {
+                trace.openUrl(address)
+            } else if (!pressEdit(record)) {
+                val own = record.own?.takeUnless(::isList)?.let(::pathOf) ?: return null
+                // A pencil without a name still says by its address what it opens.
+                trace.openUrl(editAddress { pathOf(it).startsWith("$own/") } ?: return null)
+            }
         }
         repeat(EDIT_LOOKS) {
             delay(EDIT_GAP)
-            editForm(record.codes)?.let { return it }
+            editForm(record)?.let { return it }
         }
         return null
     }
 
-    private suspend fun editForm(codes: List<String>): EditForm? {
+    /** Presses what is named as editing in the row that shows [shown]. */
+    private suspend fun pressInRow(
+        record: MadeRecord,
+        shown: String,
+    ): Boolean {
+        if (isOwnPage(record)) return false
+        val rows = ROW_OPENERS.map { "$ROWS:has-text(\"$shown\") >> $it >> nth=0" }
+        trace.click(rows.firstOrNull { session.isSelectorVisible(it) } ?: return false)
+        return true
+    }
+
+    /** Presses what is named as editing on the page of [record] alone. */
+    private suspend fun pressEdit(record: MadeRecord): Boolean {
+        if (!isOwnPage(record)) return false
+        val opener = elements().firstOrNull { it.role in PRESSED_ROLES && it.enabled && EDIT.matches(it.name.trim()) } ?: return false
+        trace.paced("press '${opener.name}'") { session.click(opener.ref) }
+        return true
+    }
+
+    /** Whether the open page is about [record] alone; a list that a form led back to is not. */
+    private suspend fun isOwnPage(record: MadeRecord): Boolean {
+        val here = session.currentUrl()
+        return record.own?.let { pathOf(here) == pathOf(it) } == true && !isList(here)
+    }
+
+    /** The address of an edit form the open page links to, as far as [of] says that it is the record's. */
+    private suspend fun editAddress(of: (String) -> Boolean): String? {
+        val here = session.currentUrl()
+        return session
+            .pageFacts()
+            ?.links
+            .orEmpty()
+            .map { it.url }
+            .firstOrNull { originOf(it) == originOf(here) && EDITS.containsMatchIn(pathOf(it)) && of(it) }
+    }
+
+    /** The open form that holds what [record] is called, or, where that cannot be changed, another text typed into it. */
+    private suspend fun editForm(record: MadeRecord): EditForm? {
         val buttons =
             elements()
                 .filter { it.role == "button" && SAVE.containsMatchIn(it.name) && it.name.length <= MAX_BUTTON && '"' !in it.name }
@@ -200,8 +257,10 @@ internal class RecordPages(
         for (button in (listOf(submit) + buttons).distinct()) {
             if (!session.isSelectorVisible(button)) continue
             val fields = session.formFields(button).orEmpty()
-            val field = fields.firstOrNull { it.type in TEXTS && codes.any { code -> code in it.value } } ?: continue
-            return EditForm(button, field, fields)
+
+            fun holds(codes: List<String>) = fields.firstOrNull { it.type in TEXTS && codes.any { code -> code in it.value } }
+            holds(record.codes)?.let { return EditForm(button, it, fields, named = true) }
+            holds(record.others)?.let { return EditForm(button, it, fields, named = false) }
         }
         return null
     }
@@ -233,9 +292,10 @@ internal class RecordPages(
         val TEXTS = setOf("text", "textarea", "search")
         val PRESSED_ROLES = setOf("link", "button", "menuitem", "clickable")
         const val ROWS = ":is(li, tr, article, [role=row], [role=listitem])"
-        private const val EDIT_NAME = "[name=/^\\W*(edit|redaktə|düzəliş|dəyiş|düzəlt|редактир|изменить)/i]"
+        private const val EDIT_NAME = "[name=/^[^\\p{L}]*(edit|redaktə|düzəliş|dəyiş|düzəlt|редактир|изменить)/iu]"
         val ROW_OPENERS = listOf("role=button$EDIT_NAME", "role=link$EDIT_NAME")
         const val MODAL = "dialog[open], [aria-modal=\"true\"]"
+        val EDITS = Regex("/_?edit(?:/|$)", RegexOption.IGNORE_CASE)
         val ENDS = Regex("delete|remove|destroy|logout|archive|/sil(in)?(/|$)|edit", RegexOption.IGNORE_CASE)
         val EDIT =
             Regex(
@@ -257,7 +317,7 @@ internal class RecordPages(
                 RegexOption.IGNORE_CASE,
             )
         val CLOSE = Regex("[×✕✖xX]|.*(close|cancel|bağla|ləğv|imtina|закрыть|отмена).*", RegexOption.IGNORE_CASE)
-        val NOT_ITS_PAGE = Regex("^(delete|remove|edit|sil|redaktə|удалить|изменить)\\b", RegexOption.IGNORE_CASE)
+        val NOT_ITS_PAGE = Regex("^(delete|remove|edit|sil|redaktə|удалить|изменить)(?!\\p{L})", RegexOption.IGNORE_CASE)
         private val MAKES = setOf("new", "create", "add", "yeni", "yarat", "elave-et", "novo", "neu")
 
         /** `/items/new` stands beside its list `/items`. */

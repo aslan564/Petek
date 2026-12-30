@@ -17,6 +17,8 @@ data class NewRecordForm(
     val form: FormModel,
     val submit: String,
     val list: String?,
+    /** It adds a rule to a part of the settings ([NewRecordForms]): it comes empty, so no text is there to write over. */
+    val rule: Boolean,
 )
 
 /**
@@ -25,26 +27,58 @@ data class NewRecordForm(
  * belongs to the owner ([NotOurs]) is none of them.
  */
 object NewRecordForms {
-    fun of(model: SiteModel): List<NewRecordForm> =
+    /** Pages for those who run the site are left out, except where the owner's instructions ([area]) give their address. */
+    fun of(
+        model: SiteModel,
+        area: AskedArea = AskedArea.of(null, model.target),
+    ): List<NewRecordForm> =
         model.pages
-            .flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form) } }
+            .filter { page ->
+                !LinkPolicy.isAdminPage(page.urlPattern) ||
+                    (area.covers(page.urlPattern) && SiteModelAccumulator.ANONYMOUS !in page.reachableBy)
+            }.flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form, area) } }
             // A page of its own (`/items/new`) says more about the form than one that shows it beside a list.
             .sortedByDescending { it.form.fields.size }
-            .distinctBy { it.form.actionPath ?: it.form.fields.map(FieldModel::key) }
+            .distinctBy { it.form.actionPath?.let(::kindOf) ?: it.form.fields.map(FieldModel::key) }
+
+    /** `/files/new/main` and `/files/new/draft` make the same kind of thing, each in another place. */
+    private fun kindOf(action: String): String = MAKES.find(action)?.let { action.substring(0, it.range.last + 1) } ?: action
 
     private fun found(
         model: SiteModel,
         page: PageModel,
         form: FormModel,
+        area: AskedArea,
     ): NewRecordForm? {
         val submit = form.submitSelector ?: return null
         val says = arrayOf(form.purpose, submit, form.actionPath.orEmpty(), form.opener.orEmpty())
+        val rule = form.kind != ActionKind.CREATE && addsARule(page, form, area)
         val leftAlone =
-            form.kind != ActionKind.CREATE || LinkPolicy.isAdminPage(page.urlPattern) || LinkPolicy.looksIrreversible(*says) ||
+            !(form.kind == ActionKind.CREATE || rule) || LinkPolicy.looksIrreversible(*says) ||
                 FormClassifier.READING_FORMS.any { form.purpose.startsWith(it) } || NotOurs.reason(form, page.urlPattern) != null ||
                 form.fields.any { it.type == "password" || (it.type == "file" && it.required) } || form.fields.none(::names) ||
                 "${page.urlPattern}/${form.actionPath.orEmpty()}".lowercase().split('/').any { it in ABOUT_OTHERS }
-        return if (leftAlone) null else NewRecordForm(page, form, submit, listing(model, page, form))
+        return if (leftAlone) null else NewRecordForm(page, form, submit, listing(model, page, form), rule)
+    }
+
+    /**
+     * A part of the settings that keeps a list of its own (`/settings/tags`), where the owner asked for that address: its form
+     * comes empty and wants a text, whatever its button says ("Save rule"). A form that shows what is set holds texts.
+     */
+    private fun addsARule(
+        page: PageModel,
+        form: FormModel,
+        area: AskedArea,
+    ): Boolean {
+        val under =
+            page.urlPattern
+                .lowercase()
+                .split('/')
+                .dropWhile { it != "settings" }
+                .drop(1)
+        return under.isNotEmpty() && under.none { it in LETS_IN } && area.covers(page.urlPattern) &&
+            form.kind in setOf(ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
+            form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
     }
 
     /** A line of text somebody could call the record by; an address or a number is none. */
@@ -67,6 +101,9 @@ object NewRecordForms {
         return lists?.urlPattern
     }
 
+    private val LETS_IN =
+        setOf("keys", "collaboration", "collaborators", "security", "access", "applications", "account", "profile", "secrets", "variables")
+    private val MAKES = Regex("/[_-]?(?:new|create|add|upload)(?=/)", RegexOption.IGNORE_CASE)
     private val ABOUT_OTHERS =
         setOf("users", "members", "accounts", "roles", "permissions", "invitations", "invites", "invite", "webhooks", "hooks") +
             setOf("payments", "payment", "checkout", "transfers", "billing", "tokens", "api-keys", "messages", "emails", "contact") +

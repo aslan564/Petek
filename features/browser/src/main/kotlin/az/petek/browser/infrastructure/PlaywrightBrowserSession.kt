@@ -11,11 +11,14 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShot
@@ -301,7 +304,10 @@ internal class PlaywrightBrowserSession private constructor(
         return path.takeIf { closed(path + address.rawQuery?.let { "?$it" }.orEmpty()) }
     }
 
-    override suspend fun lookBehind(selector: String) {
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) {
         performAction("look behind $selector") {
             val past =
                 when {
@@ -313,6 +319,10 @@ internal class PlaywrightBrowserSession private constructor(
             if (held == null) {
                 kept = KeptState.of(page)
                 held = HeldWrites(page.context()).also { it.hold(page) }
+            }
+            typed.forEach { (field, text) ->
+                val box = firstVisible(field)
+                if (box.evaluate("(el) => el.tagName === 'SELECT'") == true) selectOption(box, text) else fillInto(box, text)
             }
             firstVisible(selector).click()
         }
@@ -633,7 +643,12 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
-    override suspend fun goBack(): Boolean = performAction("go back") { page.goBack() != null }
+    override suspend fun goBack(): Boolean =
+        performAction("go back") {
+            // Between pages a site drew without loading them the browser goes back, but answers with no response.
+            val drawn = page.evaluate("() => Boolean(globalThis.navigation && navigation.canGoBack)") == true
+            page.goBack() != null || drawn
+        }
 
     override suspend fun pageFacts(): PageFacts? =
         perform("read the page's facts") {
@@ -641,6 +656,40 @@ internal class PlaywrightBrowserSession private constructor(
                 (page.evaluate(BundledScripts.pageFacts) as? Map<*, *>)?.let {
                     PageFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
                 }
+            }
+        }
+
+    override suspend fun accessFacts(): AccessFacts? =
+        perform("read who can use the page") {
+            surviveNavigation {
+                (page.evaluate(BundledScripts.accessFacts) as? Map<*, *>)?.let {
+                    AccessFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
+                }
+            }
+        }
+
+    override suspend fun basketFacts(): BasketFacts? =
+        perform("read the basket") {
+            surviveNavigation {
+                (page.evaluate(BundledScripts.basketFacts) as? Map<*, *>)?.let {
+                    BasketFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
+                }
+            }
+        }
+
+    override suspend fun layersOutside(): List<LayerFact> =
+        perform("open the page's menus") {
+            // A control that leaves the page after all ends the look.
+            val raw =
+                try {
+                    page.evaluate(BundledScripts.openLayers) as? List<*>
+                } catch (e: PlaywrightException) {
+                    if (e.message?.contains(CONTEXT_DESTROYED) != true) throw e
+                    null
+                }
+            raw.orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { layer ->
+                val name = SecretRedactor.redactText(layer["name"] as? String ?: return@mapNotNull null, masked())
+                LayerFact(name, layer["side"] as? String ?: return@mapNotNull null, (layer["px"] as? Number)?.toInt() ?: 0)
             }
         }
 

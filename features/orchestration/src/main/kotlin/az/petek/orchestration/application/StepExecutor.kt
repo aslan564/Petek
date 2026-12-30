@@ -24,9 +24,9 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.TextWatch
+import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.isBotCheck
 import az.petek.browser.domain.staysOnBotCheck
-import az.petek.browser.domain.Viewport
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.EmitSpec

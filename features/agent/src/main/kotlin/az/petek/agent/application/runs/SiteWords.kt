@@ -16,6 +16,7 @@ internal object SiteWords {
     /** How sites in other languages turn a form down; added to each function's own list. */
     const val OTHER_REFUSALS =
         "eroare|incorect|obligatori|completa[tț]i|introduce[tț]i|nu (coincid|este|exist|poate)|" +
+            "zaten (var|mevcut|kullan)|există deja|" +
             "hata|geçersiz|zorunlu|lütfen|fehler|ungültig|pflichtfeld|bitte|erreur|invalide|obligatoire|veuillez|" +
             "obligatorio|inválid|errore|błąd|wymagane|nieprawidł"
 
@@ -23,6 +24,9 @@ internal object SiteWords {
     val DONE =
         Regex(
             "success|thank you|thanks|\\b(saved|sent|received|created|completed|confirmed|submitted|added|booked|done)\\b|" +
+                "\\b(filed|placed|scheduled)\\b|\\bready\\b(?! in)|" +
+                "\\b(been|successfully) (updated|changed|renamed|removed|deleted)\\b|yeniləndi|обновлен|" +
+                "hazırdır|готов[аоы]?(?!\\p{L})|" +
                 "uğur|təşəkkür|saxlanıldı|göndərildi|qəbul edildi|yaradıldı|tamamlandı|əlavə (edildi|olundu)|" +
                 "успешн|спасибо|сохранен|отправлен|создан|добавлен|" +
                 "efectuat|succes|mul[tț]umi|salvat|trimis|başarı|teşekkür|kaydedildi|erfolgreich|gespeichert|danke|" +

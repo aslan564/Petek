@@ -69,7 +69,8 @@ internal object ListValues {
         Regex(
             "\\bago\\b|\\b(?:just )?now\\b|yesterday|today|tomorrow|\\blast (?:week|month|year)\\b|\\bin \\d+ \\p{L}+$|" +
                 "əvvəl|dünən|bugün|bu gün|sabah|indicə|назад|вчера|сегодня|только что|\\d{1,2}:\\d{2}|" +
-                "\\b(?:\\d+|an?|one|this|next) (?:second|minute|hour|day|week|month|year)s?\\b|\\b(?:gün|saat|dəqiqə|həftə|дн|час|мин)|" +
+                "\\b(?:\\d+|an?|one|this|next) (?:second|minute|hour|day|week|month|year)s?\\b|" +
+                "(?<!\\p{L})(?:gün|saat|dəqiqə|həftə|дн|час|мин)|" +
                 "^\\d+ ?(?:s|sec|m|min|h|hr|d|w|mo|y)(?: \\d+ ?\\p{L}+)*$",
             RegexOption.IGNORE_CASE,
         )

@@ -65,23 +65,33 @@ object TargetKey {
  * counter such as `t17`/`a3` (never an API version like `v2`), a date (`2026-09-25`, `2026-09`), a numbered slug
  * (`123-noutbuk-islemir`) or a long random token (letters and digits mixed). Without the dates and numbered slugs a
  * calendar or a list of slugged items would spend the whole page budget on copies of one page.
- * Query strings and anchors are dropped: they select data, not a different kind of page. A route a page keeps after the
+ * Query strings and anchors are dropped: they select data, not a different kind of page. Only a query that names what the page
+ * is for (`/wiki?action=new`) makes a page of its own and stays, without the rest. A route a page keeps after the
  * `#` (`/#/contact`, `/#!/contact`) is a page of its own and stays, without its query.
  */
 object UrlPatterns {
     const val ID = "{id}"
     private val ROUTE = Regex("^#!?/")
+    private val DEED = Regex("(?:action|act|do|op|cmd)=[a-z_-]{2,30}", RegexOption.IGNORE_CASE)
 
     fun isIdSegment(segment: String): Boolean = PathSegments.isId(segment)
 
     /** The pattern of [url]'s path and route, e.g. `/tickets/{id}`, `/#/tickets/{id}`; the root is `/`. */
     fun of(url: URI): String {
-        val path = ofPath(url.rawPath ?: "")
+        val path = ofPath(url.rawPath ?: "") + deedOf(url)
         val route = routeOf(url) ?: return path
         val slash = if (path != "/" && url.rawPath.endsWith("/")) "/" else ""
         val mark = if (route.startsWith("!")) "#!" else "#"
         return path + slash + mark + ofPath(route.removePrefix("!"))
     }
+
+    /** `?action=new` of an address that says so in its query; empty for every other one. */
+    private fun deedOf(url: URI): String =
+        url.rawQuery
+            ?.split('&')
+            ?.firstOrNull { DEED.matches(it) }
+            ?.let { "?$it" }
+            .orEmpty()
 
     /** The pattern of the address a request to [url] goes to: the browser never sends the part after the `#`. */
     fun ofRequest(url: URI): String = ofPath(url.rawPath ?: "")
@@ -131,7 +141,7 @@ object UrlPatterns {
     }
 
     /** The path of [url] with its route ([routeOf]), as a tester types it: `/`, `/tickets/t17`, `/#/contact`. */
-    fun pathOf(url: URI): String = (url.rawPath?.ifEmpty { "/" } ?: "/") + routeOf(url)?.let { "#$it" }.orEmpty()
+    fun pathOf(url: URI): String = (url.rawPath?.ifEmpty { "/" } ?: "/") + deedOf(url) + routeOf(url)?.let { "#$it" }.orEmpty()
 
     /**
      * Resolves a link's `href` against the page address. Returns null for anything that is not an http(s) address

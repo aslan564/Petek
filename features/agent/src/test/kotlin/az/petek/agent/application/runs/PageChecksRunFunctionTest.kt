@@ -16,8 +16,10 @@ import az.petek.agent.domain.ActorShare
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.AlternateFact
 import az.petek.browser.domain.ClosedPageException
+import az.petek.browser.domain.FaintText
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
@@ -89,6 +91,40 @@ class PageChecksRunFunctionTest {
         }
 
     @Test
+    fun `what a screen reader or a keyboard cannot use is told once with its pages, a raw number before it`() =
+        runTest {
+            browser.facts = clean()
+            val snapshot = browser.snapshotProvider
+            browser.snapshotProvider = { snapshot().copy(visibleText = "Balance: $8506.788016184606") }
+            browser.access =
+                AccessFacts(
+                    unnamedFields = listOf("Sum"),
+                    unnamedControls = 2,
+                    nearUnnamed = listOf("Blue mug"),
+                    signs = listOf("+"),
+                    mouseOnly = 9,
+                    firstMouseOnly = listOf("Blue mug", "Green mug"),
+                    tabJump = "Send" to "Sum",
+                    starred = listOf("Sum"),
+                    faint = listOf(FaintText("Sold out", 1.3)),
+                )
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "formats,access", "pages" to "/,/shop"))
+
+            outcome.failureReason shouldBe FailureReason.UNHEALTHY_PAGE
+            outcome.summary shouldContain "9 problem(s): /shop shows a number nobody rounded"
+            listOf(
+                "has field(s) a screen reader has no name for: 'Sum'",
+                "has 2 button(s) or link(s) without a name (near 'Blue mug')",
+                "has 9 part(s) only a mouse can press, the keyboard never reaches them: 'Blue mug', 'Green mug'",
+                "sends the Tab key back from 'Send' to 'Sum', which stands before it",
+                "marks 'Sum' as needed only by a star",
+                "has button(s) called only by a sign: '+'",
+                "'Sold out' (contrast 1.3, at least 4.5 is needed)",
+            ).forEach { outcome.summary shouldContain it }
+        }
+
+    @Test
     fun `a clean page passes every check`() =
         runTest {
             browser.facts = clean(links = listOf(LinkFact("Shop", "https://shop.example/store")))
@@ -152,6 +188,19 @@ class PageChecksRunFunctionTest {
             val advice = fixture.steps.single { it.action == "page_checks: advice" }
             advice.status shouldBe StepStatus.PASSED
             advice.detail.orEmpty() shouldContain "has no description (meta description)"
+        }
+
+    @Test
+    fun `what many pages lack alike is one problem that names them, after what one page has wrong`() =
+        runTest {
+            browser.facts = clean().copy(headings = emptyList())
+            val snapshot = browser.snapshotProvider
+            browser.snapshotProvider = { snapshot().copy(visibleText = "1 items") }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta,plural", "pages" to "/a,/b,/c,/d,/e"))
+
+            outcome.summary shouldContain "7 problem(s): /a"
+            outcome.summary shouldContain "/a, /b, /c and 2 more: each has no main heading (h1)"
         }
 
     @Test

@@ -29,11 +29,14 @@ internal class ListTrials(
     /** The trials this list gives reason for, the quickest and most telling first. */
     fun all(): List<ListTrial> =
         buildList {
+            // Nothing can be compared in an empty list but what its address keeps.
+            if (base.isEmptyList) return ListAddressTrials(driver, base, journal).all(checks.intersect(setOf(ListChecksRunFunction.STATE)))
             if (ListChecksRunFunction.COUNTS in checks && base.stated != null) add(ListTrial("the count of the list", ::counts))
             if (ListChecksRunFunction.FILTER in checks) addAll(filters())
             if (ListChecksRunFunction.SORT in checks) addAll(sortings())
             if (ListChecksRunFunction.PAGING in checks && base.facts.paging.next != null) add(ListTrial("the pages of the list", ::paging))
             if (ListChecksRunFunction.SEARCH in checks && base.facts.search != null) add(ListTrial("the search", ::search))
+            addAll(ListAddressTrials(driver, base, journal).all(checks))
         }
 
     private suspend fun counts(): List<ListFinding> {
@@ -74,7 +77,13 @@ internal class ListTrials(
                 .filter { it.type == ListControl.Type.MENU && SORTS.containsMatchIn(it.label) }
                 .take(1)
                 .map { menu -> ListTrial("the menu '${menu.label}'") { sortMenu(menu) } }
-        return selects + menus + columns
+        val links =
+            base.facts.controls
+                .filter { it.type == ListControl.Type.SORT }
+                .mapNotNull { link -> SortWish.ofLink(link.label, headings)?.let { link to it } }
+                .take(MAX_LINKS)
+                .map { (link, wish) -> ListTrial("sorting '${wish.label}'") { sortLink(link, wish) } }
+        return selects + links + menus + columns
     }
 
     private suspend fun sorting(
@@ -86,6 +95,36 @@ internal class ListTrials(
         val now = start.control(control) ?: return emptyList()
         val view = driver.choose(Choice(now, wish.label, null, value), start) ?: return emptyList()
         return judged(start, view, wish)
+    }
+
+    /** A sorting that is a link, maybe in a closed menu: its address is opened, so nothing about the menu is judged. */
+    private suspend fun sortLink(
+        link: ListControl,
+        wish: SortWish,
+    ): List<ListFinding> {
+        val start = driver.start()
+        val view = driver.visit(link.value) ?: return emptyList()
+        if (view.facts.lost || ShownList.pathOf(view.address) != ShownList.pathOf(start.address)) return emptyList()
+        undatedFirst(view, wish)?.let { return listOf(it) }
+        return judged(start, view, wish, reload = false)
+    }
+
+    /** "Earliest due date" is asked for to see what is due next; rows that say they have no date are not. */
+    private fun undatedFirst(
+        view: ListView,
+        wish: SortWish,
+    ): ListFinding? {
+        if (wish.by != SortWish.By.DATE || wish.way != Way.UP || !DUE.containsMatchIn(wish.label)) return null
+        val undated = view.rows.map { NO_DATE.containsMatchIn(it.text) }
+        if (true !in undated || false !in undated) return null
+        journal.judged += "'${wish.label}'"
+        if (!undated.first() || undated.lastIndexOf(false) < undated.indexOf(true)) return null
+        val first = named(view.rows.first())
+        return ListFinding(
+            "undated ${wish.label}",
+            "sorted by '${wish.label}' it begins with rows that have no date ($first)",
+            ruled = false,
+        )
     }
 
     private suspend fun sortMenu(menu: ListControl): List<ListFinding> {
@@ -111,13 +150,15 @@ internal class ListTrials(
         start: ListView,
         view: ListView,
         wish: SortWish,
+        reload: Boolean = true,
     ): List<ListFinding> {
         val cells = wish.column(view) ?: return emptyList()
         val ways = ListOrder.ways(cells, wish.label, view.facts.language) ?: return emptyList()
         journal.judged += "'${wish.label}'"
         val wrong = if (wish.way == null) ways.isEmpty() else wish.way !in ways
-        if (wrong) return listOf(ListFinding("sort ${wish.label}", "sorted by '${wish.label}' it shows ${shown(cells)}"))
-        return listOfNotNull(lostRows(start, view, wish.label)) + kept(view, "the sorting '${wish.label}'", ordered = wish)
+        if (wrong) return listOf(ListFinding("sort ${wish.label}", "sorted by '${wish.label}' it shows ${shown(cells)}", ruled = wish.sure))
+        val lost = listOfNotNull(lostRows(start, view, wish.label))
+        return if (!reload) lost else lost + kept(view, "the sorting '${wish.label}'", ordered = wish)
     }
 
     private suspend fun heading(name: String): List<ListFinding> {
@@ -496,10 +537,10 @@ internal class ListTrials(
         val words =
             base.rows
                 .mapNotNull { row ->
-                    wordOf(row, asked.firstOrNull())?.let { row to it }
+                    ListWords.all(row, asked.firstOrNull()).firstOrNull(::names)?.let { row to it }
                 }.distinctBy { it.second.lowercase() }
                 .sortedByDescending { (_, word) ->
-                    isPlain(word)
+                    ListWords.isPlain(word)
                 }
         if (words.isEmpty() || (words.size < 2 && base.rows.size > 1)) return emptyList()
         val missed = mutableListOf<Pair<ListRow, String>>()
@@ -517,6 +558,8 @@ internal class ListTrials(
         }
         if (missed.isNotEmpty()) {
             val (row, word) = missed.first()
+            // It may look in another column than the one the words were taken from (the name of a thing, not its owner).
+            if (hit == null && asked.isEmpty() && findsBy(row) != false) return emptyList()
             journal.judged += "the search"
             return listOf(ListFinding("search", "searching for '$word' does not find ${named(row)}", ruled = false))
         }
@@ -524,35 +567,87 @@ internal class ListTrials(
         // Nothing was asked when the list stayed as it was.
         if (view.ids == base.ids && view.address == base.address) return emptyList()
         journal.judged += "the search"
+        val signs = signs() + listOfNotNull(countsOne(view))
         // The letters i and ı change with the language's capitals.
-        if (!isPlain(word)) return emptyList()
+        if (ListWords.isPlain(word)) otherCase(word, view)?.let { return signs + it }
+        // A database may know the capitals of a to z only.
+        val accented = base.rows.firstNotNullOfOrNull { ListWords.accented(it) } ?: return signs
+        val shown = lookFor(accented)?.takeIf { it.ids.isNotEmpty() } ?: return signs
+        return signs + listOfNotNull(otherCase(accented, shown))
+    }
+
+    /** A search that found one thing is where a counter meets a one. */
+    private fun countsOne(view: ListView): ListFinding? =
+        view.facts.lines
+            .firstNotNullOfOrNull { CounterText.problem(it, view.facts.language) }
+            ?.takeIf { view.ids.size == 1 }
+            ?.let { ListFinding("one", "for one row it $it", ruled = false) }
+
+    /** What half of the rows say (whose they are, where they are) names none of them. */
+    private fun names(word: String): Boolean =
+        base.rows.count { it.text.contains(word, ignoreCase = true) }.let { it == 1 || it * 2 < base.rows.size }
+
+    /** What the search says otherwise to [word], for which it showed [view], once it is written in small or capital letters. */
+    private suspend fun otherCase(
+        word: String,
+        view: ListView,
+    ): ListFinding? {
         for (written in listOf(word.lowercase(), word.uppercase()).filter { it != word }) {
             val other = lookFor(written) ?: continue
             if (other.facts.lost && !other.facts.saysNone) continue
             if (other.ids.toSet() == view.ids.toSet()) continue
-            val said = "searching for '$written' shows ${other.ids.size} rows, for '$word' ${view.ids.size}"
-            return listOf(ListFinding("search case", said, ruled = false))
+            val same = other.ids.size == view.ids.size
+            val said =
+                if (same) {
+                    "searching for '$written' shows other rows than for '$word'"
+                } else {
+                    "searching for '$written' shows ${other.ids.size} rows, for '$word' ${view.ids.size}"
+                }
+            return ListFinding("search case", said, ruled = false)
+        }
+        return null
+    }
+
+    /**
+     * `%` and `_` are signs like any other to a visitor, but "anything" to a database asked without care. Told only when one
+     * finds more than a word nobody wrote does, and no row found has the sign.
+     */
+    private suspend fun signs(): List<ListFinding> {
+        val nothing = lookFor(NONSENSE) ?: return emptyList()
+        for (sign in WILD) {
+            val signed = lookFor(sign)?.takeIf { !it.facts.lost } ?: continue
+            if (signed.ids.size <= nothing.ids.size || signed.rows.any { sign in it.text || sign in it.key }) continue
+            val none = "a word nobody wrote shows ${nothing.ids.size}"
+            val said = "searching for '$sign' shows ${signed.ids.size} rows without that sign, $none"
+            return listOf(ListFinding("search sign", said, ruled = false))
         }
         return emptyList()
     }
 
-    private fun isPlain(word: String) = word.all { it.lowercaseChar() in PLAIN_LETTERS }
+    /**
+     * Whether the search finds rows by a word of another column than the first with letters; null when that cannot be told.
+     * [row] is asked first, and other rows for the columns it leaves empty.
+     */
+    private suspend fun findsBy(row: ListRow): Boolean? {
+        val first = row.cells.indexOfFirst { cell -> cell.text.any(Char::isLetter) }
+        val rows = listOf(row) + base.rows
+        val others =
+            row.cells.indices
+                .filter { it != first }
+                .mapNotNull { column -> rows.firstNotNullOfOrNull { asked -> ListWords.of(asked, column)?.let { asked to it } } }
+                .take(MAX_SEARCHED)
+        for ((asked, word) in others) {
+            val view = lookFor(word) ?: return null
+            if (ListView.idOf(asked) in view.ids) return true
+            // It may be on another page of what was found.
+            if (!view.isWhole(driver.most) && !(view.ids.isEmpty() && view.facts.saysNone)) return null
+        }
+        return false
+    }
 
     private suspend fun lookFor(word: String): ListView? {
         val start = driver.start()
         return driver.search(word, start)?.takeIf { ShownList.pathOf(it.address) == ShownList.pathOf(start.address) }
-    }
-
-    private fun wordOf(
-        row: ListRow,
-        column: Int?,
-    ): String? {
-        val text =
-            column?.let { row.cells.getOrNull(it)?.text }
-                ?: row.title.ifBlank { row.cells.firstOrNull { cell -> cell.text.any(Char::isLetter) }?.text }
-        val words = WORD.findAll(text.orEmpty()).map { it.value }.toList()
-        return words.filter(::isPlain).maxByOrNull { it.length }
-            ?: words.maxByOrNull { it.length }
     }
 
     // --- shared ---
@@ -578,6 +673,10 @@ internal class ListTrials(
     private companion object {
         const val MAX_COLUMNS = 6
         const val MAX_SORTINGS = 5
+        const val MAX_LINKS = 6
+        const val NONSENSE = "zqxjvwk"
+        val WILD = listOf("%", "_")
+        const val MAX_SEARCHED = 3
         const val MAX_FILTERS = 5
         const val MAX_CHOICES = 4
         const val MAX_PAGES = 5
@@ -589,7 +688,8 @@ internal class ListTrials(
         val SORTS = Regex("\\bsort|\\border(?:ed)? ?by|sırala|çeşidlə|сортир|упорядоч", RegexOption.IGNORE_CASE)
         val DESCENDING = Regex("(?:=|[-_:. ]|%20)desc(?:ending)?\\b|=-\\p{L}", RegexOption.IGNORE_CASE)
         val ASCENDING = Regex("(?:=|[-_:. ]|%20)asc(?:ending)?\\b", RegexOption.IGNORE_CASE)
-        val WORD = Regex("\\p{L}{4,}")
-        val PLAIN_LETTERS = ('a'..'z').toSet() - 'i'
+        val DUE = Regex("\\bdue\\b|deadline|son tarix|müddət|срок", RegexOption.IGNORE_CASE)
+        val NO_DATE =
+            Regex("\\bno (?:due )?date\\b|\\bno deadline\\b|(?:son )?tarix(?:i)? yoxdur|müddətsiz|без срока", RegexOption.IGNORE_CASE)
     }
 }

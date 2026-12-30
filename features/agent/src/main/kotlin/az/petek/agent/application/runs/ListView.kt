@@ -50,6 +50,11 @@ internal class ListView(
         return rows.map { row -> row.cells.takeIf { it.size == facts.columns.size }?.get(index) ?: return null }
     }
 
+    /** The page shows no list, says that there is nothing and offers a search or choices. */
+    val isEmptyList: Boolean get() =
+        facts.lost && facts.saysNone && facts.rows.isEmpty() &&
+            (facts.search != null || facts.ways.isNotEmpty())
+
     /** What is wrong with the numbers the page gives for its rows; [most] as in [isWhole]. */
     fun wrongCount(most: Int): String? {
         val (sentence, shown, total) = stated ?: return null
@@ -66,7 +71,15 @@ internal class ListView(
 
     companion object {
         private val AGE =
-            Regex("\\b\\d+ ?(?:s|sec|m|min|h|d|seconds?|minutes?|hours?) ago\\b|just now|\\bindicə\\b|только что", RegexOption.IGNORE_CASE)
+            Regex(
+                "\\b(?:\\d+|an?|a few|few|less than a) ?" +
+                    "(?:s|secs?|m|mins?|h|d|seconds?|minutes?|hours?|days?|weeks?|months?|years?) ago\\b|" +
+                    "\\bjust now\\b|\\bnow$|" +
+                    "(?<!\\p{L})indicə(?!\\p{L})|(?:\\d+|bir neçə|bir) (?:saniyə|dəqiqə|saat|gün|həftə|ay|il) (?:əvvəl|qabaq)|" +
+                    "\\d* ?(?:saniye|dakika|saat|gün|hafta|ay|yıl) önce|az önce|только что|" +
+                    "(?:\\d+ |несколько )?(?:секунд|минут|час|дн|день|недел|месяц|год|лет)\\p{L}* назад",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
+            )
         private const val NUMBER = "(\\d{1,3}(?:[., ]\\d{3})+|\\d+)"
         private const val THINGS =
             "(?:results?|matches|items?|entries|records?|rows?|nəticə\\p{L}*|qeyd|sətir|element|" +
@@ -78,7 +91,9 @@ internal class ListView(
         private val TOTAL =
             Regex(
                 "(?:showing|found|total(?: of)?|all|there (?:are|is)|cəmi|tapıldı|всего|найдено)?[:\\s]*$NUMBER\\s+$THINGS" +
-                    "(?:\\s+(?:found|total|in total|tapıldı|tapılıb|найдено|всего))?[.:!]?",
+                    "(?:\\s+(?:found|total|in total|tapıldı|tapılıb|найдено|всего))?[.:!]?|" +
+                    // "3 people found": whatever they are called, they are what the list holds.
+                    "$NUMBER\\s+\\p{L}+(?: \\p{L}+)?\\s+(?:found|tapıldı|найдено)[.:!]?",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -91,7 +106,7 @@ internal class ListView(
             val ranges = lines.mapNotNull(::range).distinctBy { it.shown to it.total }
             if (ranges.isNotEmpty()) return ranges.singleOrNull()
             return lines
-                .mapNotNull { line -> TOTAL.matchEntire(line.trim())?.let { Stated(line.trim(), null, it.number(1)) } }
+                .mapNotNull { line -> TOTAL.matchEntire(line.trim())?.let { Stated(line.trim(), null, it.number(1) ?: it.number(2)) } }
                 .distinctBy { it.total }
                 .singleOrNull()
         }
@@ -121,7 +136,7 @@ internal data class Choice(
     val value: String? = null,
     val chosen: Boolean = false,
 ) {
-    val isAll: Boolean get() = name.isBlank() || ALL.containsMatchIn(name)
+    val isAll: Boolean get() = isAll(name)
     val plain: String get() = name.plain()
 
     companion object {
@@ -131,6 +146,10 @@ internal data class Choice(
                     "все|всё|любо\\p{L}*|-+|–|—|select|choose|seçin|выберите)(?!\\p{L})",
                 RegexOption.IGNORE_CASE,
             )
+
+        /** Whether the words [name] choose nothing: "All", "Any status". */
+        fun isAll(name: String): Boolean = name.isBlank() || ALL.containsMatchIn(name)
+
         private val COUNTED = Regex("^(.*\\p{L}.*?)[\\s(\\[·:]*(?<![\\d.,])(\\d{1,3}(?:[., ]\\d{3})+|\\d+)[)\\]]?$")
 
         fun of(

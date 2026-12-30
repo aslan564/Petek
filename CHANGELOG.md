@@ -19,6 +19,67 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   the pages before the sign-in (`site_health`, `page_checks`, a form check) that could not finish no longer excludes its
   tester from the rest of the run. The step itself still fails.
 
+### Finds more
+
+- **The part of the site you name is the part that is tested.** Addresses and telling words of your instructions decide what is
+  crawled, which forms and lists are tried and which steps a drafted scenario holds. A sentence that says what to leave alone
+  no longer draws the tester there. When you give addresses, the first round of the crawl reads only pages under them, for every
+  tester; an administration page is worked with only when you gave its address.
+- **`list_checks` asks what people ask of a list.** A search, a filter or a sorting that makes the list forget another one,
+  `%` or `_` taken for "anything", going back to an earlier search that leaves the newer word in the field, a blank page past
+  the last one, and sortings behind a menu, a link or a heading.
+- **`record_checks` follows its own records further.** A text taken out that comes back, a fraction silently changed, a long
+  name that breaks the list on a phone, a tablet or a desktop, a refusal that empties the form or shows the program's own
+  words, a sorted list that forgets its order after an edit or a deletion, and a deleted record that is still there. It deletes
+  only the first record it made itself, by the button in that record's own row. Forms that take one word only (a tag, a
+  branch) are filled in too. Blanks are tried in every text that names the record, a long name of many words in the list as
+  well as one long word, and where a name can never be changed another text of the record is. An edit form is opened from the
+  record's own row or by the address of its pencil, never from somebody else's row.
+- **A rule kept in the settings is a record too.** Where you give the address of a part of the settings that keeps a list of
+  its own (`/settings/tags`), its empty form is filled in and followed like any other. A form that shows what is set already,
+  and the parts about access, keys and people, are left alone as before.
+- **A phone and a tablet show more.** `site_health` tells texts that lie over each other or are cut off without a sign, and
+  menus and dialogs that open outside the screen. A button painted over the end of a heading is told as well. The same
+  problem in every row of a list is told once.
+- **More lists are read:** one with a single row, a table without headings that holds one link in every row, and a grid drawn
+  on a canvas that keeps its rows as a table for screen readers.
+- **A list is worked once it has something in it.** Where a drafted scenario fills in the form of a list, the list is worked
+  after that, not while it is still empty. A choice in a menu (an author, an assignee) or of a label in a row is kept or
+  forgotten like any other, and a search has to find an accented word in either case. What every link of a page carries along
+  (`?state=open&sort=recent`) is no choice, so tabs beside a sorting are tried as the filters they are.
+- **The way back from a choice.** After "Assigned to you", the list's own "All" has to show every row again. An empty list is
+  still asked whether a search or a tab forgets the choices made before it, and a record without a name is not taken for a
+  sorting that went wrong.
+- **`record_checks` tries what a site forgets to expect:** a name with a bracket nobody closed, which must not break the site,
+  and the same name twice, where the second must not take the place of the first without a word. "1 comments" is told on a
+  new record's own page and where a search finds one row, not only on the pages of `page_checks`.
+- **Pages told apart by a deed in the address are pages of their own** (`/wiki?action=new`). A feed (RSS) is no longer judged
+  as a page.
+- **Forms are filled in as a person does.** A sign-in button that stays disabled is not waited for, a box with a drawn one over
+  it is ticked with the keyboard, and the search of a list of choices and the fields of a part that is switched off are left
+  alone.
+- **Pages behind buttons and cards are found.** A product card, "Checkout" or "Next" that opens a page without being a link is
+  followed like one, while nothing that writes is let out. A form in several parts is filled in to learn the part behind it, and
+  that part's form is tested too (`page: "/join pass #next"`).
+- **`basket_checks` shops as a visitor does,** up to but never including the payment: what was added is there with its price,
+  the sums, the tax and the delivery are right, `+`, `−`, odd quantities, sold-out things, unknown codes and a reload do what
+  they should. It leaves the basket empty and never touches one that held something before.
+- **`form_parts` goes back and forth in a form of several parts:** what was typed must still be there, and the last part must
+  show each value under its own name and never the password.
+- **`page_checks` listens like a screen reader and reads numbers.** `access`: fields and buttons without a name, things only a
+  mouse can reach, texts too faint to read. `formats`: `8506.788016184606`, `2026-01-05T10:00Z`, one price in two ways. `totals`
+  reads a summary with tax, discount and delivery as well.
+- **Back works where a site draws its pages itself.** The browser's back button is judged by the page's own history, so a page
+  drawn without loading is gone back from like any other.
+- **`empty_form` tries more wrong values:** a name of spaces, letters for a telephone number or a post code, half a person, an
+  address cut off at its `@`. **`double_click` watches the balance:** an amount taken twice is told although no list shows it.
+- **`page_checks` finds a sentence written twice,** one right under the other (`repeats`), and tells the same missing heading
+  or description once, with its pages.
+- **A tester stays signed in.** `empty_form` and `form_trials` no longer send a sign-up form as a tester who is signed in; on
+  some sites that ended the session, and every later step met the sign-in page.
+- **The form's main button is pressed.** Of several buttons that send one form, the one the site itself marks as the main one
+  is taken, not simply the first.
+
 ## 0.12.0 (2026-12-29)
 
 Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list

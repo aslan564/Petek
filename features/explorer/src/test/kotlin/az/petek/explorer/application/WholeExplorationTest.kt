@@ -64,10 +64,12 @@ class WholeExplorationTest {
         budget: ExplorationBudget = ExplorationBudget(),
         roles: List<String> = emptyList(),
         path: String = "",
+        asks: String? = null,
     ) = useCase.execute(
         ExplorationRequest(
             URI("$target$path"),
             budget = budget,
+            instructions = asks,
             phases = setOf(ExplorationPhase.ANONYMOUS, ExplorationPhase.ROLE_BASED),
         ),
         roles.associateWith { site.session(it) },
@@ -185,6 +187,44 @@ class WholeExplorationTest {
             explore(limit(4), listOf("admin"), "/shop").model.pages.map { it.urlPattern } shouldContainExactlyInAnyOrder
                 listOf("/shop", "/shop/tea", "/shop/stock", "/shop/staff")
             explore(limit(6), listOf("admin"), "/shop").model.pages.size shouldBe 6
+        }
+
+    @Test
+    fun `the pages the owner asked about are read before any other, whichever role is shown them`() =
+        runTest {
+            site.page("/", "Home") { (1..9).forEach { link("Open $it", "/open-${'a' + it}") } }
+            site.page("/", "Home", view = "admin") {
+                (1..9).forEach { link("Open $it", "/open-${'a' + it}") }
+                link("Stock", "/stock")
+            }
+            (1..9).forEach { site.page("/open-${'a' + it}", "Open $it") }
+            site.page("/stock", "Stock", view = "admin") { (1..5).forEach { link("Part $it", "/stock/part-${'a' + it}") } }
+            (1..5).forEach { site.page("/stock/part-${'a' + it}", "Part $it", view = "admin") }
+
+            val model = explore(limit(9), listOf("admin", "clerk"), asks = "Test only the stock.\n- /stock: open it").model
+
+            model.pages.count { it.urlPattern.startsWith("/stock") } shouldBe 6
+            model.pages.size shouldBe 9
+        }
+
+    @Test
+    fun `a form behind a button of a page for those who run the site is learned only where the owner asked for it`() =
+        runTest {
+            site.page("/", "Home", view = "admin") { link("Groups", "/admin/groups") }
+            site.page("/", "Home")
+            site.page("/admin/groups", "Groups", view = "admin") { button("Create a group", "make") }
+            site.page("/making", "Groups") {
+                form("/groups") {
+                    field("Name", "name", "text", testId = "name")
+                    submit("Add", testId = "add")
+                }
+            }
+            site.opens += "[data-testid=\"make\"]" to "/making"
+
+            suspend fun forms(asks: String?) = explore(roles = listOf("admin"), asks = asks).model.pageByPattern("/admin/groups")!!.forms
+
+            forms(null) shouldBe emptyList()
+            forms("Test /admin/groups").map { it.opener } shouldContainExactly listOf("[data-testid=\"make\"]")
         }
 
     @Test

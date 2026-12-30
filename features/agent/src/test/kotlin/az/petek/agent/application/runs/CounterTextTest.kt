@@ -66,7 +66,6 @@ class CounterTextTest {
             "1 news",
             "1 address",
             "1 status",
-            "1 Items",
             "1 ITEMS",
             "1/2 items",
             "Top 1 results",
@@ -75,6 +74,13 @@ class CounterTextTest {
             "-1 items",
             "1st items",
         ).forEach { withClue(it) { problem(it).shouldBeNull() } }
+    }
+
+    @Test
+    fun `a counter written as a title is told, a numbered heading is not`() {
+        problem("15 Commits", "1 Tags", "40 KiB") shouldBe "counts one thing in the plural: \"1 Tags\""
+        problem("1 Commits", "main") shouldBe "counts one thing in the plural: \"1 Commits\""
+        problem("1 Roles", "Who may do what", "2 Teams").shouldBeNull()
     }
 
     @Test

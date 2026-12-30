@@ -27,6 +27,7 @@ import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
+import az.petek.explorer.domain.AskedArea
 import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
@@ -82,8 +83,8 @@ internal class ScenarioComposer(
     private val templates: TemplateRenderer,
     private val actors: ActorExpressionParser,
     private val readOnly: Boolean = false,
-    /** The words of the owner's instructions: the forms they name are tried first. */
-    private val keywords: Set<String> = emptySet(),
+    /** What the owner asked about: its forms and lists are tried first. */
+    private val area: AskedArea = AskedArea.of(null, model.target),
 ) {
     private sealed interface Outcome {
         data class Covered(
@@ -131,8 +132,11 @@ internal class ScenarioComposer(
     /** Steps that sign their tester out on the way: they come after everything else. */
     private val last = mutableListOf<ScenarioStep>()
 
-    /** The lists of the site, worked before the scenario writes anything into them. */
+    /** The lists of the site the draft makes no records for, worked before it writes anything. */
     private val listed = mutableListOf<ScenarioStep>()
+
+    /** What the drafted `record_checks` make, as [ListPages.listedAs] calls it. */
+    private val recorded = HashSet<String>()
 
     val mainSteps: List<ScenarioStep> get() = listed + steps + edits + last
 
@@ -153,9 +157,11 @@ internal class ScenarioComposer(
             }
         // Before the checks of the pages, which end the run: following a record is more telling than one more look.
         recordChecks()
+        basketChecks()
+        formParts()
+        listChecks()
         val outcomes = ofActions + siteChecks(siteWide)
         formTrials()
-        listChecks()
         outcomes.forEach { (idea, outcome) ->
             when (outcome) {
                 is Outcome.Covered -> covered += CoveredIdea(idea, outcome.stepIds)
@@ -237,19 +243,20 @@ internal class ScenarioComposer(
     private fun recordChecks() {
         if (readOnly) return
         NewRecordForms
-            .of(model)
-            .sortedByDescending {
-                Keywords.score(keywords, "${it.form.purpose} ${it.page.purpose} ${it.page.title} ${it.page.urlPattern}") >
-                    0
-            }.filter { literal(it.submit) && literal(it.form.opener.orEmpty()) && !rewritesText(it.form.kind, it.form, it.page) }
-            .take(MAX_RECORDS)
+            .of(model, area)
+            .sortedByDescending { area.of(it.form, it.page) }
+            .filter {
+                literal(
+                    it.submit,
+                ) && literal(it.form.opener.orEmpty()) && (it.rule || !rewritesText(it.form.kind, it.form, it.page))
+            }.take(MAX_RECORDS)
             .forEach { (page, form, submit, list) ->
                 val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
                 val role =
                     action?.let(::actorRole) ?: campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
                         ?: return@forEach
                 val (address, _) = objectPage(page) ?: return@forEach
-                val open = form.opener?.let { "$address press $it" } ?: address
+                val open = form.openedFrom(address)
                 val sentEmpty =
                     steps.any {
                         val run = it.action as? StepAction.Run
@@ -264,6 +271,52 @@ internal class ScenarioComposer(
                     )
                 val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-record") { it !in stepIds }
                 steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.recordChecks, args.toMap()))
+                // `/tickets/new` makes tickets; a form beside its list makes what that page is called.
+                recorded += ListPages.listedAs(list ?: page.urlPattern.substringBefore('?').replace(MAKING, ""))
+            }
+    }
+
+    /**
+     * `basket_checks` on the pages of a shop whose buttons put something into a basket. A button that says no more than
+     * "Add" may mean anything, so those pages come last; the check itself says so when nothing there has a price.
+     */
+    private fun basketChecks() {
+        if (readOnly) return
+        val pages =
+            model.actions
+                .filter { BUYS.matches(it.name.trim()) || ADDS.matches(it.name.trim()) }
+                .sortedBy { if (BUYS.matches(it.name.trim())) 0 else 1 }
+                .mapNotNull { action -> model.pages.firstOrNull { it.id == action.pageId } }
+                .distinctBy { it.id }
+                .filterNot { LinkPolicy.isAdminPage(it.urlPattern) }
+        pages.take(MAX_SHOPS).forEach { page ->
+            val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
+            val (address, _) = objectPage(page) ?: return@forEach
+            val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "shop" }}-basket") { it !in stepIds }
+            steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.basketChecks, mapOf("page" to address)))
+        }
+    }
+
+    /** `form_parts` from the first part of a form in several parts: the one nobody has to pass another part to reach. */
+    private fun formParts() {
+        if (readOnly) return
+        val inner = model.pages.flatMap { page -> page.forms.filter { it.behindForm }.map { page.id to it.submitSelector } }.toSet()
+        model.pages
+            .flatMap { page -> page.forms.filter { it.leadsOn && it.opener == null }.map { page to it } }
+            .filterNot { (page, form) -> (page.id to form.submitSelector) in inner }
+            // The parts with addresses of their own stand below the first one's.
+            .filterNot { (page, _) ->
+                model.pages.any {
+                    it.id != page.id && page.urlPattern.startsWith("${it.urlPattern.trimEnd('/')}/") && it.forms.any(FormModel::leadsOn)
+                }
+            }.take(MAX_SHOPS)
+            .forEach { (page, form) ->
+                val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
+                val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
+                val (address, _) = objectPage(page) ?: return@forEach
+                val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "form" }}-parts") { it !in stepIds }
+                val action = StepAction.Run(settings.setup.formParts, mapOf("page" to address, "submit" to submit))
+                steps += step(id, StepPhase.MAIN, single(role), action)
             }
     }
 
@@ -278,9 +331,8 @@ internal class ScenarioComposer(
             .flatMap { page ->
                 page.forms.filter { it.trials != null || it.opener != null }.map { page to it }
             }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null || rewritesText(form.kind, form, page) }
-            .sortedByDescending { (page, form) ->
-                Keywords.score(keywords, "${form.purpose} ${page.purpose} ${page.title} ${page.urlPattern}") > 0
-            }.take(MAX_TRIED_FORMS)
+            .sortedByDescending { (page, form) -> area.of(form, page) }
+            .take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
                 val args = form.trials?.let(::trialArgs).orEmpty()
@@ -300,7 +352,7 @@ internal class ScenarioComposer(
                             ?: return@forEach
                     }
                 val (address, _) = formPage(page) ?: return@forEach
-                val open = if (opener == null) address else "$address press $opener"
+                val open = form.openedFrom(address)
                 val name = Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }
                 // No idea was written for a form behind a button: what every form must refuse is tried here.
                 if (opener != null && form.kind in SENT_EMPTY && FormClassifier.READING_FORMS.none { form.purpose.startsWith(it) }) {
@@ -321,11 +373,13 @@ internal class ScenarioComposer(
     /** One `list_checks` step per page with a list ([ListPages]), whatever the ideas: what must hold is said by the page itself. */
     private fun listChecks() {
         if (readOnly) return
-        ListPages.of(model).forEach { page ->
+        ListPages.of(model, area, recorded).forEach { page ->
             val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
             val open = page.open.takeIf(::literal) ?: return@forEach
             val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-list") { it !in stepIds }
-            listed += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
+            // A list of one row or none has nothing to sort, search or turn: one the draft fills is worked once it did.
+            val place = if (ListPages.listedAs(page.urlPattern) in recorded) steps else listed
+            place += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
         }
     }
 
@@ -399,7 +453,7 @@ internal class ScenarioComposer(
         val content =
             patterns
                 .mapNotNull { PAGE_CHECKS[it] }
-                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS + PLURAL + LIST_CHECKS }
+                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS + FORMATS + ACCESS + PLURAL + REPEATS + LIST_CHECKS }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
@@ -787,9 +841,9 @@ internal class ScenarioComposer(
         role: Role,
     ): Outcome {
         val form = page.forms.firstOrNull { it.submitSelector == action.selector }
-        if (form == null || form.fields.none { it.type in TEXT_FIELDS }) {
+        if (form == null || form.fields.none { it.type in TEXT_FIELDS || (it.type == "number" && MONEY.containsMatchIn(it.label)) }) {
             return Outcome.Skipped(
-                "no form with a text field was seen for '${site(action.name)}', so a double click cannot be told in a list",
+                "no form with a text field or an amount was seen for '${site(action.name)}', so a double click cannot be told in a list",
             )
         }
         if (!literal(action.selector)) return braces(action.selector)
@@ -1178,6 +1232,9 @@ internal class ScenarioComposer(
         /** Which campaign role acts when several may: the least privileged first. */
         val PREFERENCE = listOf(Role.EMPLOYEE, Role.MANAGER, Role.ADMIN)
         val WRITE_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
+
+        /** An amount that a double click may take twice from a balance. */
+        val MONEY = Regex("amount|(?<!\\p{L})sum[aă]?(?!\\p{L})|məbləğ|сумма|tutar", RegexOption.IGNORE_CASE)
         val TEXT_FIELDS = setOf("text", "textarea", "email", "tel", "url")
         const val ITEM_SUFFIX = "-item"
 
@@ -1218,8 +1275,21 @@ internal class ScenarioComposer(
 
         /** Following one record through the site takes a tester about a minute. */
         const val MAX_RECORDS = 5
+        const val MAX_SHOPS = 2
+        val BUYS =
+            Regex(
+                "(?:add|put) (?:it )?(?:to|in|into) (?:the |your |my )?(?:cart|basket|bag|order)|" +
+                    "səbətə (?:at|əlavə et)|səbətə|(?:добавить )?в корзину|" +
+                    "sepete (?:ekle|at)",
+                RegexOption.IGNORE_CASE,
+            )
+        val ADDS = Regex("add|buy(?: now)?|əlavə et|al|добавить|купить|ekle|satın al", RegexOption.IGNORE_CASE)
+        val MAKING = Regex("/[_-]?(?:new|create|add)(?:/.*)?$", RegexOption.IGNORE_CASE)
         const val TOTALS = "totals"
+        const val FORMATS = "formats"
+        const val ACCESS = "access"
         const val PLURAL = "plural"
+        const val REPEATS = "repeats"
         const val LEAKS = "leaks"
         val LIST_CHECKS = listOf("counts", "order", "objects", "next")
 
@@ -1258,7 +1328,10 @@ internal class ScenarioComposer(
                 "meta",
                 LEAKS,
                 TOTALS,
+                FORMATS,
+                ACCESS,
                 PLURAL,
+                REPEATS,
                 "counts",
                 "order",
                 "objects",

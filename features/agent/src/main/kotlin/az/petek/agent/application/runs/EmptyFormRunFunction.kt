@@ -44,6 +44,9 @@ import kotlin.time.Duration.Companion.seconds
  * field says it takes, and more money than the balance the page shows, when that balance falls by what is sent, are
  * `wrong_number_accepted` too. A site without a server is judged by what it shows: the typed text in a new line.
  *
+ * Last come values that are wrong on any site ([WrongValue]): a required name of spaces, letters for a telephone number or a
+ * post code, one and a half things or years, an address that ends at its `@`.
+ *
  * Fields the page calls optional (and coupons or remarks beside other fields) are filled in both times; so is
  * everything that is not text. Both sends write to the site, so this never runs in a visitor run.
  */
@@ -87,9 +90,6 @@ internal class EmptyFormRunFunction(
             }
         }
 
-    private suspend fun RunTrace.signedIn(): Boolean =
-        isVisible(TargetFlows.USER_NAME) || visibleLines(runtime.session).any(SiteWords.SIGN_OUT::containsMatchIn)
-
     /** The form under test; a form that [signsUp] is sent by a signed-out browser, each time for a new account. */
     private class Form(
         val page: String,
@@ -128,6 +128,7 @@ internal class EmptyFormRunFunction(
         // A site without a server answers in words alone: words that say it is done, and that the empty form did not get.
         val told = filled.done && !empty.sameAs(filled)
         if (!filled.confirmed && !told) {
+            RefusalWords.problem(filled, fields)?.let { return failed(FailureReason.UNEXPECTED_RESULT, "${addressOf(page)}: $it.") }
             return notJudged("the filled form was not clearly accepted either (${filled.describe()})")
         }
         var taken: Pair<List<FormField>, FormResult>? = if (empty.sameAs(filled)) texts to empty else null
@@ -165,13 +166,20 @@ internal class EmptyFormRunFunction(
                     limited?.let { overLimit(form, filled, it) },
                     FormValues.money(fields)?.let { overBalance(form, filled, it) },
                 )
-        val also = listOfNotNull(addressTaken, mismatchTaken) + numbers.map { it.second }
+        val wrong =
+            WrongValue
+                .of(fields)
+                .filterNot { wrongMail != null && it.field == mail }
+                .filterNot { given -> taken?.first?.any { it == given.field } == true }
+                .mapNotNull { wrongTaken(form, filled, it) }
+        val others = numbers + wrong
+        val also = listOfNotNull(addressTaken, mismatchTaken) + others.map { it.second }
         taken?.let { (without, result) ->
             return accepted(page, without, result, also.joinToString(" Also: ").ifEmpty { null })
         }
         addressTaken?.let { return failed(FailureReason.WRONG_EMAIL_ACCEPTED, also.joinToString(" Also: ")) }
         mismatchTaken?.let { return failed(FailureReason.PASSWORD_MISMATCH_ACCEPTED, also.joinToString(" Also: ")) }
-        numbers.firstOrNull()?.let { (reason, _) -> return failed(reason, also.joinToString(" Also: ")) }
+        others.firstOrNull()?.let { (reason, _) -> return failed(reason, also.joinToString(" Also: ")) }
         val refused =
             (if (mail == null) "" else ", nor with '$NO_ADDRESS' as the e-mail address") +
                 (if (repeated == null) "" else ", nor with another password in ${named(listOf(repeated))}") +
@@ -179,6 +187,18 @@ internal class EmptyFormRunFunction(
         return succeeded(
             "${addressOf(page)} did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).",
         )
+    }
+
+    private suspend fun RunTrace.wrongTaken(
+        form: Form,
+        filled: FormResult,
+        wrong: WrongValue,
+    ): Pair<FailureReason, String>? {
+        val result = again(form, mapOf(wrong.field.selector to wrong.value))?.takeIf { it.sameAs(filled) } ?: return null
+        captureScreenshot()
+        return wrong.reason to
+            "${addressOf(form.page)} accepted ${wrong.said} ('${wrong.value}') in ${named(listOf(wrong.field))} " +
+            "just like a real value (${result.describe()})."
     }
 
     /** What is wrong with the numbers the site takes for [counted], and with what it says is left. */

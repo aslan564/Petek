@@ -91,6 +91,8 @@ data class PageModel(
     val lists: Map<String, Int> = emptyMap(),
     /** A table of things was seen on the page, by whoever loaded it ([ListPages]). */
     val table: Boolean = false,
+    /** Entries of one kind side by side, each with things to press: a list of things drawn without a table. */
+    val rows: Boolean = false,
 )
 
 /**
@@ -110,11 +112,18 @@ data class FormModel(
     val trials: FormTrials? = null,
     /** Selector of the button that shows the form, when the page shows it only then. */
     val opener: String? = null,
+    /** [opener] leads on from a form in several parts, so that form is filled in before it is pressed ([FormSteps]). */
+    val behindForm: Boolean = false,
+    /** Its button says that it only leads to the next part of the form ("Next"). */
+    val leadsOn: Boolean = false,
     /** Who was shown the form: `anonymous` or role names. One may find it open on the page, another behind [opener]. */
     val seenBy: Set<String> = emptySet(),
 ) {
     /** Identity of the form within its page across versions: its submit button, else its purpose. */
     val key: String get() = listOfNotNull(opener, submitSelector ?: purpose).joinToString(" ")
+
+    /** How a deterministic step gets to the form from its page at [address]. */
+    fun openedFrom(address: String): String = opener?.let { "$address ${if (behindForm) "pass" else "press"} $it" } ?: address
 }
 
 /** A user-editable field of a form, always observed in the DOM. [selector] addresses it for deterministic steps. */

@@ -24,6 +24,7 @@ import az.petek.browser.infrastructure.PlaywrightBrowserEngine
 import az.petek.core.time.SystemHarnessClock
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.runBlocking
@@ -31,14 +32,19 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.time.Duration.Companion.seconds
 
-/** `list_checks` with real Chromium on [ListSite]: nothing on a healthy list, and each planted defect by its own words. */
+/**
+ * `list_checks` with real Chromium on [ListSite]: nothing on a healthy list, and each planted defect by its own words. A
+ * check waits a lot, so several run at the same time, each on a site of its own.
+ */
+@Execution(ExecutionMode.CONCURRENT)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ListChecksRunFunctionTest {
-    private val site = ListSite()
     private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
     private lateinit var sessions: BrowserSessionFactory
 
@@ -48,10 +54,16 @@ class ListChecksRunFunctionTest {
     @AfterAll
     fun stopEngine() {
         runBlocking { engine.stop() }
-        site.close()
     }
 
     private fun check(
+        page: String,
+        checks: String = "",
+        vararg defects: String,
+    ): ActionOutcome = on(ListSite(), page, checks, *defects)
+
+    private fun on(
+        site: ListSite,
         page: String,
         checks: String = "",
         vararg defects: String,
@@ -64,12 +76,14 @@ class ListChecksRunFunctionTest {
                 fixture.run("list_checks", mapOf("page" to page, "checks" to checks))
             } finally {
                 session.close()
+                site.close()
             }
         }
 
     @Test
     fun `a healthy list made on the server has nothing wrong, and everything about it is judged`() {
-        val outcome = check("/issues")
+        val site = ListSite()
+        val outcome = on(site, "/issues")
 
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
         for (judged in listOf(
@@ -118,6 +132,76 @@ class ListChecksRunFunctionTest {
         }
     }
 
+    @Test
+    fun `a healthy list whose sortings are links of a closed menu has nothing wrong`() {
+        val outcome = check("/notes")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        for (judged in listOf(
+            "'Name'",
+            "'Reverse alphabetically'",
+            "'Earliest due date'",
+            "a search in a chosen list",
+            "a choice after another",
+            "a page after the last",
+        )) {
+            outcome.summary shouldContain judged
+        }
+    }
+
+    @ParameterizedTest(name = "{1} on /notes")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+            sort   | name goes backwards    | sorted by 'Name' it shows
+            sort   | undated first          | begins with rows that have no date
+            state  | search forgets sorting | a search forgets
+            state  | sorting forgets search | forgets the search for
+            state  | filter forgets search  | forgets the search for
+            state  | search forgets author  | a search forgets 'Author:
+            state  | sorting forgets tag    | forgets 'wood'
+            state  | a kind stays           | choosing 'Small' and then 'All kinds' again leaves out
+            state  | choice hides what is searched | with 'Small' chosen leaves out 1 of the
+            state  | search turns the order | chosen turns the order of the
+            state  | field stays         | leaves
+            search | percent finds all      | rows without that sign
+            search | accents keep case      | searching for 'FAÇADE' shows 0 rows, for 'façade' 1
+            paging | blank past the end     | page 999 of it is blank""",
+    )
+    fun `what a list's address forgets, or a sorting nobody expects, is for a person to look at`(
+        checks: String,
+        defect: String,
+        said: String,
+    ) {
+        val outcome = check("/notes", checks, defect)
+
+        outcome.summary shouldContain said
+        outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+    }
+
+    @Test
+    fun `what the address of an empty list forgets is told, and an empty list that forgets nothing is fine`() {
+        val healthy = check("/notes", "", "nothing in it")
+        withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
+        healthy.summary shouldContain "a search in a chosen list"
+
+        val outcome = check("/notes", "", "nothing in it", "search forgets author", "sorting forgets search")
+        outcome.summary shouldContain "a search forgets 'Author:"
+        outcome.summary shouldContain "forgets the search for"
+    }
+
+    @Test
+    fun `a word every row says, such as the place it is in, is not what a row is searched by`() {
+        val outcome = check("/issues", "search", "place first")
+        withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
+    }
+
+    @Test
+    fun `a search over another column than the first finds the row, so it is no miss`() {
+        val outcome = check("/issues", "search", "search by owner")
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+    }
+
     @ParameterizedTest(name = "{2} on {0}")
     @CsvSource(
         delimiter = '|',
@@ -159,6 +243,8 @@ class ListChecksRunFunctionTest {
         missed.summary shouldContain "does not find"
         missed.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
 
+        check("/app", "search", "one as many").summary shouldContain "for one row it counts one thing in the plural: \"1 results\""
+
         val capitals = check("/issues", "search", "search by case")
         capitals.summary shouldContain "searching for"
         capitals.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
@@ -177,14 +263,15 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `nothing that writes gets out, and what needed it is not judged`() {
-        val before = site.writes.get()
-
-        val saving = check("/app", "filter", "saves the filter")
+        val app = ListSite()
+        val saving = on(app, "/app", "filter", "saves the filter")
         withClue(saving.summary) { saving.status shouldBe ActionStatus.SUCCEEDED }
         saving.summary shouldNotContain "'Open'"
+        app.writes.get() shouldBe 0
 
-        check("/admin").status shouldBe ActionStatus.SUCCEEDED
-        site.writes.get() shouldBe before
+        val admin = ListSite()
+        on(admin, "/admin").status shouldBe ActionStatus.SUCCEEDED
+        admin.writes.get() shouldBe 0
     }
 
     @Test

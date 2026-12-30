@@ -80,4 +80,19 @@ class SiteHealthMessagesTest {
             browser.factsInTurn += listOf(facts(buy), facts())
             fixture.run("site_health", args).summary shouldBe "Checked 1 page(s) for mobile: nothing wrong."
         }
+
+    @Test
+    fun `names that lie over the same text in every row of a list are one problem`() =
+        runTest {
+            val rows =
+                facts().copy(
+                    textOverlaps =
+                        listOf("One", "Two", "Three").map { OverlapFact(it, "0 orders") } + OverlapFact("Tax", "Sum"),
+                )
+            browser.factsInTurn += listOf(rows, rows)
+
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/")).summary shouldBe
+                "2 problem(s): /: the texts 'One' and '0 orders' lie over each other on a 375px screen, and so in 2 more places; " +
+                "/: the texts 'Tax' and 'Sum' lie over each other on a 375px screen"
+        }
 }

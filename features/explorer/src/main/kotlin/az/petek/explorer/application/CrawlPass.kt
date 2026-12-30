@@ -54,6 +54,7 @@ private val logger = KotlinLogging.logger {}
 /**
  * One crawl of the target from one viewpoint (`anonymous` or a role), breadth-first within the budget:
  *
+ * - The addresses the owner's instructions give, and those below them, are opened first ([az.petek.explorer.domain.AskedArea]).
  * - The queue is ordered by how well a link matches the owner's instructions, then by depth, then by discovery, so
  *   matching links are opened first and the rest level by level. The target is depth 0; well-known sign-in and
  *   sign-up paths are tried at depth 1 when they answer.
@@ -135,6 +136,10 @@ internal class CrawlPass(
         frontier.poll()?.let { visit(it) }
         // Sign-in and sign-up pages only matter to visitors; logged-in users are sent away from them anyway.
         if (anonymous) seedGuesses(target)
+        // An address the owner wrote down is opened even when no link of the first pages leads there.
+        context.area.links.filter { context.policy.verdict(it) == LinkVerdict.Follow }.forEach {
+            enqueue(it, depth = 1, text = "", guessed = false)
+        }
         crawl()
         context.offeredPages += offered
         if (skipped.isNotEmpty()) {
@@ -142,11 +147,17 @@ internal class CrawlPass(
         }
     }
 
-    /** Reads up to [pages] more pages of those left for the end, now also outside the part of the site the owner named. */
-    suspend fun goOn(pages: Int) {
+    /**
+     * Reads up to [pages] more pages of those left for the end, now also outside the part of the site the owner named;
+     * with [onlyAsked] none but those the instructions ask about.
+     */
+    suspend fun goOn(
+        pages: Int,
+        onlyAsked: Boolean = false,
+    ) {
         if (pages <= 0) return
         share = visited + pages
-        goingOn = true
+        goingOn = !onlyAsked
         frontier += later
         later.clear()
         crawl()
@@ -181,7 +192,9 @@ internal class CrawlPass(
         val pattern = UrlPatterns.of(link.url)
         if (read(pattern)) return true
         val signsIn = anonymous && (link.guessed || looksLikeSignIn(pattern))
-        return visited < share && (goingOn || link.inside || signsIn)
+        // The part of the site the owner asked about is read before anything else, whichever role is shown it.
+        val asked = goingOn || !context.area.leads || link.score >= ASKED_ADDRESS
+        return visited < share && (goingOn || (link.inside && asked) || signsIn)
     }
 
     /** Whether the page is known already, so looking at it again takes nothing from a limit of the whole run. */
@@ -233,10 +246,12 @@ internal class CrawlPass(
     ) {
         val pattern = UrlPatterns.of(url)
         if (pattern in visitedPatterns || !queuedPatterns.add(pattern)) return
-        val score = Keywords.score(context.keywords, "$text ${url.rawPath.orEmpty()} ${url.rawFragment.orEmpty()}")
+        val asked = context.area.covers(pattern)
+        val words = Keywords.score(context.area.words, "$text ${url.rawPath.orEmpty()} ${url.rawFragment.orEmpty()}")
+        val score = if (asked) ASKED_ADDRESS + words else words
         val unseen = !budget.wholeRun || pattern !in context.offeredPages
         offered += pattern
-        frontier += QueuedLink(url, depth, score, order++, guessed, isInside(url), unseen)
+        frontier += QueuedLink(url, depth, score, order++, guessed, asked || isInside(url), unseen)
     }
 
     private fun isInside(url: URI): Boolean {
@@ -410,7 +425,8 @@ internal class CrawlPass(
         val facts = PageHeuristics.inspect(snapshot, captured.document, url)
         // A known page is not asked about again: what the AI said of it is in the seed.
         val analysis = if (known) null else context.analyst.analyse(snapshot, pattern, viewer, context.request.grounding, facts.forms)
-        val asks = context.request.askAboutForms && !known && !LinkPolicy.isAdminPage(pattern)
+        val asks =
+            context.request.askAboutForms && !known && (!LinkPolicy.isAdminPage(pattern) || (!anonymous && context.area.covers(pattern)))
         val forms = if (asks) context.analyst.withTrials(snapshot, pattern, context.request.grounding, facts.forms) else facts.forms
         val evidence = captured.evidence
         val pageId = context.accumulator.pageIdOf(pattern)
@@ -428,6 +444,7 @@ internal class CrawlPass(
                 evidence = evidence,
                 lists = if (role == SiteModelAccumulator.ANONYMOUS && !UrlPatterns.hasId(pattern)) lists(url, facts) else emptyMap(),
                 table = captured.document.hasTable,
+                rows = captured.document.hasRows,
             ),
         )
         context.emitter.emit {
@@ -460,7 +477,7 @@ internal class CrawlPass(
         recordBrowserHealth(url, load.since, evidence)
         observeRealtime(pageId, evidence)
         followLinks(url, pattern, depth, facts, evidence)
-        if (asks) lookBehindButtons(url, pattern, pageId, captured, facts.forms)
+        if (asks) lookBehindButtons(url, pattern, depth, pageId, captured, facts.forms)
         context.modelUpdated()
     }
 
@@ -468,6 +485,7 @@ internal class CrawlPass(
     private suspend fun lookBehindButtons(
         url: URI,
         pattern: String,
+        depth: Int,
         pageId: String,
         page: CapturedPage,
         known: List<FormModel>,
@@ -477,9 +495,24 @@ internal class CrawlPass(
                 candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
             }
         looked.onlyShow.forEach { context.accumulator.recordOnlyShows(pageId, it) }
+        looked.ledTo.forEach { (to, words) -> follow(to, words, depth) }
         looked.opened.forEach {
             val asked = context.analyst.withTrials(it.page.snapshot, pattern, context.request.grounding, it.forms)
             context.accumulator.recordForms(role, pageId, asked)
+        }
+    }
+
+    /** A page that a button or a card of a page opened is a page of the site like one a link leads to. */
+    private fun follow(
+        to: URI,
+        words: String,
+        depth: Int,
+    ) {
+        val verdict = context.policy.verdict(to, words)
+        if (verdict is LinkVerdict.Skip) {
+            skipped.merge(verdict.reason, 1, Int::plus)
+        } else if (depth + 1 <= budget.maxDepth) {
+            enqueue(to, depth + 1, words, guessed = false)
         }
     }
 
@@ -830,6 +863,9 @@ internal class CrawlPass(
 
         val WEB_SCHEMES = setOf("http", "https")
         val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil")
+
+        /** An address the owner gave comes before any number of matching words. */
+        const val ASKED_ADDRESS = 1_000
 
         /** A clickable text longer than this is a card, not a button. */
         const val MAX_WORDS = 40

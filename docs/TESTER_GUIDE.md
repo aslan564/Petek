@@ -136,6 +136,10 @@ petek run suite.yaml
   For a search, a filter or a sorting add `run: {function: search_form, args: {page: /orders, submit: "#find"}}`:
   it fails when the list stays the same whatever is asked, or prices are in the wrong order. For a form that creates something add
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two.
+  For a shop add `run: {function: basket_checks, args: {page: /shop}}`: it fills the basket, checks its sums and quantities and
+  empties it again, and never pays. For a form in several parts add
+  `run: {function: form_parts, args: {page: /join, submit: "#next"}}`: it fails when going back loses what was typed. To test a
+  form behind such a part write `page: "/join pass #next"`.
   For a page with rules of its own (limits, fees, totals) write what must happen:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
   For a form that shows only after a button is pressed write `page: "/bills press #pay"`.

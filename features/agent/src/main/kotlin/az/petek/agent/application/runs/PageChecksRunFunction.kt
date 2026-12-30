@@ -38,9 +38,15 @@ import kotlin.time.Duration.Companion.seconds
  * - `leaks`: no word of a program stands where a value belongs (`undefined`, `NaN`, `[object Object]`, `{{name}}`) and no
  *   sign is shown as its code (`&amp;`); a page that speaks of programming is not judged ([LeakedText]);
  * - `totals`: a total is the sum of the lines above it (`2 x 3 AZN`); a page with any other amount on it, such as a
- *   delivery fee or a discount, is not judged ([PageTotals]);
+ *   delivery fee or a discount, is not judged ([PageTotals]), unless a summary names each of them beside a subtotal: then a
+ *   tax or a discount in percent is that share, and all of them make the total ([OrderSums]);
  * - `plural`: a counter of an English page does not name one thing in the plural (`1 items`), a small fault listed after
  *   the others ([CounterText]);
+ * - `repeats`: a sentence does not stand twice, one right under the other, a small fault too ([RepeatedText]);
+ * - `formats`: no value is shown as a program holds it (`8506.788016184606`), nor sums of one currency in two ways
+ *   ([ValueFormats]);
+ * - `access`: a visitor with a screen reader or without a mouse can use the page: names of fields and buttons, the reach
+ *   and the order of the Tab key, contrast ([AccessWords]); told once for all pages that share it;
  * - `counts`: the number the page gives for its list is the number of its entries; `order`: a list said to be newest first
  *   does not start with the oldest; `objects`: a list entry opens its own page, not another entry's (the first, middle
  *   and last are opened). All three look at the page's largest list of links on a desktop screen ([ShownList]);
@@ -93,6 +99,8 @@ internal class PageChecksRunFunction(
             val advice = mutableListOf<String>()
             // Small things of a text, listed after every other problem: the outcome names ten.
             val small = mutableListOf<String>()
+            // What a page says of itself wrongly is mostly one fault of the frame around all pages: told once, with its pages.
+            val heads = LinkedHashMap<String, MutableSet<String>>()
             val titles = LinkedHashMap<String, MutableSet<String>>()
             val outbound = LinkedHashMap<String, String>()
             // One entry per page, whatever its spelling (`/en/about` and `/en/about/`), holding the address first named.
@@ -121,7 +129,8 @@ internal class PageChecksRunFunction(
                     }
                     if ("alt" in checks) altProblem(where, facts)?.let { problems += it }
                     if ("meta" in checks) {
-                        problems += metaProblems(where, facts)
+                        metaProblems(facts).forEach { heads.getOrPut(it) { linkedSetOf() } += where }
+                        if (firstFailing == null && metaProblems(facts).isNotEmpty()) firstFailing = job
                         if (facts.description.isNullOrBlank()) advice += "$where has no description (meta description)"
                         facts.title
                             .trim()
@@ -146,19 +155,35 @@ internal class PageChecksRunFunction(
                             }
                         }
                     }
-                    if ("leaks" in checks || "totals" in checks) {
-                        val text = act("read the texts of $path") { runtime.session.snapshot().visibleText }
-                        if ("leaks" in checks) LeakedText.problem(text)?.let { problems.add(0, "$where $it") }
-                        // First of all: the outcome names ten problems, and wrong money must not hide behind missing titles.
-                        if ("totals" in checks) PageTotals.problem(text)?.let { problems.add(0, "$where $it") }
-                    }
-                    if (PLURAL in checks) {
-                        val said = pluralOfOne(path, facts)?.let { "$where $it" }
-                        if (said != null) {
-                            small += said
+                    if (ACCESS in checks) {
+                        act("read who can use $path") { runtime.session.accessFacts() }?.let(AccessWords::problems).orEmpty().forEach {
+                            heads.getOrPut(it) { linkedSetOf() } += where
                             if (firstFailing == null) firstFailing = job
                         }
                     }
+                    if ("leaks" in checks || "totals" in checks || FORMATS in checks) {
+                        val text = act("read the texts of $path") { runtime.session.snapshot().visibleText }
+                        if ("leaks" in checks) LeakedText.problem(text)?.let { problems.add(0, "$where $it") }
+                        if (FORMATS in checks) ValueFormats.problems(text).forEach { problems.add(0, "$where $it") }
+                        // First of all: the outcome names ten problems, and wrong money must not hide behind missing titles.
+                        if ("totals" in checks) {
+                            (listOfNotNull(PageTotals.problem(text)) + OrderSums.of(text)?.problems().orEmpty())
+                                .forEach { problems.add(0, "$where $it") }
+                        }
+                    }
+                    val slips =
+                        listOfNotNull(
+                            if (PLURAL in
+                                checks
+                            ) {
+                                pluralOfOne(path, facts)
+                            } else {
+                                null
+                            },
+                            if (REPEATS in checks) repeated(path) else null,
+                        )
+                    small += slips.map { "$where $it" }
+                    if (slips.isNotEmpty() && firstFailing == null) firstFailing = job
                     if (checks.any { it in LIST_CHECKS } && (job.device == null || job.device == Device.DESKTOP)) {
                         problems.addAll(0, listProblems(facts, ref, checks).map { "$where $it" })
                     }
@@ -198,6 +223,7 @@ internal class PageChecksRunFunction(
                         problems += mirrorProblems(runtime, url, mirror)
                     }
                 }
+                problems += heads.map { (words, pages) -> onPages(words, pages) }
                 problems += small.distinct()
                 val skipped =
                     if (unverified.isEmpty()) "" else " ${unverified.size} link(s) to sites that refuse automated visitors were not judged."
@@ -231,6 +257,21 @@ internal class PageChecksRunFunction(
         val first = read() ?: return null
         delay(LIST_WAIT)
         return first.takeIf { it == read() }
+    }
+
+    private suspend fun RunTrace.repeated(path: String): String? {
+        val said = RepeatedText.problem(act("read the texts of $path") { runtime.session.snapshot().visibleText })
+        return said?.let {
+            if (runtime.session
+                    .snapshot()
+                    .visibleText
+                    .let(RepeatedText::problem) == it
+            ) {
+                it
+            } else {
+                null
+            }
+        }
     }
 
     /** What the page's own list contradicts ([ShownList]); the page is open again afterwards. */
@@ -403,15 +444,23 @@ internal class PageChecksRunFunction(
         return "$path: ${missing.size} image(s) without alt text (" + missing.take(ALT_EXAMPLES).joinToString { it.src } + ")"
     }
 
-    private fun metaProblems(
-        path: String,
-        facts: PageFacts,
-    ): List<String> =
+    /** `/a (phone) has no title`, or for several pages `/a, /b, /c and 4 more: has no title`. */
+    private fun onPages(
+        words: String,
+        places: Set<String>,
+    ): String {
+        val pages = places.map { it.substringBefore(" (") }.distinct()
+        if (pages.size == 1) return "${places.first()} $words"
+        val more = pages.size - MAX_PAGES_NAMED
+        return pages.take(MAX_PAGES_NAMED).joinToString() + (if (more > 0) " and $more more" else "") + ": each $words"
+    }
+
+    private fun metaProblems(facts: PageFacts): List<String> =
         listOfNotNull(
-            "$path has no title".takeIf { facts.title.isBlank() },
-            "$path has no main heading (h1)".takeIf { facts.headings.isEmpty() },
-            "$path has ${facts.headings.size} main headings (h1)".takeIf { facts.headings.size > 1 },
-            "$path does not name its language (html lang)".takeIf { facts.language.isNullOrBlank() },
+            "has no title".takeIf { facts.title.isBlank() },
+            "has no main heading (h1)".takeIf { facts.headings.isEmpty() },
+            "has ${facts.headings.size} main headings (h1)".takeIf { facts.headings.size > 1 },
+            "does not name its language (html lang)".takeIf { facts.language.isNullOrBlank() },
         )
 
     /** A web address on another host than [here], the host of the page the link is on. */
@@ -477,8 +526,10 @@ internal class PageChecksRunFunction(
             .filter { it.isNotEmpty() }
 
     companion object {
+        private const val MAX_PAGES_NAMED = 3
         const val LISTS = "lists"
         const val PLURAL = "plural"
+        const val REPEATS = "repeats"
         val ALL_CHECKS: List<String> =
             listOf(
                 "anchors",
@@ -487,7 +538,10 @@ internal class PageChecksRunFunction(
                 "meta",
                 "leaks",
                 "totals",
+                FORMATS,
+                ACCESS,
                 PLURAL,
+                REPEATS,
                 "counts",
                 "order",
                 "objects",
@@ -496,6 +550,8 @@ internal class PageChecksRunFunction(
                 "mirrors",
                 LISTS,
             )
+        private const val FORMATS = "formats"
+        private const val ACCESS = "access"
         private val LIST_CHECKS = setOf("counts", "order", "objects", "next")
         private const val MIN_PAGE = 3
         private val NEXT =

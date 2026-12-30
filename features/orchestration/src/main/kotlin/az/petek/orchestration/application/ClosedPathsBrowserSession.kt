@@ -41,7 +41,10 @@ class ClosedPathsBrowserSession(
 
     override suspend fun doubleClickSelector(selector: String) = acting { delegate.doubleClickSelector(selector) }
 
-    override suspend fun lookBehind(selector: String) = acting { delegate.lookBehind(selector) }
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) = acting { delegate.lookBehind(selector, typed) }
 
     override suspend fun goBack(): Boolean = acting { delegate.goBack() }
 

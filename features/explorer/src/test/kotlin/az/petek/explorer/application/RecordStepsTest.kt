@@ -18,11 +18,13 @@ import az.petek.core.testing.FakeHarnessClock
 import az.petek.core.testing.SequentialIdGenerator
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ExplorationId
+import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.support.Models
 import az.petek.explorer.testing.InMemoryExplorationRepository
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
@@ -30,12 +32,24 @@ import org.junit.jupiter.api.Test
 class RecordStepsTest {
     private val known =
         setOf("login", "register_owner", "seed_company", "register_and_login", "site_health", "page_checks", "direct_url") +
-            setOf("empty_form", "search_form", "double_click", "edit_form", "wrong_login", "form_trials", "record_checks")
+            setOf(
+                "empty_form",
+                "search_form",
+                "double_click",
+                "edit_form",
+                "wrong_login",
+                "form_trials",
+                "record_checks",
+                "list_checks",
+                "basket_checks",
+                "form_parts",
+            )
     private val manager = setOf("manager")
 
     private fun records(
         pages: List<PageModel>,
         readOnly: Boolean = false,
+        asks: String? = null,
     ): List<StepAction.Run> {
         val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
         val useCase =
@@ -47,7 +61,7 @@ class RecordStepsTest {
                 FakeHarnessClock(),
                 SequentialIdGenerator(),
             )
-        val request = ScenarioRequest(ExplorationId("exp_1"), null, 8, false).copy(readOnly = readOnly)
+        val request = ScenarioRequest(ExplorationId("exp_1"), null, 8, false).copy(readOnly = readOnly, instructions = asks)
         val campaign = useCase.compose(Models.model(pages = listOf(Models.page("/")) + pages, actions = emptyList()), request).campaign
         validator.validate(campaign, known).shouldBeEmpty()
         return campaign.steps.mapNotNull { it.action as? StepAction.Run }.filter { it.function == "record_checks" }
@@ -76,6 +90,16 @@ class RecordStepsTest {
     }
 
     @Test
+    fun `one form that makes the same thing in many places gets one step, a form of another thing its own`() {
+        val made = listOf("/files/_new/main", "/files/_new/draft/docs", "/notes/new", "/labels/new")
+
+        records(
+            made.map { Models.page(it, create("save", it), reachableBy = manager) },
+        ).map { it.args["page"] } shouldContainExactlyInAnyOrder
+            listOf("/files/_new/main", "/notes/new", "/labels/new")
+    }
+
+    @Test
     fun `a form behind a button is opened by it`() {
         val form = create("save", null).copy(opener = "#add")
 
@@ -100,6 +124,34 @@ class RecordStepsTest {
             )
 
         records(pages).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a record of the pages for those who run the site is made only where the owner asked for them, and never by a visitor`() {
+        val groups = Models.page("/admin/groups", create("add", "/admin/groups"), reachableBy = manager)
+        val open = Models.page("/admin/tags", create("tag", "/admin/tags"), reachableBy = setOf("anonymous"))
+
+        records(listOf(groups, open)).shouldBeEmpty()
+        records(listOf(groups, open), asks = "Test /admin").map { it.args["page"] } shouldContainExactly listOf("/admin/groups")
+    }
+
+    @Test
+    fun `a rule kept in the settings is a record where the owner asked for that address, what is set already is not`() {
+        fun rule(
+            path: String,
+            vararg fields: FieldModel,
+        ) = Models.page(path, Models.form(ActionKind.UPDATE, "save", path, *fields), reachableBy = manager)
+        val pattern = Models.field("pattern", required = true)
+        val pages =
+            listOf(
+                rule("/shop/settings/tags", pattern),
+                rule("/shop/settings/general", pattern, Models.field("motto").copy(prefilled = true)),
+                rule("/shop/settings/keys", pattern),
+                rule("/shop/settings", pattern),
+            )
+
+        records(pages).shouldBeEmpty()
+        records(pages, asks = "Test /shop/settings").map { it.args["page"] } shouldContainExactly listOf("/shop/settings/tags")
     }
 
     @Test

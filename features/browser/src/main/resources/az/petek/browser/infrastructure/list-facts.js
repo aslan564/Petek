@@ -16,7 +16,10 @@
   const wanted = named ? (named.startsWith("{") ? JSON.parse(named) : { selector: named }) : null;
   const clean = (value) => (value || '').replace(/[ \t\u00a0\u202f]+/g, ' ').replace(/ ?\n\s*/g, '\n').trim();
   const flat = (value) => clean(value).replace(/\n/g, ' ');
+  // A grid drawn on a canvas keeps its rows as a table inside the canvas, which nothing draws but which says what is seen.
+  const drawn = (el) => { const canvas = el.closest('canvas'); return canvas && canvas !== el ? canvas : null; };
   const visible = (el) => {
+    if (drawn(el)) return visible(drawn(el));
     if (typeof el.checkVisibility === 'function' &&
         !el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })) return false;
     const box = el.getBoundingClientRect();
@@ -76,20 +79,28 @@
 
   const itemRows = (parent, tag, classes) => Array.from(parent.children)
     .filter((el) => el.tagName === tag && classes.every((name) => el.classList.contains(name)) && visible(el));
-  const area = (els) => els.reduce((sum, el) => { const box = el.getBoundingClientRect(); return sum + box.width * box.height; }, 0);
+  const area = (els) => els.length > 0 && drawn(els[0]) ? area([drawn(els[0])]) : els.reduce((sum, el) => { const box = el.getBoundingClientRect(); return sum + box.width * box.height; }, 0);
 
   const candidates = () => {
     const found = [];
+    // Links to other views of this page say that a list stands here, even while it holds one thing only.
+    const asked = Array.from(document.querySelectorAll('a[href]')).some((a) => a.pathname === location.pathname && a.host === location.host &&
+      Array.from(new URLSearchParams(a.search).keys()).some((key) => /^(sort|order)/i.test(key)));
+    const searched = Array.from(document.querySelectorAll('input[type="search"], [role="searchbox"]')).some((el) => visible(el) && !siteHeader(el));
     for (const table of Array.from(document.querySelectorAll(TABLE)).slice(0, 60)) {
       if (!visible(table) || table.querySelector(TABLE) || table.closest('dialog, [role="dialog"], form')?.method === 'post') continue;
       const rows = tableRows(table).filter((row) => !spans(row));
-      if (rows.length < 2 || cellsOf(rows[0]).length < 2 || rows.filter(typed).length > rows.length / 2) continue;
+      const parts = rows.length > 0 ? cellsOf(rows[0]).length : 0;
+      if (rows.length < ((headsOf(table).length > 1 && asked) || (parts > 1 && searched) ? 1 : 2) || rows.filter(typed).length > rows.length / 2) continue;
+      // Rows of one cell are a list when each names a thing of its own; a table made for the layout does not.
+      if (parts < 2 && !(headsOf(table).length === 0 && rows.every((row) => linksOf(row).length > 0))) continue;
       const heads = headsOf(table).length;
       found.push({ kind: 'table', el: table, rows, tag: '', classes: [], score: rows.length * Math.sqrt(area(rows)) * (heads > 1 ? 3 : 1) });
     }
+    const alone = (el) => asked && flat(el.innerText) !== '' && el.querySelectorAll('a[href], button').length > 1;
     const parents = new Set();
     for (const el of Array.from(document.querySelectorAll('li, article, a, div, section, [role="listitem"]')).slice(0, 6000)) {
-      if (el.parentElement && el.parentElement.children.length > 1) parents.add(el.parentElement);
+      if (el.parentElement && (el.parentElement.children.length > 1 || (el.matches('li, article') && alone(el)))) parents.add(el.parentElement);
     }
     for (const parent of parents) {
       if (parent.closest(AROUND) || parent.closest(TABLE) || siteHeader(parent) || !visible(parent)) continue;
@@ -97,22 +108,26 @@
       for (const child of parent.children) if (visible(child)) tags.set(child.tagName, (tags.get(child.tagName) || []).concat(child));
       for (const [tag, all] of tags) {
         if (!['LI', 'ARTICLE', 'A', 'DIV', 'SECTION'].includes(tag)) continue;
+        // The parts of one card are no rows.
+        if (tag === 'DIV' && parent.closest('li, article')) continue;
         // The class most of them share tells the rows from a heading or a gap of the same tag.
         const counts = new Map();
         all.forEach((el) => classesOf(el).forEach((name) => counts.set(name, (counts.get(name) || 0) + 1)));
         const own = ['LI', 'ARTICLE'].includes(tag) || all.every((el) => el.getAttribute('role') === 'listitem');
         const most = Array.from(counts.entries()).filter(([, count]) => count >= Math.max(2, all.length * 0.6));
         const rows = most.length > 0 ? all.filter((el) => most.every(([name]) => el.classList.contains(name))) : all;
-        if ((!own && most.length === 0) || rows.length < (own ? 2 : 3)) continue;
+        if ((!own && most.length === 0) || rows.length < (own ? (all.length === 1 && alone(all[0]) ? 1 : 2) : 3)) continue;
         const says = rows.map((row) => flat(row.innerText));
         if (says.some((text) => text.length < 3 || text.length > 2000)) continue;
         // Choices and links to other views of this very page are filters and paging, not a list of things.
         if (rows.every((row) => row.querySelector('input[type="checkbox"], input[type="radio"]') && row.innerText.length < 60 && linksOf(row).length === 0)) continue;
         const links = rows.map(linksOf);
+        // Tabs drawn as links: one of them is this very page.
+        if (tag === 'A' && rows.some((row) => row.pathname === location.pathname && !row.search)) continue;
         if (links.every((all) => all.length > 0 && all.every((a) => a.pathname === location.pathname))) continue;
         if (rows.some((row) => row.querySelector(TABLE)) || rows.filter(typed).length > rows.length / 2) continue;
-        // A classless set of texts (a paragraph of a page, a list of advantages) names no things: rows link, or hold parts.
-        if (rows.filter((row) => row.querySelectorAll('*').length > 1).length < rows.length / 2) continue;
+        // A classless set of texts (a paragraph of a page, a list of advantages) names no things: rows link, can be pressed, or hold parts.
+        if (rows.filter((row) => row.querySelectorAll('*').length > 1 || row.querySelector('a[href], button')).length < rows.length / 2) continue;
         const linked = links.filter((all) => all.length > 0).length >= rows.length / 2;
         found.push({ kind: 'items', el: parent, rows, tag, classes: most.map(([name]) => name),
           score: Math.min(rows.length, 30) * Math.sqrt(area(rows)) * (linked ? 2 : 1) * (parent.closest('aside') ? 0.2 : 1) });
@@ -170,7 +185,7 @@
     return own || null;
   };
   let prefix = wanted && wanted.prefix !== undefined ? wanted.prefix : null;
-  if (prefix === null && rows.length > 1) {
+  if (prefix === null && (rows.length > 1 || (rows.length === 1 && list.kind === 'table'))) {
     const kinds = Array.from(new Set(linksOf(rows[0]).map(prefixOf))).filter((kind) => {
       const own = rows.map((row) => keyOf(row, kind));
       return own.every((a) => a) && new Set(own.map((a) => a.href)).size === rows.length;
@@ -207,6 +222,13 @@
   const leavesOf = (row) => Array.from(row.querySelectorAll('*'))
     .filter((el) => el.children.length === 0 && visible(el) && !['OPTION', 'SCRIPT', 'STYLE'].includes(el.tagName))
     .map((el) => flat(el.innerText)).filter((text) => text && text.length <= 80).slice(0, 60);
+  // A painted box with nothing but blanks in it, ahead of the row's words, is where its name would be.
+  const nameless = (row) => {
+    const first = Array.from(row.querySelectorAll('*')).filter((el) => el.children.length === 0 && el.textContent.length > 0 && visible(el))[0];
+    if (!first || first.textContent.trim() || first.closest('svg')) return false;
+    const style = getComputedStyle(first);
+    return style.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(style.borderTopWidth) > 0;
+  };
   const read = rows.slice(0, 300).map((row) => {
     const own = prefix === null ? null : keyOf(row, prefix);
     const id = row.getAttribute('data-id') || row.getAttribute('data-key') || row.getAttribute('data-row-key') || '';
@@ -216,7 +238,9 @@
     return {
       key: own ? own.pathname + own.search : id,
       link: own && !own.target && !own.hasAttribute('download') ? selectorOf(own) : null,
-      title: heading ? flat(heading.innerText) : own_,
+      // A counter ("0 open issues") links to what it counts and is not the name of its row.
+      title: heading ? flat(heading.innerText) : /^\d[\d.,]* \p{L}/u.test(own_) || (rows.length === 1 && list.kind === 'items' && !own_)
+        ? (nameless(row) ? '' : leavesOf(row).find((text) => /^\p{L}/u.test(text)) || own_) : own_,
       text: clean(row.innerText).slice(0, 1000),
       cells,
       leaves: leavesOf(row),
@@ -285,13 +309,39 @@
     });
   }
   const NO_FILTER = /^(page|p|pg|offset|start|cursor|after|before|sort|order|orderby|order_by|sortby|sort_by|dir|direction|lang|language|locale|hl|theme|view|layout|format|export|download|print|action|do|cmd|op|method|token|per_page|perpage|limit|size|page_size|pagesize)$/i;
+  // What the page's own links carry along though its address does not say it (?state=open&sort=recent on every tab) chooses nothing.
+  const carried = {};
+  const linked = Array.from(new Set(Array.from(document.querySelectorAll('a[href]'))
+    .filter((a) => a.host === location.host && a.pathname === location.pathname && !inRows(a)).map((a) => a.search)));
+  for (const search of linked) for (const [key, value] of new URLSearchParams(search)) if (value) {
+    carried[key] = carried[key] || {};
+    carried[key][value] = (carried[key][value] || 0) + 1;
+  }
+  const carries = (there, key) => {
+    const counts = carried[key] || {}, mine = counts[there.get(key)] || 0;
+    return !new URLSearchParams(location.search).has(key) && mine >= 3 &&
+      Object.entries(counts).every(([value, count]) => value === there.get(key) || mine >= 2 * count);
+  };
   for (const a of beside('a[href]')) {
     if (a.host !== location.host || a.pathname !== location.pathname || (a.hash && !a.hash.includes('?'))) continue;
     const here = new URLSearchParams(location.search);
     const there = new URLSearchParams(a.search);
-    const changed = Array.from(new Set([...here.keys(), ...there.keys()])).filter((key) => here.get(key) !== there.get(key));
+    const changed = Array.from(new Set([...here.keys(), ...there.keys()])).filter((key) => here.get(key) !== there.get(key) && !carries(there, key));
     if (changed.some((key) => NO_FILTER.test(key)) || (changed.length === 0 && !chosen(a))) continue;
-    controls.push(choice('link', a, parts(a), chosen(a) || changed.length === 0));
+    controls.push({ ...choice('link', a, parts(a), chosen(a) || changed.length === 0), value: a.href });
+  }
+  // A menu of sortings is often a set of links to this very page, seen only while the menu is open: told with their address.
+  const SORT_KEY = /^(sort|order|orderby|order_by|sortby|sort_by)$/i;
+  for (const a of Array.from(scope.querySelectorAll('a[href]'))) {
+    if (a.host !== location.host || a.pathname !== location.pathname || inRows(a) || inHead(a)) continue;
+    const here = new URLSearchParams(location.search);
+    const there = new URLSearchParams(a.search);
+    const label = flat(a.textContent) || flat(a.getAttribute('aria-label'));
+    const keys = Array.from(there.keys()).filter((key) => SORT_KEY.test(key) && there.get(key) && !carries(there, key));
+    if (!label || keys.length !== 1 || controls.some((one) => one.type === 'sort' && one.value === a.href)) continue;
+    controls.push({ type: 'sort', group: keys[0], name: '', label, selector: selectorOf(a),
+      chosen: here.get(keys[0]) === there.get(keys[0]) || (!here.get(keys[0]) && chosen(a)),
+      options: [], submit: null, value: a.href, nested: false });
   }
   for (const el of beside('[role="tab"], button[aria-pressed], [role="radio"]:not(input)')) {
     if (!disabled(el) && !el.matches('a[href]')) controls.push(choice('tab', el, parts(el), chosen(el)));
@@ -314,6 +364,14 @@
   for (const el of beside('button[aria-haspopup], [role="button"][aria-haspopup], [role="combobox"]:not(input):not(select), summary')) {
     if (!disabled(el)) controls.push(choice('menu', el, parts(el), false));
   }
+  // Every link to this very page that says something in its address, seen or in a closed menu: what the list can be asked.
+  const asking = Array.from(document.querySelectorAll('a[href]'))
+    .filter((a) => a.host === location.host && a.pathname === location.pathname && a.search.length > 1 && !a.closest('dialog, [role="dialog"]'));
+  const waysOf = (links, most) => links.slice(0, most)
+    .map((a) => ({ label: flat(a.textContent) || flat(a.getAttribute('aria-label')) || flat(a.title), address: a.href,
+      group: selectorOf(a.closest('ul, ol, nav, fieldset, [role="menu"], [role="listbox"], [role="tablist"], [role="group"]') || a.parentElement) }))
+    .filter((way) => way.label && way.label.length <= 80);
+  const ways = waysOf(asking.filter((a) => !inRows(a)), 200), chips = waysOf(asking.filter((a) => inRows(a)), 20);
   const popup = Array.from(document.querySelectorAll('[role="menu"], [role="listbox"], details[open]')).filter((el) => visible(el) && !inRows(el));
   for (const menu of popup) {
     const inside = menu.matches('details') ? 'a, button, [role="menuitem"], [role="option"]' : '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]';
@@ -334,12 +392,14 @@
   const columns = list && list.kind === 'table' ? headsOf(list.el).map((th) => {
     const inside = Array.from(th.querySelectorAll('button, a[href], [role="button"]')).filter(visible)
       .find((el) => !el.matches('a[href]') || el.pathname === location.pathname);
-    const sorts = th.hasAttribute('aria-sort') || /sort/i.test(th.getAttribute('class') || '') || getComputedStyle(th).cursor === 'pointer';
+    const sorts = th.hasAttribute('aria-sort') || /sort/i.test(th.getAttribute('class') || '') || getComputedStyle(th).cursor === 'pointer' ||
+      // Some show the hand only while the mouse is over it, but note what a press asks for.
+      th.getAttributeNames().some((name) => /^data-(sort|order)/.test(name));
     const press = inside || (sorts ? th : null);
     const menu = press && press.hasAttribute('aria-haspopup');
     return {
       text: headText(th),
-      press: press && !menu && headText(th) && !th.querySelector('input') ? selectorOf(press) : null,
+      press: press && !drawn(th) && !menu && headText(th) && !th.querySelector('input') ? selectorOf(press) : null,
       sorted: th.getAttribute('aria-sort') || '',
       look: `${th.className} ${flat(th.innerText)} ${Array.from(th.querySelectorAll('*')).map((el) => el.getAttribute('class') || '').join(' ')}`,
       wide: th.colSpan > 1,
@@ -415,6 +475,7 @@
     rows: read,
     columns,
     controls: controls.filter((one) => one.label && one.label.length <= 80).slice(0, 120),
+    ways, chips,
     search,
     next: next && pressable.length > 0 ? usable(next) : null,
     previous: previous ? usable(previous) : null,

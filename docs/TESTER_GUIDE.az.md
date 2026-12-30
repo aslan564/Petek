@@ -161,7 +161,10 @@ sonrakıların hamısını sındırır.
   Axtarış, süzgəc və ya sıralama üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
   yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir. Nəsə yaradan forma üçün
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
-  şey saxlanırsa, keçmir. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  şey saxlanırsa, keçmir. Mağaza üçün `run: {function: basket_checks, args: {page: /shop}}` yazın: səbəti doldurur, cəmini və
+  saylarını yoxlayır, sonra boşaldır, heç vaxt ödəmir. Bir neçə addımlı forma üçün
+  `run: {function: form_parts, args: {page: /join, submit: "#next"}}` yazın: geri qayıdanda yazılanlar itirsə, keçmir. Belə
+  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
   (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
   Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt

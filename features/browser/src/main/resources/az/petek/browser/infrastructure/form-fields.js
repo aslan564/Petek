@@ -25,7 +25,14 @@
     const list = el.type === 'checkbox' && el.closest('table, [role="grid"], [role="table"]');
     return !!list && !!list.querySelector('th input[type="checkbox"], thead input[type="checkbox"], [role="columnheader"] input[type="checkbox"]');
   };
-  const usable = (el) => !picksRows(el) && !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
+  // Where a list of choices looks for one: it has no name, so it is not sent, and the hidden field beside it holds what was picked.
+  // Typing there only opens the list, over whatever stands below it.
+  const looksForChoice = (el) => {
+    const list = el.tagName === 'INPUT' && !el.name && el.parentElement.closest('[role="combobox"], [aria-haspopup="listbox"], .dropdown, .select');
+    return !!list && !!list.querySelector('input[type="hidden"][name]');
+  };
+  // A field in a part marked as switched off belongs to a choice nobody made; what is typed there is not kept.
+  const usable = (el) => !picksRows(el) && !looksForChoice(el) && !el.closest('[aria-disabled="true"], .field.disabled, .fields.disabled, .form-group.disabled') && !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
   let fields = button.form ? Array.from(button.form.elements).filter((el) => el.matches(FIELDS) && usable(el)) : [];
   const called = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
   const PRESSED = 'button, a, [role="button"], input[type="submit"], input[type="button"]';

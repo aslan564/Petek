@@ -13,10 +13,13 @@
 // visible links with their absolute address, in-page anchors that name no element, and the page's language versions
 // (`hreflang`). Reads only.
 () => {
+  // A feed or a file the browser shows as it is has nothing of a page.
+  if (!/html/i.test(document.contentType)) return null;
   const visible = (el) => {
     const box = el.getBoundingClientRect();
     const style = getComputedStyle(el);
-    return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+    // A part that is folded away (a closed `details`) still has its size.
+    return (!el.checkVisibility || el.checkVisibility()) && box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
   };
   const text = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   const meta = document.querySelector('meta[name="description" i]');
@@ -143,6 +146,120 @@
     scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
     return found.slice(0, 10);
   };
+  // Texts drawn over each other, so that neither can be read. Only what the page's own flow puts there
+  // is told, and only the part of a text that is really shown counts (a long name may be cut off by its box).
+  const MAX_TEXTS = 900;
+  const textOverlaps = () => {
+    const moving = document.getAnimations().filter((it) => it.playState === 'running' && it.effect && it.effect.target)
+      .map((it) => it.effect.target);
+    const shownPart = (box, el) => {
+      const part = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+      for (const at of up(el)) {
+        const style = getComputedStyle(at);
+        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+        const edge = at.getBoundingClientRect();
+        part.left = Math.max(part.left, edge.left);
+        part.top = Math.max(part.top, edge.top);
+        part.right = Math.min(part.right, edge.right);
+        part.bottom = Math.min(part.bottom, edge.bottom);
+      }
+      return part;
+    };
+    const size = (box) => Math.max(0, box.right - box.left) * Math.max(0, box.bottom - box.top);
+    const texts = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode() && texts.length < MAX_TEXTS) {
+      const node = walk.currentNode;
+      const el = node.parentElement;
+      const said = node.nodeValue.replace(/\s+/g, ' ').trim();
+      if (said.length < 2 || !visible(el) || el.closest('pre, code, textarea, select, option, script, style, [contenteditable]')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const box of range.getClientRects()) {
+        const part = shownPart(box, el);
+        if (part.right - part.left > 6 && part.bottom - part.top > 6 && part.left >= 0 && part.left < innerWidth) texts.push({ el, said, part });
+      }
+    }
+    const found = new Map();
+    for (let i = 0; i < texts.length; i++) {
+      for (let j = i + 1; j < texts.length; j++) {
+        const [a, b] = [texts[i], texts[j]];
+        if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const common = shared(a.part, b.part);
+        const wide = Math.min(a.part.right, b.part.right) - Math.max(a.part.left, b.part.left);
+        const high = Math.min(a.part.bottom, b.part.bottom) - Math.max(a.part.top, b.part.top);
+        if (common === 0 || wide <= 6 || high <= 6 || common < 0.3 * Math.min(size(a.part), size(b.part))) continue;
+        if (!standsStill(a.el, moving) || !standsStill(b.el, moving)) continue;
+        const one = a.said.slice(0, 60);
+        const other = b.said.slice(0, 60);
+        if (one !== other) found.set(`${one}\n${other}`, { name: one, over: other });
+      }
+    }
+    // A button painted over the end of a text: its box hides the letters, though the two texts do not meet.
+    const from = [scrollX, scrollY];
+    const painted = Array.from(document.querySelectorAll(CONTROL)).slice(0, 400).filter((el) => {
+      const [, alpha] = /^rgba?\([^)]*?(?:[,/]\s*([\d.]+))?\)$/.exec(getComputedStyle(el).backgroundColor.replace(/^rgb\(.*/, 'rgba(0, 0, 0 / 1)')) || [];
+      return text(el) && visible(el) && el.getClientRects().length === 1 && Number(alpha) > 0.5 &&
+        el.getBoundingClientRect().height <= TALLEST_BUTTON;
+    });
+    for (const button of painted) {
+      const box = button.getBoundingClientRect();
+      for (const { el, said, part } of texts) {
+        const wide = Math.min(part.right, box.right) - Math.max(part.left, box.left);
+        const high = Math.min(part.bottom, box.bottom) - Math.max(part.top, box.top);
+        if (wide <= 8 || high < (part.bottom - part.top) / 2 || button.contains(el)) continue;
+        if (!standsStill(el, moving) || !standsStill(button, moving)) continue;
+        scrollTo({ left: from[0], top: Math.max(0, from[1] + box.top - innerHeight / 2), behavior: 'instant' });
+        const now = button.getBoundingClientRect();
+        const x = Math.max(part.left, box.left) + wide / 2;
+        const hit = document.elementFromPoint(x, now.top - box.top + Math.max(part.top, box.top) + high / 2);
+        scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
+        const one = said.slice(0, 60);
+        const other = text(button).slice(0, 60);
+        if (hit && button.contains(hit) && one !== other) found.set(`${one}\n${other}`, { name: one, over: other });
+      }
+    }
+    return Array.from(found.values()).slice(0, 5);
+  };
+  // Texts cut in the middle by a box that hides the rest without a sign ("…") and without a way to scroll to it.
+  const clippedTexts = () => {
+    const moving = document.getAnimations().filter((it) => it.playState === 'running' && it.effect && it.effect.target)
+      .map((it) => it.effect.target);
+    const found = new Set();
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let count = 0; walk.nextNode() && count < MAX_TEXTS; count++) {
+      const node = walk.currentNode;
+      const el = node.parentElement;
+      const said = node.nodeValue.replace(/\s+/g, ' ').trim();
+      if (said.length < 2 || !visible(el) || el.closest('pre, code, textarea, select, option, script, style, [contenteditable]')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const cut = Array.from(range.getClientRects()).some((box) => {
+        if (box.width < 12 || box.height < 6) return false;
+        for (const at of up(el)) {
+          const style = getComputedStyle(at);
+          if (style.overflowX === 'auto' || style.overflowX === 'scroll') return false;
+          if (style.overflowX === 'visible') continue;
+          const edge = at.getBoundingClientRect();
+          if (style.webkitLineClamp !== 'none') return false;
+          if (style.textOverflow !== 'clip') {
+            // The sign tells that a text goes on, but not that a button behind it is gone, nor a text squeezed to nothing.
+            if (edge.width < 12) return style.position !== 'absolute' && box.width > 30;
+            const control = el.closest(CONTROL);
+            const all = Array.from(at.querySelectorAll(CONTROL)).filter(visible);
+            if (!control || !at.contains(control) || all.length < 2 || all[0] === control) return false;
+          }
+          const high = Math.min(edge.bottom, box.bottom) - Math.max(edge.top, box.top);
+          const seen = Math.min(edge.right, box.right) - Math.max(edge.left, box.left);
+          if (high < box.height / 2 || seen < 6) return false;
+          if (box.right - edge.right > 5 || edge.left - box.left > 5) return true;
+        }
+        return false;
+      });
+      if (cut && standsStill(el, moving)) found.add(said.slice(0, 80));
+    }
+    return Array.from(found).slice(0, 10);
+  };
   const missing = new Set();
   for (const a of document.querySelectorAll('a[href^="#"]')) {
     let id = a.getAttribute('href').slice(1);
@@ -150,11 +267,15 @@
     if (!id || id === 'top') continue;
     // `#/orders` and `#!/orders` are addresses of a single-page application's own screens, not parts of this page.
     if (/^!?\//.test(id)) continue;
-    if (!document.getElementById(id) && document.getElementsByName(id).length === 0) missing.add('#' + id);
+    // Texts written by users often have their ids marked (`user-content-…`), and the page's script finds them.
+    const known = [id, `user-content-${id}`].some((one) => document.getElementById(one) || document.getElementsByName(one).length > 0);
+    if (!known) missing.add('#' + id);
   }
   return {
     coveredButtons: coveredButtons(),
     overlaps: overlaps(),
+    textOverlaps: textOverlaps(),
+    clippedTexts: clippedTexts(),
     title: document.title || '',
     headings: Array.from(document.querySelectorAll('h1')).filter(visible).map(text).filter((t) => t.length > 0),
     description: meta ? (meta.getAttribute('content') || '') : null,

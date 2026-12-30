@@ -79,6 +79,7 @@ class ListSite : AutoCloseable {
             when {
                 path == "/issues" -> onServer(query)
                 path == "/app" -> inBrowser()
+                path == "/notes" -> notes(query)
                 path == "/shop" -> shop()
                 path == "/plain" -> "<h1>About</h1><p>Nothing to list here.</p>"
                 path == "/admin" -> admin()
@@ -104,6 +105,7 @@ class ListSite : AutoCloseable {
                 .filterNot { has("filter loses rows") && status == "Closed" && it.id % 3 == 0 }
                 .filter { if (has("search by case")) word in it.title else it.title.contains(word, ignoreCase = true) }
         if (has("search misses") && word.isNotEmpty()) rows = emptyList()
+        if (has("search by owner") && word.isNotEmpty()) rows = offered.filter { it.owner.contains(word, ignoreCase = true) }
         val order: Comparator<Issue> =
             when (sort) {
                 "title" -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
@@ -163,17 +165,22 @@ class ListSite : AutoCloseable {
                         .split('-')
                         .reversed()
                         .joinToString(".")
-                "<tr><td><a href='/issues/${it.id}'>${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty { "—" }}</td>" +
+                val place = if (has("place first")) "<a href='/places/1'>katalog/anbar</a> " else ""
+                "<tr><td>$place<a href='/issues/${it.id}'>${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty { "—" }}</td>" +
                     "<td>$cost</td><td>$created</td></tr>"
             }
-        val range = if (total == 0) "No results found" else "Showing ${from + 1}–${from + shown.size} of $total"
+        val range = if (shown.isEmpty()) "No results found" else "Showing ${from + 1}–${from + shown.size} of $total"
         val numbers =
             (1..pages).joinToString(" ") {
                 if (it == page) "<span aria-current=page>$it</span>" else "<a href='${address("page" to "$it")}'>$it</a>"
             }
         val previousPage = if (has("previous stays")) page else page - 1
+        val kept =
+            listOf("status", "sort", "dir").joinToString("") { key ->
+                query[key]?.let { "<input type=hidden name=$key value='$it'>" }.orEmpty()
+            }
         return "<h1>Issues</h1><ul class=tabs>${listOf("All", "Open", "Closed", "In progress").joinToString("", transform = ::tab)}</ul>" +
-            "<form><input type=search name=q aria-label=Search value='$word'><button>Find</button></form>" +
+            "<form>$kept<input type=search name=q autocomplete=off aria-label=Search value='$word'><button>Find</button></form>" +
             "<table><thead><tr>${heading("Title", "title")}${heading("Status", "status")}<th>Owner</th>" +
             "${heading("Cost", "cost")}${heading("Created", "created")}</tr></thead><tbody>$body</tbody></table><p>$range</p>" +
             "<nav class=pagination>${if (page > 1) "<a href='${address("page" to "$previousPage")}'>Previous</a> " else ""}$numbers" +
@@ -208,7 +215,8 @@ class ListSite : AutoCloseable {
               if (sort) rows.sort(orders[sort]);
               if (by) { rows.sort(orders[by]); if (!up) rows.reverse(); }
               if (has('sorting loses a row') && by) rows = rows.slice(1);
-              document.getElementById('count').textContent = (data.length === rows.length || !has('count stays') ? rows.length : data.length) + ' results';
+              const count = data.length === rows.length || !has('count stays') ? rows.length : data.length;
+              document.getElementById('count').textContent = count + (count === 1 && !has('one as many') ? ' result' : ' results');
               document.getElementById('rows').innerHTML = rows.map((r) => '<tr><td><a href="/issues/' + r.id + '">' + r.t + '</a></td><td>' + r.s +
                 '</td><td>' + (r.c === null ? '' : r.c.toLocaleString('en-US')) + '</td><td>' + day(r.d) + '</td></tr>').join('');
             }
@@ -265,6 +273,85 @@ class ListSite : AutoCloseable {
             </script>"""
     }
 
+    /** Notes without a table: the sortings are links of a closed menu, the choices stay in the address, some notes have no due date. */
+    private fun notes(query: Map<String, String>): String {
+        val state = query["state"] ?: "open"
+        val sort = query["sort"].orEmpty()
+        val word = query["q"].orEmpty()
+        val page = query["page"]?.toIntOrNull() ?: 1
+        val due = { it: Issue -> it.created.takeIf { _ -> it.id % 4 != 0 } }
+        val order: Comparator<Issue> =
+            when (sort) {
+                "name" -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+                "eman" -> compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title }
+                "due" -> if (has("undated first")) compareBy { due(it).orEmpty() } else compareBy(nullsLast()) { due(it) }
+                else -> compareBy { it.id * 13 % 29 }
+            }
+        val rows =
+            issues
+                .filter { !has("nothing in it") }
+                .map { if (has("search turns the order")) it.copy(title = "${it.title} ${if (it.id % 2 == 0) "even" else "odd"}") else it }
+                .filter { (it.status == "Closed") == (state == "closed") }
+                .filter { query["author"].isNullOrEmpty() || it.owner == query["author"] }
+                .filter { query["kind"].isNullOrEmpty() || it.id % 5 != 0 }
+                .filter { query["tag"].isNullOrEmpty() || it.id % 3 != 0 }
+                .filter {
+                    it.title.contains(word, ignoreCase = !(has("accents keep case") && word.any { c -> c.code > 127 })) ||
+                        (has("percent finds all") && word == "%")
+                }.sortedWith(if (has("name goes backwards") && sort == "name") order.reversed() else order)
+                .let { if (has("search turns the order") && word.isNotEmpty() && sort.isNotEmpty()) it.reversed() else it }
+                .let { if (has("choice hides what is searched") && word.isNotEmpty() && query["kind"] == "small") it.drop(1) else it }
+        val size = if (has("search turns the order")) issues.size else PAGE
+        val shown = rows.drop((page - 1) * size).take(size)
+
+        fun link(
+            name: String,
+            forgets: String?,
+            vararg changes: Pair<String, String>,
+        ): String {
+            val all = (mapOf("scope" to "all", "state" to state) + query + changes - setOfNotNull("page", forgets)).entries
+            return "<a href='?${all.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, Charsets.UTF_8)}" }}'>$name</a>"
+        }
+        val sortings =
+            listOf("name" to "Name", "eman" to "Reverse alphabetically", "due" to "Earliest due date").joinToString("") { (key, name) ->
+                link(name, "q".takeIf { has("sorting forgets search") } ?: "tag".takeIf { has("sorting forgets tag") }, "sort" to key)
+            }
+        val states =
+            listOf("open", "closed").joinToString("") { key ->
+                val name = key.replaceFirstChar(Char::uppercase)
+                "<li>${link(name, "q".takeIf { has("filter forgets search") }, "state" to key)}</li>"
+            }
+        val tags = link("All tags", null, "tag" to "")
+        // The kind chosen already is taken back by the same link, and "All kinds" names the part with nothing in it.
+        val small = if (query["kind"] == "small") "" else "small"
+        val kinds =
+            link("All kinds", null, "kind" to query["kind"].orEmpty().takeIf { has("a kind stays") }.orEmpty()) +
+                link("Small", null, "kind" to small)
+        val author = query["author"].orEmpty()
+        val kept =
+            listOf(
+                "author" to author.takeUnless { has("search forgets author") }.orEmpty(),
+                "sort" to sort.takeUnless { has("search forgets sorting") }.orEmpty(),
+                "state" to state,
+                "kind" to query["kind"].orEmpty(),
+                "tag" to query["tag"].orEmpty(),
+            ).filter { it.second.isNotEmpty() }
+                .joinToString("") { (key, value) -> "<input type=hidden name=$key value='$value'>" }
+        val body =
+            shown.joinToString("") {
+                "<li class=note><h3><a href='/notes/${it.id}'>${it.title}</a></h3>" +
+                    (due(it)?.let { day -> "<time datetime=$day>$day</time>" } ?: "<span>No due date</span>") +
+                    (if (it.id % 3 != 0) " <a href='?scope=all&state=$state&tag=wood'>wood</a>" else "") + "</li>"
+            }
+        // Without this the browser puts back what was typed last over what the page was searched by.
+        val fresh = if (has("field stays")) "" else " autocomplete=off"
+        val none = if (shown.isEmpty() && !has("blank past the end")) "<p>No notes found.</p>" else ""
+        val next = if (page * size < rows.size) "<a rel=next href='?${"state=$state&sort=$sort&page=${page + 1}"}'>Next</a>" else ""
+        return "<h1>Notes</h1><ul class=tabs>$states</ul><div>$kinds</div><div>$tags</div>" +
+            "<form>$kept<input type=search name=q$fresh aria-label=Search value='$word'></form>" +
+            "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next"
+    }
+
     /** A page that would change something: every control a check might press writes. */
     private fun admin(): String =
         "<h1>Users</h1><form method=post action=/save><select name=status><option>Open</option><option>Closed</option></select>" +
@@ -286,13 +373,21 @@ class ListSite : AutoCloseable {
         const val STYLE =
             "<style>table{border-collapse:collapse;width:700px}td,th{padding:4px}.card{border:1px solid #ccc;padding:8px;width:300px}" +
                 ".card span,.card time{display:block}.tabs li,.badge{display:inline-block;margin:2px}</style>"
+
+        /** A menu that offers people only once a name is typed into it. */
+        const val AUTHORS =
+            "<button aria-haspopup=menu onclick=\"who.hidden=false;who.querySelector('input').focus()\">Author</button>" +
+                "<div id=who role=menu hidden><input oninput=\"them.textContent=this.value;them.hidden=!this.value\">" +
+                "<div role=menuitem>All authors</div><div role=menuitem id=them hidden " +
+                "onclick=\"const p=new URLSearchParams(location.search);" +
+                "p.set('scope','all');p.set('state',p.get('state')||'open');p.set('author',this.textContent);location.search=p\"></div></div>"
         const val FRAME =
             "<header><nav><ul><li><a href=/issues>Issues</a></li><li><a href=/app>Work</a></li><li><a href=/shop>Shop</a></li>" +
                 "</ul></nav></header>"
         val TITLES =
             (
                 "Printer jam, door stuck, Zebra crossing, apple cart, Lamp 9 broken, Lamp 10 broken, Window seal, éclair recipe, " +
-                    "Boiler noise, garage gate, Mouse trap, Yellow paint, Carpet stain, quiet hours, Keyboard keys, Office plants, " +
+                    "Boiler noise, garage façade, Mouse trap, Yellow paint, Carpet stain, quiet hours, Keyboard keys, Office plants, " +
                     "Bathroom lock, network down, Roof tiles, Vacuum bag, heater test, Elevator pass, Umbrella rack"
             ).split(", ")
     }

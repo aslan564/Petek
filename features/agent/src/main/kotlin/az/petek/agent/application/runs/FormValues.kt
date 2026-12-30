@@ -11,6 +11,7 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
 import az.petek.core.time.HarnessTimestamp
 import az.petek.identity.domain.Identity
@@ -42,6 +43,12 @@ internal object FormValues {
     private val INCOME = Regex("income|salary|gəlir|maaş|доход|зарплат|\\bvenit|salari", RegexOption.IGNORE_CASE)
     private const val USUAL_INCOME = "3000"
 
+    /** A child of one opens no account: a grown person's age, where the field takes it. */
+    private val AGE = Regex("\\bage\\b|yaş|возраст|vârst", RegexOption.IGNORE_CASE)
+    private const val USUAL_AGE = "30"
+    private val POST_CODE = Regex("\\bzip\\b|postal|post ?code|poçt indeks|индекс|posta kodu", RegexOption.IGNORE_CASE)
+    private const val USUAL_POST_CODE = "10001"
+
     /** A number that says who somebody is: digits, as many as the field takes. */
     private val PERSONAL_NUMBER =
         Regex(
@@ -51,9 +58,17 @@ internal object FormValues {
         )
     private const val DIGITS = "1234567890"
     private const val USUAL_DIGITS = 10
+    private const val OPEN_DIGIT = "xX#_"
+    private const val MIN_OPEN = 4
+    private val OPEN_DIGITS = Regex("[+\\d() .\\-xX#_]{7,24}")
     private const val OTHER_SECRET = "Petek-secret-7"
 
-    private val MONEY = Regex("amount|\\bsuma?\\b|məbləğ|сумма", RegexOption.IGNORE_CASE)
+    private const val USUAL_COLOUR = "#3366cc"
+    private val COLOUR_CODE = Regex("#\\p{XDigit}{3,8}")
+    private val COLOUR_LENGTHS = 4..9
+    private val COLOUR = Regex("colou?r|rəng|цвет", RegexOption.IGNORE_CASE)
+
+    private val MONEY = Regex("amount|\\bsum[aă]?\\b|məbləğ|сумма|tutar", RegexOption.IGNORE_CASE)
     private val ACCOUNT = Regex("user ?(name|id)|\\blogin\\b|nickname|istifadəçi|логин|пользовател", RegexOption.IGNORE_CASE)
 
     /** The first field that asks how much money goes out; a count of things is not one. */
@@ -96,6 +111,10 @@ internal object FormValues {
     fun counted(fields: List<FormField>): FormField? =
         quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && COUNT.containsMatchIn(it.label) }
 
+    /** A field that takes whole numbers alone: how many things or people, how many years. */
+    fun whole(fields: List<FormField>): FormField? =
+        quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && AGE.containsMatchIn(it.label) }
+
     /** Values by selector, [text] for every plain text; a field that cannot be filled safely (a slider, a file) is left as it is. */
     fun of(
         fields: List<FormField>,
@@ -113,11 +132,13 @@ internal object FormValues {
 
                         "email" -> identity.email
 
-                        "tel" -> identity.phone
+                        "tel" -> phoneAs(field.example, identity.phone)
 
                         "url" -> "https://example.com"
 
                         "number" -> number(field)
+
+                        "colour" -> field.value.trim().ifEmpty { USUAL_COLOUR }
 
                         "date" -> today.plusDays(1).toString()
 
@@ -128,6 +149,8 @@ internal object FormValues {
                         "month" -> today.toString().take(MONTH_CHARS)
 
                         "personal number" -> personalNumber(field)
+
+                        "post code" -> USUAL_POST_CODE
 
                         // A webhook's secret, a token: the tester's own password has no business there.
                         "password" -> if (signsUp) identity.password.reveal() else OTHER_SECRET
@@ -140,6 +163,18 @@ internal object FormValues {
                     }
                 value?.let { field.selector to it }
             }.toMap()
+    }
+
+    /** [phone], or in the form the page asks for when its example leaves the digits open (`07xx xxx xxx`): zeros, no real number. */
+    private fun phoneAs(
+        example: String,
+        phone: String,
+    ): String {
+        val form = example.trim()
+        if (!OPEN_DIGITS.matches(form) || form.count { it in OPEN_DIGIT } < MIN_OPEN) return phone
+        val end = phone.filter(Char::isDigit).takeLast(2)
+        var left = form.count { it in OPEN_DIGIT }
+        return form.map { if (it in OPEN_DIGIT) end.getOrElse(end.length - left--) { '0' } else it }.joinToString("")
     }
 
     /** The page's own example when it shows one, else as many digits as the field takes. */
@@ -161,6 +196,7 @@ internal object FormValues {
             min != null && min > BigDecimal.ONE -> field.min
             max != null && max < BigDecimal.ONE -> field.max
             max == null && says(field, INCOME) -> USUAL_INCOME
+            says(field, AGE) && (max == null || max >= USUAL_AGE.toBigDecimal()) -> USUAL_AGE
             else -> "1"
         }
     }
@@ -189,7 +225,14 @@ internal object FormValues {
         on: Boolean,
     ) {
         if (!on && field.type == "radio") return
-        if ((trace.attribute(field.selector, "checked") != null) != on) trace.click(field.selector)
+        if ((trace.attribute(field.selector, "checked") != null) == on) return
+        try {
+            trace.click(field.selector)
+        } catch (e: BrowserActionException) {
+            // A drawn box may lie over the real one; the keyboard reaches it all the same.
+            if (!RunTrace.isCovered(e)) throw e
+            trace.press(field.selector, "Space")
+        }
     }
 
     /**
@@ -199,8 +242,14 @@ internal object FormValues {
     fun kindOf(field: FormField): String =
         when {
             field.type != "text" -> field.type
+            isColour(field) -> "colour"
             else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: if (field.numeric) "number" else field.type
         }
+
+    /** A colour written as a code (`#3366cc`): its placeholder says so, or its name does and it holds no more than that. */
+    private fun isColour(field: FormField): Boolean =
+        COLOUR_CODE.matches(field.example.trim()) || COLOUR_CODE.matches(field.value.trim()) ||
+            (field.length in COLOUR_LENGTHS && COLOUR.containsMatchIn("${field.label} ${field.names}"))
 
     /** The names behind a field without a label of its own: its placeholder is then all the page says. */
     private fun otherNames(field: FormField): String = if (field.label.isEmpty() || field.label == field.example) field.names else ""
@@ -210,6 +259,7 @@ internal object FormValues {
             MAIL.containsMatchIn(words) -> "email"
             PHONE.containsMatchIn(words) -> "tel"
             PERSONAL_NUMBER.containsMatchIn(words) -> "personal number"
+            POST_CODE.containsMatchIn(words) -> "post code"
             COUNT.containsMatchIn(words) -> "number"
             else -> null
         }

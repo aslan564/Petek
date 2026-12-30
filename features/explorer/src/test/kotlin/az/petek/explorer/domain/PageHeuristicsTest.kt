@@ -206,6 +206,21 @@ class PageHeuristicsTest {
     }
 
     @Test
+    fun `of several buttons that send a form the one the page marks as the main one is taken`() {
+        fun chosen(vararg looks: String?) =
+            inspect("https://site.test/news/new") {
+                form("/news") {
+                    field("Title", "title", testId = "title")
+                    looks.forEachIndexed { index, look -> submit("Save $index", testId = "save-$index", look = look) }
+                }
+            }.forms.single().submitSelector
+
+        chosen("ui button", "ui primary button") shouldBe "[data-testid=\"save-1\"]"
+        chosen("btn-secondary", null) shouldBe "[data-testid=\"save-0\"]"
+        chosen("btn btn-primary", "btn btn-primary") shouldBe "[data-testid=\"save-0\"]"
+    }
+
+    @Test
     fun `an e-mail code form is a verification, never an approval, although its button says Təsdiqlə`() {
         val facts =
             inspect("https://site.test/verify?email=a%40b.c") {

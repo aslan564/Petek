@@ -28,11 +28,14 @@ import kotlin.time.Duration.Companion.minutes
  *   saving, or closing it with Escape, saves nothing.
  * - Blanks for a needed text, 300 characters, a number below zero, an end before its start and a name taken twice are
  *   typed into new records. Only what the page itself says or marks settles that a site must not take them.
+ * - A text taken out again stays out, a fraction is kept or refused, a refusal keeps what was typed and speaks of the field
+ *   as the page does, a long word breaks no screen, and a sorted list stays sorted after an edit and a deletion.
+ * - Last of all the first record is deleted from the list, by the button of its own row, and must be gone.
  *
  * Every difference is seen a second time on the page opened again before it counts. A record that no page shows, because
  * somebody has to approve it first or because the site keeps it elsewhere, is not judged. `leave_out: below_zero` skips the
- * number below zero, for a scenario whose `empty_form` tries it already. Nothing but the records it made is ever changed;
- * they stay on the site with their mark ([OwnTexts]).
+ * number below zero, for a scenario whose `empty_form` tries it already. Nothing but the records it made is ever changed
+ * or deleted; the others stay on the site with their mark ([OwnTexts]).
  */
 internal class RecordChecksRunFunction(
     private val engine: RunEngine,

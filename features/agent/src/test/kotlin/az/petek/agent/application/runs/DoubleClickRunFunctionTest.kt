@@ -17,6 +17,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.FormField
+import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.TextRows
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -24,6 +25,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.util.Locale
 
 /** `double_click`: one double click that saves two things (2026-12-29). */
 class DoubleClickRunFunctionTest {
@@ -162,6 +164,38 @@ class DoubleClickRunFunctionTest {
                     "fillSelector #loan=500",
                     "fillSelector #part=0.5",
                 )
+        }
+
+    /** A payment page that takes the sum [times] times on a double click and says what is left on [told]. */
+    private suspend fun pay(
+        times: Int,
+        told: String = "/requests",
+    ): ActionOutcome {
+        var money = 5000
+        var at = ""
+        browser.forms[SEND] = listOf(FormField("#sum", "number", "Amount", optional = false))
+        browser.onAction = { action ->
+            if (action.startsWith("navigate ")) at = action.removePrefix("navigate ")
+            if (action == "doubleClickSelector $SEND") {
+                money -= times * 17
+                at = "/thanks"
+            }
+        }
+        browser.snapshotProvider = {
+            val shown = if (at == told) "Balance\n$ %,d.50".format(Locale.ROOT, money) else "Thank you"
+            PageSnapshot(browser.url, "", emptyList(), "Pay 1 bill\n$shown\n3 cards")
+        }
+        return run()
+    }
+
+    @Test
+    fun `an amount taken twice is told by the balance, one taken once is not`() =
+        runTest {
+            pay(times = 2).let {
+                it.failureReason shouldBe FailureReason.SAVED_TWICE
+                it.summary shouldContain "took 17 twice: 'Balance' moved by 34"
+            }
+            pay(times = 1).status shouldBe ActionStatus.SUCCEEDED
         }
 
     private companion object {

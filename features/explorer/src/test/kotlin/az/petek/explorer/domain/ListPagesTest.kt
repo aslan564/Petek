@@ -44,6 +44,42 @@ class ListPagesTest {
     }
 
     @Test
+    fun `rows without a table are a list, and the page the owner asked about comes first`() {
+        val model = Models.model(listOf(Models.page("/users").copy(table = true), Models.page("/labels").copy(rows = true)), emptyList())
+
+        ListPages.of(model).map { it.open } shouldContainExactly listOf("/users", "/labels")
+        ListPages.of(model, AskedArea.of("Test /labels", Models.TARGET)).map { it.open } shouldContainExactly listOf("/labels", "/users")
+    }
+
+    @Test
+    fun `a page the owner asked about is taken without a recognised list, a page that makes one thing never`() {
+        val pages = listOf("/releases", "/about", "/releases/new").map { Models.page(it) }
+        val search = Models.page("/tickets/new").copy(table = true)
+        val model = Models.model(pages + search, emptyList())
+
+        ListPages.of(model).shouldBeEmpty()
+        ListPages.of(model, AskedArea.of("Test /releases", Models.TARGET)).map { it.open } shouldContainExactly listOf("/releases")
+    }
+
+    @Test
+    fun `of the pages asked about, one with a search goes before a table without anything to choose`() {
+        val search = Models.form(ActionKind.SUBMIT, "search", "/admin/repos", Models.field("q", "search"), method = "GET")
+        val pages =
+            listOf(Models.page("/admin/queues").copy(table = true), Models.page("/admin/repos", search), Models.page("/admin/stats"))
+
+        ListPages.of(Models.model(pages, emptyList()), AskedArea.of("Test /admin", Models.TARGET)).map { it.open } shouldContainExactly
+            listOf("/admin/repos", "/admin/queues", "/admin/stats")
+    }
+
+    @Test
+    fun `a list that was empty is worked where the draft itself fills it`() {
+        val model = Models.model(listOf("/plans", "/shop/plans", "/plans/{id}/edit", "/about").map { Models.page(it) }, emptyList())
+
+        ListPages.of(model).shouldBeEmpty()
+        ListPages.of(model, filled = setOf("plans")).map { it.open } shouldContainExactly listOf("/plans", "/shop/plans")
+    }
+
+    @Test
     fun `a big site gets a few of them`() {
         of(*Array(30) { Models.page("/list$it").copy(table = true) }) shouldHaveSize ListPages.MAX
     }

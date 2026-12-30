@@ -37,11 +37,17 @@ internal class ListDriver(
         val since = trace.now()
         trace.open(page)
         address = trace.currentUrl()
-        val view = settled(null)?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
+        val view = (settled(null) ?: empty())?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
         mark = view.facts.mark
         base = view.ids to view.stated?.total
         asked = session.mutations(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
         return view
+    }
+
+    /** The page of a list with nothing in it, by its own words; what stands beside the list can be asked all the same. */
+    private suspend fun empty(): ListView? {
+        mark = NO_LIST
+        return settled(null)?.takeIf { it.isEmptyList }
     }
 
     suspend fun hold(): Boolean = trace.act("let the page change nothing on the site") { session.holdWrites(asked) }
@@ -68,12 +74,38 @@ internal class ListDriver(
         return view
     }
 
+    /** The list at [address], opened as a visitor's link opens it. */
+    suspend fun visit(address: String): ListView? {
+        trace.openUrl(address)
+        return settled(null)
+    }
+
     suspend fun press(
         selector: String,
         from: ListView,
     ): ListView? {
         trace.click(selector)
         return settled(from)
+    }
+
+    /** What the menu [control] offers once it is open; one that offers nothing until somebody types gets the tester's own name. */
+    suspend fun items(
+        control: ListControl,
+        from: ListView,
+    ): List<ListControl> {
+        fun ListView?.offered() =
+            this
+                ?.facts
+                ?.controls
+                .orEmpty()
+                .filter { it.type == ListControl.Type.ITEM }
+        val offered = press(control.selector, from).offered()
+        val own =
+            trace.runtime.identity.email
+                .substringBefore('@')
+        if (offered.any { !Choice.isAll(it.label) } || own.isBlank() || !trace.isVisible(TYPED_INTO)) return offered
+        trace.fill(TYPED_INTO, own)
+        return settled(from).offered().filter { it.label.contains(own, ignoreCase = true) }
     }
 
     /** Makes [choice] and applies it where the page wants a button for that. */
@@ -112,6 +144,14 @@ internal class ListDriver(
         trace.act("reload the page") { session.reload() }
         return settled(null)
     }
+
+    suspend fun back(): ListView? {
+        trace.back()
+        return settled(null)
+    }
+
+    /** What stands in the field [selector] now. */
+    suspend fun typedIn(selector: String): String? = session.fieldValue(selector)
 
     /** Opens the first row that opens a page of its own and goes back; null when none does. */
     suspend fun openAndBack(from: ListView): ListView? {
@@ -155,9 +195,15 @@ internal class ListDriver(
     private companion object {
         val GAP = 200.milliseconds
         const val CALM = 2
+
+        /** A mark no list has. */
+        const val NO_LIST = "{\"kind\":\"none\"}"
         const val LONG_CALM = 6
         const val MAX_LOOKS = 60
         const val MAX_OPENING = 15
+
+        /** The field an open menu puts the cursor in. */
+        const val TYPED_INTO = "input:focus"
         val COUNTS_VISITS =
             Regex(
                 "/(?:[^ ]*[-_/.])?(?:collect|track|tracking|analytics|telemetry|metrics|beacon|rum|vitals)(?:$|[-_/.?])",

@@ -60,7 +60,7 @@ internal class FormTrialsRunFunction(
             if (trials.isEmpty()) throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$name needs a trial_1 argument")
             val fields =
                 formOn(page, submit) ?: return@execute succeeded("$NOT_JUDGED the form: $submit was not shown on ${addressOf(page)}.")
-            val signsUp = FormValues.signsUp(fields)
+            val signsUp = FormValues.signsUp(fields) && !signedIn()
             val form = Form(page, submit, valuesOf(args["valid"].orEmpty().split(BETWEEN)), signsUp)
             try {
                 judge(form, trials)

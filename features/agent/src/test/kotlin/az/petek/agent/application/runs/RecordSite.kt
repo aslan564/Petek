@@ -29,6 +29,13 @@ internal enum class Defect {
     OWN_PAGE_GONE,
     KEEPS_ANOTHER_NUMBER,
     SHOWS_ANOTHER_CHOICE,
+    BARE_PENCILS,
+
+    /** Making a thing leads back to the list, where every thing has its own "Edit". */
+    LEADS_TO_LIST,
+
+    /** The edit form shows the name, but does not let it be changed. */
+    LOCKS_NAMES,
     LOSES_EDITS,
     EDIT_EMPTIES_NOTES,
     LIST_STAYS_OLD,
@@ -41,8 +48,29 @@ internal enum class Defect {
     TAKES_TURNED_DATES,
     TAKES_NAME_TWICE,
     BREAKS_ON_SIGNS,
+
+    /** The page does not say that a name may be taken only once, and takes it as often as it comes. */
+    SAYS_NO_RULE,
+
+    /** The same, and the second thing of a name takes the place of the first. */
+    SAME_NAME_REPLACES,
+    BREAKS_ON_BRACKETS,
+    COUNTS_ONE_AS_MANY,
     WAITS_FOR_APPROVAL,
     REFUSES_SIGNS,
+    TAKES_ONE_WORD,
+    LONG_WORD_SPREADS,
+    REFUSAL_EMPTIES,
+    REFUSAL_NAMES_CODE,
+    KEEPS_EMPTIED,
+    DROPS_FRACTIONS,
+    LONG_WORD_COVERS,
+    NEVER_WRAPS,
+    EDIT_FORGETS_SORTING,
+    DELETE_FORGETS_SORTING,
+    DELETE_LEAVES_PAGE,
+    DELETE_KEEPS,
+    DELETE_BREAKS,
 }
 
 /**
@@ -67,6 +95,7 @@ internal class RecordSite(
 
     val things = CopyOnWriteArrayList<Thing>(listOf(Thing(0, "Somebody's lamp", "3", "wood", "Mine", "2030-01-01", "2030-01-02")))
     val changed = CopyOnWriteArrayList<Int>()
+    val deleted = CopyOnWriteArrayList<Thing>()
     private val ids = AtomicInteger()
     private val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -86,13 +115,21 @@ internal class RecordSite(
 
     private fun has(defect: Defect) = defect in defects
 
+    private val takesLong = has(Defect.BREAKS_ON_LONG) || has(Defect.CUTS_NAMES) || has(Defect.NEVER_WRAPS)
+
     private fun answer(exchange: HttpExchange) {
         val path = exchange.requestURI.rawPath
         val form = if (exchange.requestMethod == "POST") read(exchange) else emptyMap()
-        val thing = path.split('/').firstNotNullOfOrNull { it.toIntOrNull() }?.let { id -> things.firstOrNull { it.id == id } }
+        val thing =
+            path.split('/').firstNotNullOfOrNull { it.toIntOrNull() }?.let { id ->
+                (
+                    things +
+                        deleted.filter { has(Defect.DELETE_LEAVES_PAGE) }
+                ).firstOrNull { it.id == id }
+            }
         when {
             path == "/things" && form.isEmpty() -> {
-                page(exchange, 200, listPage())
+                page(exchange, 200, listPage(exchange.requestURI.rawQuery.orEmpty()))
             }
 
             path == "/things" -> {
@@ -107,7 +144,10 @@ internal class RecordSite(
                 page(
                     exchange,
                     200,
-                    NOTES.replace("ESCAPES", "${!has(Defect.ESCAPE_DOES_NOTHING)}").replace("SAVES", "${has(Defect.ESCAPE_SAVES)}"),
+                    NOTES
+                        .replace("ESCAPES", "${!has(Defect.ESCAPE_DOES_NOTHING)}")
+                        .replace("SAVES", "${has(Defect.ESCAPE_SAVES)}")
+                        .replace("FORGETS", "${has(Defect.EDIT_FORGETS_SORTING)}"),
                 )
             }
 
@@ -128,6 +168,10 @@ internal class RecordSite(
 
             path.startsWith("/api/notes/") && thing != null -> {
                 save(exchange, thing, form, script = true)
+            }
+
+            path.endsWith("/delete") && thing != null -> {
+                delete(exchange, thing)
             }
 
             thing == null || (has(Defect.OWN_PAGE_GONE) && '%' in thing.name) -> {
@@ -154,23 +198,39 @@ internal class RecordSite(
     ): String? {
         val name = form.getValue("name")
         return when {
-            name.isEmpty() || (name.isBlank() && !has(Defect.TAKES_BLANKS)) -> "Name is required"
+            name.isEmpty() || (name.isBlank() && !has(Defect.TAKES_BLANKS)) -> {
+                if (has(Defect.REFUSAL_NAMES_CODE)) "ThingName cannot be empty" else "Name is required"
+            }
 
-            has(Defect.REFUSES_SIGNS) && name.any { !it.isLetter() && it != ' ' } -> "Name must hold letters only"
+            has(Defect.REFUSES_SIGNS) && name.any { !it.isLetter() && it != ' ' } -> {
+                "Name must hold letters only"
+            }
 
-            name.length > 200 && !has(Defect.BREAKS_ON_LONG) && !has(Defect.CUTS_NAMES) -> "Name must be 200 characters at most"
+            has(Defect.TAKES_ONE_WORD) && !name.matches(Regex("[a-z0-9-]+")) -> {
+                "Name must be one word of small letters"
+            }
+
+            name.length > 200 && !takesLong -> {
+                "Name must be 200 characters at most"
+            }
 
             things.any { it !== self && it.name == name.trim() } &&
-                !has(
-                    Defect.TAKES_NAME_TWICE,
-                )
-            -> "This name is taken already, it must be unique"
+                listOf(Defect.TAKES_NAME_TWICE, Defect.SAYS_NO_RULE, Defect.SAME_NAME_REPLACES).none(::has)
+            -> {
+                "This name is taken already, it must be unique"
+            }
 
-            form["amount"].orEmpty().startsWith("-") && !has(Defect.TAKES_BELOW_ZERO) -> "Amount must be 0 or more"
+            form["amount"].orEmpty().startsWith("-") && !has(Defect.TAKES_BELOW_ZERO) -> {
+                "Amount must be 0 or more"
+            }
 
-            form["start"].orEmpty() > form["end"].orEmpty() && !has(Defect.TAKES_TURNED_DATES) -> "The end must be after the start"
+            form["start"].orEmpty() > form["end"].orEmpty() && !has(Defect.TAKES_TURNED_DATES) -> {
+                "The end must be after the start"
+            }
 
-            else -> null
+            else -> {
+                null
+            }
         }
     }
 
@@ -181,6 +241,7 @@ internal class RecordSite(
     ) {
         val name = form.getValue("name")
         if ((has(Defect.BREAKS_ON_SIGNS) && '%' in name) ||
+            (has(Defect.BREAKS_ON_BRACKETS) && '[' in name) ||
             (has(Defect.BREAKS_ON_LONG) && name.length > 200)
         ) {
             return page(exchange, 500, "<h1>Oops</h1>")
@@ -190,24 +251,40 @@ internal class RecordSite(
         put(thing, form)
         thing.listedAs = thing.name
         if (has(Defect.KEEPS_ANOTHER_NUMBER)) thing.amount = thing.amount.dropLast(2)
+        if (has(Defect.SAME_NAME_REPLACES)) things.removeIf { it.name == thing.name }
         if (!has(Defect.WAITS_FOR_APPROVAL)) things += thing
         if (script) return json(exchange, 202, "{}")
-        redirect(exchange, if (has(Defect.WAITS_FOR_APPROVAL)) "/things" else "/things/${thing.id}")
+        redirect(exchange, if (has(Defect.WAITS_FOR_APPROVAL) || has(Defect.LEADS_TO_LIST)) "/things" else "/things/${thing.id}")
     }
 
     private fun save(
         exchange: HttpExchange,
         thing: Thing,
-        form: Map<String, String>,
+        sent: Map<String, String>,
         script: Boolean,
     ) {
+        val form = if (has(Defect.LOCKS_NAMES)) sent + ("name" to thing.name) else sent
         if (form["cancel"] != null && !has(Defect.CANCEL_SAVES)) return redirect(exchange, "/things/${thing.id}")
         refusal(form, thing)?.let { return refuse(exchange, "/things/${thing.id}/edit", form, it, script) }
         changed += thing.id
+        val notes = thing.notes
         if (!has(Defect.LOSES_EDITS)) put(thing, form)
+        if (has(Defect.KEEPS_EMPTIED) && thing.notes.isBlank()) thing.notes = notes
         if (has(Defect.EDIT_EMPTIES_NOTES)) thing.notes = ""
         if (!has(Defect.LIST_STAYS_OLD)) thing.listedAs = thing.name
         if (script) json(exchange, 200, "{}") else redirect(exchange, "/things/${thing.id}")
+    }
+
+    private fun delete(
+        exchange: HttpExchange,
+        thing: Thing,
+    ) {
+        if (has(Defect.DELETE_BREAKS)) return page(exchange, 500, "<h1>Oops</h1>")
+        changed += thing.id
+        if (!has(Defect.DELETE_KEEPS)) things -= thing
+        deleted += thing
+        val sorting = exchange.requestURI.rawQuery.takeUnless { has(Defect.DELETE_FORGETS_SORTING) }
+        redirect(exchange, "/things${sorting?.let { "?$it" }.orEmpty()}")
     }
 
     private fun put(
@@ -215,7 +292,7 @@ internal class RecordSite(
         form: Map<String, String>,
     ) {
         thing.name = stored(form.getValue("name").trim())
-        thing.amount = form["amount"].orEmpty()
+        thing.amount = form["amount"].orEmpty().let { if (has(Defect.DROPS_FRACTIONS)) it.replace(Regex("^1\\.5$"), "1") else it }
         thing.kind = form["kind"].orEmpty()
         thing.notes = form["notes"].orEmpty()
         thing.start = form["start"].orEmpty()
@@ -235,7 +312,15 @@ internal class RecordSite(
         form: Map<String, String>,
         why: String,
         script: Boolean,
-    ) = if (script) json(exchange, 422, "{\"error\":\"$why\"}") else page(exchange, 422, formPage(action, form, why))
+    ) = if (script) {
+        json(
+            exchange,
+            422,
+            "{\"error\":\"$why\"}",
+        )
+    } else {
+        page(exchange, 422, formPage(action, if (has(Defect.REFUSAL_EMPTIES)) emptyMap() else form, why))
+    }
 
     private fun valuesOf(thing: Thing) =
         mapOf(
@@ -247,12 +332,24 @@ internal class RecordSite(
             "end" to thing.end,
         )
 
-    private fun listPage(): String =
-        "<h1>Things</h1><a href='/things/new'>New thing</a><ul>" +
+    private fun listPage(query: String): String =
+        "<h1>Things</h1><a href='/things/new'>New thing</a> <a href='?sort=new'>Newest</a> <a href='?sort=name'>Name</a><ul>" +
             things.joinToString(
                 "",
-            ) { "<li><a href='/things/${it.id}'>${shown(it.listedAs)}</a> <a href='/things/${it.id}/edit'>Edit</a></li>" } +
-            "</ul>"
+            ) {
+                "<li>${if (has(
+                        Defect.LEADS_TO_LIST,
+                    )
+                ) {
+                    shown(
+                        it.listedAs,
+                    )
+                } else {
+                    "<a href='/things/${it.id}'>${shown(it.listedAs)}</a>"
+                }} <a href='/things/${it.id}/edit'>${editWord()}</a> " +
+                    "<button onclick=\"ask('/things/${it.id}/delete?$query')\">Delete</button></li>"
+            } +
+            "</ul>$ASKS" + if (has(Defect.NEVER_WRAPS)) "<style>li{white-space:nowrap}</style>" else ""
 
     private fun ownPage(thing: Thing): String {
         val kind = if (has(Defect.SHOWS_ANOTHER_CHOICE)) "wood" else thing.kind
@@ -261,11 +358,23 @@ internal class RecordSite(
                 .toBigDecimalOrNull()
                 ?.let { "%,.2f".format(java.util.Locale.ROOT, it) }
                 .orEmpty()
-        return "<h1>${shown(thing.name)}</h1><dl><dt>Amount</dt><dd>$amount</dd><dt>Kind</dt><dd>${KINDS[kind].orEmpty()}</dd></dl>" +
+        return "<h1>${shown(
+            thing.name,
+        )}</h1><p>${if (has(
+                Defect.COUNTS_ONE_AS_MANY,
+            )
+        ) {
+            "1 comments"
+        } else {
+            "1 comment"
+        }}</p><dl><dt>Amount</dt><dd>$amount</dd><dt>Kind</dt><dd>${KINDS[kind].orEmpty()}</dd></dl>" +
             "<p style='white-space:pre-line'>${safe(
                 thing.notes,
-            )}</p><p>${thing.start} – ${thing.end}</p><a href='/things/${thing.id}/edit'>Edit</a>"
+            )}</p><p>${thing.start} – ${thing.end}</p><a href='/things/${thing.id}/edit'>${editWord()}</a>"
     }
+
+    /** What the link to the edit form shows: its word, or only a picture that nothing names. */
+    private fun editWord() = if (has(Defect.BARE_PENCILS)) "<svg width='16' height='16'><rect width='16' height='16'/></svg>" else "Edit"
 
     private fun shown(name: String): String =
         when {
@@ -280,13 +389,14 @@ internal class RecordSite(
         error: String?,
     ): String {
         fun value(name: String) = safe(values[name].orEmpty())
+        val locked = if (has(Defect.LOCKS_NAMES) && action.endsWith("/edit")) "disabled" else ""
         val kinds =
             KINDS.entries.joinToString(
                 "",
             ) { (id, name) -> "<option value='$id' ${if (values["kind"] == id) "selected" else ""}>$name</option>" }
         return "<h1>Thing</h1>${error?.let { "<p role=alert>$it</p>" }.orEmpty()}<form method=post action='$action' novalidate>" +
-            "<p>A name must be unique.</p>" +
-            "<label>Name * <input name=name value=\"${value("name")}\"></label>" +
+            (if (has(Defect.SAYS_NO_RULE) || has(Defect.SAME_NAME_REPLACES)) "" else "<p>A name must be unique.</p>") +
+            "<label>Name * <input name=name id=thing_name $locked value=\"${value("name")}\"></label>" +
             "<label>Amount <input name=amount type=number min=0 step=0.01 value=\"${value("amount")}\"></label>" +
             "<label>Kind <select name=kind>$kinds</select></label>" +
             "<label>Notes <textarea name=notes>\n${value("notes")}</textarea></label>" +
@@ -322,7 +432,24 @@ internal class RecordSite(
         exchange: HttpExchange,
         status: Int,
         body: String,
-    ) = send(exchange, status, "text/html", "<!doctype html><html lang=en><title>Things</title><body>$body")
+    ) = send(exchange, status, "text/html", "<!doctype html><html lang=en><title>Things</title>$style<body>$body")
+
+    /** A healthy page breaks a word that is longer than the screen. */
+    private val style: String =
+        when {
+            has(Defect.LONG_WORD_SPREADS) -> {
+                ""
+            }
+
+            has(Defect.LONG_WORD_COVERS) -> {
+                "<style>li{display:flex;overflow:hidden}li>a:first-child{flex:0 0 200px;min-width:0;white-space:nowrap}" +
+                    "body{overflow-wrap:anywhere}</style>"
+            }
+
+            else -> {
+                "<style>body{overflow-wrap:anywhere}</style>"
+            }
+        }
 
     private fun json(
         exchange: HttpExchange,
@@ -353,11 +480,17 @@ internal class RecordSite(
     companion object {
         /** How long the script-drawn list goes without a new note. */
         private const val LATE = 1_000L
+
+        /** A thing is deleted only once a dialog was answered. */
+        private const val ASKS =
+            "<dialog id=sure aria-modal=true><p>Delete it?</p><form id=gone method=post><button>Yes</button></form>" +
+                "<button onclick='sure.close()'>No</button></dialog>" +
+                "<script>function ask(to) { gone.action = to; sure.showModal(); }</script>"
         private val KINDS = linkedMapOf("wood" to "Oak wood", "steel" to "Cold steel")
 
         private val NOTES =
             """
-            <h1>Notes</h1><button id=add>New note</button><p id=said role=status></p><ul id=list></ul>
+            <h1>Notes</h1><a href="?sort=new">Newest</a> <a href="?sort=name">Name</a><button id=add>New note</button><p id=said role=status></p><ul id=list></ul>
             <dialog id=box aria-modal=true><form id=form>
               <label>Title * <input id=title name=name></label><label>Notes <textarea id=notes name=notes></textarea></label>
               <p id=wrong role=alert></p><button id=keep>Save</button><button type=button id=close>Cancel</button></form></dialog>
@@ -380,6 +513,7 @@ internal class RecordSite(
                 const answer = await fetch(editing ? '/api/notes/' + editing.id : '/api/notes', {method: 'POST', body});
                 if (!answer.ok) { at('wrong').textContent = (await answer.json()).error; return; }
                 at('box').close(); at('said').textContent = 'Saved'; setTimeout(draw, 1200);
+                if (FORGETS) history.replaceState(null, '', location.pathname);
               }
               at('add').onclick = () => show(null); at('close').onclick = () => at('box').close();
               at('form').onsubmit = event => { event.preventDefault(); setTimeout(send, 300); };

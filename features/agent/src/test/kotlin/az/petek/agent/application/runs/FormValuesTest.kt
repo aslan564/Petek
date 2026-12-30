@@ -33,7 +33,9 @@ class FormValuesTest {
 
     @Test
     fun `a field without a label is known by its name, one with a label by the label alone`() {
-        typed(field("07xx xxx xxx", names = "phone 07xx xxx xxx", example = "07xx xxx xxx")) shouldBe identity.phone
+        typed(field("07xx xxx xxx", names = "phone 07xx xxx xxx", example = "07xx xxx xxx")) shouldBe
+            "0700 000 0${identity.phone.takeLast(2)}"
+        typed(field("Phone", example = "Your number")) shouldBe identity.phone
         typed(field("", names = "email")) shouldBe identity.email
         typed(field("Title", names = "email-title", example = "A short one")) shouldBe "TEXT"
     }
@@ -43,6 +45,13 @@ class FormValuesTest {
         typed(field("CNP", length = 13)) shouldBe "1234567890123"
         typed(field("National ID", example = "2 940101 123456")) shouldBe "2940101123456"
         typed(field("Passport number")) shouldBe "1234567890"
+    }
+
+    @Test
+    fun `a colour is written as its code, and a word about colours is not one`() {
+        typed(field("#c320f6", names = "color", example = "#c320f6", length = 7)) shouldBe "#3366cc"
+        typed(field("Colour", length = 7)) shouldBe "#3366cc"
+        typed(field("Favourite colour")) shouldBe "TEXT"
     }
 
     @Test

@@ -42,6 +42,7 @@ import az.petek.llm.testing.ScriptedLlmClient
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -575,6 +576,19 @@ class ExploreSiteUseCaseTest {
             val result = useCase().execute(request(budget = ExplorationBudget(maxPages = 2), instructions = "Kömək bölməsini yoxla"))
 
             result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/login", "/help")
+        }
+
+    @Test
+    fun `an address the owner wrote is opened first, though no page links to it, and what is below it next`() =
+        runTest {
+            publicSite()
+            site.page("/archive/labels", "Labels") { link("Red", "/archive/labels/red") }
+            site.page("/archive/labels/red", "Red") { text("A label") }
+
+            val result = useCase().execute(request(budget = ExplorationBudget(maxPages = 3), instructions = "Yoxla: /archive/labels"))
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly
+                listOf("/login", "/archive/labels", "/archive/labels/red")
         }
 
     @Test
@@ -1334,8 +1348,102 @@ class ExploreSiteUseCaseTest {
             home.forms.single().submitSelector shouldBe "[data-testid=\"confirm\"]"
             result.model.actions.none { it.onlyShows } shouldBe true
             site.sessions.flatMap { it.actions }.filter { it.startsWith("lookBehind") } shouldContainExactlyInAnyOrder
-                listOf("[data-testid=\"pay\"]", "[data-testid=\"refresh\"]", ":text-is(\"Plătește\")").map { "lookBehind $it" }
+                (listOf("pay", "refresh").map { "[data-testid=\"$it\"]" } + ":text-is(\"Plătește\")" + "[data-petek-ref=\"4\"]")
+                    .map { "lookBehind $it" }
             site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true
+        }
+
+    @Test
+    fun `a form behind a card is learned with words that open the card again, not with a mark that is gone by then`() =
+        runTest {
+            fun FakeSite.PageBuilder.cards() {
+                clickable("Azərsu, iyul 20 AZN")
+                clickable("Azərişıq, iyul 14 AZN")
+            }
+            site.page("/", "Hesablar") { cards() }
+            site.page("/noting", "Hesablar") {
+                cards()
+                form("/note") {
+                    field("note", "text", "Qeyd")
+                    submit("Yadda saxla", "save")
+                }
+            }
+            site.opens += "[data-petek-ref=\"1\"]" to "/noting"
+
+            val home =
+                useCase()
+                    .execute(request())
+                    .model.pages
+                    .first { it.urlPattern == "/" }
+
+            home.forms.single().opener shouldBe ":text-is(\"Azərsu, iyul 20 AZN\")"
+        }
+
+    @Test
+    fun `a page that only a button or a card leads to is read like one behind a link, one that is written to is not`() =
+        runTest {
+            site.page("/", "Shop") {
+                clickable("Blue mug 12.00")
+                clickable("Green mug 14.00")
+                clickable("Our story")
+                button("Cart (0)", "cart")
+                button("Restock", "restock")
+                button("Log out", "leave")
+            }
+            site.page("/goods/7", "Blue mug") { text("In stock") }
+            site.page("/story", "Our story") { text("Since 1990") }
+            site.page("/basket", "Cart") { button("Checkout", "checkout") }
+            site.page("/checkout", "Checkout") { text("Nothing to pay") }
+            site.page("/restocked", "Restocked") { text("Done") }
+            site.page("/bye", "Bye") { text("Bye") }
+            site.leads += mapOf("Blue mug 12.00" to "/goods/7", "Our story" to "/story")
+            site.leads +=
+                mapOf("cart" to "/basket", "checkout" to "/checkout", "restock" to "/restocked", "leave" to "/bye")
+                    .mapKeys { "[data-testid=\"${it.key}\"]" }
+            site.writes += "[data-testid=\"restock\"]"
+
+            val pages =
+                useCase()
+                    .execute(request())
+                    .model.pages
+                    .map { it.urlPattern }
+
+            pages shouldContainAll listOf("/", "/goods/{id}", "/story", "/basket", "/checkout")
+            pages.none { it in setOf("/restocked", "/bye") } shouldBe true
+        }
+
+    @Test
+    fun `the parts of a form are learned one after the other, whether or not each opens at its own address`() =
+        runTest {
+            site.page("/", "Start") { link("Join", "/join") }
+            site.page("/join", "Personal") {
+                form("/join") {
+                    field("First name", "name")
+                    submit("Next", "to-account")
+                }
+            }
+            site.page("/join/account", "Account") {
+                form("/join/account") {
+                    field("Email", "email", "email")
+                    submit("Next", "to-review")
+                }
+            }
+            site.page("/join/review", "Review") {
+                form("/join/review") {
+                    textarea("Remarks", "remarks")
+                    submit("Create account", "create")
+                }
+            }
+            site.leads["[data-testid=\"to-account\"]"] = "/join/account"
+            site.opens["[data-testid=\"to-review\"]"] = "/join/review"
+            site.needs += site.leads.keys + site.opens.keys
+
+            val pages = useCase().execute(request()).model.pages
+
+            pages.map { it.urlPattern } shouldContainAll listOf("/join", "/join/account")
+            val review =
+                pages.first { it.urlPattern == "/join/account" }.forms.single { it.submitSelector == "[data-testid=\"create\"]" }
+            review.openedFrom("/join/account") shouldBe "/join/account pass [data-testid=\"to-review\"]"
         }
 
     @Test

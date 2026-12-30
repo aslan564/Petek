@@ -287,6 +287,18 @@ class ExploreSiteUseCase(
         /** Shares what the first round left of a limit of the whole run, and says whether pages stay unread. */
         private suspend fun readTheRest() {
             if (!wholeRun) return
+            if (context.area.leads) {
+                for (pass in passes) {
+                    if (context.deadlinePassed()) return
+                    pass.goOn(context.pagesLeft, onlyAsked = true)
+                }
+                // What is left is everybody's: one role's other pages say no more than another's.
+                passes.forEachIndexed { index, pass ->
+                    if (context.deadlinePassed()) return
+                    val sharing = passes.size - index
+                    pass.goOn((context.pagesLeft + sharing - 1) / sharing)
+                }
+            }
             for (pass in passes) {
                 if (context.deadlinePassed()) return
                 pass.goOn(context.pagesLeft)

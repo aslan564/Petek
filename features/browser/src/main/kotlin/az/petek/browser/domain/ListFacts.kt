@@ -22,6 +22,10 @@ data class ListFacts(
     /** The columns of a table, in order; empty for any other list. */
     val columns: List<ListColumn> = emptyList(),
     val controls: List<ListControl> = emptyList(),
+    /** The links to this very page that ask it for something in their address, those of closed menus too. */
+    val ways: List<ListWay> = emptyList(),
+    /** The same in the rows: a label or a name that shows only what has it. */
+    val chips: List<ListWay> = emptyList(),
     val search: ListSearch? = null,
     /** The sentences with a number around the list ("Showing 1-20 of 57"). */
     val lines: List<String> = emptyList(),
@@ -85,15 +89,34 @@ data class ListControl(
     val selector: String,
     val chosen: Boolean = false,
     val options: List<ListOption> = emptyList(),
-    /** The value of the select now. */
+    /** The value of the select now; the address a link leads to. */
     val value: String = "",
     /** The button that applies the choice; null when choosing is enough. */
     val submit: String? = null,
     /** Some options stand under others, so one covers several. */
     val nested: Boolean = false,
 ) {
-    enum class Type { SELECT, LINK, TAB, CHECKBOX, RADIO, MENU, ITEM }
+    enum class Type {
+        SELECT,
+        LINK,
+        TAB,
+        CHECKBOX,
+        RADIO,
+        MENU,
+        ITEM,
+
+        /** A link that sorts the list, maybe inside a closed menu: [group] is the parameter it sets, [value] its address. */
+        SORT,
+    }
 }
+
+/** A link that shows the same page asked differently: its words and where it leads. */
+data class ListWay(
+    val label: String,
+    val address: String,
+    /** Selector of the menu or the row of links it stands in: choices of one group take each other's place. */
+    val group: String = "",
+)
 
 data class ListOption(
     val value: String,

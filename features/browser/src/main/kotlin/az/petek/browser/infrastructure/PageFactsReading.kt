@@ -46,11 +46,18 @@ internal object PageFactsReading {
                     AlternateFact(language, url)
                 },
             coveredButtons = (raw["coveredButtons"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
-            overlaps =
-                (raw["overlaps"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { overlap ->
-                    val name = overlap["name"] as? String ?: return@mapNotNull null
-                    val over = overlap["over"] as? String ?: return@mapNotNull null
-                    OverlapFact(redact(name), redact(over))
-                },
+            overlaps = overlaps(raw["overlaps"], redact),
+            textOverlaps = overlaps(raw["textOverlaps"], redact),
+            clippedTexts = (raw["clippedTexts"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
         )
+
+    private fun overlaps(
+        raw: Any?,
+        redact: (String) -> String,
+    ): List<OverlapFact> =
+        (raw as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { overlap ->
+            val name = overlap["name"] as? String ?: return@mapNotNull null
+            val over = overlap["over"] as? String ?: return@mapNotNull null
+            OverlapFact(redact(name), redact(over))
+        }
 }

@@ -11,10 +11,14 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.BrowserTopology
+import az.petek.browser.domain.FaintText
+import az.petek.browser.domain.LayerFact
+import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TextWatch
@@ -25,6 +29,7 @@ import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -46,7 +51,10 @@ class PageReadingTest {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
             createContext("/") { exchange ->
                 val body = (PAGES + MEANT_TO_OVERLAP).getValue(exchange.requestURI.path).toByteArray()
-                exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+                exchange.responseHeaders.add(
+                    "Content-Type",
+                    if (exchange.requestURI.path == "/feed") "text/plain; charset=utf-8" else "text/html; charset=utf-8",
+                )
                 exchange.sendResponseHeaders(200, body.size.toLong())
                 exchange.responseBody.write(body)
                 exchange.close()
@@ -257,6 +265,145 @@ class PageReadingTest {
     }
 
     @Test
+    fun `texts drawn over each other on a phone are told`() =
+        opened("/texts-overlap") { session ->
+            session.pageFacts()?.textOverlaps shouldBe emptyList()
+
+            session.resizeViewport(375, 812)
+            session.pageFacts()?.textOverlaps shouldBe listOf(OverlapFact("A long name of a branch", "Updated yesterday"))
+        }
+
+    @Test
+    fun `a button painted over the end of a heading is told, one beside it is not`() =
+        opened("/heading-covered") { session ->
+            session.pageFacts()?.textOverlaps shouldBe emptyList()
+
+            session.resizeViewport(375, 812)
+            session.pageFacts()?.textOverlaps shouldBe listOf(OverlapFact("All the people of this site (Total: 3)", "Add a person"))
+        }
+
+    @Test
+    fun `a field of a part that is switched off is none of the form`() =
+        opened("/switched-off") { session ->
+            session.formFields("#save").orEmpty().map { it.label } shouldBe listOf("Name", "Check it")
+        }
+
+    @Test
+    fun `where a list of choices is searched is no field of the form, a named one is`() =
+        opened("/choices") { session ->
+            session.formFields("#save").orEmpty().map { it.label } shouldBe listOf("Name", "Town")
+        }
+
+    @Test
+    fun `a feed is no page to judge, and an anchor of a text a user wrote is found by its marked id`() {
+        opened("/feed") { session -> session.pageFacts() shouldBe null }
+        opened("/marked-ids") { session -> session.pageFacts()?.missingAnchors shouldBe listOf("#nowhere") }
+    }
+
+    @Test
+    fun `texts cut off without a sign are told, a folded, scrolled or shortened one is not`() =
+        opened("/texts-cut") { session ->
+            session.pageFacts()?.clippedTexts shouldBe listOf("A name nobody can read whole", "Delete", "Squeezed to nothing")
+            session.pageFacts()?.textOverlaps shouldBe emptyList()
+        }
+
+    @Test
+    fun `what a screen reader or a keyboard cannot use is told, and a page made for everybody has nothing of it`() {
+        opened("/for-the-mouse") { session ->
+            session.accessFacts() shouldBe
+                AccessFacts(
+                    unnamedFields = listOf("Your e-mail", "Sum *"),
+                    unnamedControls = 1,
+                    nearUnnamed = listOf("Blue mug"),
+                    signs = listOf("+"),
+                    mouseOnly = 2,
+                    firstMouseOnly = listOf("Blue mug", "Green mug"),
+                    tabJump = "Send" to "Your e-mail",
+                    starred = listOf("Sum *"),
+                    faint = listOf(FaintText("Sold out", 1.3)),
+                )
+        }
+        opened("/for-everybody") { session -> session.accessFacts() shouldBe AccessFacts() }
+    }
+
+    @Test
+    fun `a menu that opens outside a phone's screen is told, one inside it or a folded part of the page is not`() =
+        opened("/menus") { session ->
+            session.resizeViewport(375, 812)
+            session.layersOutside() shouldBe listOf(LayerFact("Assignee", "left", 60))
+            session.currentUrl() shouldEndWith "/menus"
+        }
+
+    @Test
+    fun `a grid drawn on a canvas is read from the table inside it, and nothing of it can be pressed`() =
+        opened("/drawn") { session ->
+            val list = session.listFacts()!!
+            list.rows.map { row -> row.cells.map { it.text } } shouldBe listOf(listOf("Spring", "10"), listOf("Autumn", "20"))
+            list.columns.map { it.text to it.press } shouldBe listOf("Name" to null, "Value" to null)
+        }
+
+    @Test
+    fun `rows of one cell that name things are a list, the tabs over them are none`() =
+        opened("/table-narrow") { session ->
+            session
+                .listFacts()
+                ?.rows
+                .orEmpty()
+                .map { it.title } shouldBe listOf("v1.0", "v1.1")
+        }
+
+    @Test
+    fun `a table with a search over it is a list even when it holds one row`() =
+        opened("/table-one") { session ->
+            session
+                .listFacts()
+                ?.rows
+                .orEmpty()
+                .map { it.title } shouldBe listOf("harbor")
+        }
+
+    @Test
+    fun `a thing whose name is blanks has none, whatever stands beside it`() =
+        opened("/list-nameless") { session ->
+            session.listFacts()!!.rows.map { it.title } shouldBe listOf("Harbour", "", "Orchard")
+        }
+
+    @Test
+    fun `what every link of the page carries along chooses nothing, and a link in a row asks for what it names`() =
+        opened("/list-carried") { session ->
+            val list = session.listFacts()!!
+
+            // "Open" is what the page shows already.
+            list.controls.map { it.type to it.label } shouldBe
+                listOf(
+                    ListControl.Type.LINK to "Mine",
+                    ListControl.Type.LINK to "Closed",
+                    ListControl.Type.SORT to "Oldest",
+                )
+            list.ways.map { it.label } shouldBe listOf("Mine", "Open", "Closed", "Oldest")
+            list.chips.map { it.label } shouldBe listOf("wood")
+        }
+
+    @Test
+    fun `a list with one thing, rows that can only be pressed and headings that note a sorting are read`() {
+        opened("/list-one?sort=new") { session ->
+            val list = session.listFacts()!!
+            // The counter of the row is no name of it.
+            list.rows.map { it.title } shouldBe listOf("Printer jam")
+            list.ways.map { it.label } shouldBe listOf("Newest", "Name")
+            list.controls.filter { it.type == ListControl.Type.SORT }.map { it.label to it.chosen } shouldBe
+                listOf("Newest" to true, "Name" to false)
+        }
+        opened("/list-pressed") { session -> session.listFacts()!!.rows.size shouldBe 3 }
+        opened("/list-heads") { session ->
+            val columns = session.listFacts()!!.columns
+            columns.map { it.text to (it.press != null) } shouldBe listOf("Name" to true, "Size" to false)
+        }
+        // Without a word on sorting one entry is no list.
+        opened("/list-lone") { session -> session.listFacts() shouldBe null }
+    }
+
+    @Test
     fun `a field called a password is one whatever its type, and tells its names and example`() =
         opened("/plain-password") { session ->
             val (user, password) = session.formFields("#send")!!
@@ -299,6 +446,99 @@ class PageReadingTest {
                 "/overlap" to
                     "$ROW$TWO<style>@media(min-width:600px){.b{left:300px}}</style><p style='height:2000px'></p>" +
                     "<div class=row><input class=a aria-label=Code><button class=b>Send</button></div>",
+                "/drawn" to
+                    "<main><canvas width=400 height=200><table role=grid>" +
+                    "<thead><tr><th aria-sort=none>Name</th><th>Value</th></tr></thead>" +
+                    listOf("Spring" to 10, "Autumn" to 20)
+                        .joinToString("", "<tbody>", "</tbody>") { (name, value) -> "<tr><td>$name</td><td>$value</td></tr>" } +
+                    "</table></canvas><input type=search aria-label=Search></main>",
+                "/table-narrow" to
+                    "<div style='font-size:40px'><a class=tab href=/table-narrow>2 Tags</a> " +
+                    "<a class=tab href=/about>9 Pages</a> <a class=tab href=/news>4 News</a></div>" +
+                    "<table><tbody><tr><td><a href=/tags/v1.0>v1.0</a></td></tr><tr><td><a href=/tags/v1.1>v1.1</a></td></tr></tbody></table>",
+                "/table-one" to
+                    "<main><form action='/table-one'><input type='search' name='q'></form><table>" +
+                    "<thead><tr><th>Name</th><th>Size</th></tr></thead><tbody><tr><td><a href='/things/7'>harbor</a></td><td>12</td></tr></tbody></table></main>",
+                "/for-the-mouse" to
+                    "<main><label>Your e-mail</label><input name=mail tabindex=3><div>Sum *</div><input name=sum placeholder='0.00'>" +
+                    "<div class=card style='cursor:pointer'>Blue mug</div><div class=card style='cursor:pointer'>Green mug</div>" +
+                    "<p>Blue mug <button></button></p><button>+</button><button tabindex=1>Send</button>" +
+                    "<p style='background:#e0e0e0;color:#c8c8c8'>Sold out</p></main>",
+                "/for-everybody" to
+                    "<main><label>Name <input name=name required></label><label for=sum>Sum *</label><input id=sum aria-required=true>" +
+                    "<input type=search placeholder=Search><input aria-label=Coupon name=c>" +
+                    "<input type=checkbox id=ok><label for=ok>I agree</label>" +
+                    "<div style='cursor:pointer'><a href='/mug'>Blue mug</a></div>" +
+                    "<div role=button tabindex=0 style='cursor:pointer'>Green</div>" +
+                    "<label style='cursor:pointer'>Pick <input type=radio name=r></label><button aria-label='One more'>+</button>" +
+                    "<a href='/'><img src='data:image/gif;base64,R0lGODlhAQABAAAAACw=' width=9 height=9 alt=Home></a>" +
+                    "<p style='background:#1a4;color:#fff'>Large and clear</p><p style='color:#777'>Small print</p>" +
+                    "<button disabled style='color:#ddd;background:#eee'>Not yet</button>" +
+                    "<p style='background:linear-gradient(#000,#fff);color:#fff'>On a picture</p></main>",
+                "/list-nameless" to
+                    "<main><style>.tag{background:#36c;padding:4px;white-space:pre}</style><ul>" +
+                    listOf("Harbour", "   ", "Orchard").withIndex().joinToString("") { (at, name) ->
+                        "<li class=item><div class=tag>$name</div><small>Kept for later</small> <a href='/things/$at'>0 open things</a></li>"
+                    } + "</ul></main>",
+                "/list-carried" to
+                    "<main><a href='?who=me&state=open&sort=recent'>Mine</a> <a href='?who=all&state=open&sort=recent'>Open</a> " +
+                    "<a href='?who=all&state=closed&sort=recent'>Closed</a> <a href='?who=all&state=open&sort=oldest'>Oldest</a><ul>" +
+                    (1..4)
+                        .joinToString(
+                            "",
+                        ) { "<li class=note><a href='/list-carried/$it'>Note number $it</a><time>2026-01-0$it</time></li>" }
+                        .replaceFirst("</time>", "</time> <a href='?tag=wood'>wood</a>") + "</ul></main>",
+                "/list-one" to
+                    "<a href='?sort=new'>Newest</a> <a href='?sort=name'>Name</a>" +
+                    "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
+                "/list-lone" to "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
+                "/list-pressed" to
+                    listOf("One lamp", "Two lamps", "Old lamp").joinToString("", "<ul>", "</ul>") { "<li>$it <button>Edit</button></li>" },
+                "/list-heads" to
+                    "<table><thead><tr><th data-sort-asc=name>Name</th><th>Size</th></tr></thead><tbody>" +
+                    listOf("Lamp", "Desk", "Chair").joinToString("") { "<tr><td><a href=/t/$it>$it</a></td><td>3</td></tr>" } +
+                    "</tbody></table>",
+                "/menus" to
+                    "<style>span{position:relative}span>div{position:absolute;width:200px;height:60px;display:none}</style>" +
+                    "<span><button aria-haspopup=menu>Assignee</button><div style='left:-68px'>Nobody</div></span><br>" +
+                    "<span><button aria-expanded=false>Sort</button><div style='left:0;top:20px'>Newest</div></span>" +
+                    "<details><summary>More</summary><p style='width:900px'>A folded part</p></details>" +
+                    "<a href=/plain-password aria-haspopup=true>Elsewhere</a><script>" +
+                    "document.querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); " +
+                    "b.nextSibling.style.display = b.nextSibling.style.display ? '' : 'block'; });" +
+                    "document.body.addEventListener('click', () => " +
+                    "document.querySelectorAll('span>div').forEach(d => d.style.display = ''))" +
+                    "</script>",
+                "/texts-cut" to
+                    "<style>div,p{width:120px;white-space:nowrap}</style><div style='overflow:hidden'>A name nobody can read whole</div>" +
+                    "<div style='overflow:hidden;text-overflow:ellipsis'><a href=/a>A file with a sign</a></div>" +
+                    "<div style='overflow:hidden;text-overflow:ellipsis'><a href=/a>Open the page</a> <a href=/b>Delete</a></div>" +
+                    "<div style='overflow:auto'>A wide text that can be scrolled</div>" +
+                    "<p style='width:0;overflow:hidden;text-overflow:ellipsis'><b>Squeezed to nothing</b></p>" +
+                    "<p style='width:1px;overflow:hidden;position:absolute;text-overflow:ellipsis'>For screen readers only</p>" +
+                    "<details style='position:relative'><summary>More</summary><span>One folded text</span></details>",
+                "/heading-covered" to
+                    "<h1 style='position:relative;font:bold 16px monospace;width:100%'>All the people of this site (Total: 3)" +
+                    "<a href=/new>Add a person</a></h1><style>h1 a{position:absolute;right:0;top:0;background:#080;color:#fff}</style>" +
+                    "<h2>Short</h2><button style='float:right;background:#fff'>Beside</button>",
+                "/switched-off" to
+                    "<form><label>Name <input name=name></label><label><input type=checkbox name=check> Check it</label>" +
+                    "<div class='field disabled'><label>What to check <textarea name=what></textarea></label></div>" +
+                    "<div class='grouped fields disabled'><label><input type=checkbox name=keys> Keys too</label></div>" +
+                    "<button id=save>Save</button></form>",
+                "/choices" to
+                    "<form><label>Name <input name=name></label><div class=dropdown><input type=hidden name=users>" +
+                    "<input class=search placeholder='Find a user'></div><div class=dropdown><input type=hidden name=branch value=main>" +
+                    "<input class=search role=combobox aria-haspopup=listbox><div class=text>main</div></div>" +
+                    "<div role=combobox><label>Town <input name=town></label></div><button id=save>Save</button></form>",
+                "/feed" to "<title>News of &#34;Tea&#34;</title>",
+                "/marked-ids" to "<a href='#setup'>Setup</a> <a href='#nowhere'>Lost</a><h2 id='user-content-setup'>Setup</h2>",
+                "/texts-overlap" to
+                    "<div style='display:flex'><div style='flex:0 0 40px;min-width:0'>" +
+                    "<span style='white-space:nowrap'>A long name of a branch</span></div>" +
+                    "<div class=when>Updated yesterday</div></div><style>@media(min-width:600px){.when{margin-left:300px}}</style>" +
+                    "<div style='display:flex'><div style='flex:0 0 40px;min-width:0;overflow:hidden'>" +
+                    "<span style='white-space:nowrap'>Another long name</span></div><div>Updated today</div></div>",
                 "/dialog" to
                     "<button>Buy</button><div role=dialog style='position:fixed;top:0;left:0;right:0;height:60%;background:red'>Hi</div>",
                 "/live" to

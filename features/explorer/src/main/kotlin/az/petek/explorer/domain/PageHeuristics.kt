@@ -125,7 +125,9 @@ object PageHeuristics {
          * decides: its `formaction`/`formmethod` replace the form's, and a hidden `_method` replaces POST.
          */
         fun form(form: ScannedForm): Pair<FormModel, String?> {
-            val submit = form.buttons.filter { isShown(it.ref) }.firstOrNull { it.type == "submit" || it.type == "image" }
+            val submits = form.buttons.filter { isShown(it.ref) && (it.type == "submit" || it.type == "image") }
+            // "Save draft", "Create tag only" and "Publish": the one the page itself marks as the main one is what the form is for.
+            val submit = submits.singleOrNull { it.primary } ?: submits.firstOrNull()
             val action = submit?.formAction ?: form.action
             val sent = form.copy(action = action, method = sentMethod(form, submit))
             val destination = destination(action)
@@ -148,7 +150,8 @@ object PageHeuristics {
                     provenance = Provenance.OBSERVED,
                     evidence = emptyList(),
                 )
-            return model to submit?.let { elementName(it.ref) ?: it.text }
+            val name = submit?.let { elementName(it.ref) ?: it.text }
+            return model.copy(leadsOn = name != null && FormSteps.leadsOn(name)) to name
         }
 
         private fun sentMethod(
@@ -164,7 +167,9 @@ object PageHeuristics {
             val fields = list.filter { it.role in FIELD_ROLES && it.enabled }
             if (fields.isEmpty()) return null
             val lastField = fields.maxOf { it.ref }
-            val submit = list.filter { it.role == "button" && it.ref > lastField }.minByOrNull { it.ref }
+            val behind = list.filter { it.role == "button" && it.ref > lastField }.sortedBy { it.ref }
+            // Of "Back" and "Next" under a part of a form, the second sends it.
+            val submit = behind.firstOrNull { !FormSteps.leadsBack(it.name) } ?: behind.firstOrNull()
             val scanned =
                 ScannedForm(
                     action = null,
@@ -187,7 +192,7 @@ object PageHeuristics {
                     provenance = Provenance.OBSERVED,
                     evidence = emptyList(),
                 )
-            return model to submit?.name
+            return model.copy(leadsOn = submit != null && FormSteps.leadsOn(submit.name)) to submit?.name
         }
 
         fun buttonAction(button: ScannedButton): ActionCandidate? {

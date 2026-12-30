@@ -11,11 +11,14 @@
 
 package az.petek.orchestration.application
 
+import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
@@ -59,6 +62,7 @@ internal class RestoringBrowserSession(
     /** What the session was asked to hold back ([holdWrites]); a new context must not let it out. */
     @Volatile
     private var held: Set<String>? = null
+
     /** The window size asked for last: a new context starts with its own. */
     @Volatile
     private var screen: Viewport? = null
@@ -251,6 +255,12 @@ internal class RestoringBrowserSession(
     ): WindowPlace? = guarded { it.windowPlace(selector, text) }
 
     override suspend fun pageFacts(): PageFacts? = guarded { it.pageFacts() }
+
+    override suspend fun accessFacts(): AccessFacts? = guarded { it.accessFacts() }
+
+    override suspend fun basketFacts(): BasketFacts? = guarded { it.basketFacts() }
+
+    override suspend fun layersOutside(): List<LayerFact> = guarded { it.layersOutside() }
 
     override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
 

@@ -64,6 +64,12 @@ class FakeSite(
     /** Selector of a button -> the page as it is once the button is pressed ([page] of that path). */
     val opens = HashMap<String, String>()
 
+    /** Selector of a button, or the words of a card -> the path of the page a press leads to. */
+    val leads = HashMap<String, String>()
+
+    /** Selectors of buttons that do nothing until the form before them is filled in. */
+    val needs = HashSet<String>()
+
     /** Selectors of buttons that write to the site when they are pressed. */
     val writes = HashSet<String>()
 
@@ -190,9 +196,18 @@ class FakeSite(
 
         private fun currentPage(): Page? = lookup(pages, behind ?: pathOf(current), view)
 
-        override suspend fun lookBehind(selector: String) {
-            recorder.lookBehind(selector)
+        override suspend fun lookBehind(
+            selector: String,
+            typed: Map<String, String>,
+        ) {
+            recorder.lookBehind(selector, typed)
+            if (selector in needs && typed.isEmpty()) return
             behind = opens[selector]
+            val card =
+                REF.matchEntire(selector)?.let { ref ->
+                    snapshot().elements.firstOrNull { it.ref == ref.groupValues[1].toInt() }?.name
+                }
+            leads[card ?: selector]?.let { current = resolve(it) }
             if (selector in writes) stopped += "POST ${pathOf(current)}"
         }
 
@@ -451,11 +466,12 @@ class FakeSite(
                 formAction: String? = null,
                 formMethod: String? = null,
                 id: String? = null,
+                look: String? = null,
             ) {
                 val ref = ref("button", text, "button", testId)
                 lines += text
                 val overrides =
-                    (id?.let { " id=\"$it\"" } ?: "") +
+                    (id?.let { " id=\"$it\"" } ?: "") + (look?.let { " class=\"$it\"" } ?: "") +
                         (formAction?.let { " formaction=\"${escape(it)}\"" } ?: "") + (formMethod?.let { " formmethod=\"$it\"" } ?: "")
                 body.append("<button type=\"submit\"${attrs(ref, testId)}$overrides>${escape(text)}</button>")
             }
@@ -477,6 +493,7 @@ class FakeSite(
         /** How much time each look at a page that has not drawn anything yet takes (the explorer's poll). */
         val EMPTY_SNAPSHOT = 250.milliseconds
         const val MAX_REDIRECTS = 5
+        val REF = Regex("\\[data-petek-ref=\"(\\d+)\"]")
         const val CHECK = "Just a moment..."
     }
 }

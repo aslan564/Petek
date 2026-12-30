@@ -127,7 +127,8 @@ internal class WrongLoginRunFunction(
         val address = currentUrl()
         runtime.session.mutations(now())
         val since = now()
-        click(submit)
+        // A button the page keeps off until something it likes is typed lets nobody in.
+        if (!isHeldBack(submit)) click(submit)
         val (writes, lines) = settle(runtime.session, since, before)
         val said = lines.firstOrNull { REFUSAL.containsMatchIn(it) }
         val words =

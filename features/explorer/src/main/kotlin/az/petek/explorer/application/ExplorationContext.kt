@@ -16,6 +16,7 @@ import az.petek.core.ids.IdGenerator
 import az.petek.core.model.MessageKeys
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
+import az.petek.explorer.domain.AskedArea
 import az.petek.explorer.domain.ExplorationBudget
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationFinding
@@ -26,7 +27,6 @@ import az.petek.explorer.domain.ExplorationRequest
 import az.petek.explorer.domain.ExplorationStatus
 import az.petek.explorer.domain.ExplorationSummary
 import az.petek.explorer.domain.FindingKind
-import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.Provenance
 import az.petek.explorer.domain.Severity
@@ -125,7 +125,7 @@ internal class ExplorationContext(
     val startedAt: HarnessTimestamp,
 ) {
     val origin: SiteOrigin = SiteOrigin.of(request.target)
-    val keywords: Set<String> = Keywords.of(request.grounding)
+    val area: AskedArea = AskedArea.of(request.grounding, request.target)
     var policy: LinkPolicy = LinkPolicy(origin, closed = request.closed)
     var robotsChecked = false
 

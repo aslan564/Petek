@@ -195,6 +195,32 @@ class HtmlScannerTest {
     private operator fun String.component2() = substringAfter(':', "text")
 
     @Test
+    fun `a form of a dialog is sent by the button in the dialog's footer, or by the one that names the form`() {
+        val field = "<input name=title>"
+        val footer = "<div class=actions><button>Cancel</button><button>Save</button></div>"
+
+        fun buttons(html: String) = HtmlScanner.scan(html).forms.map { form -> form.buttons.map { it.text } }
+
+        buttons("<div class='ui modal'><form>$field</form>$footer</div>") shouldBe listOf(listOf("Save"))
+        buttons("<form id=new>$field</form><button form=new>Create</button>") shouldBe listOf(listOf("Create"))
+        // Two forms in one dialog, or no dialog: nothing says which form the button sends.
+        buttons("<div role=dialog><form>$field</form><form>$field</form>$footer</div>") shouldBe listOf(emptyList(), emptyList())
+        buttons("<form>$field</form>$footer") shouldBe listOf(emptyList())
+    }
+
+    @Test
+    fun `entries of one kind with things to press are rows, a menu and a set of texts are not`() {
+        val row = "<li class=item><b>bug</b><a href=/t?label=1>3 open</a><button>Edit</button></li>"
+
+        HtmlScanner.scan("<ul>${row.repeat(3)}</ul>").hasRows shouldBe true
+        HtmlScanner.scan("<div>${"<div class=card><h3><a href=/a>Note</a></h3></div>".repeat(3)}</div>").hasRows shouldBe true
+        HtmlScanner.scan("<ul>${row.repeat(2)}</ul>").hasRows shouldBe true
+        HtmlScanner.scan("<ul>$row</ul>").hasRows shouldBe false
+        HtmlScanner.scan("<nav><ul>${row.repeat(3)}</ul></nav>").hasRows shouldBe false
+        HtmlScanner.scan("<ul>${"<li><a href=/a>Home</a></li>".repeat(5)}</ul>").hasRows shouldBe false
+    }
+
+    @Test
     fun `a tag of any length is read`() {
         val html = "<a href=\"/x\"${" ".repeat(50_000)}${"data-a ".repeat(5_000)}>Next</a>"
 

@@ -18,12 +18,18 @@ import az.petek.identity.domain.Identity
 internal object OwnTexts {
     const val MARK = "Pətək"
 
+    /** The mark where only one word of plain letters is taken (a tag, a branch); the code of a record follows it. */
+    const val WORD_MARK = "petek-"
+    private val WORD = Regex("\\b${WORD_MARK}[b-df-hj-np-tv-xz]{8}\\b")
+
     /** Whether [field] belongs to a thing this run, or an earlier one, made: its row or form shows the mark or the tester. */
     fun isOwn(
         field: FormField,
         identity: Identity,
     ): Boolean =
-        MARK in field.value || MARK in field.beside ||
+        marked(field.value) || marked(field.beside) ||
             // The owner's own account is on many a page of theirs; a tester's address is on nothing but what the tester made.
             (!identity.ownAccount && field.beside.contains(identity.email, ignoreCase = true))
+
+    private fun marked(text: String): Boolean = MARK in text || WORD.containsMatchIn(text)
 }

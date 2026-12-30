@@ -120,7 +120,8 @@ object LooseForms {
         return inner.size > 1 && inner.flatten().toSet() == own.toSet()
     }
 
-    private fun maySend(button: ScannedButton): Boolean {
+    /** Whether [button] may send a form, by its words. */
+    fun maySend(button: ScannedButton): Boolean {
         val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
         val says = button.text.trim().lowercase()
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.

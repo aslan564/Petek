@@ -42,6 +42,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Files
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -183,16 +184,34 @@ internal class RunTrace(
     /**
      * Opens a page by path key (`login`), by path (`/login`), or as the first object a list links to: `/>/events/` and an
      * asterisk is the page of the first event listed on `/`, for a page whose address no draft can know. `/bills press #pay`
-     * presses a button once the page is open, for a form that shows only then.
+     * presses a button once the page is open, for a form that shows only then. `/join pass #next` fills in the form of that
+     * button first: the next part of a form in several parts.
      */
     suspend fun open(pathRef: String) {
+        if (PASSED in pathRef && pathRef.lastIndexOf(PASSED) > pathRef.lastIndexOf(PRESSED)) {
+            val before = pathRef.substringBeforeLast(PASSED)
+            val button = pathRef.substringAfterLast(PASSED).trim()
+            open(before)
+            if (!passForm(button)) {
+                throw RunFailure(
+                    FailureReason.MISSING_PREREQUISITE,
+                    "the form of ${describe(button)} on ${addressOf(before)} does not lead on now",
+                )
+            }
+            return
+        }
         if (PRESSED in pathRef) {
             open(pathRef.substringBefore(PRESSED))
             val button = pathRef.substringAfter(PRESSED).trim()
             if (!waitFor(button, OPENER_WAIT)) {
                 throw RunFailure(FailureReason.MISSING_PREREQUISITE, "${addressOf(pathRef)} has no button ${describe(button)} now")
             }
-            click(button)
+            try {
+                click(button)
+            } catch (e: BrowserActionException) {
+                // An address that opens its dialog by itself (`/people/new`) has it over the button already.
+                if (!isCovered(e)) throw e
+            }
             return
         }
         if (LISTED !in pathRef) return openUrl(target.resolvePath(pathRef))
@@ -222,7 +241,14 @@ internal class RunTrace(
         }
 
     /** The address [pathRef] stands for, as findings name it: of an object reached through its list, the object's. */
-    fun addressOf(pathRef: String): String = target.resolvePath(pathRef.substringBefore(PRESSED).substringAfter(LISTED).trim())
+    fun addressOf(pathRef: String): String =
+        target.resolvePath(
+            pathRef
+                .substringBefore(PASSED)
+                .substringBefore(PRESSED)
+                .substringAfter(LISTED)
+                .trim(),
+        )
 
     /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
     suspend fun openUrl(url: String) {
@@ -318,6 +344,14 @@ internal class RunTrace(
     ): Boolean = probe("wait for ${describe(ref)}", { session.waitForSelector(selector(ref), timeout).found }) { it }
 
     suspend fun readText(ref: String): String? = lookup("read ${describe(ref)}") { session.readText(selector(ref)) }
+
+    /**
+     * Whether the tester is somebody on the site already: its sign-in was kept in this run, or the page says so. Many
+     * pages show neither a name nor a way out, and a sign-in forgotten by mistake is lost for the rest of the run.
+     */
+    suspend fun signedIn(): Boolean =
+        Files.exists(runtime.storageStatePath) || isVisible(TargetFlows.USER_NAME) ||
+            visibleLines(session).any(SiteWords.SIGN_OUT::containsMatchIn)
 
     suspend fun saveStorageState() = act("save storage state") { session.saveStorageState(runtime.storageStatePath) }
 
@@ -458,6 +492,15 @@ internal class RunTrace(
 
         /** Between a page and the button that shows a form on it ([open]). */
         const val PRESSED = " press "
+
+        /** Between a page and the button of the form to fill in and send on, to stand on the part after it ([open]). */
+        const val PASSED = " pass "
+
+        /** How the browser says that something else lies over the button. */
+        private const val COVERED = "intercepts pointer events"
+
+        fun isCovered(e: BrowserActionException): Boolean = COVERED in e.message.orEmpty()
+
         private val OPENER_WAIT = 10.seconds
 
         /** Why the session gave no look: it cannot take one, or the page went elsewhere or answered otherwise meanwhile. */

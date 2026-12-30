@@ -37,6 +37,7 @@ class WrongLoginRunFunctionTest {
     private suspend fun run(
         gate: RegistrationMode = RegistrationMode.GUEST,
         fields: List<FormField> = listOf(mail, password),
+        heldBack: Boolean = false,
         answer: (address: String, password: String) -> String?,
     ): ActionOutcome {
         fixture = RunFunctionFixture(AgentTestData.itEmployee.copy(registration = gate), contractSite = false)
@@ -53,6 +54,7 @@ class WrongLoginRunFunctionTest {
                 }
             }
         browser.forms[SEND] = fields
+        if (heldBack) browser.attributes[SEND to "disabled"] = ""
         browser.snapshotProvider = { PageSnapshot(browser.url, "", emptyList(), shown) }
         browser.onAction = { action ->
             when {
@@ -112,6 +114,16 @@ class WrongLoginRunFunctionTest {
                 it.summary shouldContain "let nobody in with nothing typed or a wrong password"
             }
             run { _, _ -> "E-mail or password is incorrect" }.status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a button the page holds back is not waited for, and lets nobody in`() =
+        runTest {
+            val outcome = run(heldBack = true) { _, _ -> "Welcome\nSign out" }
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "let nobody in"
+            fixture.browser.actions.none { it == "clickSelector $SEND" } shouldBe true
         }
 
     @Test
