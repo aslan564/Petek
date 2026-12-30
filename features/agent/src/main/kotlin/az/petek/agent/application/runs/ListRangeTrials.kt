@@ -17,31 +17,26 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * What `list_checks` types into a pair of fields for the least and the most: numbers the list itself shows, then the same two
- * turned round, then a number written with a comma between its thousands. The rows have to obey the numbers.
+ * What `list_checks` types into a pair of fields for the least and the most: whole numbers between those the list shows, then the
+ * same two turned round, then a number written with a comma between its thousands. The rows have to obey the numbers. Nothing is
+ * judged where a page may mean something else by them: a column of `$50K`, a card with two prices, fields that rewrite what was
+ * typed.
  */
 internal class ListRangeTrials(
     private val driver: ListDriver,
     private val base: ListView,
     private val journal: ListJournal,
-    /** Brings the fields up where the list as it opens does not show them yet. */
-    private val open: suspend () -> ListView? = { driver.start() },
 ) {
     /** The numbers of one kind that the rows show: a column of a table, or the price of a card. */
-    private inner class Numbers(
+    private class Numbers(
         val name: String,
         private val textOf: (ListRow) -> String?,
     ) {
-        /** The numbers of [view] by its rows; a row without one is left out, null when one cannot be read for sure. */
-        fun of(view: ListView): Map<String, BigDecimal>? {
-            val texts =
-                view.rows.map { ListView.idOf(it) to textOf(it) }.filterNot { (_, text) ->
-                    text == null || ListValues.isBlank(text)
-                }
-            val readings = ListValues.numbers(texts.map { it.second!! })
-            // "1,350" is one number in English and another in many languages.
-            val sure = readings.singleOrNull() ?: readings.firstOrNull()?.takeIf { isEnglish }
-            return sure?.let { numbers -> texts.map { it.first }.zip(numbers).toMap() }
+        /** The numbers of [view], leaving out rows without one; null when one is no plain amount or can be read in two ways. */
+        fun of(view: ListView): List<BigDecimal>? {
+            val texts = view.rows.mapNotNull(textOf).filterNot(ListValues::isBlank)
+            if (!texts.all(ListValues::isAmount)) return null
+            return if (texts.isEmpty()) emptyList() else ListValues.numbers(texts).singleOrNull()
         }
     }
 
@@ -70,24 +65,21 @@ internal class ListRangeTrials(
     private fun numbers(): List<Numbers> {
         val columns =
             base.facts.columns.indices
-                .filter {
-                    base.facts.columns[it]
-                        .text
-                        .isNotBlank() && base.column(it) != null
-                }.map { index -> Numbers(base.facts.columns[index].text) { row -> row.cells.getOrNull(index)?.text } }
-        val prices =
-            if (base.facts.columns.isEmpty()) {
-                listOf(
-                    Numbers(PRICE) { row -> row.leaves.singleOrNull(MONEY::containsMatchIn) },
-                )
-            } else {
-                emptyList()
+                .filter { base.column(it) != null }
+                .map { index -> Numbers(base.facts.columns[index].text) { row -> row.cells.getOrNull(index)?.text } }
+        val price =
+            Numbers(PRICE) { row ->
+                row.leaves.singleOrNull { ListValues.prices(it) == 1 }?.takeIf {
+                    ListValues.prices(row.text) ==
+                        1
+                }
             }
-        return (columns + prices).filter { kind -> kind.of(base).let { it != null && it.values.distinct().size >= LEAST_NUMBERS } }
+        return (columns + listOfNotNull(price.takeIf { base.facts.columns.isEmpty() }))
+            .filter { kind -> kind.name.isNotBlank() && (kind.of(base)?.distinct()?.size ?: 0) >= LEAST_NUMBERS }
     }
 
     private suspend fun ranges(): List<ListFinding> {
-        if (open() == null) return emptyList()
+        driver.start()
         return driver
             .ranges()
             .mapNotNull { range -> kindOf(range)?.let { range to it } }
@@ -95,53 +87,54 @@ internal class ListRangeTrials(
             .flatMap { (range, kind) -> judged(range, kind) }
     }
 
-    /** The numbers [range] is for: only the ones it names, and only when it names one kind. */
+    /** The numbers [range] is for: only where it names one heading alone. "Order date" beside "Order" and "Date" names two. */
     private fun kindOf(range: RangeFilter): Numbers? {
         fun words(text: String) = " " + text.lowercase().split(NO_WORD).joinToString(" ") + " "
         val said = words(range.name)
+        if (DATES.containsMatchIn(range.name)) return null
+        if (base.facts.columns.isEmpty()) return numbers().singleOrNull()?.takeIf { PRICES.containsMatchIn(range.name) }
         val named =
-            numbers().filter { kind ->
-                if (kind.name == PRICE) PRICES.containsMatchIn(range.name) else words(kind.name).let { it.isNotBlank() && it in said }
-            }
-        return named.singleOrNull()
+            base.facts.columns
+                .map { it.text }
+                .filter { words(it).let { heading -> heading.isNotBlank() && heading in said } }
+        return named.singleOrNull()?.let { heading -> numbers().singleOrNull { it.name == heading } }
     }
 
     private suspend fun judged(
         range: RangeFilter,
         kind: Numbers,
     ): List<ListFinding> {
-        val shown =
-            kind
-                .of(base)
-                ?.values
-                ?.distinct()
-                ?.sorted() ?: return emptyList()
-        val asked = Range(shown[shown.size / 4], shown[shown.size * 3 / 4])
-        val straight = narrowed(range, asked.least.toPlainString(), asked.most.toPlainString()) ?: return emptyList()
+        val before = kind.of(base).orEmpty().sorted()
+        // Whole numbers alone are written alike everywhere: no field takes a point for a comma, or drops it.
+        val asked =
+            Range(
+                before[before.size / 4].setScale(0, RoundingMode.FLOOR),
+                before[before.size * 3 / 4].setScale(0, RoundingMode.CEILING),
+            )
+        if (asked.least.signum() < 0 || asked.least >= asked.most || before.none(asked::leavesOut)) return emptyList()
+        val straight =
+            narrowed(range, asked.least.toPlainString() to asked.least, asked.most.toPlainString() to asked.most) ?: return emptyList()
         // A page that shows the same as before may not have applied anything.
-        if (straight.ids == base.ids) return emptyList()
-        val said = "'${kind.name}' from ${asked.least.said()} to ${asked.most.said()}"
-        val numbers = if (straight.ids.isEmpty()) emptyMap() else kind.of(straight) ?: return emptyList()
+        if (straight.texts() == base.texts() || driver.refuses()) return emptyList()
+        val numbers = kind.of(straight) ?: return emptyList()
+        val said = "'${kind.name}' from ${asked.least.toPlainString()} to ${asked.most.toPlainString()}"
         journal.judged += said
-        val wrong = numbers.filterValues(asked::leavesOut)
+        val wrong = numbers.filter(asked::leavesOut)
         if (wrong.isNotEmpty()) {
-            val one = wrong.values.first().said()
-            return listOf(ListFinding("range ${kind.name}", "$said shows ${wrong.size} rows outside of that, as one of $one"))
+            return listOf(finding(kind, "$said shows ${wrong.size} rows outside of that, as one of ${wrong.first().said()}"))
         }
-        val missing =
-            if (straight.isWhole(driver.most)) {
-                kind.of(base).orEmpty().filter { (id, number) ->
-                    asked.holds(number) && id !in straight.ids
-                }
-            } else {
-                emptyMap()
-            }
-        if (missing.isNotEmpty()) {
-            val one = missing.values.first().said()
-            return listOf(ListFinding("range ${kind.name}", "$said leaves out ${missing.size} rows that belong there, as one of $one"))
+        // By their numbers and not by their rows: a link may carry the filter, a row its place in the list.
+        val missing = before.filter(asked::holds).toMutableList().also { rest -> numbers.forEach(rest::remove) }
+        if (missing.isNotEmpty() && straight.isWhole(driver.most)) {
+            return listOf(finding(kind, "$said leaves out ${missing.size} rows that belong there, as one of ${missing.first().said()}"))
         }
-        return listOfNotNull(turned(range, kind, asked, straight), thousands(range, kind, shown))
+        return listOfNotNull(turned(range, kind, asked, straight), thousands(range, kind, before))
     }
+
+    private fun finding(
+        kind: Numbers,
+        text: String,
+    ) = ListFinding("range ${kind.name}", text, ruled = false)
 
     /** The end before the beginning: nothing fits, so the page shows nothing, refuses it or shows that it turned the two round. */
     private suspend fun turned(
@@ -151,14 +144,14 @@ internal class ListRangeTrials(
         straight: ListView,
     ): ListFinding? {
         if (straight.ids.isEmpty()) return null
-        val view = narrowed(range, asked.most.toPlainString(), asked.least.toPlainString()) ?: return null
+        val view = narrowed(range, asked.most.toPlainString() to asked.most, asked.least.toPlainString() to asked.least) ?: return null
+        if (driver.refuses()) return null
         journal.judged += "a range that ends before it begins"
-        if (view.ids.isEmpty() || view.ids != straight.ids) return null
-        if (driver.typedIn(range.least)?.toBigDecimalOrNull()?.compareTo(asked.least) == 0) return null
+        if (view.texts() != straight.texts()) return null
         return ListFinding(
             "turned range ${kind.name}",
-            "'${kind.name}' from ${asked.most.said()} to ${asked.least.said()}, which ends before it begins, is taken without a word and " +
-                "shows the ${view.ids.size} rows from ${asked.least.said()} to ${asked.most.said()}",
+            "'${kind.name}' from ${asked.most.toPlainString()} to ${asked.least.toPlainString()}, which ends before it begins, is taken " +
+                "without a word and shows the ${view.ids.size} rows from ${asked.least.toPlainString()} to ${asked.most.toPlainString()}",
             ruled = false,
         )
     }
@@ -170,17 +163,17 @@ internal class ListRangeTrials(
     private suspend fun thousands(
         range: RangeFilter,
         kind: Numbers,
-        shown: List<BigDecimal>,
+        before: List<BigDecimal>,
     ): ListFinding? {
         if (!range.takesText || !isEnglish) return null
-        val cut = shown[shown.size / 2].setScale(0, RoundingMode.DOWN)
-        if (cut < BigDecimal.ONE || cut >= THOUSAND || shown.last() >= cut * THOUSAND) return null
+        val cut = before[before.size / 2].setScale(0, RoundingMode.FLOOR)
+        if (cut < BigDecimal.ONE || cut >= THOUSAND || before.last() >= cut * THOUSAND) return null
         val typed = "${cut.toPlainString()},000"
-        val view = narrowed(range, typed, "") ?: return null
-        journal.judged += "a number written '$typed'"
+        val view = narrowed(range, typed to cut * THOUSAND, "" to null) ?: return null
         // What is shown unchanged may be a refusal.
-        if (view.ids.isEmpty() || view.ids == base.ids) return null
-        val numbers = kind.of(view)?.values ?: return null
+        if (driver.refuses() || view.texts() == base.texts()) return null
+        val numbers = kind.of(view) ?: return null
+        journal.judged += "a number written '$typed'"
         if (numbers.isEmpty() || numbers.any { it < cut || it >= cut * THOUSAND }) return null
         return ListFinding(
             "thousands ${kind.name}",
@@ -189,16 +182,30 @@ internal class ListRangeTrials(
         )
     }
 
+    /** The list between two numbers, each as it is typed and what it is; null when the fields say afterwards that they mean others. */
     private suspend fun narrowed(
         range: RangeFilter,
-        least: String,
-        most: String,
+        least: Pair<String, BigDecimal?>,
+        most: Pair<String, BigDecimal?>,
     ): ListView? {
-        val start = open() ?: return null
+        val start = driver.start()
         val now = driver.ranges().firstOrNull { it.name == range.name } ?: return null
-        val view = driver.narrow(now, least, most, start) ?: return null
-        return view.takeIf { ShownList.pathOf(it.address) == ShownList.pathOf(base.address) && (!it.facts.lost || it.facts.saysNone) }
+        val view = driver.narrow(now, least.first, most.first, start) ?: return null
+        if (ShownList.pathOf(view.address) != ShownList.pathOf(base.address) || (view.facts.lost && !view.facts.saysNone)) return null
+        val shown = driver.ranges().firstOrNull { it.name == range.name } ?: return view
+        return view.takeIf { stillSays(shown.least, least.second) && stillSays(shown.most, most.second) }
     }
+
+    /** Whether the field holds [number]; an empty one was emptied for the next range. */
+    private suspend fun stillSays(
+        field: String,
+        number: BigDecimal?,
+    ): Boolean {
+        val text = driver.typedIn(field).orEmpty()
+        return text.isBlank() || (number != null && ListValues.numbers(listOf(text)).any { it.single().compareTo(number) == 0 })
+    }
+
+    private fun ListView.texts() = rows.map { it.text }
 
     private fun BigDecimal.said() = stripTrailingZeros().toPlainString()
 
@@ -209,8 +216,7 @@ internal class ListRangeTrials(
         const val PRICE = "price"
         val THOUSAND: BigDecimal = BigDecimal(1000)
         val NO_WORD = Regex("[^\\p{L}\\p{N}]+")
-        val MONEY =
-            Regex("^\\s*(?:[$€£₼₽₺]\\s*\\d[\\d.,  ]*|\\d[\\d.,  ]*\\s*(?:[$€£₼₽₺]|azn|manat|usd|eur))\\s*$", RegexOption.IGNORE_CASE)
         val PRICES = Regex("(?<!\\p{L})(price|cost|qiymət|цен[аы]|fiyat)", RegexOption.IGNORE_CASE)
+        val DATES = Regex("(?<!\\p{L})(date|day|tarix|gün|дат[аы]|tarih)", RegexOption.IGNORE_CASE)
     }
 }

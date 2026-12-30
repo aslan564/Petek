@@ -10,7 +10,8 @@
  */
 
 // Pairs of open fields that narrow the page to the numbers between them ("Min" and "Max", "Price from" and "to"), with the
-// words they stand with and the button that applies them. Fields of a form that sends something are left out. Reads only.
+// words they stand with and the button that applies them. A form that posts, or that leads to
+// another page than this one, is left out. Reads only.
 () => {
   const flat = (value) => (value || '').replace(/\s+/g, ' ').trim();
   const visible = (el) => {
@@ -49,34 +50,47 @@
     }
     return '';
   };
-  const fields = Array.from(document.querySelectorAll('input')).filter((el) =>
+  const MOST_FIELDS = 300;
+  const here = (address) => { const to = new URL(address, location.href); return to.origin === location.origin && to.pathname === location.pathname; };
+  // `form.action` may be a field of that name.
+  const staysHere = (form) => { try { return here(form.getAttribute('action') || location.href); } catch (e) { return false; } };
+  const posts = (form) => (form.getAttribute('method') || '').toLowerCase() === 'post';
+  const fields = Array.from(document.querySelectorAll('input')).slice(0, MOST_FIELDS).filter((el) =>
     ['text', 'number', 'tel'].includes(el.type) && !el.disabled && !el.readOnly && visible(el) &&
-    !(el.form && el.form.method === 'post') && !el.closest('td, [role="gridcell"]'));
-  const APPLY = /^((apply|show|filter|search|go|ok|done|update)( (filters?|results?|now))?|tətbiq et|göstər|filtrlə|süz|axtar|применить( фильтры?)?|показать|найти|uygula|filtrele|göster|ara)[\s.…:!]*$/i;
+    !(el.form && (posts(el.form) || !staysHere(el.form))) && !el.closest('td, [role="gridcell"]'));
+  const APPLY = /^((apply|show|search|filter|find)( (now|filters?|results?))?|go|tətbiq et|göstər|axtar|tap|süz|filtrlə|применить( фильтры?)?|показать|найти|искать|поиск|фильтровать|uygula|filtrele|göster|ara|bul|süzgeçle|listele)[\s.…:!]*$/i;
   const MOST_WORDS = 160;
+  const MOST_PARENTS = 8;
+  const MOST_RANGES = 6;
   const found = [];
   for (const least of fields.filter((el) => endOf(el) === 'least')) {
+    if (found.length === MOST_RANGES) break;
     let box = least.parentElement;
-    while (box && !fields.some((el) => el !== least && box.contains(el))) box = box.parentElement;
+    for (let up = 0; box && up < MOST_PARENTS && !fields.some((el) => el !== least && box.contains(el)); up++) box = box.parentElement;
     if (!box) continue;
     const inside = fields.filter((el) => box.contains(el));
     // Nothing else may stand with the two, or nobody knows which belong together.
     if (inside.length !== 2 || endOf(inside.find((el) => el !== least)) !== 'most') continue;
     const most = inside.find((el) => el !== least);
+    if (least.form !== most.form) continue;
     // The words around the pair, as far out as nothing else is asked there.
     let around = box;
     const alone = (el) => !Array.from(el.querySelectorAll('input, select, textarea, table, [role="grid"]')).some((it) => it !== least && it !== most && it.type !== 'hidden' && visible(it));
-    while (around.parentElement && around.parentElement !== document.body && flat(around.parentElement.innerText).length <= MOST_WORDS && alone(around.parentElement)) around = around.parentElement;
+    for (let up = 0; up < MOST_PARENTS && around.parentElement && around.parentElement !== document.body && flat(around.parentElement.innerText).length <= MOST_WORDS && alone(around.parentElement); up++) around = around.parentElement;
     const name = Array.from(new Set(saidBy(least).concat(saidBy(most), flat(around.innerText)))).join(' ').slice(0, 400);
-    const buttons = Array.from((least.form || around).querySelectorAll('button, input[type="submit"]')).filter((el) => visible(el));
-    const applies = buttons.filter((el) => APPLY.test(flat(el.innerText || el.value)));
-    const sends = buttons.filter((el) => el.type === 'submit' && least.form);
-    const submit = applies.length === 1 ? applies[0] : sends.length === 1 ? sends[0] : null;
+    // Every button that sends the form counts, a hidden one, a picture and one outside of it too: Enter would press it.
+    const form = least.form;
+    const buttons = Array.from(form ? document.querySelectorAll('button, input[type="submit"], input[type="image"]') : around.querySelectorAll('button'))
+      .filter((el) => !form || el.form === form || form.contains(el));
+    const applies = buttons.filter((el) => visible(el) && APPLY.test(flat(el.innerText || el.value)) &&
+      !(el.getAttribute('formmethod') || '').match(/post/i) && (!el.hasAttribute('formaction') || here(el.getAttribute('formaction'))));
+    const sends = form ? buttons.filter((el) => el.type === 'submit' || el.type === 'image') : [];
+    const submit = applies.length === 1 ? selectorOf(applies[0]) : applies.length + sends.length > 0 ? '' : null;
     found.push({
       name, least: selectorOf(least), most: selectorOf(most),
-      submit: submit ? selectorOf(submit) : applies.length + sends.length > 0 ? '' : null,
+      submit,
       takesText: least.type !== 'number' && most.type !== 'number',
     });
   }
-  return { ranges: found.slice(0, 6) };
+  return { ranges: found };
 }

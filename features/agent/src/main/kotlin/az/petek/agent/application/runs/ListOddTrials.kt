@@ -73,6 +73,9 @@ internal class ListOddTrials(
 
         /** What many searches read as an order of their own: `is:open`, `"exact"`, `-without`, `#tag`, `a*`, `a OR b`. */
         private val ORDER = Regex("[\"“”«»:*#@~^|!<>=?(){}\\[\\]\\\\]|(?:^|\\s)[-+]|(?:^|\\s)(?:AND|OR|NOT)(?:\\s|$)")
+
+        /** A place in the list or a code the page puts before the name itself: `1. Oak table`, `TCK-12 Fix login`. */
+        private val NUMBERED = Regex("^\\S*\\d")
         private val CUT = Regex("(?:…|\\.\\.\\.)$")
 
         /** The name of [row] when one piece of its text says all of it; null for one word, a cut name or one a search may read as an order. */
@@ -86,7 +89,7 @@ internal class ListOddTrials(
                             .orEmpty()
                     }.replace(BLANKS, " ")
                     .trim()
-            return row.leaves.firstOrNull { isAllOf(it, name) && isTelling(it) }
+            return row.leaves.firstOrNull { isAllOf(it, name) && isTelling(it) && !NUMBERED.containsMatchIn(it) }
         }
 
         /** The initials of a picture may stand before the name: `JE Jordan Ellis`. */

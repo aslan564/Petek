@@ -42,7 +42,7 @@ internal class ListTrials(
             addAll(ListReturnTrials(driver, base, journal).all(checks, changes()))
         }
 
-    /** What can be chosen here so that the rows change: the most telling filter, and a heading that sorts. */
+    /** What can be chosen here so that the rows change: a filter whose words the rows show, and a heading that sorts. */
     private fun changes(): List<ListReturnTrials.Change> {
         val shown =
             base.rows
@@ -56,7 +56,7 @@ internal class ListTrials(
                 .firstOrNull { !it.chosen && !it.isAll && it.plain in shown && !ListActs.does(it.name) }
         val heading =
             base.facts.columns
-                .firstOrNull { it.press != null && it.text.isNotBlank() }
+                .firstOrNull { it.press != null && it.text.isNotBlank() && headings.count(it.text::equals) == 1 }
                 ?.text
         return listOfNotNull(
             choice?.let { made ->

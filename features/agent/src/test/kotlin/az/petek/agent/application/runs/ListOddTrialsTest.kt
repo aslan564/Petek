@@ -35,6 +35,8 @@ class ListOddTrialsTest {
         nameOf("Large Oak table", "Large", "Oak table") shouldBe null
         nameOf("Oak table with…", "Oak table with…") shouldBe null
         nameOf("Oaktable", "Oaktable") shouldBe null
+        nameOf("1. Oak table", "1. Oak table") shouldBe null
+        nameOf("TCK-12 Fix login", "TCK-12 Fix login") shouldBe null
         nameOf("Oak -table", "Oak -table") shouldBe null
         nameOf("is:open oak", "is:open oak") shouldBe null
     }

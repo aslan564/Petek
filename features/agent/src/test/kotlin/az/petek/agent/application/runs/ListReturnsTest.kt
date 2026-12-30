@@ -116,5 +116,23 @@ class ListReturnsTest {
     fun `a search that shows more once it is emptied hides nothing`() {
         val outcome = check("/issues", "state", "emptied search widens")
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "emptying the search"
+    }
+
+    @ParameterizedTest(name = "{2} on {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+            /issues | state  | search wants a word
+            /issues | search | numbers before names
+            /shop   | state  | address is rewritten""",
+    )
+    fun `a search that wants a word, a number before a name and an address that is only rewritten are no fault`(
+        page: String,
+        checks: String,
+        kind: String,
+    ) {
+        val outcome = check(page, checks, kind)
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
     }
 }

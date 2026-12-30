@@ -188,7 +188,14 @@ class ListSite : AutoCloseable {
                 val place = if (has("place first")) "<a href='/places/1'>katalog/anbar</a> " else ""
                 // The site's search knows titles only.
                 val owner = if (has("owner first")) "<a href='/people/${it.id % 2}'>someone</a> / " else ""
-                "<tr><td>$place$owner<a href='/issues/${it.id}'>${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty {
+                "<tr><td>$place$owner<a href='/issues/${it.id}'>${if (has(
+                        "numbers before names",
+                    )
+                ) {
+                    "${it.id}. "
+                } else {
+                    ""
+                }}${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty {
                     "—"
                 }}</td>" +
                     "<td>$cost</td><td>$created</td></tr>"
@@ -210,7 +217,14 @@ class ListSite : AutoCloseable {
                 "<button>Find</button>"
             }
         return "<h1>Issues</h1><ul class=tabs>${listOf("All", "Open", "Closed", "In progress").joinToString("", transform = ::tab)}</ul>" +
-            "<form>$kept<input type=search name=q autocomplete=off aria-label=Search value='$word'>$find</form>" +
+            "<form>$kept<input type=search name=q ${if (has(
+                    "search wants a word",
+                )
+            ) {
+                "required"
+            } else {
+                ""
+            }} autocomplete=off aria-label=Search value='$word'>$find</form>" +
             "<table><thead><tr>${heading("Title", "title")}${heading("Status", "status")}<th>Owner</th>" +
             "${heading("Cost", "cost")}${heading("Created", "created")}</tr></thead><tbody>$body</tbody></table><p>$range</p>" +
             "<nav class=pagination>${if (page > 1) "<a href='${address("page" to "$previousPage")}'>Previous</a> " else ""}$numbers" +
@@ -311,43 +325,56 @@ class ListSite : AutoCloseable {
                 '</span><p>Added <time datetime="' + r.d + '">some time ago</time></p></div>').join('');
             }
             const go = () => { const p = new URLSearchParams(); boxes.filter((b) => b.checked).forEach((b) => p.append('kind', b.value)); if (sort.value) p.set('sort', sort.value);
-              history.pushState(null, '', location.pathname + (p.toString() ? '?' + p : '')); draw(); };
+              history[has('address is rewritten') ? 'replaceState' : 'pushState'](null, '', location.pathname + (p.toString() ? '?' + p : '')); draw(); };
             boxes.forEach((b) => { b.onchange = go; }); sort.onchange = go;
             window.onpopstate = () => { if (has('back is ignored')) return; read(); draw(); };
             read(); draw();
             </script>"""
     }
 
-    /** A table drawn in the browser with a range of prices and one of weights, applied by a button. */
+    /** A table, or cards, drawn in the browser with a range of prices, applied by a button or while somebody types. */
     private fun stock(): String {
+        val whole = has("fields that keep digits") || has("prices by the thousand") || has("fields that snap to tens")
         val data =
             issues
                 .mapIndexed {
                     index,
                     it,
                     ->
-                    "{id:${it.id},n:'${it.title}',p:${(index * 37 % 90) + 5.5},w:${index * 11 % 40}}"
+                    "{id:${it.id},n:'${it.title}',p:${(index * 37 % 90) + if (whole) 5.0 else 5.5},w:${index * 11 % 40}}"
                 }.joinToString(",", "[", "]")
         val planted = defects.joinToString(",", "[", "]") { "'$it'" }
         val type = if (has("plain number fields")) "number" else "text"
+        val legend = if (has("a range of dates")) "Weight date" else "Price"
+        val apply = if (has("applies while typing")) "" else "<button>Apply</button>"
+        val cards = has("cards on sale") || has("cards")
+        val head = "<tr><th>#</th><th>Name</th><th>Price</th><th>Weight</th></tr>"
         return """<h1>Stock</h1>
-            <form id=prices><fieldset><legend>Price</legend><input name=min type=$type step=any placeholder=Min><input name=max type=$type step=any placeholder=Max>
-              <button>Apply</button></fieldset></form>
+            <form id=prices><fieldset><legend>$legend</legend><input name=min type=$type step=any placeholder=Min><input name=max type=$type step=any placeholder=Max>
+              $apply</fieldset></form>
             <p id=said role=alert></p>
-            <table><thead><tr><th>Name</th><th>Price</th><th>Weight</th></tr></thead><tbody id=rows></tbody></table>
+            ${if (cards) "<div id=rows></div>" else "<table><thead>$head</thead><tbody id=rows></tbody></table>"}
             <script>
             const data = $data, planted = $planted, has = (d) => planted.includes(d), form = document.getElementById('prices');
             const said = document.getElementById('said');
-            const read = (text) => has('stops at the comma') ? parseFloat(text) : Number(text.replaceAll(',', ''));
-            const draw = (rows) => { document.getElementById('rows').innerHTML = rows.map((r) => '<tr><td><a href="/issues/' + r.id + '">' + r.n + '</a></td><td>$' + r.p.toFixed(2) + '</td><td>' + r.w + '</td></tr>').join('') || '<tr><td colspan=3>No results found</td></tr>'; };
-            form.onsubmit = (event) => {
-              event.preventDefault(); said.textContent = '';
+            const read = (text) => has('stops at the comma') ? parseFloat(text) : has('fields that keep digits') ? Number(text.replace(/[^0-9]/g, '')) : Number(text.replace(/[^0-9.]/g, ''));
+            const price = (r) => '$' + (has('prices by the thousand') ? r.p + 'K' : r.p.toFixed(Number.isInteger(r.p) ? 0 : 2));
+            const card = (r) => '<div class=card><h3><a href="/issues/' + r.id + '">' + r.n + '</a></h3><p>' + (has('cards') ? '<span>' + price(r) + '</span>' : price(r) + ' <del>$' + r.p * 3 + '</del>') + '</p></div>';
+            const row = (r, i) => '<tr><td>' + (i + 1) + '</td><td>' + (has('rows without links') ? r.n : '<a href="/issues/' + r.id + '">' + r.n + '</a>') + '</td><td>' + price(r) + '</td><td>' + r.w + '</td></tr>';
+            const none = $cards ? '<p>No results found</p>' : '<tr><td colspan=4>No results found</td></tr>';
+            const draw = (rows) => { document.getElementById('rows').innerHTML = rows.map($cards ? card : row).join('') || none; };
+            const apply = () => {
+              said.textContent = '';
               let least = form.min.value ? read(form.min.value) : -Infinity, most = form.max.value ? read(form.max.value) : Infinity;
+              if (has('prices by the thousand')) { least /= 1000; most /= 1000; }
+              if (has('fields that snap to tens')) { least = Math.floor(least / 10) * 10; most = Math.ceil(most / 10) * 10; form.min.value = least; form.max.value = most; }
               if (least > most && has('refuses turned ranges')) { said.textContent = 'The least is more than the most'; return; }
               if (least > most && (has('turns ranges') || has('shows the range turned'))) [least, most] = [most, least];
-              if (has('shows the range turned')) { form.min.value = least; form.max.value = most; }
+              if (has('shows the range turned')) { form.min.value = '$' + least; form.max.value = '$' + most; }
               draw(data.filter((r) => r.p >= least && (r.p <= most || has('knows no most')) && !(has('range loses rows') && r.id % 3 === 0)));
             };
+            form.onsubmit = (event) => { event.preventDefault(); apply(); };
+            if (has('applies while typing')) form.oninput = apply;
             draw(data);
             </script>"""
     }

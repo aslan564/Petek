@@ -352,6 +352,12 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a range whose form leads elsewhere is none, and one that Enter would send by another button is never applied`() =
+        opened("/ranges-sent") { session ->
+            session.rangeFilters().map { it.least to it.submit } shouldBe listOf("#c1" to "", "#d1" to "", "#e1" to "")
+        }
+
+    @Test
     fun `a grid drawn on a canvas is read from the table inside it, and nothing of it can be pressed`() =
         opened("/drawn") { session ->
             val list = session.listFacts()!!
@@ -549,6 +555,12 @@ class PageReadingTest {
                     "<input id=b2 name=weightTo type=number></fieldset>" +
                     "<form method=post><input name=from placeholder=From><input name=to placeholder=To><button>Book</button></form>" +
                     "<div><input placeholder=Min><input placeholder=Max><input placeholder=Name></div>",
+                "/ranges-sent" to
+                    "<form action=/alerts/create><input id=a1 placeholder=Min><input placeholder=Max><button>Apply</button></form>" +
+                    "<div><input id=b1 placeholder=Min><form><input placeholder=Max><button>Apply</button></form></div>" +
+                    "<form><input id=c1 placeholder=Min><input placeholder=Max><button style='display:none'>Delete all</button></form>" +
+                    "<form id=f><input id=d1 placeholder=Min><input placeholder=Max></form><button form=f>Delete these</button>" +
+                    "<form><input id=e1 placeholder=Min><input placeholder=Max><input type=image alt='Save alert'></form>",
                 "/list-pressed" to
                     listOf("One lamp", "Two lamps", "Old lamp").joinToString("", "<ul>", "</ul>") { "<li>$it <button>Edit</button></li>" },
                 "/list-heads" to

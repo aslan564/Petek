@@ -56,7 +56,7 @@ internal class ListReturnTrials(
         val view = change.make(start)?.takeIf { !it.facts.lost && isHere(it) } ?: return emptyList()
         // Without an address of its own the change is no step to go back from.
         if (view.address == start.address || view.ids == start.ids) return emptyList()
-        val back = driver.back()?.takeIf { it.address == start.address } ?: return emptyList()
+        val back = back()?.takeIf { it.address == start.address } ?: return emptyList()
         journal.judged += "going back from ${change.said}"
         if (back.ids == start.ids) return emptyList()
         val still = later()?.takeIf { it.address == start.address } ?: return emptyList()
@@ -78,11 +78,21 @@ internal class ListReturnTrials(
         )
     }
 
+    /** A change that only rewrites the address is no step of its own: Back leaves the list then, or finds no page at all. */
+    private suspend fun back(): ListView? =
+        try {
+            driver.back()
+        } catch (_: RunFailure) {
+            null
+        }
+
     private suspend fun emptied(word: String): List<ListFinding> {
         val start = driver.start()
         val found = driver.search(word, start)?.takeIf { isHere(it) && it.ids != start.ids } ?: return emptyList()
         if (found.facts.search == null) return emptyList()
         val again = driver.search("", found)?.takeIf(::isHere) ?: return emptyList()
+        // Some searches want a word, or a few letters of one: nothing was asked then.
+        if (again.ids == found.ids) return emptyList()
         journal.judged += "emptying the search"
         if (gone(start, again) == null) return emptyList()
         val gone = later()?.takeIf(::isHere)?.let { gone(start, it) } ?: return emptyList()

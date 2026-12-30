@@ -270,16 +270,20 @@ internal class ListDriver(
         most: String,
         from: ListView,
     ): ListView? {
+        val submit = range.submit
+        // Nothing is typed where it cannot be applied: some pages act on the typing alone.
+        if (submit != null && (submit.isEmpty() || !trace.isVisible(submit) || isAct(submit, "", sends = true))) return null
         trace.fill(range.least, least)
         trace.fill(range.most, most)
-        val submit = range.submit
-        if (submit == null) {
-            trace.press(range.most, "Enter")
-            return settled(from).after(from)
-        }
-        if (submit.isEmpty() || !trace.isVisible(submit) || trace.isHeldBack(submit)) return null
-        return press(submit, from, sends = true)
+        if (submit != null) return if (trace.isHeldBack(submit)) null else press(submit, from, sends = true)
+        val seen = settled(from)
+        if (seen == null || !seen.sameAs(from)) return seen
+        trace.press(range.most, "Enter")
+        return settled(from).after(from)
     }
+
+    /** Whether the page says that it does not take what was typed. */
+    suspend fun refuses(): Boolean = trace.isVisible(REFUSAL)
 
     /** What stands in the field [selector] now. */
     suspend fun typedIn(selector: String): String? = session.fieldValue(selector)
@@ -334,6 +338,7 @@ internal class ListDriver(
 
     private companion object {
         val GAP = 200.milliseconds
+        const val REFUSAL = "[role=alert], [aria-invalid=true]"
         const val SOCKET = "WEBSOCKET "
         val WORDS = listOf("value", "name", "title", "aria-label")
         const val CALM = 2

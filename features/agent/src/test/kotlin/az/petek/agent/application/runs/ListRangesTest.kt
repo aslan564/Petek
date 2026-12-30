@@ -64,13 +64,30 @@ class ListRangesTest {
         }
 
     @ParameterizedTest
-    @ValueSource(strings = ["", "plain number fields", "refuses turned ranges", "shows the range turned"])
-    fun `a list that obeys its range, or says why it does not take one, has nothing wrong`(kind: String) {
+    @ValueSource(strings = ["", "plain number fields", "applies while typing", "rows without links", "fields that keep digits", "cards"])
+    fun `a list that obeys its range has nothing wrong`(kind: String) {
+        val outcome = check(kind)
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary.lowercase() shouldContain "'price' from"
+        outcome.summary shouldContain "a range that ends before it begins"
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["refuses turned ranges", "shows the range turned"])
+    fun `a range the wrong way round that is refused, or shown the right way, is taken with a word`(kind: String) {
         val outcome = check(kind)
 
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
         outcome.summary shouldContain "'Price' from"
-        outcome.summary shouldContain "a range that ends before it begins"
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["cards on sale", "prices by the thousand", "a range of dates", "fields that snap to tens"])
+    fun `numbers that may mean something else than the fields do are not judged`(kind: String) {
+        val outcome = check(kind)
+
+        outcome.summary shouldContain "can be compared"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -78,8 +95,8 @@ class ListRangesTest {
         delimiter = '|',
         quoteCharacter = '`',
         textBlock = """
-            knows no most      | rows outside of that         | RULE_BROKEN
-            range loses rows   | rows that belong there       | RULE_BROKEN
+            knows no most      | rows outside of that         | UNEXPECTED_RESULT
+            range loses rows   | rows that belong there       | UNEXPECTED_RESULT
             turns ranges       | is taken without a word      | UNEXPECTED_RESULT
             stops at the comma | ,000' is read as from        | UNEXPECTED_RESULT""",
     )
