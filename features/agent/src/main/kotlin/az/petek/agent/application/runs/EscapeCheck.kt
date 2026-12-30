@@ -54,10 +54,17 @@ internal class EscapeCheck(
             findings.judged++
             return
         }
-        type(kept) ?: return untried(what)
-        delay(took + SPARE)
+        // Told only when a page that was left as long afterwards without Escape keeps nothing, twice.
+        repeat(2) {
+            type(kept) ?: return untried(what)
+            delay(took + SPARE)
+            if (session.snapshot().elements.none { it.value == kept }) return untried(what)
+            if (stands(kept)) {
+                findings.judged++
+                return
+            }
+        }
         findings.judged++
-        if (stands(kept)) return
         findings.found(
             FailureReason.RECORD_WRONG,
             "'$left' typed into $what and left with Escape was saved" + answer?.let { " (${it.describe()})" }.orEmpty(),

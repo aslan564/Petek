@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageElement
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
@@ -19,11 +20,13 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Deletes [work] by the button of its own page, and nothing else. The press is tried first while nothing that writes can leave the
- * browser: only when what it would send takes away [work] alone ([OwnWork.takesAwayAlone]) is it pressed for good.
+ * browser: only when what it would send takes away [work] alone ([OwnWork.takesAwayAlone]) is it pressed for good, and then nothing
+ * but such a request goes out.
  */
 internal class OwnWorkRemoval(
     private val trace: RunTrace,
     private val work: OwnWork,
+    private val guard: OwnGuard,
     private val findings: RecordFindings,
 ) {
     private val session get() = trace.runtime.session
@@ -31,19 +34,36 @@ internal class OwnWorkRemoval(
     suspend fun check() {
         var way: List<String>? = null
         val changes =
-            trace.tryOut(work) { page ->
+            guard.trial { page ->
                 way = pressDelete(null)
                 page.wanted()
             }
         if (changes == null) return untried("its page could not be tried without changing something")
         val tried = way ?: return untried("its page offers no way")
         if (changes.isEmpty() || !changes.all(work::takesAwayAlone)) return untried("it was not sure that only it would go")
+        val sent = changes.map { it.name }.toSet()
+        guard.letting({ work.takesAwayAlone(it) && it.name in sent }) { remove(tried, sent) }
+    }
+
+    /** Deletes it by the way that was [tried]; [sent] is what that sends. */
+    private suspend fun remove(
+        tried: List<String>,
+        sent: Set<String>,
+    ) {
         if (!work.open()) return untried("its page did not open")
         val said = BuildWords.goneIn(session.snapshot().visibleText)
+        val refusals = refusals()
         session.mutations(trace.now())
         val since = trace.now()
         pressDelete(tried) ?: return untried("its page offered another way than before")
-        val answers = session.mutations(since).filter(work::isAbout)
+        var answers = emptyList<ObservedMutation>()
+        for (look in 0..ANSWER_LOOKS) {
+            answers = session.mutations(since).filter { work.isAbout(it) && work.requestOf(it) in sent }
+            if (answers.isNotEmpty()) break
+            delay(ANSWERED)
+        }
+        // "The last one cannot be deleted", said beside an answer that all is well.
+        if (refusals() > refusals) return untried("the page says that something is wrong")
         val told = answers.joinToString { it.describe() }.ifEmpty { "no answer was seen" }
         if (answers.none(work::tookNow)) return untried(told)
         findings.judged++
@@ -82,10 +102,10 @@ internal class OwnWorkRemoval(
         ) {
             return null
         }
-        val standing = session.snapshot().elements
+        // No other look at the page since the button was found: each numbers its elements anew.
         trace.paced("press '${button.name}'") { session.click(button.ref) }
         delay(ANSWERED)
-        val fresh = Confirmation.fresh(standing, session.snapshot().elements).filter { it.inDialog && it.enabled }
+        val fresh = Confirmation.fresh(before, session.snapshot().elements).filter { it.inDialog && it.enabled }
         val yes = fresh.filter { BuildWords.deletes(it) || Confirmation.says(it) }
         if (yes.isNotEmpty()) {
             val one = yes.singleOrNull()?.takeUnless { leads(it) } ?: return null
@@ -100,11 +120,14 @@ internal class OwnWorkRemoval(
     private suspend fun leads(element: PageElement) =
         element.role == "link" || session.readAttribute("[data-petek-ref=\"${element.ref}\"]", "href") != null
 
+    private suspend fun refusals(): Int = SiteWords.REFUSAL.findAll(session.snapshot().visibleText).count()
+
     private fun untried(why: String) {
         findings.untried += "deleting ${work.kind} ($why)"
     }
 
     private companion object {
+        const val ANSWER_LOOKS = 4
         val ANSWERED = 1500.milliseconds
         val LOOKS = listOf(0.seconds, 2.seconds, 4.seconds)
     }

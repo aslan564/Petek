@@ -20,7 +20,7 @@ import az.petek.browser.domain.VisitCounters
 internal object BuildWords {
     private fun whole(words: String) = Regex("[^\\p{L}]*(?:$words)[^\\p{L}]*", RegexOption.IGNORE_CASE)
 
-    private fun word(words: String) = Regex("(?<!\\p{L})(?:$words)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    fun word(words: String) = Regex("(?<!\\p{L})(?:$words)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
     private const val FEW_MORE = "(?: \\p{L}+){0,2}"
 
@@ -79,7 +79,8 @@ internal object BuildWords {
         )
     private val GONE =
         word(
-            "trash|bin|archived|deletion|deleted|removed|restore|put back|not found|no longer|doesn.?t exist|does not exist|" +
+            "trash(?:ed)?|bin|archived|deletion|deleted|removed|" +
+                "restore|recover|undelete|undo|put back|not found|no longer|doesn.?t exist|does not exist|" +
                 "silinib|silindi|silinmiş\\p{L}*|silin[əe]c[əe]k\\p{L}*|zibil\\p{L}*|arxiv\\p{L}*|bərpa(?: et)?|geri qaytar|tapılmadı|" +
                 "удал[её]н\\p{L}*|корзин\\p{L}*|архив\\p{L}*|восстановить|вернуть|не найден\\p{L}*|" +
                 "çöp\\p{L}*|arşiv\\p{L}*|geri (?:yükle|al)|bulunamadı",
@@ -88,14 +89,14 @@ internal object BuildWords {
     /** Does more with a thing than keep it. */
     private val DOES_MORE =
         word(
-            "launch|start|run|submit|order|go live|activate|deploy|execute|schedule|share|post|send|notify|invite|" +
-                "başlat|işə sal|göndər|sifariş\\p{L}*|paylaş|запустить|начать|отправить|поделиться|çalıştır|gönder|yayına al",
+            "launch|start|run|submit|order|go live|activate|deploy|execute|schedule|share|post|send|notify|invite|publish|" +
+                "başlat|işə sal|göndər|sifariş\\p{L}*|paylaş|dərc et\\p{L}*|yayımla|запустить|начать|отправить|поделиться|опубликовать|çalıştır|gönder|yayına al",
         )
 
     /** Whom a list to choose from is about. */
     private val SOMEBODY =
         word(
-            "assign\\p{L}*|owner|members?|people|users?|person|recipients?|guests?|attendees?|reviewers?|collaborators?|" +
+            "assign\\p{L}*|owner|members?|people|users?|person|recipients?|guests?|attendees?|participants?|reviewers?|collaborators?|" +
                 "məsul\\p{L}*|sahib\\p{L}*|üzv\\p{L}*|istifadəçi\\p{L}*|исполнител\\p{L}*|владелец|участник\\p{L}*|пользовател\\p{L}*|" +
                 "atanan\\p{L}*|üye\\p{L}*|kullanıcı\\p{L}*",
         )
@@ -120,7 +121,9 @@ internal object BuildWords {
     fun deletes(element: PageElement): Boolean =
         element.role in DELETERS && DELETES.matches(element.name.trim()) && Confirmation.isNarrow(element.name)
 
-    fun doesMore(element: PageElement): Boolean = element.role == "button" && DOES_MORE.containsMatchIn(element.name)
+    fun doesMore(element: PageElement): Boolean = element.role == "button" && doesMore(element.name)
+
+    fun doesMore(button: String): Boolean = DOES_MORE.containsMatchIn(button)
 
     /** Asks for a person to be chosen or named. */
     fun asksForSomebody(element: PageElement): Boolean =
@@ -172,6 +175,9 @@ internal object BuildWords {
         request.startsWith("POST ") &&
             request.substringAfter(' ').substringBefore('?').let { ASKS.containsMatchIn(it) || VisitCounters.covers(it) }
 
+    /** Whether [answer] is to an address that takes all orders, whatever they are. */
+    fun takesAllOrders(answer: ObservedMutation): Boolean = BOTH.containsMatchIn(answer.path)
+
     /**
      * Whether [answer] may be to a request that keeps something; an address for asking and writing alike may. [about] is the kind of thing
      * that is worked on: where that is an event, `/api/events` counts no visits.
@@ -185,10 +191,10 @@ internal object BuildWords {
     }
 
     /** Whether the address of [answer] leaves no doubt that its request was one that keeps something. */
-    fun writes(answer: ObservedMutation): Boolean = mayWrite(answer) && !BOTH.containsMatchIn(answer.path)
+    fun writes(answer: ObservedMutation): Boolean = mayWrite(answer) && !takesAllOrders(answer)
 
     /** Only as the last word of an address: `/api/search/7/delete` is an order. */
-    private val ASKS = Regex("/(?:query|search|dataset|recents?|query_metadata|heartbeat|presence|ping|logs?)/?$", RegexOption.IGNORE_CASE)
+    private val ASKS = Regex("/(?:query|search|heartbeat|presence|ping)/?$", RegexOption.IGNORE_CASE)
     private const val OWN = "https://site"
     private val BOTH = Regex("/(?:graphql|metadata|rpc|trpc)(?:[/?]|$)")
 }

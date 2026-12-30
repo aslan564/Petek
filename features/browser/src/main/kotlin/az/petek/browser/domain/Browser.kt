@@ -659,18 +659,21 @@ data class PageFacts(
 )
 
 /**
- * A request [BrowserSession.holdWrites] stopped: [name] (`POST https://site.example/save`), and the things its query and its body name by
- * an id. Nothing else of the body is told.
+ * A request that [BrowserSession.holdWrites] stopped, or is asked about ([BrowserSession.letThrough]): [name]
+ * (`POST https://site.example/save`), and the things its query and its body may name. Nothing else of the body is told.
  */
 data class StoppedWrite(
     val name: String,
-    /** What is given under a name that ends in `id` or `ids`, and every long id wherever it stands. */
+    /**
+     * Whatever may be the id of a thing: what is given under a name that ends in `id` or `ids`, every whole number but 0, every long id,
+     * and every single word with a figure in it. What was typed into a field may be among them.
+     */
     val ids: Set<String> = emptySet(),
-    /** The whole request could be read; else it may name more than [ids]. */
-    val known: Boolean = true,
+    /** Query and body were understood to their end; else they may name more than [ids]. */
+    val known: Boolean,
     /** One address takes all orders there (GraphQL): what is changed is said in the body alone. */
     val byBody: Boolean = false,
-    /** Such a body makes, adds or sends something, whatever it names besides. */
+    /** Such a body makes, adds or sends something, whatever it names besides ([OrdersByBody.makes]). */
     val makes: Boolean = false,
 )
 
@@ -1117,6 +1120,12 @@ interface BrowserSession {
 
     /** The same as [stoppedWrites], and takes them like it, with the things each request names. */
     suspend fun stoppedRequests(): List<StoppedWrite> = stoppedWrites().map { StoppedWrite(it, known = false) }
+
+    /**
+     * While writes are held, those that [rule] says yes to go out all the same, from now on until it is null again; everything else stays
+     * stopped. [rule] is asked in the middle of the request, so it only looks at what it is given. A session that cannot do so lets none out.
+     */
+    suspend fun letThrough(rule: ((StoppedWrite) -> Boolean)?) {}
 
     suspend fun releaseWrites() {}
 

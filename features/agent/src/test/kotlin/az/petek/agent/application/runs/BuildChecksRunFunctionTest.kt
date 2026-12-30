@@ -113,7 +113,14 @@ class BuildChecksRunFunctionTest {
     private val marks = check(new, WorkDefect.MARKS_LINKS_ONLY, fields = true)
     private val untitled = check(new, WorkDefect.TAKES_BLANKS, WorkDefect.BLANKS_ARE_UNTITLED)
     private val namesLater = check(new, WorkDefect.NAMES_LATER)
-    private val covered = check(new, WorkDefect.CREATE_IS_COVERED)
+    private val covered = check(new, WorkDefect.CREATE_IS_COVERED, questions = true)
+    private val rowOnTop = check(new, WorkDefect.NEW_ROW_ON_TOP)
+    private val rowsByBoard = check(new, WorkDefect.ROWS_SAVED_BY_BOARD, fields = true)
+    private val trashNamesOthers = check(new, WorkDefect.TRASH_NAMES_OTHERS)
+    private val notifyingForm = check(new, WorkDefect.NAME_IN_NOTIFYING_FORM)
+    private val refusesTrash = check(new, WorkDefect.REFUSES_TRASH_IN_WORDS)
+    private val drawsLate = check(new, WorkDefect.DRAWS_ROW_LATE)
+    private val blanksBehind = check(new, WorkDefect.TAKES_BLANKS, WorkDefect.NAME_BEHIND_BUTTON)
 
     @BeforeAll
     fun startEngine() =
@@ -268,7 +275,10 @@ class BuildChecksRunFunctionTest {
     fun `Escape has nothing to take back where a name is kept while it is typed`() = outcomeOf(whileTyping).outcome.shouldBeClean()
 
     @Test
-    fun `a name the site refuses is not called lost`() = outcomeOf(refuses).outcome.shouldBeClean()
+    fun `a name the site refuses is not called lost`() {
+        outcomeOf(refuses).outcome.shouldBeClean()
+        outcomeOf(refuses).outcome.summary shouldContain "renaming Board"
+    }
 
     @Test
     fun `the fields of a thing are filled in, except one that asks how to reach somebody`() {
@@ -331,7 +341,10 @@ class BuildChecksRunFunctionTest {
     fun `a word about a wrong link that comes while it is typed is a word`() = outcomeOf(warns).outcome.shouldBeClean()
 
     @Test
-    fun `a value the site refuses is not called lost, though it is shown for a while`() = outcomeOf(loud).outcome.shouldBeClean()
+    fun `a value the site refuses is not called lost, though it is shown for a while`() {
+        outcomeOf(loud).outcome.shouldBeClean()
+        outcomeOf(loud).outcome.summary shouldContain "it was not sure that the site had taken it"
+    }
 
     @Test
     fun `what was found on the first thing is told although the button is gone for the second`() =
@@ -416,8 +429,51 @@ class BuildChecksRunFunctionTest {
     @Test
     fun `a button that cannot be pressed ends one thing and not the check`() {
         val (outcome, site) = outcomeOf(covered)
+        outcome.shouldBeClean()
+        outcome.summary shouldContain "'Board' ("
+        site.things.filter { it.id > 1 }.map { it.kind to it.thrownAway } shouldBe listOf("question" to true)
+    }
+
+    @Test
+    fun `a new row above those of others is not told from them, so nothing is typed`() {
+        val (outcome, site) = outcomeOf(rowOnTop)
         outcome.summary shouldContain "could not judge"
         site.writes shouldBe emptyList()
+    }
+
+    @Test
+    fun `a record of others is not changed through the address of one's own thing, nor deleted`() {
+        outcomeOf(rowsByBoard).outcome.shouldBeClean()
+        outcomeOf(rowsByBoard)
+            .site.things
+            .single { it.id > 1 }
+            .fields["Budget"] shouldBe "417"
+        outcomeOf(trashNamesOthers).outcome.summary shouldContain "it was not sure that only it would go"
+    }
+
+    @Test
+    fun `a form that tells others is not sent although it stood there from the start`() {
+        val (outcome, _) = outcomeOf(notifyingForm)
+        outcome.shouldBeClean()
+        outcome.summary shouldContain "beside its name stands 'Save and notify'"
+    }
+
+    @Test
+    fun `a deletion the site calls impossible is no finding`() {
+        outcomeOf(refusesTrash).outcome.shouldBeClean()
+        outcomeOf(refusesTrash).outcome.summary shouldContain "the page says that something is wrong"
+    }
+
+    @Test
+    fun `what is drawn above the name later is not typed into`() = outcomeOf(drawsLate).outcome.shouldBeClean()
+
+    @Test
+    fun `a name lost to blanks is given back, so the thing can be used and thrown away`() {
+        outcomeOf(blanksBehind).outcome.shouldTell(FailureReason.RULE_BROKEN, 1, "nothing but blanks")
+        for (check in listOf(blanksBehind, blanksNamed, untitled)) {
+            val (_, site) = outcomeOf(check)
+            withClue(site.writes) { site.things.single { it.id > 1 }.thrownAway shouldBe true }
+        }
     }
 
     @Test

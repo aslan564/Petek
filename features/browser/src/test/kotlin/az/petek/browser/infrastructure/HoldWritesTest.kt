@@ -148,6 +148,24 @@ class HoldWritesTest {
         }
 
     @Test
+    fun `only what a rule allows goes out while requests are held, and nothing once it is gone`() =
+        withPage("/") { session ->
+            session.holdWrites(emptySet()) shouldBe true
+            session.letThrough { it.known && it.name.endsWith("/rpc") && it.ids == setOf("1") }
+
+            session.presses("#remove") shouldBe emptyList()
+            written.toList() shouldBe listOf("""/rpc {"method":"remove","params":{"page":1,"status":""}}""")
+            session.presses("#page") shouldBe listOf("POST $address/rpc")
+            session.presses("#mutate") shouldBe listOf("POST $address/graphql")
+
+            session.letThrough { error("a rule that fails") }
+            session.presses("#remove") shouldBe listOf("POST $address/rpc")
+            session.letThrough(null)
+            session.presses("#remove") shouldBe listOf("POST $address/rpc")
+            written.toList() shouldBe emptyList()
+        }
+
+    @Test
     fun `a tab opened while requests are held does not send its own afterwards`() =
         withPage("/") { session ->
             session.holdWrites(emptySet()) shouldBe true

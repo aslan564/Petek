@@ -15,46 +15,49 @@ import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
-/** Which things a held request names, as far as its query or body says. */
+/** Which things a held request may name, as far as its query or body says. */
 class NamedIdsTest {
     private val one = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
     private val other = "3f2504e0-4f89-41d3-9a0c-0305e82c3302"
 
     @Test
-    fun `numbers given as ids and long ids anywhere are told`() {
+    fun `whatever may be an id is told, wherever it stands`() {
         val said =
             mapOf(
                 "ids=4,5" to setOf("4", "5"),
-                "id=4&page=2" to setOf("4"),
-                """{"id": 3, "size": 9}""" to setOf("3"),
-                """{"ids": [3, "4"], "count": 12}""" to setOf("3", "4"),
-                """{"variables":{"input":{"budget":417},"idToUpdate":"$one"}}""" to setOf(one),
-                """{"boardId": 3, "person_ids": ["ann", 7]}""" to setOf("3", "ann", "7"),
-                "project_id=4&userId=ann" to setOf("4", "ann"),
                 "ids%5B%5D=4&ids%5B%5D=5" to setOf("4", "5"),
+                "record%5B77%5D%5Btitle%5D=Tea" to setOf("77"),
+                "project_id=4&userId=ann" to setOf("4", "ann"),
+                """{"ids": [3, "4"], "size": 12}""" to setOf("3", "4", "12"),
+                """{"boardId": 3, "person_ids": ["ann", 7]}""" to setOf("3", "ann", "7"),
+                """["77","new title"]""" to setOf("77"),
+                """["clx1a2b3c4d5e6f7g8h9i0jk"]""" to setOf("clx1a2b3c4d5e6f7g8h9i0jk"),
+                """{"record":"rec_77"}""" to setOf("rec_77"),
+                """{"77":{"title":"Tea"}}""" to setOf("77"),
                 """{"body":"{\"boardId\":\"b-9\"}"}""" to setOf("b-9"),
-                """{"where":"$one","owner":"${other.uppercase()}"}""" to setOf(one, other),
+                """{"variables":{"idToUpdate":"$one"}}""" to setOf(one),
+                """{"where":"of $one","owner":"${other.uppercase()}"}""" to setOf(one, other),
             )
         for ((text, ids) in said) withClue(text) { NamedIds.of(text) shouldBe ids }
     }
 
     @Test
-    fun `a body too long to be read to its end is told as such`() {
-        NamedIds.readsWhole("id=4") shouldBe true
-        NamedIds.readsWhole("x".repeat(70_000)) shouldBe false
+    fun `words, days and nothing are no ids`() {
+        for (text in listOf(
+            "",
+            "name=Tea",
+            """{"id":null,"valid":"yes","position":0}""",
+            """{"at":"2026-12-30T10:00:00Z","name":"No 7"}""",
+        )) {
+            withClue(text) { NamedIds.of(text) shouldBe emptySet() }
+        }
     }
 
     @Test
-    fun `other numbers and words are not`() {
-        for (text in listOf(
-            "",
-            "page=2",
-            """{"width":300,"paid":7}""",
-            """{"name":"id 7"}""",
-            "name=Tea&budget=417",
-            """{"id":null,"valid":"yes"}""",
-        )) {
-            withClue(text) { NamedIds.of(text) shouldBe emptySet() }
+    fun `what cannot be read to its end is not taken for understood`() {
+        val multipart = "--x\r\nContent-Disposition: form-data; name=\"record_id\"\r\n\r\n77\r\n--x--"
+        for (text in listOf(multipart, "plain words", "{\"id\": 3", "a=" + "x".repeat(70_000), "[".repeat(60_000))) {
+            withClue(text.take(40)) { NamedIds.of(text) shouldBe null }
         }
     }
 }

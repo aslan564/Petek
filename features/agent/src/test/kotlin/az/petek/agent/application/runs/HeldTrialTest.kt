@@ -16,6 +16,7 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.StoppedWrite
 import az.petek.core.testing.SequentialIdGenerator
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
@@ -38,6 +39,12 @@ class HeldTrialTest {
         private val reloads: suspend () -> Unit = {},
         private val holds: Boolean = true,
     ) : BrowserSession by fixture.browser {
+        override suspend fun stillHoldsWrites(): Boolean = holds
+
+        override suspend fun letThrough(rule: ((StoppedWrite) -> Boolean)?) {
+            done += if (rule == null) "close" else "let"
+        }
+
         override suspend fun holdWrites(asked: Set<String>): Boolean = holds.also { done += "hold" }
 
         override suspend fun releaseWrites() {
@@ -89,6 +96,18 @@ class HeldTrialTest {
 
             told shouldBe "tried"
             done shouldContainExactly listOf("hold", "reload", "navigate about:blank", "release")
+        }
+
+    @Test
+    fun `what was allowed for a while is stopped again however that ended`() =
+        runTest {
+            val session = Held()
+            val trace = trace(session)
+            val work = OwnWork(trace, RecordText("Tea", "tea"), "Board", "https://portal.example/board/3", needsName = false)
+
+            runCatching { OwnGuard(trace, work).letting({ true }) { throw BrowserActionException("no") } }.isFailure shouldBe true
+
+            done shouldContainExactly listOf("let", "close")
         }
 
     @Test

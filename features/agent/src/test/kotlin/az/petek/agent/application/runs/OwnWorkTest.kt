@@ -20,6 +20,32 @@ import org.junit.jupiter.api.Test
 class OwnWorkTest {
     private val long = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
 
+    private fun stopped(
+        name: String,
+        ids: Set<String> = emptySet(),
+        byBody: Boolean = false,
+    ) = StoppedWrite(name, ids, known = true, byBody = byBody)
+
+    @Test
+    fun `a change sent to the thing itself that names something else is not its own`() {
+        val view = "https://portal.example/views/3"
+        val address = "PATCH https://portal.example/api/views/3"
+
+        fun changes(
+            ids: Set<String>,
+            besides: Set<String> = emptySet(),
+            vararg typed: String,
+        ) = OwnWork.changes(view, stopped(address, ids), besides = besides, typed = typed.toList())
+        changes(setOf("3")) shouldBe true
+        changes(setOf("77"), emptySet(), "417") shouldBe false
+        changes(setOf("3", "9"), besides = setOf("9")) shouldBe true
+        changes(setOf("3", "417000000"), emptySet(), "417") shouldBe true
+        changes(setOf("1417"), emptySet(), "417") shouldBe false
+        changes(setOf("7"), emptySet(), "https://gnrv7swb.example.com") shouldBe false
+        changes(setOf("gnrv7swb.example.com"), emptySet(), "https://gnrv7swb.example.com") shouldBe true
+        OwnWork.changes(view, StoppedWrite("WEBSOCKET https://portal.example/views/3", known = true)) shouldBe false
+    }
+
     @Test
     fun `the last part of an address that names one thing is its id`() {
         OwnWork.idIn("https://portal.example/dashboard/3-my-board") shouldBe "3"
@@ -41,10 +67,10 @@ class OwnWorkTest {
     @Test
     fun `a request takes away a thing alone only when nothing else is named in it`() {
         val work = "https://portal.example/board/3"
-        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3")) shouldBe true
-        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3", setOf("3"))) shouldBe true
-        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3", setOf("4", "5"))) shouldBe false
-        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://elsewhere.test/api/board/3")) shouldBe false
+        OwnWork.takesAwayAlone(work, stopped("DELETE https://portal.example/api/board/3")) shouldBe true
+        OwnWork.takesAwayAlone(work, stopped("DELETE https://portal.example/api/board/3", setOf("3"))) shouldBe true
+        OwnWork.takesAwayAlone(work, stopped("DELETE https://portal.example/api/board/3", setOf("4", "5"))) shouldBe false
+        OwnWork.takesAwayAlone(work, stopped("DELETE https://elsewhere.test/api/board/3")) shouldBe false
         OwnWork.isAbout("https://app.portal.example/board/3", "DELETE https://api.portal.example/board/3") shouldBe true
         OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3", known = false)) shouldBe false
     }
@@ -61,7 +87,7 @@ class OwnWorkTest {
     @Test
     fun `what sends or makes something besides changes more than the thing`() {
         val work = "https://portal.example/object/company/$long"
-        val write = StoppedWrite("POST https://portal.example/graphql", setOf(long), byBody = true)
+        val write = stopped("POST https://portal.example/graphql", setOf(long), byBody = true)
         OwnWork.changes(work, write) shouldBe true
         OwnWork.changes(work, write.copy(makes = true)) shouldBe false
         OwnWork.changes(work, write.copy(known = false)) shouldBe false
@@ -71,6 +97,7 @@ class OwnWorkTest {
     fun `a thing may be called otherwise in the site's requests`() {
         val question = "https://portal.example/question/41-my-question"
         OwnWork.calledIn("/api/card") shouldBe "card"
+        OwnWork.calledIn("/api/boards/create") shouldBe "boards"
         OwnWork.calledIn("/api/board/3") shouldBe null
         OwnWork.calledIn("/") shouldBe null
         OwnWork.isAbout(question, "PUT https://portal.example/api/card/41") shouldBe false
@@ -84,11 +111,11 @@ class OwnWorkTest {
     fun `where one address takes all orders a change is known by the only long id it names`() {
         val work = "https://portal.example/object/company/$long"
         val address = "POST https://portal.example/graphql"
-        OwnWork.changes(work, StoppedWrite(address, setOf(long), byBody = true)) shouldBe true
-        OwnWork.changes(work, StoppedWrite(address, setOf(long, long.replace('3', '4')), byBody = true)) shouldBe false
-        OwnWork.changes(work, StoppedWrite(address, emptySet(), byBody = true)) shouldBe false
-        OwnWork.takesAwayAlone(work, StoppedWrite(address, setOf(long), byBody = true)) shouldBe false
-        OwnWork.changes("https://portal.example/board/3", StoppedWrite(address, setOf("3"), byBody = true)) shouldBe false
+        OwnWork.changes(work, stopped(address, setOf(long), byBody = true)) shouldBe true
+        OwnWork.changes(work, stopped(address, setOf(long, long.replace('3', '4')), byBody = true)) shouldBe false
+        OwnWork.changes(work, stopped(address, emptySet(), byBody = true)) shouldBe false
+        OwnWork.takesAwayAlone(work, stopped(address, setOf(long), byBody = true)) shouldBe false
+        OwnWork.changes("https://portal.example/board/3", stopped(address, setOf("3"), byBody = true)) shouldBe false
     }
 
     @Test

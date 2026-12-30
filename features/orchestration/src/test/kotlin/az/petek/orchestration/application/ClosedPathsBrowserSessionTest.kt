@@ -221,6 +221,7 @@ class ClosedPathsBrowserSessionTest {
                 "takeOpenedPages",
                 "stoppedWrites",
                 "stoppedRequests",
+                "letThrough",
                 "stillHoldsWrites",
                 "downloads",
             )

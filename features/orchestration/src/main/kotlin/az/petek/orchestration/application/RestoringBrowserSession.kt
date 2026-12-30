@@ -318,6 +318,9 @@ internal class RestoringBrowserSession(
 
     override suspend fun stoppedRequests(): List<StoppedWrite> = guarded { it.stoppedRequests() }
 
+    /** A context opened anew meanwhile lets nothing out until it is asked again. */
+    override suspend fun letThrough(rule: ((StoppedWrite) -> Boolean)?) = guarded { it.letThrough(rule) }
+
     override suspend fun releaseWrites() {
         held = null
         guarded { it.releaseWrites() }

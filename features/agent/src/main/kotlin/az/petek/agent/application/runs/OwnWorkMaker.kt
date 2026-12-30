@@ -56,7 +56,7 @@ internal class OwnWorkMaker(
     private val start = trace.now().wall
     private var codes = 0
 
-    private var standing: Map<Key, Int> = emptyMap()
+    private var standing: Set<Key> = emptySet()
     private val pressed = HashSet<Key>()
 
     /** What the page of the button names already: whatever leads there was not made now. */
@@ -138,15 +138,26 @@ internal class OwnWorkMaker(
     ) = BuildWords.isChoice(element) && among.none(BuildWords::asksForSomebody) &&
         refusal("create", among.filter(BuildWords::isText), element) == null
 
+    /** What the page of the button sends by being opened: no answer to a press. */
+    private var opening: Set<String> = emptySet()
+
     private suspend fun begin() {
+        session.mutations(trace.now())
+        val before = trace.now()
         trace.open(page)
         if (!trace.waitFor(button, START_WAIT)) throw missing("has no button ${trace.describe(button)} now")
+        opening =
+            session
+                .mutations(before)
+                .filterNot(BuildWords::takesAllOrders)
+                .map(::requestOf)
+                .toSet()
         standing =
             session
                 .snapshot()
                 .elements
-                .groupingBy(::keyOf)
-                .eachCount()
+                .map(::keyOf)
+                .toSet()
         pressed.clear()
         way.clear()
         known =
@@ -177,22 +188,28 @@ internal class OwnWorkMaker(
 
     /** Reads what the site answered so far; what it took before a name was given has none. */
     private suspend fun noteAnswers() {
-        if (session.mutations(marked ?: trace.now()).any { it.status < REFUSED_FROM && BuildWords.mayWrite(it, words) }) unnamed = true
+        if (session.mutations(marked ?: trace.now()).any { it.status < REFUSED_FROM && mayWrite(it, words) }) unnamed = true
         marked = trace.now()
     }
 
+    private fun mayWrite(
+        answer: ObservedMutation,
+        about: String,
+    ) = requestOf(answer) !in opening && BuildWords.mayWrite(answer, about)
+
     private var marked: HarnessTimestamp? = null
 
-    /** What came up since the button was pressed and was not pressed itself; of a dialog that is open, only what it holds. */
+    /**
+     * What came up since the button was pressed and was not pressed itself; of a dialog that is open, only what it holds. Where the page
+     * had one that is called the same, nobody can tell which is new, so none is: a row that was there has a "Name" and a "Save" too.
+     */
     private suspend fun fresh(): List<PageElement> {
         repeat(LOOKS) { look ->
             val elements = session.snapshot().elements
-            val seen = HashMap<Key, Int>()
             val fresh =
                 elements.filter { element ->
                     val key = keyOf(element)
-                    val count = seen.merge(key, 1, Int::plus) ?: 1
-                    count > (standing[key] ?: 0) && key !in pressed && !UnsafeLinks.looksUnsafe(element.name)
+                    key !in standing && key !in pressed && !UnsafeLinks.looksUnsafe(element.name)
                 }
             val inDialog = fresh.filter { it.inDialog }
             if (fresh.isNotEmpty() || look == LOOKS - 1) return inDialog.ifEmpty { fresh }
@@ -201,7 +218,11 @@ internal class OwnWorkMaker(
         return emptyList()
     }
 
-    private fun nameField(fresh: List<PageElement>): PageElement? = fresh.firstOrNull(BuildWords::takesName)
+    /** A field outside a dialog that says something already may be a row that was only drawn late. */
+    private fun nameField(fresh: List<PageElement>): PageElement? =
+        fresh.filter(BuildWords::takesName).firstOrNull { field ->
+            (field.inDialog || field.value.isNullOrBlank()) && fresh.count { keyOf(it) == keyOf(field) } == 1
+        }
 
     private suspend fun named(
         field: PageElement,
@@ -209,6 +230,7 @@ internal class OwnWorkMaker(
         kind: String,
     ): Built {
         val save = fresh.lastOrNull(BuildWords::saves)
+        if (save != null && fresh.count { keyOf(it) == keyOf(save) } > 1) return Built.Not("'${save.name}' stands there more than once")
         refusal(save?.name ?: "create", fresh)?.let { return Built.Not(it) }
         // Enter presses whatever button the form has.
         if (save == null) {
@@ -225,10 +247,13 @@ internal class OwnWorkMaker(
         val since = marked ?: trace.now()
         val button =
             save?.let { named ->
-                now { it.name == named.name && it.role == named.role && it.inDialog == named.inDialog }.lastOrNull()
+                now { it.name == named.name && it.role == named.role && it.inDialog == named.inDialog }.singleOrNull()
+                    ?: return Built.Not("'${named.name}' does not stand there alone any more")
             }
         if (button == null) {
-            trace.paced("press Enter in '${field.name}'") { session.press(refOf(field, name.code), "Enter") }
+            val box = now { it.role == field.role && name.code in it.value.orEmpty() }.singleOrNull()
+            if (box == null) return Built.Not("its field did not keep the name that was typed")
+            trace.paced("press Enter in '${field.name}'") { session.press(box.ref, "Enter") }
         } else {
             if (!button.enabled) return Built.Not("'${button.name}' stayed held back after a name was typed")
             press(button)
@@ -265,22 +290,18 @@ internal class OwnWorkMaker(
     ): Boolean {
         type(field, text)
         delay(LOOK_GAP)
-        return now { it.name == save.name && it.role == save.role && it.inDialog == save.inDialog }.lastOrNull()?.enabled == false
+        return now { it.name == save.name && it.role == save.role && it.inDialog == save.inDialog }.singleOrNull()?.enabled == false
     }
 
     private suspend fun type(
         field: PageElement,
         text: String,
     ) {
-        val box = now { it.role == field.role && it.name == field.name && it.inDialog == field.inDialog }.lastOrNull() ?: field
+        val box =
+            now { it.role == field.role && it.name == field.name && it.inDialog == field.inDialog }.singleOrNull()
+                ?: throw BrowserActionException("'${field.name}' does not stand there alone any more")
         trace.act("fill '${field.name}' '$text'") { session.fill(box.ref, text) }
     }
-
-    /** The field that holds [code] now; every look at the page numbers its elements anew. */
-    private suspend fun refOf(
-        field: PageElement,
-        code: String,
-    ): Int = now { it.role == field.role && code in it.value.orEmpty() }.firstOrNull()?.ref ?: field.ref
 
     private suspend fun now(which: (PageElement) -> Boolean): List<PageElement> = session.snapshot().elements.filter(which)
 
@@ -336,7 +357,7 @@ internal class OwnWorkMaker(
         var answers = emptyList<ObservedMutation>()
         repeat(ANSWER_LOOKS) {
             delay(LOOK_GAP)
-            answers = session.mutations(since).filter { BuildWords.mayWrite(it, kind) }
+            answers = session.mutations(since).filter { mayWrite(it, kind) }
             if (answers.any { it.status < REFUSED_FROM }) return answers
         }
         return answers

@@ -17,8 +17,11 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.WordMatching
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+
+private val logger = KotlinLogging.logger {}
 
 /**
  * One run of `build_checks` ([BuildChecksRunFunction]): builds things of its own with one button, uses each ([OwnName], [OwnFields],
@@ -41,6 +44,9 @@ internal class BuildCheck(
     suspend fun run(): ActionOutcome {
         try {
             val kinds = maker.kinds().sortedByDescending(::askedFor)
+            kinds.drop(MOST_KINDS).takeIf { it.isNotEmpty() }?.let { more ->
+                findings.untried += "building ${more.joinToString { "'$it'" }}"
+            }
             for (kind in kinds.take(MOST_KINDS).ifEmpty { listOf(null) }) {
                 if (late()) {
                     findings.untried += "building '$kind'"
@@ -101,15 +107,31 @@ internal class BuildCheck(
     }
 
     private suspend fun follow(work: OwnWork) {
-        val name = OwnName(trace, work, findings, maker::name)
+        val used =
+            try {
+                trace.onlyOwn(work) { guard -> use(work, guard) }
+            } catch (e: BrowserContextLostException) {
+                throw e
+            } catch (e: BrowserActionException) {
+                logger.debug { "${work.kind} could not be opened: ${e.message}" }
+                false
+            }
+        if (!used) findings.untried += "using and deleting ${work.kind} (its page could not be kept from changing something else)"
+    }
+
+    private suspend fun use(
+        work: OwnWork,
+        guard: OwnGuard,
+    ) {
+        val name = OwnName(trace, work, guard, findings, maker::name)
         var renames = false
         part("renaming ${work.kind}") { renames = name.renamed() }
         if (renames) {
             part("Escape in the name of ${work.kind}") { name.escaped() }
             part("a name of blanks for ${work.kind}") { name.blanked() }
         }
-        part("the fields of ${work.kind}") { OwnFields(trace, work, findings, ::late, maker::name).check() }
-        part("deleting ${work.kind}") { OwnWorkRemoval(trace, work, findings).check() }
+        part("the fields of ${work.kind}") { OwnFields(trace, work, guard, findings, ::late, maker::name).check() }
+        part("deleting ${work.kind}") { OwnWorkRemoval(trace, work, guard, findings).check() }
     }
 
     private suspend fun late(): Boolean = (trace.now().wall.toEpochMilli() - start.toEpochMilli()).milliseconds > budget

@@ -11,31 +11,89 @@
 
 package az.petek.browser.infrastructure
 
-/** The things a request names in its query or its body, so that nobody has to be told the rest of it. */
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.net.URLDecoder
+
+/** The things a request may name in its query or its body, so that nobody has to be told the rest of it. */
 internal object NamedIds {
     /** Beyond that a body is a file rather than an order. */
     private const val MOST = 65_536
-    private const val MOST_LISTED = 2_000
+    private const val LONGEST = 64
     private val LONG = Regex("(?<![0-9a-fA-F-])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![0-9a-fA-F-])")
 
-    /** `"id": 3`, `"boardIds": [4, 5]`, `project_id=4`, `ids%5B%5D=4`; "paid" and "width" end in no id. */
-    private val GIVEN =
-        Regex(
-            "(?<![\\p{L}\\p{N}_])(?:(?i:ids?)|[\\p{L}\\p{N}_]{1,40}?(?:_(?i:ids?)|I[dD][sS]?))" +
-                "(?:%5B%5D|\\[])?\\\\?[\"']?\\s{0,5}[:=]\\s{0,5}" +
-                "(\\[[^\\]]{0,$MOST_LISTED}(?:]|$)|\\\\?[\"'][^\"']{0,100}|[\\w,-]{1,$MOST_LISTED})",
-        )
-    private val VALUE = Regex("[\\p{L}\\p{N}_=-]+")
-    private val NOTHING = setOf("null", "true", "false", "undefined")
+    /** `id`, `boardIds`, `project_id`, `ids[]`; "paid" and "width" end in no id. */
+    private val ID_KEY = Regex("(?:.*[^\\p{L}\\p{N}])?(?i:ids?)[^\\p{L}\\p{N}]*|.*\\p{Ll}I[dD][sS]?[^\\p{L}\\p{N}]*")
+    private val WORD = Regex("[\\p{L}\\p{N}_:=.-]+")
+    private val DAY = Regex("\\d{4}-\\d{2}-\\d{2}(?:T.*)?")
+    private val NOTHING = setOf("", "0", "null", "true", "false", "undefined")
 
-    /** Whether [text] is short enough to be read to its end. */
-    fun readsWhole(text: String): Boolean = text.length <= MOST
-
-    fun of(text: String): Set<String> {
-        val read = text.take(MOST)
-        return LONG.findAll(read).map { it.value.lowercase() }.toSet() +
-            GIVEN.findAll(read).flatMap { given ->
-                VALUE.findAll(given.groupValues[1]).map { it.value.lowercase() }.filter { it !in NOTHING }
+    /** What [text], a JSON body or a form, may name; null when it is neither, or too long to be read. */
+    fun of(text: String): Set<String>? {
+        if (text.isBlank()) return emptySet()
+        if (text.length > MOST) return null
+        // A body nested without end runs out of stack, which is no body to trust either.
+        return runCatching {
+            buildSet {
+                read(text, this)
+                LONG.findAll(text).forEach { add(it.value.lowercase()) }
             }
+        }.getOrNull()
     }
+
+    private fun read(
+        text: String,
+        into: MutableSet<String>,
+    ) {
+        if (text.trimStart().firstOrNull() in setOf('{', '[')) return collect("", Json.parseToJsonElement(text), into)
+        for (pair in text.split('&')) {
+            require('=' in pair && pair.none { it == '\n' || it == '"' }) { "no form" }
+            val key = URLDecoder.decode(pair.substringBefore('='), Charsets.UTF_8)
+            take(key, URLDecoder.decode(pair.substringAfter('='), Charsets.UTF_8), into)
+            KEY_PARTS.split(key).forEach { take("", it, into) }
+        }
+    }
+
+    private fun collect(
+        key: String,
+        element: JsonElement,
+        into: MutableSet<String>,
+    ) {
+        when (element) {
+            is JsonObject -> {
+                element.forEach { (name, value) ->
+                    // `{"77": {"title": …}}`
+                    take("", name, into)
+                    collect(name, value, into)
+                }
+            }
+
+            is JsonArray -> {
+                element.forEach { collect(key, it, into) }
+            }
+
+            is JsonPrimitive -> {
+                take(key, element.content, into)
+            }
+        }
+    }
+
+    private fun take(
+        key: String,
+        value: String,
+        into: MutableSet<String>,
+    ) {
+        val said = value.trim()
+        when {
+            said in NOTHING || DAY.matches(said) -> Unit
+            said.first() in setOf('{', '[') -> runCatching { collect(key, Json.parseToJsonElement(said), into) }
+            ID_KEY.matches(key) -> said.split(',').forEach { into += it.trim().lowercase() }
+            said.length <= LONGEST && said.any(Char::isDigit) && WORD.matches(said) -> into += said.lowercase()
+        }
+    }
+
+    private val KEY_PARTS = Regex("[\\[\\].]+")
 }

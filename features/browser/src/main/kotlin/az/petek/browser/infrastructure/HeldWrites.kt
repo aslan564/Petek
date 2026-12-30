@@ -11,6 +11,7 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.OrdersByBody
 import az.petek.browser.domain.StoppedWrite
 import com.microsoft.playwright.BrowserContext
 import com.microsoft.playwright.Page
@@ -30,11 +31,14 @@ internal class HeldWrites(
     private val opening: List<SentWrite> = emptyList(),
 ) {
     private val stopped = mutableListOf<StoppedWrite>()
+
+    /** Says which writes go out all the same ([az.petek.browser.domain.BrowserSession.letThrough]). */
+    var rule: ((StoppedWrite) -> Boolean)? = null
     private val handler =
         Consumer<Route> { route ->
             val request = route.request()
             when {
-                reads(request) || passes(request) -> {
+                reads(request) || passes(request) || isLet(request) -> {
                     route.fallback()
                 }
 
@@ -60,7 +64,7 @@ internal class HeldWrites(
 
     /** Keeps whatever [page] shows from opening a WebSocket; false when the browser cannot promise that. */
     fun holdSockets(page: Page): Boolean {
-        sockets = HeldSockets.of(page) { stopped += StoppedWrite("WEBSOCKET $it") }
+        sockets = HeldSockets.of(page) { stopped += socket(it) }
         return sockets != null
     }
 
@@ -72,7 +76,7 @@ internal class HeldWrites(
 
     /** Notes the sockets [page] wanted and closes the tabs that were opened meanwhile, before the page is left. */
     fun endOn(page: Page) {
-        (runCatching { page.evaluate(SOCKETS) }.getOrNull() as? List<*>).orEmpty().forEach { stopped += StoppedWrite("WEBSOCKET $it") }
+        (runCatching { page.evaluate(SOCKETS) }.getOrNull() as? List<*>).orEmpty().forEach { stopped += socket(it) }
         context.pages().filterNot { it in tabs }.forEach { it.close() }
     }
 
@@ -85,18 +89,26 @@ internal class HeldWrites(
         return stopped.map { it.name }
     }
 
+    /** What goes through a socket is seen by nobody. */
+    private fun socket(address: Any?) = StoppedWrite("WEBSOCKET $address", known = false)
+
+    /** A rule that fails lets nothing out. */
+    private fun isLet(request: Request): Boolean = rule?.let { rule -> runCatching { rule(told(request)) }.getOrDefault(false) } == true
+
     private fun told(request: Request): StoppedWrite {
         val name = PageWrites.nameOf(request)
         val body = PageWrites.bodyOf(request)
         val query = request.url().substringAfter('?', "")
         val said = body.orEmpty()
         val byBody = isGraphQl(name, said)
+        val asked = NamedIds.of(query)
+        val named = if (body == null) null else NamedIds.of(said)
         return StoppedWrite(
             name = name,
-            ids = NamedIds.of(query) + NamedIds.of(said),
-            known = body != null && NamedIds.readsWhole(said) && NamedIds.readsWhole(query),
+            ids = asked.orEmpty() + named.orEmpty(),
+            known = asked != null && named != null,
             byBody = byBody,
-            makes = byBody && MAKES.containsMatchIn(said),
+            makes = byBody && OrdersByBody.makes(said),
         )
     }
 
@@ -126,9 +138,6 @@ internal class HeldWrites(
         // "query" is a word, GraphQL's opens a brace or says that it is a query.
         private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
-
-        /** `mutation { createComment(…) }`; `createdAt` is a field. */
-        private val MAKES = Regex("\\b(?i:create|add|send|invite|comment|notify|share|post|publish)[A-Z_]?\\w{0,80}\\s{0,5}\\(")
 
         private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")

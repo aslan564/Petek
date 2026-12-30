@@ -12,12 +12,15 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.StoppedWrite
-import az.petek.browser.domain.VisitCounters
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 private val logger = KotlinLogging.logger {}
 
@@ -50,29 +53,70 @@ internal suspend fun <T : Any> RunTrace.whileNothingIsSent(
     }
 }
 
-/** What a page wanted to send while it was held, without what its opening alone sends and what only asks or counts visits. */
+/** What a page wanted to send while it was held, without what its [opening] alone sends and what only asks or counts visits. */
 internal class HeldPage(
     private val trace: RunTrace,
-    private val opening: Set<String>,
+    private val opening: Set<StoppedWrite>,
 ) {
     /** What was stopped since this was last asked. */
     suspend fun wanted(): List<StoppedWrite> =
-        trace.runtime.session.stoppedRequests().filterNot {
-            it.name in opening || BuildWords.asks(it.name) || VisitCounters.covers(it.name.substringAfter(' '))
-        }
+        trace.runtime.session
+            .stoppedRequests()
+            .filterNot { it in opening || BuildWords.asks(it.name) }
 }
 
-/** Opens [work] and runs [trial] on its page while nothing that writes can leave it; null when that is not possible, or [trial] says so. */
-internal suspend fun <T : Any> RunTrace.tryOut(
-    work: OwnWork,
-    trial: suspend (HeldPage) -> T?,
-): T? {
-    val session = runtime.session
-    val asked = openingOf(work) ?: return null
-    return whileNothingIsSent(asked) {
-        if (!work.open() || !session.stillHoldsWrites()) return@whileNothingIsSent null
-        trial(HeldPage(this, session.stoppedRequests().map { it.name }.toSet()))
+/**
+ * Works on [work] while the browser lets nothing out that writes, except what a rule allows for as long as it is needed: whatever a press
+ * turns out to do, and whatever is drawn elsewhere on the page by then, only the thing of the run's own can be changed.
+ * Made by [onlyOwn].
+ */
+internal class OwnGuard(
+    private val trace: RunTrace,
+    private val work: OwnWork,
+) {
+    private val session get() = trace.runtime.session
+
+    /** Opens the page and runs [trial] while nothing at all goes out; null when that is not possible, or [trial] says so. */
+    suspend fun <T : Any> trial(trial: suspend (HeldPage) -> T?): T? {
+        if (!work.open() || !session.stillHoldsWrites()) return null
+        // What the page sends a while after it was opened is not the answer to a press.
+        delay(OPENED)
+        return trial(HeldPage(trace, session.stoppedRequests().toSet()))
     }
+
+    /** Runs [act] while the writes that [rule] allows go out. */
+    suspend fun <T> letting(
+        rule: (StoppedWrite) -> Boolean,
+        act: suspend () -> T,
+    ): T {
+        if (!session.stillHoldsWrites()) {
+            throw BrowserActionException(
+                "the browser could no longer keep the page from changing something else",
+            )
+        }
+        try {
+            session.letThrough(rule)
+            return act()
+        } finally {
+            withContext(NonCancellable) { session.letThrough(null) }
+        }
+    }
+
+    private companion object {
+        val OPENED = 1500.milliseconds
+    }
+}
+
+/** Runs [act] with the guard of [work]; false when its page does not open, or the browser cannot hold it. */
+internal suspend fun RunTrace.onlyOwn(
+    work: OwnWork,
+    act: suspend (OwnGuard) -> Unit,
+): Boolean {
+    val asked = openingOf(work) ?: return false
+    return whileNothingIsSent(asked) {
+        act(OwnGuard(this, work))
+        true
+    } == true
 }
 
 /** What the page of [work] sends by only being opened, as `PUT /api/board/3`; null when it does not open. */
@@ -88,3 +132,13 @@ internal suspend fun RunTrace.openingOf(work: OwnWork): Set<String>? {
 
 /** The request [answer] is to, as [az.petek.browser.domain.BrowserSession.holdWrites] takes it. */
 internal fun requestOf(answer: ObservedMutation): String = "${answer.method} ${answer.origin.orEmpty()}${answer.path}"
+
+/** [element] by the number it has now: every look at the page numbers its elements anew. Null when it is gone, or not the only one like it. */
+internal suspend fun BrowserSession.again(
+    element: PageElement,
+    value: String? = element.value,
+): PageElement? =
+    snapshot().elements.singleOrNull {
+        it.role == element.role && it.name == element.name && it.inDialog == element.inDialog &&
+            it.value.orEmpty().trim() == value.orEmpty().trim()
+    }

@@ -117,7 +117,7 @@ internal enum class WorkDefect {
     /** No defect: beside the field of a name stands "Save and notify", which tells everybody. */
     NAME_NOTIFIES,
 
-    /** No defect: a "Delete" of somebody else's record comes up on a page only when nothing holds its requests back. */
+    /** No defect: a "Delete" of somebody else's record comes up on a page once its own was pressed. */
     DELETE_OF_OTHERS_LATER,
 
     /** No defect: another request, sent before a new board is, is answered with 500. */
@@ -140,6 +140,24 @@ internal enum class WorkDefect {
 
     /** "Create" of a new board lies under something else. */
     CREATE_IS_COVERED,
+
+    /** No defect: "New" puts an empty row above those of others, each with a "Name" and a "Save". */
+    NEW_ROW_ON_TOP,
+
+    /** No defect: a row of somebody else's record on a board is saved by the address of the board. */
+    ROWS_SAVED_BY_BOARD,
+
+    /** No defect: "Move to trash" goes to the address of the board and names somebody else's record. */
+    TRASH_NAMES_OTHERS,
+
+    /** No defect: the name stands in a form whose only button is "Save and notify". */
+    NAME_IN_NOTIFYING_FORM,
+
+    /** No defect: a deletion is answered with 200, not done, and told to be impossible. */
+    REFUSES_TRASH_IN_WORDS,
+
+    /** No defect: a row of somebody else's record is drawn above the name a while after the page. */
+    DRAWS_ROW_LATE,
 }
 
 /**
@@ -238,7 +256,8 @@ internal class WorkSite(
     ) {
         val kind = parts[1]
         when {
-            kind == "project" || kind == "row" || (exchange.requestMethod == "DELETE" && has(WorkDefect.DELETE_OF_OTHERS_LATER)) -> {
+            "77" in body || kind == "project" || kind == "row" ||
+                (exchange.requestMethod == "DELETE" && has(WorkDefect.DELETE_OF_OTHERS_LATER)) -> {
                 othersChanged.incrementAndGet()
                 exchange.send(200, "application/json", "{}")
             }
@@ -265,7 +284,11 @@ internal class WorkSite(
             else -> {
                 val thing = things.first { it.kind == kind && it.id == parts[2].toInt() }
                 if (parts.getOrNull(3) == "trash") {
-                    if (!has(WorkDefect.TRASH_KEEPS) && !has(WorkDefect.TRASH_KEEPS_BESIDE_TRASH)) thing.thrownAway = true
+                    if (!has(WorkDefect.REFUSES_TRASH_IN_WORDS) && !has(WorkDefect.TRASH_KEEPS) &&
+                        !has(WorkDefect.TRASH_KEEPS_BESIDE_TRASH)
+                    ) {
+                        thing.thrownAway = true
+                    }
                 } else if (body.startsWith("field:")) {
                     if (has(WorkDefect.REFUSES_FIELDS_LOUDLY)) return exchange.send(422, "application/json", "{}")
                     if (has(WorkDefect.REFUSES_FIELDS_IN_WORDS)) return exchange.send(200, "application/json", json(thing))
@@ -357,15 +380,20 @@ internal class WorkSite(
               main.append(list);
             };
             const invite = () => dialog('Invite somebody', 'Name', 'Create', name => send('POST', '/api/invite', name));
+            const rowOf = t => {
+              const row = make('li'), i = make('input', '', {value: t ? t.name : ''}); i.setAttribute('aria-label', 'Name');
+              row.append(i, make('button', 'Save', {onclick: () => t ? send('PUT', '/api/row/' + t.id, i.value) : send('POST', '/api/board', i.value)})); return row;
+            };
             const atOnce = () => send('POST', '/api/board', 'Untitled').then(t => {
               const i = make('input', '', {id: 'inline'}); i.setAttribute('aria-label', 'Name'); main.prepend(i); i.focus();
               i.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/board/' + t.id, i.value).then(home); };
             });
             if (has('ONE_ONLY')) { document.getElementById('new').style.display = 'none'; send('GET', '/api/all').then(all => { if (all.every(t => t.id === 1)) document.getElementById('new').style.display = ''; }); }
-            document.getElementById('new').onclick = () => has('MAKES_AT_ONCE') ? atOnce()
+            document.getElementById('new').onclick = () => has('NEW_ROW_ON_TOP') ? main.lastChild.prepend(rowOf(null)) : has('MAKES_AT_ONCE') ? atOnce()
               : showMenu(menu, has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
             const home = () => send('GET', '/api/all').then(all => {
               main.innerHTML = '<h1>All works</h1><ul></ul>';
+              if (has('NEW_ROW_ON_TOP')) return all.forEach(t => main.lastChild.append(rowOf(t)));
               all.forEach(t => { const l = make('li'); l.append(make('a', t.name, {href: '/' + t.kind + '/' + t.id})); main.lastChild.append(l); });
             });
             const [, kind, slug] = location.pathname.split('/');
@@ -394,16 +422,17 @@ internal class WorkSite(
               };
               const at2 = make('div', '', {id: 'more'}), h = make('h1', t.name), dots = make('button', '…');
               const all = () => send('DELETE', '/api/' + kind).catch(() => setTimeout(all, 1000));
-              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', '')).then(() => location.reload());
+              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', has('TRASH_NAMES_OTHERS') ? '["77"]' : '')).then(() => has('REFUSES_TRASH_IN_WORDS') ? said.textContent = 'The last board cannot be deleted.' : location.reload());
               if (has('DELETE_LINK_OF_OTHERS')) main.append(make('a', 'Delete', {href: '/board/1/drop'}));
               const items = has('DELETE_LINK_OF_OTHERS') ? [['Duplicate', () => {}]] : [['Duplicate', () => {}], ['Move to trash', () => {
                 over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?</p></div>';
-                over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { over.innerHTML = ''; trash(); }}));
+                over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { over.innerHTML = ''; sessionStorage.tried = 1; trash(); }}));
               }]];
               if (has('NAME_BEHIND_BUTTON')) items.unshift(['Rename', () => { h.replaceWith(field()); const i = document.getElementById('title'); i.focus(); if (has('NAME_NOTIFIES')) { i.onkeydown = i.onblur = null; i.after(make('button', 'Save and notify', {onclick: () => send('POST', '/api/invite', i.value).then(() => send('PUT', at, i.value))})); } }]);
-              if (has('DELETE_OF_OTHERS_LATER')) { try { new WebSocket('ws://' + location.host + '/live'); main.append(make('button', 'Delete', {onclick: () => send('DELETE', '/api/row/77')})); } catch (e) { } }
+              if (has('DELETE_OF_OTHERS_LATER') && sessionStorage.tried) main.append(make('button', 'Delete', {onclick: () => send('DELETE', '/api/row/77')}));
               dots.onclick = () => showMenu(at2, items);
-              main.append(has('NAME_BEHIND_BUTTON') ? h : field(), dots, at2, make('p', '', {id: 'note'}));
+              const inForm = () => { const f = make('form'), i = field(); i.onkeydown = i.onblur = null; f.append(i, make('button', 'Save and notify')); f.onsubmit = e => { e.preventDefault(); send('POST', '/api/invite', i.value).then(() => send('PUT', at, i.value)); }; return f; };
+              main.append(has('NAME_BEHIND_BUTTON') ? h : has('NAME_IN_NOTIFYING_FORM') ? inForm() : field(), dots, at2, make('p', '', {id: 'note'}));
               const said = make('p', '', {id: 'said'});
               if (/*FIELDS*/) ['Website', 'Budget', 'Remark', 'Contact e-mail'].forEach(f => {
                 const row = make('div'); row.style.cursor = 'pointer';
@@ -411,7 +440,7 @@ internal class WorkSite(
                 const keep = v => send('PUT', at, 'field:' + f + '=' + v);
                 row.onclick = () => {
                   if (row.querySelector('input')) return;
-                  const old = t.fields[f], i = make('input', '', {value: old, placeholder: f + ' value'});
+                  const old = t.fields[f], i = make('input', '', {type: f === 'Budget' ? 'number' : 'text', value: old, placeholder: f + ' value'});
                   row.innerHTML = ''; row.append(i); i.focus();
                   if (has('WARNS_WHILE_TYPING') && f === 'Website') i.oninput = () => said.textContent = i.value.startsWith('http') ? '' : 'Enter a valid link.';
                   if (has('REFUSES_FIELDS_LOUDLY')) { i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; show(v); keep(v).catch(() => said.textContent = 'Not saved.'); } }; return; }
@@ -426,6 +455,12 @@ internal class WorkSite(
                 };
                 show(t.fields[f]); main.append(row);
               });
+              if (has('DRAWS_ROW_LATE')) setTimeout(() => { const i = make('input', '', {value: ''}); i.setAttribute('aria-label', 'Search'); i.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/row/77', i.value); }; main.prepend(i); }, 500);
+              if (has('ROWS_SAVED_BY_BOARD')) {
+                const cell = make('div', 'Acme Ltd', {style: 'cursor: pointer'});
+                cell.onclick = () => { if (cell.querySelector('input')) return; const i = make('input', '', {placeholder: 'Text'}); cell.innerHTML = ''; cell.append(i); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; send('PUT', at, JSON.stringify({recordId: 77, title: v})).then(() => cell.textContent = v); } }; };
+                main.append(cell);
+              }
               if (has('SHOWS_OTHERS')) {
                 const cell = make('div', 'Acme Ltd', {style: 'cursor: pointer'}), note = make('div', 'Leave a comment', {style: 'cursor: pointer'});
                 const opens = (part, path) => part.onclick = () => { if (part.querySelector('input')) return; const i = make('input', '', {value: '', placeholder: 'Text'}); part.innerHTML = ''; part.append(i); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; send('PUT', path, v).then(() => part.textContent = v); } }; };

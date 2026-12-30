@@ -37,6 +37,7 @@ private val logger = KotlinLogging.logger {}
 internal class OwnFields(
     private val trace: RunTrace,
     private val work: OwnWork,
+    private val guard: OwnGuard,
     private val findings: RecordFindings,
     private val late: suspend () -> Boolean,
     private val name: (String) -> RecordText,
@@ -64,7 +65,10 @@ internal class OwnFields(
     private class Typed(
         val whole: String,
         val seen: String,
-    )
+    ) {
+        /** How a request may say it. */
+        fun said() = listOf(whole, seen)
+    }
 
     suspend fun check() {
         for (field in find()) {
@@ -73,7 +77,8 @@ internal class OwnFields(
                 continue
             }
             try {
-                follow(field)
+                val typed = (0..2).map { value(field.kind, it) } + field.value
+                follow(field, typed)
             } catch (e: BrowserContextLostException) {
                 throw e
             } catch (e: BrowserActionException) {
@@ -86,7 +91,7 @@ internal class OwnFields(
 
     private suspend fun find(): List<Field> {
         val fields = mutableListOf<Field>()
-        val tried = trace.tryOut(work) { page -> fields.also { look(page, it) } }
+        val tried = guard.trial { page -> fields.also { look(page, it) } }
         if (tried == null) untried("the fields of ${work.kind}", "its page could not be tried without changing something")
         return fields
     }
@@ -102,7 +107,7 @@ internal class OwnFields(
         var idle = 0
         for ((place, part) in parts.withIndex()) {
             // Fields stand together; a long row of parts that are none is a table or a list.
-            if (fields.size >= MOST_FIELDS || idle >= MOST_IDLE) return
+            if (fields.size >= MOST_FIELDS || idle >= MOST_IDLE) return untried(all, "no more were looked for")
             if (late()) return untried(all, "no time was left")
             if (work.name.code in part.name || UnsafeLinks.looksUnsafe(part.name) || part.name.length >= LONGEST_NAME) continue
             // A page opened since may have found a way past what holds it.
@@ -128,6 +133,7 @@ internal class OwnFields(
                 if (++unreached >= MOST_UNREACHED) return untried(all, "something lies over them")
             }
             if (touched) {
+                page.wanted()
                 if (!work.open()) return untried(all, "its page did not open again")
                 page.wanted()
             }
@@ -151,7 +157,7 @@ internal class OwnFields(
                 if (sent.isNotEmpty()) {
                     // What follows the first request belongs to it as well.
                     delay(LOOK_GAP)
-                    return value.takeIf { (sent + page.wanted()).all(work::changes) }
+                    return value.takeIf { (sent + page.wanted()).all { work.changes(it, value.said()) } }
                 }
             }
         }
@@ -191,18 +197,28 @@ internal class OwnFields(
 
     // --- what becomes of a value ----------------------------------------------------------------------------------------
 
-    private suspend fun follow(field: Field) {
+    private suspend fun follow(
+        field: Field,
+        typed: List<Typed>,
+    ) {
+        val said = typed.flatMap { it.said() } + NO_LINK
+        guard.letting({ work.changes(it, said) }) { use(field, typed) }
+    }
+
+    private suspend fun use(
+        field: Field,
+        typed: List<Typed>,
+    ) {
         val what = "'${field.label}' of ${work.kind}"
-        val silent = field.kind == Kind.LINK && refusesSilently(field)
-        val answers = enter(field, field.value)
-        if (answers == null) return untried(what, "it did not take what was typed")
-        val refused = answers.any { it.status >= REFUSED_FROM } || isRefused(told)
-        if (silent) {
+        if (field.kind == Kind.LINK && refusesSilently(field)) {
             findings.found(
                 FailureReason.UNEXPECTED_RESULT,
                 "$what did not take '$NO_LINK' and no word on the page says why",
             )
         }
+        val answers = enter(field, field.value)
+        if (answers == null) return untried(what, "it did not take what was typed")
+        val refused = answers.any { it.status >= REFUSED_FROM } || isRefused(told)
         if (!keeps(field, answers.takeUnless { refused }.orEmpty())) return
         if (late()) {
             untried("Escape in $what", "no time was left")
@@ -210,7 +226,7 @@ internal class OwnFields(
         }
         // What the field holds now, so that its own part of the page is known again.
         var current = field.value
-        val others = listOf(value(field.kind, 1), value(field.kind, 2))
+        val others = typed.slice(1..2)
         escape.check(
             what = what,
             values = others.map { it.whole },
@@ -231,8 +247,9 @@ internal class OwnFields(
         field: Field,
         value: Typed,
     ): List<ObservedMutation>? {
-        val box = open(field, null) ?: return null
+        val opened = open(field, null) ?: return null
         told = refusals()
+        val box = session.again(opened) ?: return null
         session.mutations(trace.now())
         val since = trace.now()
         trace.act("fill '${box.name}' '${value.whole}'") { session.fill(box.ref, value.whole) }
@@ -276,8 +293,9 @@ internal class OwnFields(
 
     /** Whether the empty [field] neither takes what is no link at all nor says a word about it, twice. */
     private suspend fun refusesSilently(field: Field): Boolean {
-        val box = open(field, null) ?: return false
+        val opened = open(field, null) ?: return false
         val before = words()
+        val box = session.again(opened) ?: return false
         session.mutations(trace.now())
         val since = trace.now()
         trace.act("fill '${box.name}' '$NO_LINK'") { session.fill(box.ref, NO_LINK) }
@@ -426,22 +444,19 @@ internal class OwnFields(
         /** The page, or the browser itself, marks what stands there as wrong. */
         const val REFUSED = ":is([aria-invalid=\"true\"], input:invalid:focus, textarea:invalid:focus)"
 
-        fun word(words: String) = Regex("(?<!\\p{L})(?:$words)(?!\\p{L})", RegexOption.IGNORE_CASE)
-
-        /** Whoever is named there may be written to, and a date or a time is not typed like a text. */
+        /** Besides whoever [BuildWords.namesSomebody] knows: what is written there may reach somebody, and a date or a time is not typed like a text. */
         val LEFT_ALONE =
-            word(
-                "e-?mails?|phones?|mobile|tel|owner|assignee|members?|users?|password|key|token|search|filter|date|time|due|birthday|" +
-                    "comments?|messages?|reply|replies|invite\\p{L}*|share|recipients?|guests?|attendees?|participants?|" +
-                    "reviewers?|collaborators?|contacts?|" +
+            BuildWords.word(
+                "e-?mails?|phones?|mobile|tel|password|key|token|search|filter|date|time|due|birthday|" +
+                    "comments?|messages?|reply|replies|invite\\p{L}*|share|contacts?|" +
                     "şərh\\p{L}*|rəy\\p{L}*|mesaj\\p{L}*|dəvət\\p{L}*|paylaş\\p{L}*|" +
                     "коммент\\p{L}*|сообщени\\p{L}*|пригла\\p{L}*|yorum\\p{L}*|davet\\p{L}*|" +
-                    "e-?poçt|telefon\\p{L}*|sahib\\p{L}*|istifadəçi\\p{L}*|parol|axtar\\p{L}*|tarix\\p{L}*|vaxt\\p{L}*|" +
-                    "почта|телефон|владелец|пользовател\\p{L}*|пароль|поиск|дата|время|срок|e-?posta|sahibi|kullanıcı|şifre|ara|tarih\\p{L}*|saat",
+                    "e-?poçt|telefon\\p{L}*|parol|axtar\\p{L}*|tarix\\p{L}*|vaxt\\p{L}*|" +
+                    "почта|телефон|пароль|поиск|дата|время|срок|e-?posta|şifre|ara|tarih\\p{L}*|saat",
             )
-        val LINKS = word("urls?|links?|domains?(?: names?)?|website|web|sayt|keçid|ссылка|сайт|домен|bağlantı|site|alan adı")
+        val LINKS = BuildWords.word("urls?|links?|domains?(?: names?)?|website|web|sayt|keçid|ссылка|сайт|домен|bağlantı|site|alan adı")
         val NUMBER_WORDS =
-            word(
+            BuildWords.word(
                 "amount|revenue|price|cost|total|number|count|quantity|employees|budget|currency|məbləğ|qiymət|say|miqdar|büdcə|valyuta|" +
                     "сумма|цена|количество|число|бюджет|валюта|tutar|fiyat|sayı|adet|miktar|bütçe|para birimi",
             )
