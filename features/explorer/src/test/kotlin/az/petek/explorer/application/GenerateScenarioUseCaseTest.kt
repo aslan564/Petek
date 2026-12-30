@@ -2013,6 +2013,16 @@ class GenerateScenarioUseCaseTest {
                     "Add to blacklist",
                     "Add strike",
                     "Send invoice",
+                    "Send to archive",
+                    "Arxivə göndər",
+                    "Отправить в архив",
+                    "Отправить в корзину",
+                    "Arşive gönder",
+                    "Çöpe gönder",
+                    "Add ban",
+                    "Bloka əlavə et",
+                    "Добавить в бан",
+                    "Send password reset",
                 ).map {
                     "/requests/{id}" to (ActionKind.CREATE to it)
                 }

@@ -102,7 +102,10 @@ object MaySend {
     private val DEED =
         Regex(
             "check[- ]?(?:in|out)\\b|\\b(?:un)?enroll? (?:out|off)|(?:black|block|ban|deny) ?-?list|strike|penalt|warning|invoice|" +
-                "reminder|refund|credit note|\\bto (?:trash|archive)|qara siyahı|faktura|xəbərdarlıq|cərimə|" +
+                "reminder|refund|credit note|trash|archiv|recycle|spam|password|(?<!\\p{L})ban(?!\\p{L})|block(?:ed)?(?!\\p{L})|" +
+                "arxiv|zibil|səbətə göndər|(?<!\\p{L})blok(?:a|la)?(?!\\p{L})|parol|şifrə|" +
+                "архив|корзин|спам|парол|(?<!\\p{L})(?:бан|блок)(?!\\p{L})|arşiv|çöp|şifre|engel|" +
+                "qara siyahı|faktura|xəbərdarlıq|cərimə|" +
                 "ч[её]рный список|штраф|предупрежд|сч[её]т|kara liste|fatura|uyarı|ceza",
             RegexOption.IGNORE_CASE,
         )
