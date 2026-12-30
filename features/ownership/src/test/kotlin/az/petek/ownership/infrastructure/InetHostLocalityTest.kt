@@ -14,6 +14,7 @@ package az.petek.ownership.infrastructure
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.net.InetAddress
 
 class InetHostLocalityTest {
     private val locality = InetHostLocality()
@@ -30,6 +31,15 @@ class InetHostLocalityTest {
     fun `a public literal is not local`() =
         runTest {
             locality.isLocal("8.8.8.8") shouldBe false
+        }
+
+    @Test
+    fun `a name with a public and a local address is no local site, but a connection may end at the local one`() =
+        runTest {
+            val mixed = InetHostLocality { arrayOf(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("10.0.0.5")) }
+
+            mixed.isLocal("mixed.example") shouldBe false
+            mixed.mayBeLocal("mixed.example") shouldBe true
         }
 
     @Test

@@ -434,7 +434,10 @@ class AppContainer(
     }
 
     private val robots: suspend (URI) -> RobotsRules by lazy {
-        overrides.robots ?: RobotsFile(resources.track(HttpProbe(bodyBytes = RobotsFile.MAX_BYTES)))::rules
+        overrides.robots ?: run {
+            val http = resources.track(HttpProbe(bodyBytes = RobotsFile.MAX_BYTES))
+            RobotsFile({ http.get(it) }, InetHostLocality())::rules
+        }
     }
 
     /**

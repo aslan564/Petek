@@ -32,6 +32,9 @@ fun interface OwnershipProbe {
 /** Says whether every address of a host is local ([LocalAddresses]); a host that does not resolve is not local. */
 fun interface HostLocality {
     suspend fun isLocal(host: String): Boolean
+
+    /** Whether a connection to [host] could end at a local address: one is enough, unlike for [isLocal]. */
+    suspend fun mayBeLocal(host: String): Boolean = isLocal(host)
 }
 
 /** The ownership token of a host; the same for every machine that shares the key it is derived from. */
