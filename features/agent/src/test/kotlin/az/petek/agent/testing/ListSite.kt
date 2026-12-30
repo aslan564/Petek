@@ -49,6 +49,9 @@ class ListSite : AutoCloseable {
 
     /** The letters that were opened. */
     val opened = CopyOnWriteArraySet<Int>()
+
+    /** What was typed into the search of the marks or the notes, sent or not. */
+    val typed = CopyOnWriteArraySet<String>()
     private val loads = AtomicInteger()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val workers = Executors.newFixedThreadPool(WORKERS)
@@ -89,6 +92,7 @@ class ListSite : AutoCloseable {
                 path == "/app" -> inBrowser()
                 path == "/notes" -> notes(query)
                 path == "/shop" -> shop()
+                path == "/marks" -> marks(query)
                 path == "/plain" -> "<h1>About</h1><p>Nothing to list here.</p>"
                 path == "/admin" -> admin()
                 path == "/mail" -> mail(query, exchange.requestURI.toString())
@@ -313,8 +317,39 @@ class ListSite : AutoCloseable {
             </script>"""
     }
 
+    /** A page that puts the last word anybody searched for into its field, or none, when the visitor goes back to the word before. */
+    private val remembers: String
+        get() =
+            """<script>(() => {
+            const field = document.querySelector('[name=q]');
+            const back = performance.getEntriesByType('navigation')[0].type === 'back_forward';
+            if (back) field.setAttribute('value', ${if (has(
+                    "empties the field",
+                )
+            ) {
+                "''"
+            } else {
+                "sessionStorage.last"
+            }}); else sessionStorage.last = field.value;
+            })();</script>""".takeIf {
+                has("remembers the last word") || has("empties the field")
+            }.orEmpty()
+
+    /** A search over names in one column: with a single one there, nothing says that a list stands here. */
+    private fun marks(query: Map<String, String>): String {
+        val word = query["q"].orEmpty()
+        listOfNotNull(query["q"], query["typed"]).forEach { typed += it }
+        val fresh = if (has("browser fills the field")) "" else " autocomplete=off"
+        val rows = listOf("v1.0.0").filter { word in it }.joinToString("") { "<tr><td><a href='/marks/$it'>$it</a></td></tr>" }
+        val action = if (has("search leads elsewhere")) " action='http://localhost:${server.address.port}/marks'" else ""
+        val field = if (has("no search in so many words")) "Research topic" else "Search marks"
+        return "<h1>Marks</h1><form$action><input name=q$fresh placeholder='$field' value='$word' $TELLS><button>Search</button></form>" +
+            "<table><tbody>$rows</tbody></table>$remembers"
+    }
+
     /** Notes without a table: the sortings are links of a closed menu, the choices stay in the address, some notes have no due date. */
     private fun notes(query: Map<String, String>): String {
+        listOfNotNull(query["q"], query["typed"]).forEach { typed += it }
         val state = query["state"] ?: "open"
         val sort = query["sort"].orEmpty()
         val word = query["q"].orEmpty()
@@ -330,6 +365,7 @@ class ListSite : AutoCloseable {
         val rows =
             issues
                 .filter { !has("nothing in it") }
+                .filter { !has("one thing only") || it.id == issues.first { one -> one.status != "Closed" }.id }
                 .map { if (has("search turns the order")) it.copy(title = "${it.title} ${if (it.id % 2 == 0) "even" else "odd"}") else it }
                 .filter { (it.status == "Closed") == (state == "closed") }
                 .filter { query["author"].isNullOrEmpty() || it.owner == query["author"] }
@@ -385,12 +421,57 @@ class ListSite : AutoCloseable {
                     (if (it.id % 3 != 0) " <a href='?scope=all&state=$state&tag=wood'>wood</a>" else "") + "</li>"
             }
         // Without this the browser puts back what was typed last over what the page was searched by.
-        val fresh = if (has("field stays")) "" else " autocomplete=off"
-        val none = if (shown.isEmpty() && !has("blank past the end")) "<p>No notes found.</p>" else ""
+        val fresh = if (has("browser fills the field")) "" else " autocomplete=off"
+        // A form of another site, one sent by the page's script, and one whose address is none.
+        val sent =
+            when {
+                has("search leads elsewhere") -> {
+                    " action='http://localhost:${server.address.port}/notes'"
+                }
+
+                has("search by script") -> {
+                    " action='javascript:void(0)' onsubmit='location.search = new URLSearchParams(new FormData(this)); return false'"
+                }
+
+                else -> {
+                    ""
+                }
+            }
+        val button =
+            "<button formaction='http://localhost:${server.address.port}/notes'>Search the web</button>"
+                .takeIf { has("a button leads elsewhere") }
+                .orEmpty()
+        val nowhere = "<form action='http://'><input name=mail aria-label='Your e-mail'></form>"
+        val beside = nowhere.takeIf { has("a form without an address") }.orEmpty()
+        val said = if (has("says it in the past")) "No notes have been created." else "No notes found."
+        val none = if (shown.isEmpty() && !has("blank past the end")) "<p>$said</p>" else ""
+        val counted =
+            when {
+                has("counts its rows") -> {
+                    "<p>${rows.size.takeIf { shown.isNotEmpty() } ?: 0} notes</p>"
+                }
+
+                has("counts apart") -> {
+                    "<h3>Notes</h3><div>${rows.size.takeIf { shown.isNotEmpty() } ?: 0}</div>"
+                }
+
+                has("looks another way") -> {
+                    "<p>Made in ${page + 3} ms</p>" +
+                        (if (page > 1) "<p>« Previous page</p><p>İlk sayfa</p>" else "")
+                }
+
+                has("a long row of numbers") -> {
+                    "<p>${"1,".repeat(5_000)}1 is a long row</p>"
+                }
+
+                else -> {
+                    ""
+                }
+            }
         val next = if (page * size < rows.size) "<a rel=next href='?${"state=$state&sort=$sort&page=${page + 1}"}'>Next</a>" else ""
         return "<h1>Notes</h1><ul class=tabs>$states</ul><div>$kinds</div><div>$tags</div>" +
-            "<form>$kept<input type=search name=q$fresh aria-label=Search value='$word'></form>" +
-            "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next"
+            "$beside<form$sent>$kept<input type=search name=q$fresh aria-label=Search value='$word' $TELLS>$button</form>" +
+            "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next$counted$remembers"
     }
 
     /**
@@ -523,6 +604,9 @@ class ListSite : AutoCloseable {
 
     private companion object {
         const val PAGE = 7
+
+        /** Tells the site what is typed, by a request nothing stops. */
+        const val TELLS = "oninput='new Image().src=\"?typed=\" + this.value'"
         val JOB_DEED = Regex("^/(complete/|jobs/|hide|job[.]php)")
         const val MANY = 320
         const val WORKERS = 8

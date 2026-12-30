@@ -34,7 +34,8 @@ import kotlin.time.Duration.Companion.minutes
  * - `state`: a choice that stands in the address is still made after a reload, after opening a row and going back, and after
  *   another choice; going back to an earlier search shows its own word, and a page past the last one says that it is empty.
  *
- * `list` may name the list by a CSS selector; without it the page's main list is taken.
+ * `list` may name the list by a CSS selector; without it the page's main list is taken. Where no list can be read, a search that
+ * only opens the same page again is asked for the way back between two searches: a fault there is told, and nothing is called right.
  *
  * It only reads: while it works the browser lets no request out that could change something, except those that ask what the page
  * asked by only being opened, and what needed one is not judged. A link or a button that reads like a deed is not pressed.
@@ -73,7 +74,7 @@ internal class ListChecksRunFunction(
             val base = driver.first() ?: return@execute notJudged("${addressOf(page)} shows no list")
             // One row has no order, but a search and the choices beside it can still be asked.
             val least =
-                if (base.isEmptyList) {
+                if (base.isEmptyList || base.isSearchOnly) {
                     0
                 } else if (base.facts.search == null) {
                     2
@@ -123,9 +124,14 @@ internal class ListChecksRunFunction(
             val said = journal.findings.take(MAX_LISTED).joinToString("; ") { it.text }
             note("problems found", StepStatus.FAILED, journal.findings.joinToString("; ") { it.text })
             val reason = if (journal.findings.any { it.ruled }) FailureReason.RULE_BROKEN else FailureReason.UNEXPECTED_RESULT
-            return failed(reason, "The list of $where, seen twice each: $said.$rest")
+            val what = if (base.isSearchOnly) "The search of $where, where no list could be read" else "The list of $where"
+            return failed(reason, "$what, seen twice each: $said.$rest")
         }
         if (journal.changed) return notJudged("the list of $where is not the same on two loads")
+        if (base.isSearchOnly) {
+            val looked = if (journal.judged.isEmpty()) "" else "; only ${journal.judged.joinToString()} was looked at, and it is right"
+            return notJudged("$where shows no list that can be read$looked")
+        }
         if (journal.judged.isEmpty()) return notJudged("nothing of the list of $where can be compared")
         return succeeded("The list of $where does what it says: ${journal.judged.joinToString()}.$rest")
     }
