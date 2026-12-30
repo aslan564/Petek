@@ -72,6 +72,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Eyni formanın ikinci göndərilməsi və açar düymə.** Siyahı birinci yazıya `?page=1` kimi sorğulu link verirsə və ya sətir linksiz,
   skriptlə açılırsa, eyni yazını qaytaran sayt `record_checks`-də hələ «birini itirdi» sayılır (`RecordCheck.isAgain`).
   `role="switch"` düyməsi («Notify followers») formanın sahəsi kimi oxunmur, ona görə qərara da təsir etmir (`form-fields.js`).
+- **Ayarlardakı qayda formaları (`NewRecordForms`):** ünvandakı «allow-list» tanınır, düymədəki «Add allow list rule» isə yox: sahib
+  `/settings/rules` ünvanını istəsə, belə düymə qayda kimi sınanır.
 - **Sətirdə «Sil» düyməsi «⋯» menyusunun arxasındadırsa,** `record_checks` silməni sınamır və bunu nəticədə demir.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
   deyə bilər; hakim onları birləşdirmir.
