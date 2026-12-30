@@ -101,7 +101,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   sürüşən hissədə (`rtl`, `column-reverse`) ekrandan kənar kəsilmiş mətn isə deyilmir.
 - **GraphQL sorğusunu mətn kimi yadda saxlayan sorğu (`GraphQlBodies.onlyAsks`):** adi ünvana göndərilən
   `{"name":"Mine","query":"query Q { a }"}` sual sayılır və saxlanmır; eyni açar iki dəfə və ya fərqli hərflə (`Query`) yazılanda
-  yalnız biri oxunur.
+  yalnız biri oxunur. Sorğunun yanında saxlanmış dəyişikliyin `id`-si gedirsə, ona da baxılmır. `CHANGES` naxışı `mutation`
+  sözündən dərhal sonra tərs xətt və ya BOM gələndə (JSON içində JSON) dəyişikliyi görmür. Testdə `C:\\` ilə bitən mətn bloku yoxdur.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
   bunu ayırmaq üçün səhifə yenidən açılıb sahə bir də oxunmalıdır. `/.well-known` və `/-admin` ünvanı göstərişdən oxunmur,
   `/{id}/admin` isə `/admin` kimi oxunur; cəm qeyd adları ("Qeydlərinizi yazın") tanınmır. `double_click`: məbləğli forma
