@@ -49,6 +49,9 @@ class ListSite : AutoCloseable {
 
     /** The letters that were opened. */
     val opened = CopyOnWriteArraySet<Int>()
+
+    /** What was typed into the search of the marks, sent or not. */
+    val marksAsked = CopyOnWriteArraySet<String>()
     private val loads = AtomicInteger()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val workers = Executors.newFixedThreadPool(WORKERS)
@@ -317,9 +320,12 @@ class ListSite : AutoCloseable {
     /** A search over names in one column: with a single one there, nothing says that a list stands here. */
     private fun marks(query: Map<String, String>): String {
         val word = query["q"].orEmpty()
+        listOfNotNull(query["q"], query["typed"]).forEach { marksAsked += it }
         val fresh = if (has("field stays")) "" else " autocomplete=off"
         val rows = listOf("v1.0.0").filter { word in it }.joinToString("") { "<tr><td><a href='/marks/$it'>$it</a></td></tr>" }
-        return "<h1>Marks</h1><form><input name=q$fresh placeholder='Search marks' value='$word'><button>Search</button></form>" +
+        val action = if (has("search leads elsewhere")) " action='http://localhost:${server.address.port}/marks'" else ""
+        val field = if (has("no search in so many words")) "Research topic" else "Search marks"
+        return "<h1>Marks</h1><form$action><input name=q$fresh placeholder='$field' value='$word' $TELLS><button>Search</button></form>" +
             "<table><tbody>$rows</tbody></table>"
     }
 
@@ -534,6 +540,9 @@ class ListSite : AutoCloseable {
 
     private companion object {
         const val PAGE = 7
+
+        /** Tells the site what is typed, by a request nothing stops. */
+        const val TELLS = "oninput='new Image().src=\"/marks?typed=\" + this.value'"
         val JOB_DEED = Regex("^/(complete/|jobs/|hide|job[.]php)")
         const val MANY = 320
         const val WORKERS = 8

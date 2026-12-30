@@ -39,6 +39,7 @@ import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -90,6 +91,7 @@ class ListChecksRunFunctionTest {
         vararg defects: String,
         around: (BrowserSession) -> BrowserSession = { it },
         within: Duration = 5.minutes,
+        list: String = "",
     ): ActionOutcome? =
         runBlocking {
             site.defects = defects.toSet()
@@ -97,7 +99,7 @@ class ListChecksRunFunctionTest {
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { around(session) })
-                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks)) }
+                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks, "list" to list)) }
             } finally {
                 session.close()
                 site.close()
@@ -237,13 +239,33 @@ class ListChecksRunFunctionTest {
         outcome.summary shouldContain "going back from the search for 'tester' to the one for 'petek' leaves 'tester' in the search field"
         outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
 
+        outcome.summary shouldContain "no list could be read"
+
         val healthy = check("/marks")
-        withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
-        healthy.summary shouldContain "shows no list that can be read; judged was only the search field after going back"
+        healthy.judged shouldBe false
+        healthy.summary shouldContain "shows no list that can be read; only the search field after going back was looked at"
 
         val asked = check("/marks", "sort,search")
         asked.summary shouldContain "shows no list"
         asked.judged shouldBe false
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["search leads elsewhere", "no search in so many words"])
+    fun `without a list only a search that opens the same page again is typed into`(kind: String) {
+        val site = ListSite()
+        val outcome = on(site, "/marks", "", "field stays", kind)
+
+        outcome.judged shouldBe false
+        site.marksAsked.toList() shouldBe emptyList()
+    }
+
+    @Test
+    fun `a list that was named and is not there is not judged by another search`() {
+        val outcome = within(ListSite(), "/marks", "", "field stays", list = "#orders")!!
+
+        outcome.judged shouldBe false
+        outcome.summary shouldContain "shows no list"
     }
 
     @Test

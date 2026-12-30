@@ -414,11 +414,23 @@
   }
 
   const SEARCH = /search|find|axtar|filter|süz|поиск|найти|искать|фильтр/i;
+  const SEARCH_WORD = /(?<!\p{L})(search|find|axtar(ış)?|поиск|найти|искать|ara)(?!\p{L})/iu;
+  // A form of another site ("search with ...") asks that site, not this one.
+  const elsewhere = (el) => !!el.form && new URL(el.form.getAttribute('action') || '', location.href).origin !== location.origin;
+  // A search in so many words whose form, whichever button sends it, only opens this very page again.
+  const ownSearch = (el) => {
+    const says = [nameOf(el), el.placeholder, el.name, el.id].join(' ');
+    if (!el.form || !(el.type === 'search' || el.getAttribute('role') === 'searchbox' || SEARCH_WORD.test(says))) return false;
+    const leads = [el.form.getAttribute('action') || ''].concat(Array.from(el.form.elements).filter((one) => one.hasAttribute('formaction'))
+      .map((one) => one.getAttribute('formaction')));
+    return leads.every((to) => { const at = new URL(to, location.href); return at.origin === location.origin && at.pathname === location.pathname; }) &&
+      !Array.from(el.form.elements).some((one) => /post/i.test(one.getAttribute('formmethod') || ''));
+  };
   const field = beside('input[type="search"], input[type="text"], input:not([type]), [role="searchbox"]')
-    .filter((el) => !el.disabled && !el.readOnly && !writes(el) && !el.closest('dialog, [role="dialog"]') &&
+    .filter((el) => !el.disabled && !el.readOnly && !writes(el) && !elsewhere(el) && !el.closest('dialog, [role="dialog"]') &&
       (el.type === 'search' || el.getAttribute('role') === 'searchbox' || SEARCH.test([nameOf(el), el.placeholder, el.name, el.id].join(' '))))
     .sort((a, b) => siteHeader(a) - siteHeader(b))[0];
-  const search = field ? { selector: selectorOf(field), says: flat([nameOf(field), field.placeholder].join(' ')), submit: submitOf(field) } : null;
+  const search = field ? { selector: selectorOf(field), says: flat([nameOf(field), field.placeholder].join(' ')), submit: submitOf(field), own: ownSearch(field) } : null;
 
   // --- the headings of the columns ---
   const columns = list && list.kind === 'table' ? headsOf(list.el).map((th) => {

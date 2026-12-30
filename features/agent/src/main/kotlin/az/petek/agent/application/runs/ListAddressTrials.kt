@@ -149,9 +149,8 @@ internal class ListAddressTrials(
     private suspend fun searchGoesBack(): List<ListFinding> {
         val start = driver.start()
         val (one, other) =
-            words()
-                .take(2)
-                .takeIf { it.size == 2 } ?: return emptyList()
+            // A list of one thing gives one word, and going back takes two.
+            (words() + ANY_WORDS).distinctBy { it.lowercase() }
         val first = driver.search(one, start)?.takeIf(::isHere) ?: return emptyList()
         val key = keyOf(first.address, one) ?: return emptyList()
         // Only a page that shows what it was searched by can show something else.
@@ -392,10 +391,12 @@ internal class ListAddressTrials(
         )
     }
 
-    /** What the rows can be searched by, then any word: a list with nothing in it gives none, one of one thing too few to go back. */
-    private fun words(): List<String> = (base.rows.mapNotNull { ListWords.of(it, null) } + ANY_WORDS).distinctBy { it.lowercase() }
+    /** What the rows can be searched by; any word does where there are none. */
+    private fun words(): List<String> = if (base.isEmptyList) ANY_WORDS else base.rows.mapNotNull { ListWords.of(it, null) }.distinct()
 
-    private fun isHere(view: ListView) = ShownList.pathOf(view.address) == ShownList.pathOf(base.address)
+    private fun isHere(view: ListView) =
+        ShownList.pathOf(view.address) == ShownList.pathOf(base.address) &&
+            NewAddress.sameSite(view.address, base.address)
 
     private fun pageKey(address: String): String? {
         val before = queryOf(base.address)

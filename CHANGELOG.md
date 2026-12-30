@@ -36,7 +36,8 @@ baskets, forms in several parts, lists and its own records much further.
   tester; the records and lists of an administration page are worked with only when you gave its address.
 - **`list_checks` asks what people ask of a list.** A search, a filter or a sorting that makes the list forget another one,
   `%` or `_` taken for "anything", going back to an earlier search that leaves the newer word in the field (also where the
-  page shows one thing only), a blank page past the last one, and sortings behind a menu, a link or a heading.
+  page shows one thing only, or no list that can be read), a blank page past the last one, and sortings behind a menu, a link
+  or a heading.
 - **`record_checks` follows its own records further.** A text taken out that comes back, a fraction silently changed, a long
   name that breaks the list on a phone, a tablet or a desktop, a refusal that empties the form or shows the program's own
   words, a sorted list that forgets its order after an edit or a deletion, and a deleted record that is still there. It deletes
