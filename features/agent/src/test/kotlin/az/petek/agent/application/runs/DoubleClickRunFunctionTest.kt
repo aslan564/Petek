@@ -105,6 +105,15 @@ class DoubleClickRunFunctionTest {
         }
 
     @Test
+    fun `the page's own example, typed back, tells no object`() =
+        runTest {
+            browser.forms[SEND] = listOf(FormField("#title", "text", "Loan", optional = false, example = "e.g. 20000"))
+            site(TextRows(rows = 2, alike = 2, view = ""))
+
+            run().summary shouldContain "has no text field to tell its objects by"
+        }
+
+    @Test
     fun `a form without a free text is told by the address typed into it, less the rows that showed it before`() =
         runTest {
             browser.forms[SEND] = listOf(FormField("#mail", "email", "To", optional = false))

@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.FieldExample
 import az.petek.browser.domain.FieldWords
 import az.petek.browser.domain.FormField
 import az.petek.core.time.HarnessTimestamp
@@ -73,6 +74,21 @@ internal object FormValues {
             "national id|identity (?:number|card)|id number|personal (?:number|code)|social security|tax (?:id|number)|" +
                 "şəxsiyyət|fin ?kod|vöen|снилс|паспорт|passport|kimlik (?:no|num)|vergi (?:no|num)|pasaport|" + whole("ssn|cnp|fin|инн"),
         )
+
+    /** "Minutes", "Duration (hours)": the unit alone asks how many; "Opening hours" and "Minutes of the meeting" do not. */
+    private val UNIT_OF_TIME =
+        Regex(
+            "(?:.*\\()?\\s*(?:(?:minute|hour|day|week|month|year)s|mins|dəqiqə|минут[аы]?|час(?:ы|ов)|дн(?:и|ей)|dakika)[\\s)*:]*",
+            RegexOption.IGNORE_CASE,
+        )
+    private val BIRTH = startsWith("dob(?!\\p{L})|doğum|рожден", anywhere = "birth")
+    private const val BIRTHDAY = "1990-01-15"
+    private val DAYS = setOf("date", "datetime-local")
+
+    /** The example is a telephone number or an e-mail address. */
+    private val PHONE_EXAMPLE = Regex("\\+\\d[\\d() .xX#_-]{6,}|\\(\\d{3}\\)[\\d .xX#_-]{6,}")
+    private val MAIL_EXAMPLE = Regex("[^\\s@]+@[^\\s@]+\\.\\p{L}+")
+    private val CODE_LIKE = Regex("\\d{6,}|\\d+(?:-\\d+)+")
     private const val DIGITS = "1234567890"
     private const val USUAL_DIGITS = 10
     private const val OPEN_DIGIT = "xX#_"
@@ -93,7 +109,7 @@ internal object FormValues {
         HOW_MANY.containsMatchIn(words) || (COUNTED_THINGS.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
 
     private fun asksNumber(words: String): Boolean =
-        asksHowMany(words) || (COUNT.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
+        asksHowMany(words) || UNIT_OF_TIME.matches(words) || (COUNT.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
 
     /** The first field that asks how much money goes out; a count of things is not one. */
     fun money(fields: List<FormField>): FormField? =
@@ -148,6 +164,12 @@ internal object FormValues {
         signsUp: Boolean = signsUp(fields),
     ): Map<String, String> {
         val today = now.wall.atOffset(ZoneOffset.UTC).toLocalDate()
+        // A stay ends after it began: every next day of the form is a later one.
+        val days =
+            fields
+                .filter { it.type in DAYS && !says(it, BIRTH) }
+                .withIndex()
+                .associate { (at, field) -> field.selector to today.plusDays(at + 1L).toString() }
         return fields
             .mapNotNull { field ->
                 val value =
@@ -164,15 +186,17 @@ internal object FormValues {
 
                         "colour" -> field.value.trim().ifEmpty { USUAL_COLOUR }
 
-                        "date" -> today.plusDays(1).toString()
+                        "date" -> within(field, days[field.selector] ?: BIRTHDAY)
 
-                        "datetime-local" -> "${today.plusDays(1)}T10:00"
+                        "datetime-local" -> within(field, "${days[field.selector] ?: BIRTHDAY}T10:00")
 
                         "time" -> "10:00"
 
                         "month" -> today.toString().take(MONTH_CHARS)
 
                         "personal number" -> personalNumber(field)
+
+                        "digits" -> FieldExample.digits(field.example)
 
                         "post code" -> FieldWords.USUAL_POST_CODE
 
@@ -201,6 +225,17 @@ internal object FormValues {
         return form.map { if (it in OPEN_DIGIT) end.getOrElse(end.length - left--) { '0' } else it }.joinToString("")
     }
 
+    /** [day], or the first or last one the field takes when it lies outside; written alike, days compare as texts. */
+    private fun within(
+        field: FormField,
+        day: String,
+    ): String =
+        when {
+            field.max.isNotEmpty() && day > field.max -> field.max
+            field.min.isNotEmpty() && day < field.min -> field.min
+            else -> day
+        }
+
     /** The page's own example when it shows one, else as many digits as the field takes. */
     private fun personalNumber(field: FormField): String {
         val example = field.example.filter { it.isDigit() }
@@ -225,11 +260,13 @@ internal object FormValues {
             max == null && says(field, INCOME) -> USUAL_INCOME
 
             // A child of one opens no account: a grown person's age, where the field takes it.
-            says(field, FieldWords.AGE) && (max == null || max >= FieldWords.USUAL_AGE.toBigDecimal()) -> FieldWords.USUAL_AGE
+            says(field, FieldWords.AGE) -> ageFor(field).takeIf { max == null || max >= it.toBigDecimal() } ?: "1"
 
             else -> "1"
         }
     }
+
+    private fun ageFor(field: FormField): String = FieldWords.usualAge("${field.label} ${otherNames(field)}")
 
     /** Types [values] into [fields]; a field without a value is left as it is. */
     suspend fun fill(
@@ -273,7 +310,7 @@ internal object FormValues {
         when {
             field.type != "text" -> field.type
             isColour(field) -> "colour"
-            else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: if (field.numeric) "number" else field.type
+            else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: kindOfExample(field) ?: if (field.numeric) "number" else field.type
         }
 
     /** A colour written as a code (`#3366cc`): its placeholder says so, or its name does and it holds no more than that. */
@@ -283,6 +320,18 @@ internal object FormValues {
 
     /** The names behind a field without a label of its own: its placeholder is then all the page says. */
     private fun otherNames(field: FormField): String = if (field.label.isEmpty() || field.label == field.example) field.names else ""
+
+    /** What the example shows when no word on the field tells what it takes. */
+    private fun kindOfExample(field: FormField): String? {
+        val example = field.example.trim()
+        return when {
+            PHONE_EXAMPLE.matches(example) -> "tel"
+            MAIL_EXAMPLE.matches(example) -> "email"
+            // A sum or a count in a field for numbers stays small; a code has no small form.
+            FieldExample.digits(example)?.takeIf { !field.numeric || CODE_LIKE.matches(it) } != null -> "digits"
+            else -> null
+        }
+    }
 
     private fun kindBy(words: String): String? =
         when {

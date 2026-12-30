@@ -165,6 +165,15 @@ class PageReadingTest {
         }
 
     @Test
+    fun `forms of one part of the page, told apart by a heading, keep their own fields without a form element`() =
+        opened("/parts") { session ->
+            session.formFields("#in")!!.map { it.label } shouldBe listOf("Mail", "Password")
+            session.formFields("#verify")!!.map { it.label } shouldBe listOf("Code")
+            // Headings inside one form split nothing, nor does a button that only helps to fill it in.
+            session.formFields("#order")!!.map { it.label } shouldBe listOf("Name", "City", "Street")
+        }
+
+    @Test
     fun `a field tells whose row it stands in, and nothing when its form holds several things`() =
         opened("/owned") { session ->
             session.formFields("#save")!!.map { it.beside } shouldBe listOf("Tea 2", "3 Pətək yoxlaması")
@@ -598,6 +607,11 @@ class PageReadingTest {
                     "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
                     "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
                     "</table><button id=send>Send</button></form>",
+                "/parts" to
+                    "<div><h2>Sign in</h2><input aria-label=Mail><input aria-label=Password type=password><button id=in>Log in</button>" +
+                    "<hr><h3>Second step</h3><input aria-label=Code><button id=verify>Verify</button></div>" +
+                    "<div><h3>Who</h3><input aria-label=Name><button aria-pressed=false>Company</button><button>+</button>" +
+                    "<h3>Where</h3><input aria-label=City><input aria-label=Street><button id=order>Order</button></div>",
                 "/owned" to
                     "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
                     "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +

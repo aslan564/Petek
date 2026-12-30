@@ -21,6 +21,17 @@ object FieldWords {
         )
     val POST_CODE =
         Regex("(?<!\\p{L})zip(?!\\p{L})|postal|post ?code|poçt indeks|индекс|posta kodu", RegexOption.IGNORE_CASE)
-    const val USUAL_AGE = "30"
+
+    /** A coupon has a button of its own, beside it, and takes no words of a tester's. */
+    val COUPON =
+        Regex("promo(?!t)|coupon|voucher|discount code|gift ?card|kupon|промокод|купон|indirim kodu|endirim kodu", RegexOption.IGNORE_CASE)
+    private val CHILD =
+        Regex("child|(?<!\\p{L})kids?(?!\\p{L})|uşa[qğ]|реб[её]н|(?<!\\p{L})дет(?:и|ей|ск)|çocu[kğ]", RegexOption.IGNORE_CASE)
+    private const val CHILDS_AGE = "5"
+
+    /** An age that fits the field called [words]; a child of thirty is refused by a working site. */
+    fun usualAge(words: String): String = if (CHILD.containsMatchIn(words)) CHILDS_AGE else USUAL_AGE
+
+    private const val USUAL_AGE = "30"
     const val USUAL_POST_CODE = "10001"
 }

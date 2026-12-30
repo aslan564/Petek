@@ -63,7 +63,7 @@ internal class RunTrace(
     private val evidence: StepEvidence,
     val runtime: AgentRuntime,
     private val step: StepContext,
-    private val function: String,
+    val function: String,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private var lastSend: TimeMark? = null
@@ -459,7 +459,7 @@ internal class RunTrace(
 
                 ActionStatus.ERROR -> StepStatus.ERROR
             }
-        val detail = withNote((result.failureReason?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
+        val detail = withNote((result.failureReason?.takeIf { result.judged }?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
         val stepId =
             evidence.record(
                 runtime,

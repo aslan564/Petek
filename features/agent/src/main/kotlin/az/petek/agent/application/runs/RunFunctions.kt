@@ -43,6 +43,9 @@ object RunFunctions {
     const val BASKET_CHECKS = "basket_checks"
     const val FORM_PARTS = "form_parts"
 
+    /** They make, sign in or sign out a tester: nothing after them can be judged without them. */
+    val ACCOUNTS = setOf(LOGIN, VERIFY_IDENTITY, READ_EMAIL_CODE, REGISTER_OWNER, SEED_COMPANY, REGISTER_AND_LOGIN, LOGOUT)
+
     /** Every built-in name; the campaign validator accepts exactly these (plus any custom additions). */
     val NAMES: Set<String> =
         setOf(

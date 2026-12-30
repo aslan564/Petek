@@ -3,6 +3,23 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Finds more
+
+- **A site without a server that takes the empty form just like the filled one is told.** Until now both saying "Quote ready" was
+  "could not judge". "Issued" and "granted" are words of success, too.
+- **A form gets values its fields take.** The example in the field decides where its name says nothing ("NNNN-NNNN", "e.g. 95",
+  "6-digit code", "+1 (555) 000-0000"), every next day of a form is a later one (a stay ends after it began), a birthday lies in the
+  past, a child is five and "Minutes" asks for a number.
+- **A text the site calls too short is sent again as long as the site asks** before the form is judged.
+- **Two forms of one part of a page, told apart by a heading, each get their own fields** in the check steps as well, not only in
+  the explorer.
+
+### Fewer false alarms
+
+- **A check whose page is closed to testers is "not evaluated"** instead of failed; signing in there still fails.
+
 ## 0.12.2 (2026-12-30)
 
 Without a scenario Pətək now goes to the part of the site you name, opens the pages behind its cards and buttons, and checks

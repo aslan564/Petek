@@ -64,7 +64,7 @@ object FormSteps {
             }
 
             "number" -> {
-                if (FieldWords.AGE.containsMatchIn(words)) FieldWords.USUAL_AGE else "1"
+                if (FieldWords.AGE.containsMatchIn(words)) FieldWords.usualAge(words) else "1"
             }
 
             "date" -> {
@@ -84,7 +84,7 @@ object FormSteps {
                     MAIL.containsMatchIn(words) -> ADDRESS
                     PHONE.containsMatchIn(words) -> NUMBER
                     FieldWords.POST_CODE.containsMatchIn(words) -> FieldWords.USUAL_POST_CODE
-                    FieldWords.AGE.containsMatchIn(words) -> FieldWords.USUAL_AGE
+                    FieldWords.AGE.containsMatchIn(words) -> FieldWords.usualAge(words)
                     else -> "Petek"
                 }
             }

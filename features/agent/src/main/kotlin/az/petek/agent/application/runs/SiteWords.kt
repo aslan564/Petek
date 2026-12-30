@@ -66,12 +66,12 @@ internal object SiteWords {
     val DONE =
         Regex(
             "(?<!un|$NOTHING)success|thank you|thanks|" +
-                "(?<!$NOTHING)" +
-                "\\b(?:(?:saved|created|completed|confirmed|submitted|added|booked|done|filed|placed|scheduled|" +
+                "\\b(?<!$NOTHING)" +
+                "(?:(?:saved|created|completed|confirmed|submitted|added|booked|done|filed|placed|scheduled|issued|granted|" +
                 "(?:been|successfully) (?:updated|changed|renamed|removed|deleted))\\b$NO_TIME|" +
                 "(?:sent|received)\\b$NO_TIME_BUT_A_SUM)|göndərildi$NO_TIME_BUT_A_SUM|" +
                 "uğur(?!suz|$WAS_NOT)|təşəkkür|" +
-                "(?<!$NOTHING)\\bready\\b(?! in)|(?<!\\p{L})hazırdır|" +
+                "\\b(?<!$NOTHING)ready\\b(?! in)|(?<!\\p{L})hazırdır|" +
                 "(?:saxlan(?:ıl)?dı|yaradıldı|tamamlandı|yeniləndi)$NO_TIME|qəbul (?:edildi|olundu)|" +
                 "əlavə (?:edildi|olundu)$NO_TIME|" +
                 "(?<!не|не |без)успешн|спасибо|(?<!\\p{L})готов[аоы]?(?!\\p{L})|" +

@@ -40,10 +40,30 @@
   const isEntry = (part) => Array.from(part.parentElement.children).some((other) => other !== part &&
     other.tagName === part.tagName && other.className === part.className && called(button) !== '' &&
     [other, ...other.querySelectorAll(PRESSED)].some((el) => el.matches(PRESSED) && called(el) === called(button)));
+  // Words are compared without marks: "ŞİFRƏ", "Şifrə" and "sifre" are one, whatever the page's language makes of its capitals.
+  const plain = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/ə/g, 'e');
+  // Two forms of one part without <form>: a heading or a line after another button that sends begins the next one, as the
+  // explorer's LooseForms says too. A switch, a sign and a button that clears or cancels send nothing.
+  const HELPS = /^(cancel|close|clear|show|hide|reset|back|previous|legv|temizle|goster|gizle|geri|отмен|очист|показать|скрыть|назад|iptal|vazgec)/;
+  const sends = (el) => visible(el) && !el.matches('[role="tab"], [role="switch"], [aria-pressed], [aria-expanded], [aria-haspopup], [type="reset"]') &&
+    /\p{L}/u.test(called(el)) && !HELPS.test(plain(called(el)));
+  const isAfter = (el, other) => !!(other.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const ownOf = (part, all) => {
+    const marks = Array.from(part.querySelectorAll('h1, h2, h3, h4, h5, h6, legend, hr, [role="heading"], [role="separator"]')).filter(visible);
+    const others = Array.from(part.querySelectorAll(PRESSED)).filter((el) => el !== button && el.tagName !== 'A' && sends(el));
+    const parted = (first, last) => marks.some((mark) => isAfter(mark, first) && isAfter(last, mark));
+    const earlier = others.filter((el) => isAfter(button, el) && parted(el, button) && all.some((field) => isAfter(el, field))).pop();
+    const own = all.filter((field) => (!earlier || isAfter(field, earlier)) &&
+      !(isAfter(field, button) && parted(button, field) && others.some((el) => isAfter(el, field))));
+    return own.length > 0 ? own : all;
+  };
   let entry = false;
   for (let part = button; fields.length === 0 && !entry && part.parentElement && part !== document.body; part = part.parentElement) {
     if (part !== button) fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
-    if (fields.length > 0) break;
+    if (fields.length > 0) {
+      fields = ownOf(part, fields);
+      break;
+    }
     entry = isEntry(part) && !Array.from(part.parentElement.querySelectorAll(FIELDS)).some(usable);
   }
   // Nothing around both but the page itself: its fields, without those of its frame (a search, a menu) and other forms.
@@ -84,8 +104,6 @@
     const before = cell && cell.previousElementSibling ? text(cell.previousElementSibling.innerText) : '';
     return label || text(el.getAttribute('aria-label')) || text(el.placeholder) || before || text(el.name);
   };
-  // Words are compared without marks: "ŞİFRƏ", "Şifrə" and "sifre" are one, whatever the page's language makes of its capitals.
-  const plain = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/ə/g, 'e');
   // What people leave empty by design, or what the page says may stay empty. Each list: English, Azerbaijani, Russian, Turkish.
   const OPTIONAL = new RegExp([
     'optional', 'coupon', 'promo', 'voucher', 'middle name', 'line 2', 'note(?!book)', 'comment', 'remark',
