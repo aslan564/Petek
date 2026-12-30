@@ -11,6 +11,7 @@
 
 package az.petek.app.di
 
+import az.petek.agent.application.AgentLoop
 import az.petek.agent.application.DefaultAgentLoop
 import az.petek.agent.application.DefaultTesterAgentFactory
 import az.petek.agent.application.InMemorySharedRunState
@@ -466,31 +467,41 @@ class AppContainer(
     val uploads: UploadFiles by lazy { config.uploadsDir?.let(::UploadFolder) ?: UploadFiles.NONE }
 
     val runFunctions: RunFunctionRegistry by lazy {
-        RunFunctions.standard(oracle, verification, agentRecorder, artifacts, clock, ids, RunFunctionSettings(uploads = uploads))
+        RunFunctions.standard(
+            oracle,
+            verification,
+            agentRecorder,
+            artifacts,
+            clock,
+            ids,
+            RunFunctionSettings(uploads = uploads),
+            hunter = agentLoop(suspects = true),
+        )
     }
 
-    val agents: TesterAgentFactory by lazy {
-        val protocol = JsonDecisionProtocol()
-        val loop =
-            DefaultAgentLoop(
-                llm = llm,
-                protocol = protocol,
-                loopDetectorFactory = { RepeatedStateLoopDetector() },
-                recorder = agentRecorder,
-                artifacts = artifacts,
-                verification = verification,
-                oracle = oracle,
-                prompts = PromptBuilder(protocol, language = config.language),
-                resolver = PlaceholderResolver(),
-                clock = clock,
-                ids = ids,
-                uploads = uploads,
-                screenshots = config.screenshots,
-                level = config.evidence,
-                nearlyFull = NearlyFullDisk(evidenceFolders::freeBytes),
-            )
-        DefaultTesterAgentFactory(loop, runFunctions)
+    /** The `do` loop; with [suspects] the one of a tester that looks for mistakes on its own (`suspicions`). */
+    private fun agentLoop(suspects: Boolean): AgentLoop {
+        val protocol = JsonDecisionProtocol(suspects)
+        return DefaultAgentLoop(
+            llm = llm,
+            protocol = protocol,
+            loopDetectorFactory = { RepeatedStateLoopDetector() },
+            recorder = agentRecorder,
+            artifacts = artifacts,
+            verification = verification,
+            oracle = oracle,
+            prompts = PromptBuilder(protocol, language = config.language),
+            resolver = PlaceholderResolver(),
+            clock = clock,
+            ids = ids,
+            uploads = uploads,
+            screenshots = config.screenshots,
+            level = config.evidence,
+            nearlyFull = NearlyFullDisk(evidenceFolders::freeBytes),
+        )
     }
+
+    val agents: TesterAgentFactory by lazy { DefaultTesterAgentFactory(agentLoop(suspects = false), runFunctions) }
 
     private val sqlProbe: SqlProbe by lazy { config.sqlUrl?.let { JdbcSqlProbe(it) } ?: UnavailableSqlProbe }
 

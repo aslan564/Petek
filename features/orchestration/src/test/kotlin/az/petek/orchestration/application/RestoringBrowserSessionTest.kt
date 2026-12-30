@@ -144,6 +144,23 @@ class RestoringBrowserSessionTest {
         }
 
     @Test
+    fun `a call that must not change anything is not made again where the new context cannot promise that`() =
+        runBlocking<Unit> {
+            val fresh = FakeBrowserSession("a07")
+            val reopened =
+                object : BrowserSession by fresh {
+                    override suspend fun holdWrites(asked: Set<String>): Boolean = false
+                }
+            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, clock, maxRestores = 1)
+            session.navigate("/tickets")
+            session.holdWrites(emptySet()) shouldBe true
+
+            shouldThrow<BrowserActionException> { session.clickSelector("#approve") }
+
+            fresh.actions shouldBe emptyList()
+        }
+
+    @Test
     fun `a lost context is replaced, the page opened again and the call made once more`() =
         runBlocking<Unit> {
             val session = session()

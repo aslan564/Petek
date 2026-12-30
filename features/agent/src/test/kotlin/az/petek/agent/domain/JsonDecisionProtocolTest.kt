@@ -365,4 +365,32 @@ class JsonDecisionProtocolTest {
                 ),
             )
     }
+
+    @Test
+    fun `only a tester that looks for mistakes may hand in a suspicion, and only one code can look up`() {
+        val looking = JsonDecisionProtocol(suspects = true)
+
+        fun said(text: String) = looking.parse(Json.parseToJsonElement(text).jsonObject)
+
+        fun refused(text: String) = (said(text) as DecisionParse.Invalid).error
+        val claim =
+            """{"reason":"r","tool":"suspect","relation":"rows_obey","column":"Cost","compare":"at_least","value":"100","note":"n"}"""
+
+        ("suspect" in protocol.toolNames) shouldBe false
+        protocol.describeTools().contains("suspect") shouldBe false
+        error(claim) shouldContain "Unknown tool 'suspect'"
+        said(claim) shouldBe
+            DecisionParse.Valid(
+                AgentDecision(
+                    "r",
+                    AgentAction.Suspect(
+                        Claim(Relation.ROWS_OBEY, "n", column = "Cost", comparison = Comparison.AT_LEAST, value = "100"),
+                    ),
+                ),
+            )
+        refused("""{"reason":"r","tool":"suspect","relation":"ugly","note":"n"}""") shouldContain "'relation' must be one of back,"
+        refused("""{"reason":"r","tool":"suspect","relation":"back","note":"n"}""") shouldContain "needs 'text'"
+        refused("""{"reason":"r","tool":"suspect","relation":"rows_obey","column":"Cost","note":"n"}""") shouldContain "needs 'compare'"
+        Relation.entries.forEach { looking.describeTools() shouldContain "- ${it.key}(" }
+    }
 }

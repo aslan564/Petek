@@ -72,11 +72,14 @@ internal class HeldWrites(
     /** Notes the sockets [page] wanted and closes the tabs that were opened meanwhile, before the page is left. */
     fun endOn(page: Page) {
         (runCatching { page.evaluate(SOCKETS) }.getOrNull() as? List<*>).orEmpty().forEach { stopped += "WEBSOCKET $it" }
-        context.pages().filterNot { it in tabs }.forEach { it.close() }
+        closeNewTabs()
     }
 
-    /** Lets writes through again; what was stopped meanwhile. */
+    private fun closeNewTabs() = context.pages().filterNot { it in tabs }.forEach { it.close() }
+
+    /** Lets writes through again; what was stopped meanwhile. A tab opened since then goes first: what it puts off would get out. */
     fun release(): List<String> {
+        runCatching { closeNewTabs() }
         context.unroute(EVERYTHING, handler)
         sockets?.release()
         return stopped.toList()

@@ -11,6 +11,7 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.agent.application.AgentLoop
 import az.petek.agent.application.RunFunctionRegistry
 import az.petek.agent.application.StepEvidence
 import az.petek.core.ids.IdGenerator
@@ -42,6 +43,7 @@ object RunFunctions {
     const val RECORD_CHECKS = "record_checks"
     const val BASKET_CHECKS = "basket_checks"
     const val FORM_PARTS = "form_parts"
+    const val SUSPICIONS = "suspicions"
 
     /** Every built-in name; the campaign validator accepts exactly these (plus any custom additions). */
     val NAMES: Set<String> =
@@ -66,6 +68,7 @@ object RunFunctions {
             RECORD_CHECKS,
             BASKET_CHECKS,
             FORM_PARTS,
+            SUSPICIONS,
         )
 
     /**
@@ -82,6 +85,8 @@ object RunFunctions {
         clock: HarnessClock,
         ids: IdGenerator,
         settings: RunFunctionSettings = RunFunctionSettings(),
+        /** The tester that looks for mistakes on its own (`suspicions`); null where no AI works. */
+        hunter: AgentLoop? = null,
     ): RunFunctionRegistry {
         val engine = RunEngine(StepEvidence(recorder, artifacts, clock, ids))
         val flows = TargetFlows(verification, settings)
@@ -109,6 +114,7 @@ object RunFunctions {
                 RecordChecksRunFunction(engine),
                 BasketChecksRunFunction(engine),
                 FormPartsRunFunction(engine),
+                SuspicionsRunFunction(engine, hunter),
             ),
             bricks = BrickRunFunction(engine, runner),
         )

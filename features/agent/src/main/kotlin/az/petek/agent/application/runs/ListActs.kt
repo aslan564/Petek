@@ -74,6 +74,8 @@ internal object ListActs {
     private val HARMLESS_KEY =
         Regex("(?:sort|order)(?:_?(?:by|dir))?|dir|direction|page|p|offset|limit|per_?page|q|search", RegexOption.IGNORE_CASE)
 
+    /** Keys whose value is an order whatever it says: `?do=7`. */
+    private val ORDERS = setOf("do", "action", "cmd", "command", "op", "operation", "task", "exec")
     private val STATUS_KEY = Regex("state|status|filter|type|is|view|show", RegexOption.IGNORE_CASE)
 
     /** `page=2` turns a page, `page=delete` opens one. */
@@ -110,6 +112,45 @@ internal object ListActs {
         address: String,
         here: String,
     ): Boolean = does("", address, here) || actsByKey(address, here)
+
+    /**
+     * Whether a page at [address], opened from the page at [here], may do something by only being asked for. Stricter than
+     * [leadsToDeed], for an address nobody has judged yet: where an unknown word stands before or behind the id of a thing
+     * (`/jobs/trigger/7`, `/tasks/5/complete`), it may be a verb.
+     */
+    fun asksForDeed(
+        address: String,
+        here: String,
+    ): Boolean {
+        val (path, query, _) = partsOf(address)
+        val (herePath, hereQuery, _) = partsOf(here)
+        return pathAsks(path.split('/').filter { it.isNotEmpty() }, herePath.split('/').filter { it.isNotEmpty() }) ||
+            (query.split('&', ';') - hereQuery.split('&', ';').toSet()).filter { it.isNotEmpty() }.any(::queryAsks)
+    }
+
+    private fun pathAsks(
+        parts: List<String>,
+        here: List<String>,
+    ): Boolean {
+        if (parts == here) return false
+        val shared = parts.zip(here).takeWhile { (one, other) -> one == other }.size
+        val rest = parts.drop(shared)
+        if (rest.any { part -> acts(part) || foldedWords(part.replace(CAMEL, " ")).any { it in ROW_ACTS } }) return true
+        return rest.indices.any { at ->
+            val isId = rest[at].any(Char::isDigit)
+            val before = rest.getOrNull(at - 1)
+            val behind = rest.getOrNull(at + 1)
+            isId && listOfNotNull(before, behind).any { word -> word.none(Char::isDigit) && !isNoun(word) }
+        } || (rest.size == 1 && here.lastOrNull()?.any(Char::isDigit) == true && shared == here.size && !isNoun(rest.single()))
+    }
+
+    private fun queryAsks(asked: String): Boolean {
+        if (isHarmless(asked)) return false
+        val key = asked.substringBefore('=').replace(CAMEL, " ")
+        val value = foldedWords(asked.substringAfter('=', ""))
+        return acts(DONE.replace(asked, " ")) || foldedWords(key).any { it in ROW_ACTS || it in ORDERS } ||
+            (!STATUS_KEY.matches(asked.substringBefore('=')) && value.isNotEmpty() && value.all { it in ROW_ACTS })
+    }
 
     /** `?complete=12` does it, `?state=complete` only asks for those that are. */
     private fun actsByKey(

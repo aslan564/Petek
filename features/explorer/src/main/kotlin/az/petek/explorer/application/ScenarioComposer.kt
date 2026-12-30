@@ -146,7 +146,10 @@ internal class ScenarioComposer(
     /** What the drafted `record_checks` make, as [ListPages.listedAs] calls it. */
     private val recorded = HashSet<String>()
 
-    val mainSteps: List<ScenarioStep> get() = listed + steps + edits + last
+    /** The pages the AI looks at on its own, after the checks that know what they look for and in time of their own. */
+    private val suspicious = mutableListOf<ScenarioStep>()
+
+    val mainSteps: List<ScenarioStep> get() = listed + steps + edits + suspicious + last
 
     private val leftAside = LinkedHashMap<String, MutableList<String>>()
 
@@ -157,12 +160,9 @@ internal class ScenarioComposer(
     val shortSteps: Int get() = setupSteps().size + mainSteps.size - mainSteps.count { minutesOf(it) > 0 }
     val longMinutes: Int get() = mainSteps.sumOf(::minutesOf)
 
-    private fun minutesOf(step: ScenarioStep): Int =
-        when ((step.action as? StepAction.Run)?.function) {
-            settings.setup.listChecks -> ScenarioSettings.LIST_MINUTES
-            settings.setup.recordChecks -> ScenarioSettings.RECORD_MINUTES
-            else -> 0
-        }
+    private val long = LongChecks(settings.setup)
+
+    private fun minutesOf(step: ScenarioStep): Int = long.minutesOf(step)
 
     private fun leaveOut(
         reason: String,
@@ -479,37 +479,37 @@ internal class ScenarioComposer(
         return seen ?: action?.let(::actorRole) ?: campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
     }
 
-    /** One `list_checks` step per page with a list ([ListPages]), whatever the ideas: what must hold is said by the page itself. */
+    /**
+     * One `list_checks` step per page with a list ([ListPages]), whatever the ideas: what must hold is said by the page itself. The
+     * first of them are looked at by the AI as well.
+     */
     private fun listChecks() {
-        ListPages.of(model, area, recorded).forEach { page ->
-            val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
-            val open = page.open.takeIf(::literal) ?: return@forEach
-            val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-list") { it !in stepIds }
+        ListPages.of(model, area, recorded).forEachIndexed { at, page ->
+            val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEachIndexed
+            val open = page.open.takeIf(::literal) ?: return@forEachIndexed
+
+            fun check(
+                name: String,
+                function: String,
+            ): ScenarioStep {
+                val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-$name") { it !in stepIds }
+                return step(id, StepPhase.MAIN, single(role), StepAction.Run(function, mapOf("page" to open)))
+            }
             // A list of one row or none has nothing to sort, search or turn: one the draft fills is worked once it did.
             val place = if (ListPages.listedAs(page.urlPattern) in recorded) steps else listed
-            val check = step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
-            place += check
-            lists += check
+            val list = check("list", settings.setup.listChecks)
+            place += list
+            lists += list
+            if (at < ScenarioSettings.MAX_SUSPICIOUS) suspicious += check("suspicions", settings.setup.suspicions)
         }
     }
 
-    /**
-     * Checks of records and lists by turns, the most telling first, as many as a run has time for beside its other steps: the
-     * others keep their time whatever a site lists. What does not fit is named.
-     */
+    /** Checks of records and lists, as many as a run has time for beside its other steps. What does not fit is named. */
     private fun fitLongChecks() {
-        val records = steps.filter { minutesOf(it) > 0 && it !in lists }
-        val byTurns = (0 until maxOf(records.size, lists.size)).flatMap { listOfNotNull(records.getOrNull(it), lists.getOrNull(it)) }
-        var left = ScenarioSettings.longMinutesBeside(shortSteps)
-        val dropped =
-            byTurns.filter { step ->
-                val fits = minutesOf(step) <= left
-                if (fits) left -= minutesOf(step)
-                !fits
-            }
+        val dropped = long.without(steps.filter { minutesOf(it) > 0 && it !in lists }, lists, shortSteps)
         steps.removeAll(dropped)
         listed.removeAll(dropped)
-        dropped.forEach { leaveOut("a run takes at most ${ScenarioSettings.LONGEST_RUN} minutes", it.id) }
+        dropped.forEach { leaveOut("these checks take at most ${ScenarioSettings.LONGEST_RUN} minutes of a run", it.id) }
     }
 
     /** `valid` and `trial_1`, … as the run function reads them; a trial with braces is left out ([literal]). */

@@ -3,6 +3,21 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.12.3 (not released yet)
+
+### Changes you will notice
+
+- **A drafted scenario ends with up to three `suspicions` steps.** Each asks your AI for up to `max_steps_per_agent` answers and
+  works for at most seven minutes, in time of its own on top of the others. Delete the steps when you want neither.
+
+### Finds more
+
+- **The AI says what looks wrong, code decides whether it is.** `run: {function: suspicions, args: {page: /orders}}` lets a
+  tester use the page's filters, searches and choices on its own. When something looks wrong it hands in a suspicion of a kind
+  code can look up: a choice that stays after going back or is lost by a reload, rows that do not fit the choice, a search that
+  does not find a row by its own text, a count or a total that is not the rows', a server error. Code makes the same actions
+  again on the page opened anew, twice; only what is wrong both times is in the report. Nothing is saved, sent or deleted.
+
 ## 0.12.2 (2026-12-30)
 
 Without a scenario Pətək now goes to the part of the site you name, opens the pages behind its cards and buttons, and checks

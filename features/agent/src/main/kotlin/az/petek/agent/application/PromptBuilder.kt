@@ -63,7 +63,12 @@ class PromptBuilder(
             appendLine(INTRO)
             appendLine()
             appendLine("Rules:")
-            (RULES + language.rule("your summaries and reported problems")).forEachIndexed { i, rule -> appendLine("${i + 1}. $rule") }
+            ((if (protocol.suspects) SUSPECTING_RULES else RULES) + language.rule("your summaries and reported problems")).forEachIndexed {
+                i,
+                rule,
+                ->
+                appendLine("${i + 1}. $rule")
+            }
             appendLine()
             appendLine(protocol.describeTools())
             appendLine()
@@ -165,6 +170,11 @@ class PromptBuilder(
             "You are a QA tester. You test a web application by operating a real browser through a fixed set of tools, " +
                 "one tool call per turn. You act as the person described under \"Your identity\"."
 
+        private const val WITHIN_TASK =
+            "Stay strictly within the task. Do not explore, change settings or create anything the task does not ask for."
+        private const val WHEN_STUCK =
+            "If you are stuck or the page does not behave as expected, call report_problem instead of repeating an action."
+
         private val RULES =
             listOf(
                 "Answer every turn with exactly one JSON object that calls exactly one tool.",
@@ -172,7 +182,7 @@ class PromptBuilder(
                 "Never type credentials or codes yourself: use placeholders. Type {self.password} for your password, " +
                     "{vars.email_code} for the e-mailed code (after get_email_code) and {vars.phone_code} for the code " +
                     "sent to your phone (after get_phone_code). The harness substitutes them.",
-                "Stay strictly within the task. Do not explore, change settings or create anything the task does not ask for.",
+                WITHIN_TASK,
                 "Never try to bypass permissions. If the UI does not offer an action, a control is disabled, or the server " +
                     "refuses (403, 'forbidden', 'not allowed', an error message), do not look for workarounds: call " +
                     "report_problem with kind \"permission_denied\", or done with success=false. Not being allowed to do " +
@@ -180,7 +190,27 @@ class PromptBuilder(
                 "When the goal is reached, call done with a short factual summary. If the page shows the id of an object " +
                     "you created, put it in object_id.",
                 "Element refs change after every action: always use a ref from the current page.",
-                "If you are stuck or the page does not behave as expected, call report_problem instead of repeating an action.",
+                WHEN_STUCK,
             )
+
+        /** The same tester, sent out to look around: what it finds wrong goes to code, and nothing stops at the first oddity. */
+        private val SUSPECTING_RULES =
+            RULES.map { rule ->
+                when (rule) {
+                    WITHIN_TASK -> {
+                        "Explore the page the task names, and nothing else of the site. Nothing can be saved, sent or deleted: such " +
+                            "requests are held back, so do not try to create, change or remove anything."
+                    }
+
+                    WHEN_STUCK -> {
+                        "When something looks wrong, call suspect; code tries it and tells you whether it is so. When you are stuck, " +
+                            "try another part of the page, or call done."
+                    }
+
+                    else -> {
+                        rule
+                    }
+                }
+            }
     }
 }

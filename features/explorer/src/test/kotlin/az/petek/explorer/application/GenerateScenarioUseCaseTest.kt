@@ -104,13 +104,14 @@ class GenerateScenarioUseCaseTest {
             "wrong_login",
             "form_trials",
             "record_checks",
+            "suspicions",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
     private val clock = FakeHarnessClock()
 
     /** Minutes one step of these may take. */
-    private val longChecks = mapOf("list_checks" to 5, "record_checks" to 4)
+    private val longChecks = mapOf("list_checks" to 5, "record_checks" to 4, "suspicions" to 8)
 
     private fun useCase(knownRunFunctions: Set<String> = runFunctions) =
         GenerateScenarioUseCase(validator, DefaultTemplateRenderer(), knownRunFunctions, repository, clock, SequentialIdGenerator())
@@ -194,7 +195,9 @@ class GenerateScenarioUseCaseTest {
         roleChecks.map { it.id }.first() shouldBe "admin-pages"
         (roleChecks.first().action as StepAction.Run).args["checks"] shouldContain "session"
         // Last of all comes the wrong password, which signs its tester out on the way.
-        campaign.steps.takeLast(roleChecks.size + 1) shouldBe roleChecks + campaign.step("login-submit-wrong-login")
+        val suspicions = campaign.steps.filter { it.id.endsWith("-suspicions") }
+        campaign.steps.takeLast(roleChecks.size + suspicions.size + 1) shouldBe
+            roleChecks + suspicions + campaign.step("login-submit-wrong-login")
     }
 
     @Test
@@ -312,6 +315,8 @@ class GenerateScenarioUseCaseTest {
                 // The lists are worked once the record steps have put something into them.
                 "tickets-list",
                 "announcements-list",
+                "tickets-suspicions",
+                "announcements-suspicions",
                 "login-submit-wrong-login",
             )
         composed.covered.filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY } shouldHaveSize 8
@@ -647,7 +652,8 @@ class GenerateScenarioUseCaseTest {
         // The list and record steps come from the page, not from an idea.
         (
             composed.covered.flatMap { it.stepIds } +
-                listOf("tickets-list", "announcements-list", "ticket-submit-record", "announcement-submit-record")
+                listOf("tickets-list", "announcements-list", "ticket-submit-record", "announcement-submit-record") +
+                listOf("tickets-suspicions", "announcements-suspicions")
         ).toSet() shouldBe
             (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content")).toSet()
         validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
@@ -883,7 +889,7 @@ class GenerateScenarioUseCaseTest {
         // Each main step is an idea's but the ones that follow a new record and work its list, and each idea of an action is one of an action the explorer saw.
         val traced = composed.covered.flatMap { it.stepIds }.toSet()
         campaign.steps.map { it.id }.filterNot { it in traced } shouldContainExactly
-            listOf("recipe-submit-record", "recipes-list")
+            listOf("recipe-submit-record", "recipes-list", "recipes-suspicions")
         val seen = recipes.actions.map { it.id }.toSet()
         composed.covered.filterNot { it.idea.pattern.siteWide }.forEach { seen shouldContain it.idea.actionId }
         // Setup is the visitor checks and the ways in the explorer found; the checks open only pages it visited.
@@ -1443,13 +1449,14 @@ class GenerateScenarioUseCaseTest {
         val runs = campaign.steps.mapNotNull { (it.action as? StepAction.Run)?.function }
         val listed = runs.count { it == "list_checks" }
         val followed = runs.count { it == "record_checks" }
-        val others = campaign.setup.size + campaign.steps.size - listed - followed
+        val suspected = runs.count { it == "suspicions" }
+        val others = campaign.setup.size + campaign.steps.size - listed - followed - suspected
         val minutes = campaign.settings.budget.maxMinutes
-        (minutes <= 90) shouldBe true
-        (minutes >= minOf(others * 2, 60) + listed * 5 + followed * 4) shouldBe true
-        (listed > 0 && followed > 0) shouldBe true
+        (minutes <= 90 + suspected * 8) shouldBe true
+        (minutes >= minOf(others * 2, 60) + listed * 5 + followed * 4 + suspected * 8) shouldBe true
+        (listed > 0 && followed > 0 && suspected > 0) shouldBe true
         composed.covered.isEmpty() shouldBe false
-        campaign.coverage.any { "takes at most 90 minutes" in it } shouldBe (listed + followed < 13)
+        campaign.coverage.any { "take at most 90 minutes" in it } shouldBe (listed + followed < 13)
     }
 
     @Test
@@ -2026,8 +2033,12 @@ class GenerateScenarioUseCaseTest {
         ids.filter { it.endsWith("-list") } shouldContainExactly listOf("events-id-list", "events-list", "notes-list")
         ids.indexOf("notes-list") shouldBe ids.indexOfFirst { it.endsWith("-record") } + 1
         validator.validate(campaign, runFunctions).shouldBeEmpty()
+        // The AI looks around on the same pages, after the checks that know what they look for.
+        campaign.steps.filter { it.id.endsWith("-suspicions") }.map { it.action } shouldContainExactly
+            listOf("/notes", "/events>/events/*", "/events").map { StepAction.Run("suspicions", mapOf("page" to it)) }
         // Without the owner's proof nothing is pressed.
         val looked = useCase().compose(site, wanted.copy(readOnly = true)).campaign
+        looked.allSteps.none { (it.action as? StepAction.Run)?.function == "suspicions" } shouldBe true
         looked.allSteps.none { (it.action as? StepAction.Run)?.function == "list_checks" } shouldBe true
     }
 

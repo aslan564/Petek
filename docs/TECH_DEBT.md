@@ -63,6 +63,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `ValueFormats`), «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), «seçim yoxdur» sözləri iki yerdə (`NO_CHOICE`,
   `NO_FILTER`): yeni dil əlavə olunanda hamısı yenilənməlidir; bir-birinin üstünə düşən yazıların axtarışı (`page-facts.js`) böyük
   səhifədə vaxtla məhdud deyil.
+- **Skriptin GET sorğusu ilə dəyişiklik (`suspicions`, `list_checks`):** düymə saytı `fetch` ilə göndərilən GET sorğusu vasitəsilə
+  dəyişirsə və adında bunu demirsə (GET adətən yalnız oxuyur), sorğu saxlanmır: `HeldWrites` GET-i buraxır, `ListActs.asksForDeed`
+  yalnız açılan səhifənin ünvanına baxır.
 - **«Toxunma» cümlələrinin xırdaları (`Instructions`):** söz siyahısı bitmir: «Closed: /x», «Protected/Internal/Hidden pages: /x»,
   «Şəxsi səhifələr: /x», «/x только для чтения» hələ qadağan sayılmır; əksinə «Проверь закрытие заявки на /x», «Test the restricted
   role on /x» sahibin istədiyi səhifəni bağlayır (kəşfiyyat qeydində adı çəkilir). `AskedArea.knowsTheWay` düymənin arxasındakı

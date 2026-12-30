@@ -138,6 +138,8 @@ data class StepContext(
     val maxCostUsd: Double? = null,
     /** Cost recorded so far, or null when the provider has not reported one. */
     val spentUsd: () -> Double? = { null },
+    /** Takes what a tester that looks for mistakes on its own suspects; null for every other step. */
+    val desk: SuspicionDesk? = null,
 )
 
 /**

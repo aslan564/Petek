@@ -593,6 +593,10 @@ class DefaultAgentLoop(
                     fillForm(action, snapshot, described, reason)
                 }
 
+                is AgentAction.Suspect -> {
+                    suspect(action, described, reason)
+                }
+
                 is AgentAction.FindElement -> {
                     if (detector.register(action, snapshot.fingerprint())) {
                         loopDetected(described, reason)
@@ -627,6 +631,26 @@ class DefaultAgentLoop(
                     }
                 }
             }
+        }
+
+        /** What the desk found is an observation: the tester goes on, and what counts is what code confirmed. */
+        private suspend fun suspect(
+            action: AgentAction.Suspect,
+            described: String,
+            reason: String,
+        ): Turn {
+            val desk = step.desk ?: return invalid("This step takes no suspicions.", reason, described)
+            // The page is opened anew by the check, so nothing seen before it is what an action changed.
+            actedOn = null
+            reading = null
+            detector.reset()
+            val observation =
+                try {
+                    desk.check(action.claim)
+                } catch (e: BrowserActionException) {
+                    return Turn(described, StepStatus.ERROR, "ERROR: ${describe(e)}", reason, validDecision = true, actionFailed = true)
+                }
+            return Turn(described, StepStatus.PASSED, observation, reason, validDecision = true, actionFailed = false)
         }
 
         /** The page as it was read for this decision is searched; the next turn's list holds what was found. */
@@ -700,7 +724,7 @@ class DefaultAgentLoop(
          * absolute URL stays on the site under test (the target policy of AGENTS.md rule 8 is checked once for the
          * target; an agent must not wander to another host, such as production, because a page or its task says so).
          */
-        private fun prepare(
+        private suspend fun prepare(
             action: AgentAction,
             snapshot: PageSnapshot,
         ): Preparation {
@@ -731,6 +755,7 @@ class DefaultAgentLoop(
                 return Preparation.Rejected("Element [$ref] is not on the current page. Use a ref from the Elements list.")
             }
             if (ref != null) strangeFrame(ref, snapshot)?.let { return Preparation.Rejected(it) }
+            step.desk?.refusal(action, snapshot)?.let { return Preparation.Rejected(it) }
             if (action is AgentAction.UploadFile) {
                 // The resolved path travels as the action's "typed text"; only a file of the test files folder.
                 return when (val found = uploads.find(action.file)) {
@@ -842,7 +867,7 @@ class DefaultAgentLoop(
                 val done = minOf(index, fields)
                 val observation =
                     try {
-                        act(part.action, part.text).second
+                        act(part.action, part.text).second.also { step.desk?.did(part.action, part.text, snapshot) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -914,7 +939,10 @@ class DefaultAgentLoop(
 
                     else -> {
                         val (status, observation) = act(action, typedText)
-                        if (status == StepStatus.PASSED) actedOn = seen
+                        if (status == StepStatus.PASSED) {
+                            actedOn = seen
+                            step.desk?.did(action, typedText, seen)
+                        }
                         Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
                     }
                 }
@@ -1058,7 +1086,7 @@ class DefaultAgentLoop(
                 }
 
                 AgentAction.GetEmailCode, AgentAction.GetPhoneCode, is AgentAction.Done, is AgentAction.ReportProblem,
-                is AgentAction.FillForm, is AgentAction.Pause, is AgentAction.FindElement, AgentAction.ReadPage,
+                is AgentAction.FillForm, is AgentAction.Suspect, is AgentAction.Pause, is AgentAction.FindElement, AgentAction.ReadPage,
                 -> {
                     error("${action.toolName} is not a single browser action")
                 }
@@ -1173,7 +1201,8 @@ class DefaultAgentLoop(
             described: String,
             reason: String,
         ): Turn {
-            if (action.success) action.objectId?.let { runtime.variables[AgentVariableKeys.LAST_OBJECT_ID] = it }
+            // Who only looks around has made nothing: an id seen on the page is somebody else's.
+            if (action.success && step.desk == null) action.objectId?.let { runtime.variables[AgentVariableKeys.LAST_OBJECT_ID] = it }
             val outcome =
                 if (action.success) {
                     ActionOutcome(ActionStatus.SUCCEEDED, action.summary, action.objectId)

@@ -81,4 +81,44 @@ class ListActsTest {
         }
         ListActs.leadsToDeed("/tasks?q=&type=all&sort=oldest&state=open", "/tasks") shouldBe false
     }
+
+    @Test
+    fun `an address that may do something by only being opened is known by its parts`() {
+        val acting =
+            listOf(
+                "/tasks/5/complete",
+                "/tasks/5/refund",
+                "/tasks/5/save",
+                "/tasks/5/frobnicate",
+                "/tasks/trigger/5",
+                "/tasks/delete",
+                "/tasks/archive/5",
+                "/tasks?do=complete",
+                "/tasks?toggle=7",
+                "/tasks?delete=7",
+                "/tasks?sort=name&archive=1",
+            )
+        for (address in acting) withClue(address) { ListActs.asksForDeed(address, "/tasks") shouldBe true }
+        ListActs.asksForDeed("/tasks/5/archive", "/tasks/archive") shouldBe true
+        ListActs.asksForDeed("/orders/5/delete", "/orders/delete") shouldBe true
+        ListActs.asksForDeed("http://site.test/tasks/5/complete", "http://site.test/tasks/5") shouldBe true
+    }
+
+    @Test
+    fun `an address that shows the page otherwise, or another page, is opened`() {
+        val showing =
+            listOf(
+                "/tasks",
+                "/tasks?status=done",
+                "/tasks?state=archived&page=2",
+                "/tasks?q=delete",
+                "/tasks/5",
+                "/tasks/5/details",
+                "/search?q=anna",
+                "/reports",
+                "/",
+            )
+        for (address in showing) withClue(address) { ListActs.asksForDeed(address, "/tasks") shouldBe false }
+        ListActs.asksForDeed("/tasks/archive?page=2", "/tasks/archive") shouldBe false
+    }
 }

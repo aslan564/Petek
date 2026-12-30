@@ -187,7 +187,10 @@ sonrakıların hamısını sındırır.
   vermir: yadda saxlanılanları tanımaq üçün mətn yoxdur. Mağaza üçün `run: {function: basket_checks, args: {page: /shop}}`
   yazın: səbəti doldurur, cəmini və saylarını yoxlayır, sonra boşaldır, heç vaxt ödəmir. Bir neçə addımlı forma üçün
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}` yazın: geri qayıdanda yazılanlar itirsə, keçmir. Belə
-  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın. AI-ın özü səhv axtarması
+  üçün `run: {function: suspicions, args: {page: /orders}}` yazın: səhifənin süzgəclərini, axtarışını və seçimlərini işlədir və nəyin
+  səhv göründüyünü deyir; kod eyni şeyi iki dəfə təkrar edir və yalnız kodun hər iki dəfə səhv gördüyü keçmir. Heç nəyi
+  saxlamır, göndərmir və silmir. Hər hərəkət üçün AI-a bir sual verir. `about: "süzgəclər"` əvvəl nəyə baxmağı deyir. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
   (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
   `shows` mətni yeni olmalıdır: səhifədə forma doldurulmazdan əvvəl də olan mətn heç nə demir və yekunda bu yazılır.

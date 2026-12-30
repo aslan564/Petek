@@ -161,6 +161,10 @@ petek run suite.yaml
   empties it again, and never pays. For a form in several parts add
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}`: it fails when going back loses what was typed. To test a
   form behind such a part write `page: "/join pass #next"`.
+  To let the AI look for mistakes on its own add `run: {function: suspicions, args: {page: /orders}}`: it uses the page's filters,
+  searches and choices, and says what looks wrong; code does the same again twice, and only what code sees wrong both times
+  fails the step. It saves, sends and deletes nothing. It asks your AI one question for each action. `about: "the filters"`
+  says what to look at first.
   For a page with rules of its own (limits, fees, totals) write what must happen:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
   A text in `shows` must be new: one the page showed before the form was filled in says nothing, and the summary says so.

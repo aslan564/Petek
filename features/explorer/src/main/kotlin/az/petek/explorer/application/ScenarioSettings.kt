@@ -50,6 +50,8 @@ data class SetupFunctions(
     val basketChecks: String = "basket_checks",
     /** Goes through a form in several parts and back ([az.petek.explorer.domain.FormSteps]). */
     val formParts: String = "form_parts",
+    /** The AI looks for mistakes of one page on its own, and code decides which of them are true. */
+    val suspicions: String = "suspicions",
 )
 
 /**
@@ -223,10 +225,16 @@ data class ScenarioSettings(
         private const val MINUTES_PER_STEP = 2
         private const val MOST_MINUTES = 60
 
-        /** The most minutes a run with checks of lists and records gets, and what one such check may take. */
+        /** The most minutes a run with checks of lists and records gets for all but [SUSPICION_MINUTES], and what one such check may take. */
         const val LONGEST_RUN = 90
         const val LIST_MINUTES = 5
         const val RECORD_MINUTES = 4
+
+        /** What one look of the AI at a page may take, on top of [LONGEST_RUN]: it never takes the place of another check. */
+        const val SUSPICION_MINUTES = 8
+
+        /** Pages the AI looks at on its own in one draft: each takes a tester some minutes and AI answers. */
+        const val MAX_SUSPICIOUS = 3
 
         /** How many minutes the long checks may take in a run of [steps] others. */
         fun longMinutesBeside(steps: Int): Int = LONGEST_RUN - minOf(steps * MINUTES_PER_STEP, MOST_MINUTES)

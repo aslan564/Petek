@@ -40,7 +40,7 @@ internal class ListView(
 
     /** Whether it is known that the rows are all there is: a list seen with [most] rows elsewhere shows less than it could. */
     fun isWhole(most: Int): Boolean =
-        !facts.partial && facts.paging.next == null && facts.paging.previous == null && facts.paging.lastNumber <= 1 &&
+        !isPaged &&
             (stated?.total == ids.size || ids.size < most) && (ids.isNotEmpty() || facts.saysNone || !facts.lost)
 
     /** How many things the choice made here has, by the page's own total or by its rows. */
@@ -51,6 +51,28 @@ internal class ListView(
         if (facts.grouped || rows.any { it.nested } || facts.columns.any { it.wide }) return null
         return rows.map { row -> row.cells.takeIf { it.size == facts.columns.size }?.get(index) ?: return null }
     }
+
+    /** The one column headed [heading]; null when none is, or two are. */
+    fun columnCalled(heading: String): Int? =
+        facts.columns.indices
+            .filter { ClaimWords.same(facts.columns[it].text, heading) }
+            .singleOrNull()
+
+    /**
+     * The texts of [column], also where every row ends in blank cells no heading stands over: they belong to the row's own button
+     * and move nothing.
+     */
+    fun textsOf(index: Int): List<String>? {
+        column(index)?.let { cells -> return cells.map { it.text } }
+        val odd = facts.grouped || rows.any { it.nested } || facts.columns.any { it.wide }
+        val size = rows.map { it.cells.size }.distinct().singleOrNull() ?: return null
+        val over = rows.flatMap { it.cells.drop(facts.columns.size) }
+        return if (!odd && size > facts.columns.size && over.all { it.text.isBlank() }) rows.map { it.cells[index].text } else null
+    }
+
+    /** Whether there is, or may be, more of the list than it shows. */
+    val isPaged: Boolean get() =
+        facts.partial || facts.paging.next != null || facts.paging.previous != null || facts.paging.lastNumber > 1
 
     /** The page shows no list, says that there is nothing and offers a search or choices. */
     val isEmptyList: Boolean get() =

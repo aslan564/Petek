@@ -54,11 +54,12 @@ internal class ListDriver(
         val since = trace.now()
         trace.open(page)
         address = trace.currentUrl()
-        val view = (settled(null) ?: empty())?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
+        val shown = settled(null) ?: empty()
+        asked = session.mutations(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
+        val view = shown?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
         mark = view.facts.mark
         passedOver = ListView.strangers(view.facts.lines, view.facts.rows.size)
         base = view.ids to view.stated?.total
-        asked = session.mutations(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
         return view
     }
 

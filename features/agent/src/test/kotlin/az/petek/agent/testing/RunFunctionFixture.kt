@@ -11,6 +11,7 @@
 
 package az.petek.agent.testing
 
+import az.petek.agent.application.AgentLoop
 import az.petek.agent.application.InMemorySharedRunState
 import az.petek.agent.application.runs.RunFunctionSettings
 import az.petek.agent.application.runs.RunFunctions
@@ -21,6 +22,7 @@ import az.petek.browser.testing.FakeBrowserSession
 import az.petek.campaign.domain.TargetProfile
 import az.petek.core.testing.FakeHarnessClock
 import az.petek.core.testing.SequentialIdGenerator
+import az.petek.core.time.HarnessClock
 import az.petek.evidence.domain.ArtifactStore
 import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.StepKind
@@ -57,6 +59,12 @@ class RunFunctionFixture(
     artifactStore: (InMemoryArtifactStore) -> ArtifactStore = { it },
     /** Where the session is saved; a file there says that the agent signed in. */
     savedSession: Path? = null,
+    /** The tester that looks for mistakes on its own, made of this fixture's collaborators. */
+    hunter: (RunFunctionFixture) -> AgentLoop? = { null },
+    /** The hosts the agent may be on; null for those of [AgentTestData]. */
+    siteHosts: Set<String>? = null,
+    /** What times the run functions: a real browser's own times are compared with it. */
+    timedBy: HarnessClock? = null,
 ) {
     val clock = FakeHarnessClock()
     val verification = FakeVerification()
@@ -68,7 +76,7 @@ class RunFunctionFixture(
     val artifacts = InMemoryArtifactStore()
     val runtime =
         AgentTestData.runtime(if (contractSite) site else session(browser), identity, roster, shared, target = target).let {
-            it.copy(storageStatePath = savedSession ?: it.storageStatePath)
+            it.copy(storageStatePath = savedSession ?: it.storageStatePath, siteHosts = siteHosts ?: it.siteHosts)
         }
     val registry =
         RunFunctions.standard(
@@ -76,9 +84,10 @@ class RunFunctionFixture(
             verification = verification,
             recorder = evidence,
             artifacts = artifactStore(artifacts),
-            clock = clock,
+            clock = timedBy ?: clock,
             ids = SequentialIdGenerator(),
             settings = settings,
+            hunter = hunter(this),
         )
 
     suspend fun run(

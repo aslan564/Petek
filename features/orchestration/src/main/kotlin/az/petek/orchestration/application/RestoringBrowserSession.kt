@@ -113,7 +113,10 @@ internal class RestoringBrowserSession(
             val url = lastUrl
             // Before the page is opened: it may write, or lead to a closed one, as it opens.
             keptOff.forEach { (host, closed) -> fresh.keepOff(host, closed) }
-            held?.let { fresh.holdWrites(it) }
+            if (held?.let { fresh.holdWrites(it) } == false) {
+                // What was asked for now might change something; without a page nothing is asked at all.
+                throw BrowserActionException("the browser was opened anew and can no longer keep the page from changing something", cause)
+            }
             if (url != null) runCatching { fresh.navigate(url) }
             onRestored(restores, cause.message.orEmpty(), url)
             true
