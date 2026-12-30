@@ -25,7 +25,6 @@ import az.petek.evidence.domain.CapacityDetail
 import az.petek.evidence.domain.EXPLORER_NOTES_ACTION
 import az.petek.evidence.domain.EvidenceQuery
 import az.petek.evidence.domain.FindingRecord
-import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.NotReached
 import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
@@ -108,12 +107,12 @@ class BuildReportUseCase(
         )
     }
 
-    /** What the scenario left out, and the steps that ran without being able to tell anything ([NOT_JUDGED]). */
+    /** What the scenario left out, and the steps that ran without being able to tell anything ([StepRecord.judged]). */
     private fun coverage(steps: List<StepRecord>): List<String> {
         val leftOut = harnessLines(steps, COVERAGE_ACTION)
         val notJudged =
             steps
-                .filter { it.kind == StepKind.RUN && it.detail.orEmpty().startsWith(NOT_JUDGED) }
+                .filterNot { it.judged }
                 .distinctBy { it.scenarioStep }
                 .map { "${it.scenarioStep}: ${it.detail}" }
         return leftOut + notJudged
@@ -309,14 +308,21 @@ class BuildReportUseCase(
                     agentId = agentId.value,
                     name = names[agentId] ?: agentId.value,
                     scenarioStep = scenarioStep,
-                    reason = failures.map(::reason).distinct().joinToString(", "),
+                    reason = failures.map { reason(it, expected.failureKey(it)) }.distinct().joinToString(", "),
                     // A check's own notes (what it saw, listed) carry no key; the keys that are there decide.
-                    site = failures.mapNotNull(FailureKeys::of).let { keys -> keys.isNotEmpty() && keys.all(FailureKeys::isSiteCheckKey) },
+                    site =
+                        failures.mapNotNull(expected::failureKey).let { keys ->
+                            keys.isNotEmpty() &&
+                                keys.all(FailureKeys::isSiteCheckKey)
+                        },
                 )
             }.sortedBy { AgentId(it.agentId) }
 
-    private fun reason(step: StepRecord): String =
-        FailureKeys.of(step)
+    private fun reason(
+        step: StepRecord,
+        key: String?,
+    ): String =
+        key
             ?: step.detail
                 ?.replace(WHITESPACE, " ")
                 ?.trim()

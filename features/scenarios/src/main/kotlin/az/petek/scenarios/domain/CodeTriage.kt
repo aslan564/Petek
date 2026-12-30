@@ -11,7 +11,9 @@
 
 package az.petek.scenarios.domain
 
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.Verdict
 import java.time.Instant
 
 /**
@@ -31,7 +33,25 @@ object CodeTriage {
     ): Boolean {
         if (surprise.kind == SurpriseKind.PROBLEM_REPORTED) return false
         val findings = evidence.findings.filter { it.findingId in surprise.evidence.findingIds }
-        return findings.isNotEmpty() && findings.all { it.findingClass == FindingClass.SITE_CHECK }
+        if (findings.isEmpty()) return onlyPageChecksFailed(surprise, evidence)
+        return findings.all { it.findingClass == FindingClass.SITE_CHECK }
+    }
+
+    /**
+     * A tester whose page check failed only on what every tester met (a message the browser repeats on each page) has no
+     * finding of its own: the one finding of that message stands under the first tester.
+     */
+    private fun onlyPageChecksFailed(
+        surprise: Surprise,
+        evidence: RunEvidence,
+    ): Boolean {
+        val ids = surprise.evidence.stepIds.toSet()
+        val failed =
+            evidence.steps.filter {
+                it.stepId in ids && StepConventions.failing(it) && StepConventions.roleOf(it) == StepConventions.Role.CONCLUSION
+            }
+        return failed.isNotEmpty() && failed.all { StepConventions.failureKey(it) == FailureKeyGroups.UNHEALTHY_PAGE } &&
+            evidence.assertions.none { it.stepId in ids && it.verdict == Verdict.FAILED }
     }
 
     /** The verdict for a surprise [decides] accepts, resting on everything the surprise gathered. */

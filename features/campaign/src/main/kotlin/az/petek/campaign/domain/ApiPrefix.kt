@@ -22,7 +22,7 @@ import java.net.URI
 fun Campaign.expandApiPrefix(): Campaign {
     val prefix = target.apiPrefix
 
-    fun String.expanded(): String = replace(Placeholder.API_PREFIX, prefix)
+    fun String.expanded(): String = Placeholder.replaceAhead(this, "api", prefix)
 
     fun IdSource.expanded(): IdSource = if (this is IdSource.OracleField) copy(path = path.expanded()) else this
 

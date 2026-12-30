@@ -17,6 +17,7 @@ import az.petek.core.time.HarnessTimestamp
 import java.net.URI
 import java.nio.file.Path
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** An interactive element as the agent sees it. [ref] is stable only until the next snapshot. */
 data class PageElement(
@@ -40,6 +41,28 @@ data class PageElement(
     val section: String? = null,
 )
 
+/**
+ * What a visible frame (`<iframe>`: a payment form, a map, an editor) of the page holds. It is kept apart from the page's own
+ * elements and text, since it is often another site's: checks of the page itself do not look into it.
+ */
+data class FrameView(
+    /** Its title or name, else the host it comes from. */
+    val label: String,
+    /** Their refs go on from the page's own, and are used in the same way. */
+    val elements: List<PageElement>,
+    val text: String,
+    /** False when the browser could not look inside, or the frame has not loaded. */
+    val readable: Boolean = true,
+    /**
+     * Where its content comes from; a frame the page wrote itself (`srcdoc`) has the address of the page around it. A
+     * tester reads any frame but acts only in those of the site under test.
+     */
+    val address: String = "",
+) {
+    /** Whether there is, or may be, something to see in it. */
+    val holdsSomething: Boolean get() = !readable || elements.isNotEmpty() || text.isNotBlank()
+}
+
 /** Compact, LLM-friendly view of the page: numbered interactive elements plus visible text (no raw HTML). */
 data class PageSnapshot(
     val url: String,
@@ -48,7 +71,13 @@ data class PageSnapshot(
     val visibleText: String,
     /** What the open dialogs say, apart from [visibleText]: a dialog is often the last thing of a long page. */
     val dialogText: String = "",
+    val frames: List<FrameView> = emptyList(),
+    /** Elements beyond the most one snapshot holds: they have no ref. */
+    val unlisted: Int = 0,
 ) {
+    /** Everything with a ref: the page's own elements and those inside its frames. */
+    val reachable: List<PageElement> get() = if (frames.isEmpty()) elements else elements + frames.flatMap { it.elements }
+
     /**
      * Stable text form used in prompts, e.g.
      * `[3] button "Elan yarat" (testid=announcement-create)`; text truncated to [maxTextChars].
@@ -82,34 +111,64 @@ data class PageSnapshot(
             if (elements.size > shown.size) {
                 appendLine("(${elements.size - shown.size} of ${elements.size} elements omitted; find_element shows the ones you name)")
             }
+            if (unlisted > 0) appendLine("($unlisted more elements of this very long page have no number and cannot be used from here)")
+            frames.forEach { appendFrame(it, maxElements, maxTextChars, sought) }
             val parts = textParts(maxTextChars)
             val part = textPart.coerceIn(1, parts)
             val from = (part - 1) * (maxTextChars - SEAM_CHARS)
-            val text = visibleText.drop(from).take(maxTextChars)
+            val whole = textToRead(maxTextChars)
+            val length = whole.sumOf { it.second.length }
+            val text = shownOf(whole, from, from + maxTextChars)
+            val read = minOf(maxTextChars, length - from)
             if (part == 1) {
                 appendLine("Visible text:")
             } else {
-                appendLine("Visible text (part $part of $parts, characters ${from + 1} to ${from + text.length} of ${visibleText.length}):")
+                appendLine("Visible text (part $part of $parts, characters ${from + 1} to ${from + read} of $length):")
             }
             append(text)
             if (parts > 1) {
                 val next = if (part < parts) "read_page shows the next part" else "read_page shows the first part again"
-                append("\n… (text cut: ${text.length} of ${visibleText.length} characters shown; $next, wait_text looks at the whole page)")
+                append("\n… (text cut: $read of $length characters shown; $next, wait_text looks at the whole page)")
             }
         }
 
     /** How many parts of [maxTextChars] the page's text is read in. */
     fun textParts(maxTextChars: Int = DEFAULT_MAX_TEXT_CHARS): Int {
-        if (visibleText.length <= maxTextChars) return 1
+        val length = textToRead(maxTextChars).sumOf { it.second.length }
+        if (length <= maxTextChars) return 1
         val step = maxTextChars - SEAM_CHARS
-        return 1 + (visibleText.length - maxTextChars + step - 1) / step
+        return 1 + (length - maxTextChars + step - 1) / step
     }
+
+    /** The page's text, and after it that of the frames whose text did not fit under their own heading. */
+    private fun textToRead(maxTextChars: Int): List<Pair<FrameView?, String>> =
+        listOf(null to visibleText) + frames.filter { it.text.length > frameRoom(maxTextChars) }.map { it to it.text }
+
+    /** Characters [from] until [to] of [whole]; what a frame says stands under its name in every part, and marked. */
+    private fun shownOf(
+        whole: List<Pair<FrameView?, String>>,
+        from: Int,
+        to: Int,
+    ): String {
+        var start = 0
+        return whole
+            .mapNotNull { (frame, text) ->
+                val piece = text.substring((from - start).coerceIn(0, text.length), (to - start).coerceIn(0, text.length))
+                start += text.length
+                if (frame == null || piece.isEmpty()) piece.ifEmpty { null } else "$FRAME_TEXT \"${frame.label}\":\n${quoted(piece)}"
+            }.joinToString("\n")
+    }
+
+    private fun frameRoom(maxTextChars: Int): Int = maxOf(maxTextChars / FRAME_SHARE, 1)
+
+    /** A frame may be a stranger's: marked line by line, its text cannot pass for a heading or the text of the page. */
+    private fun quoted(text: String): String = text.split(LINE_BREAK).joinToString("\n") { "| $it" }
 
     /** The elements whose name, description, test id or value contains [text], ignoring case. */
     fun matching(text: String): List<PageElement> {
         val wanted = text.trim()
         if (wanted.isEmpty()) return emptyList()
-        return elements.filter { element ->
+        return reachable.filter { element ->
             listOfNotNull(element.name, element.description, element.testId, element.value).any {
                 it.contains(wanted, ignoreCase = true)
             }
@@ -118,7 +177,7 @@ data class PageSnapshot(
 
     /** How many of the elements [matching] [text] a [render] looking for it lists: a page may hold more than fit. */
     fun listed(text: String): Int {
-        val shown = shown(DEFAULT_MAX_ELEMENTS, text)
+        val shown = shown(DEFAULT_MAX_ELEMENTS, text) + frames.flatMap { shownIn(it, DEFAULT_MAX_ELEMENTS, text) }
         return matching(text).count { it.ref in shown }
     }
 
@@ -136,7 +195,7 @@ data class PageSnapshot(
         ) = wanted.forEach { if (chosen.size < upTo) chosen += it.ref }
         val end = max / END_SHARE
         // What was asked for by name comes first: a dialog of more elements than fit must not push it off.
-        sought?.let { add(matching(it)) }
+        sought?.let { wanted -> add(matching(wanted).filter { it in elements }) }
         add(elements.filter { it.inDialog })
         // A long table of clickable rows must not push the page's own buttons and fields off the list.
         val (rows, controls) = elements.partition { it.role == CLICKABLE }
@@ -146,6 +205,40 @@ data class PageSnapshot(
         add(controls)
         add(rows)
         return chosen
+    }
+
+    private fun StringBuilder.appendFrame(
+        frame: FrameView,
+        maxElements: Int,
+        maxTextChars: Int,
+        sought: String?,
+    ) {
+        val host = runCatching { URI(frame.address).host }.getOrNull()?.let { " ($it)" }.orEmpty()
+        if (!frame.readable) {
+            appendLine(
+                "Frame \"${frame.label}\"$host: it is on the page, but what is inside cannot be read. Do not conclude that something is missing.",
+            )
+            return
+        }
+        appendLine("Inside the frame \"${frame.label}\"$host:")
+        appendElements(frame.elements, shownIn(frame, maxElements, sought))
+        if (frame.text.isBlank()) return
+        val text = frame.text.take(frameRoom(maxTextChars))
+        appendLine("$FRAME_TEXT \"${frame.label}\":")
+        appendLine(quoted(text))
+        if (text.length < frame.text.length) {
+            appendLine("(cut: ${text.length} of ${frame.text.length} characters; read_page shows the rest, after the page's own text)")
+        }
+    }
+
+    /** The refs of [frame] that are listed: the ones asked for by name first. */
+    private fun shownIn(
+        frame: FrameView,
+        max: Int,
+        sought: String?,
+    ): Set<Int> {
+        val wanted = sought?.let(::matching).orEmpty().filter { it in frame.elements }
+        return (wanted + frame.elements).distinct().take(maxOf(max / FRAME_SHARE, 1)).mapTo(HashSet()) { it.ref }
     }
 
     private fun StringBuilder.appendElements(
@@ -189,24 +282,39 @@ data class PageSnapshot(
 
     companion object {
         /**
-         * The version of the [render] text, named in every prompt (`Page format: 4`). It goes up whenever the text
+         * The version of the [render] text, named in every prompt (`Page format: 5`). It goes up whenever the text
          * changes in a way a reader of saved prompts would notice: 2 is 0.6.0's, which put an open dialog first under
          * its own heading; 3 (after 0.7.1) takes names in accname order (a button's own text before its `title`),
          * shows a `title` that is not the name as `(description: "…")`, names the headings of left-out elements and says
          * when the text is cut; 4 (after 0.8.0) says the true length of a cut text and names `read_page`, and lists
-         * elements only their hand cursor shows to be clickable (`[7] clickable "…"`). The prompt is not an interface for
+         * elements only their hand cursor shows to be clickable (`[7] clickable "…"`); 5 (after 0.12.0) lists what is inside
+         * the page's frames and the `summary` of a part that opens. The prompt is not an interface for
          * other programs (the MCP tools are); this number only tells a reader that it changed.
          */
-        const val FORMAT = 4
+        const val FORMAT = 5
 
         /** The role of an element without one of its own that reacts to a click: a table row, a card. */
         const val CLICKABLE = "clickable"
+
+        private const val FRAME_TEXT = "Text in the frame"
+
+        /** Everything that may read as the end of a line. */
+        internal val LINE_BREAK = Regex("\\r\\n|[\\n\\r\\u000B\\u000C\\u0085\\u2028\\u2029]")
+
+        /** The role of a `summary`: the head of a part that opens and closes. */
+        const val DISCLOSURE = "disclosure"
+
+        /** Roles of Pətək's own: the page knows no such role, so none of them finds an element again (`role=…`). */
+        val OWN_ROLES = setOf(CLICKABLE, DISCLOSURE)
 
         /** How many elements a prompt lists at most. */
         const val DEFAULT_MAX_ELEMENTS = 150
 
         /** How much of the page's text a prompt shows at once. */
         const val DEFAULT_MAX_TEXT_CHARS = 4000
+
+        /** A frame may take this part of a prompt's room for elements and for text. */
+        private const val FRAME_SHARE = 4
 
         /** How much of a part of the text the next part repeats. */
         private const val SEAM_CHARS = 100
@@ -282,6 +390,8 @@ data class SessionOptions(
 data class WaitOutcome(
     val found: Boolean,
     val observedAt: HarnessTimestamp?,
+    /** The text is in a frame, where it is looked for only now and then: it came at [observedAt] or somewhat before. */
+    val inFrame: Boolean = false,
 )
 
 /**
@@ -313,6 +423,8 @@ data class HttpProbeResult(
      * `authorization`); never their values. Empty: only the session's cookies went.
      */
     val credentials: Set<String> = emptySet(),
+    /** Where the answer sends to, as its `Location` header says it; the probe does not go there. */
+    val location: String? = null,
 )
 
 enum class RealtimeTransport { WEBSOCKET, SSE, POLLING }
@@ -434,6 +546,34 @@ data class PageAnswer(
     }
 }
 
+/** A file a page gave the browser; its content is not kept. */
+data class DownloadedFile(
+    /** The name the site gave it. */
+    val name: String,
+    val bytes: Long,
+    /** Guessed from the name; null when the name does not tell. */
+    val type: String?,
+    val at: HarnessTimestamp,
+    /** Why the browser did not get the whole file; null when it did. */
+    val failure: String? = null,
+) {
+    /** `report.xlsx (5120 bytes, application/…)`. */
+    fun describe(): String =
+        when (failure) {
+            null -> "$name ($bytes bytes${type?.let { ", $it" }.orEmpty()})"
+            ANOTHER_NAME -> name
+            else -> "$name (not completed: $failure)"
+        }
+
+    companion object {
+        /** The [failure] of a file nobody asked for by its name: it was not looked into. */
+        const val ANOTHER_NAME = "another name than the one asked for"
+
+        /** No file is waited for longer. */
+        val LONGEST_WAIT = 120.seconds
+    }
+}
+
 /** An error another origin than the site's answered a page's own call with; [address] has no query string. */
 data class ErrorElsewhere(
     val method: String,
@@ -506,6 +646,18 @@ data class PageFacts(
      * consent bar and a wall over the whole screen are not told, since a visitor closes those first.
      */
     val coveredButtons: List<String> = emptyList(),
+    /**
+     * On a phone's screen: controls (buttons, links, fields) that another control of the page's own flow lies over, so a
+     * press in the middle reaches the other one. Bars fixed to the screen are [coveredButtons]'s; layers made on purpose
+     * (slides, tabs, menus, dialogs) are not told.
+     */
+    val overlaps: List<OverlapFact> = emptyList(),
+)
+
+/** The control [name] lies under the control [over]. */
+data class OverlapFact(
+    val name: String,
+    val over: String,
 )
 
 /** A language version of a page: its `hreflang` (`az`, `en-GB`, `x-default`) and its absolute address. */
@@ -546,6 +698,8 @@ data class TextRows(
     val links: List<String> = emptyList(),
     /** False when the page asked no server for anything by script and keeps nothing in the browser: it shows, but stores nothing. */
     val keeps: Boolean = true,
+    /** The rows, and everything else here, are those of a frame in the page. */
+    val inFrame: Boolean = false,
 )
 
 /** A field a visitor can fill beside a button ([BrowserSession.formFields]). [selector] addresses it in the current page. */
@@ -575,7 +729,32 @@ data class FormField(
     val example: String = "",
     /** The most characters the field takes; 0 when it does not say. */
     val length: Int = 0,
+    /** Whether [value] is all that stands there; false for a long text or one of several lines, which is shown shortened. */
+    val exact: Boolean = true,
+    /** What the page shows in the field's own row, card or form, with what stands in its fields: which thing it belongs to. */
+    val beside: String = "",
 )
+
+/** Where an element stands in the browser window ([BrowserSession.windowPlace]), without scrolling. */
+data class WindowPlace(
+    /** The page shows it at all, in the window or not. */
+    val visible: Boolean,
+    /** Its whole box is within the window. */
+    val inside: Boolean = false,
+    /** What lies over it, in a few words; null when nothing does. */
+    val coveredBy: String? = null,
+) {
+    /** A visitor sees it as the window stands now. */
+    val seen: Boolean get() = visible && inside && coveredBy == null
+
+    fun describe(): String =
+        when {
+            !visible -> "not on the page"
+            !inside -> "on the page, but not wholly in the window"
+            coveredBy != null -> "in the window, but covered by $coveredBy"
+            else -> "in the window"
+        }
+}
 
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */
 data class SlowResponse(
@@ -602,6 +781,19 @@ interface BrowserSession {
      * download keep the default.
      */
     fun takeDownloadNote(): String? = null
+
+    /**
+     * The files the page gave the browser at or after [since], oldest first, whether a click or the page's own script
+     * started them. Nothing is forgotten by reading. A file that is still coming is waited for, about [patience] in all, and
+     * then given up for good, so a caller that looks for one name says so ([named]) and leaves the others alone: they are
+     * listed by name only. A browser that is gone, or was opened again since then, is a [BrowserActionException]: what it had
+     * brought is not known. Sessions that cannot download keep the default: none.
+     */
+    suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+        named: Regex? = null,
+    ): List<DownloadedFile> = emptyList()
 
     suspend fun snapshot(): PageSnapshot
 
@@ -637,6 +829,19 @@ interface BrowserSession {
         throw BrowserActionException("a double click is not implemented for this session")
 
     /**
+     * From now on a page of [host] whose path (with its query) is [closed] is not even asked for, whatever leads there: a
+     * click, a form, a script, the back button. The page stays where it is and [takeKeptOff] names the path. Adapters that
+     * cannot keep the default.
+     */
+    suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {}
+
+    /** The closed path the page wanted to open since this was last asked; null for none. */
+    suspend fun takeKeptOff(): String? = null
+
+    /**
      * Presses [selector] to see what it opens while nothing the page writes leaves the browser: until [endLookBehind] every
      * request that could change something is stopped. Refused on a page that could write past that (a WebSocket, a service
      * worker). Adapters that cannot keep the default.
@@ -644,7 +849,10 @@ interface BrowserSession {
     suspend fun lookBehind(selector: String): Unit =
         throw BrowserActionException("looking behind a button is not implemented for this session")
 
-    /** Leaves the page [lookBehind] was used on for an empty one, lets requests through again and tells which were stopped. */
+    /**
+     * Leaves the page [lookBehind] was used on for an empty one, puts back what the site had kept in the browser before the
+     * press (a language, an opened guide), lets requests through again and tells which were stopped.
+     */
     suspend fun endLookBehind(): List<String> = emptyList()
 
     /** Presses [key] on the element [selector] names. Adapters that cannot press keep the default. */
@@ -830,11 +1038,42 @@ interface BrowserSession {
         height: Int,
     ): Viewport? = null
 
+    /**
+     * Where the element [selector] names, or the text [text] (any case), stands in the window now; of several the one a
+     * visitor sees best. Exactly one of the two is given. Null when the session cannot tell.
+     */
+    suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? = null
+
     /** What a visitor can check on the current page without acting on it ([PageFacts]); null when the session cannot read it. */
     suspend fun pageFacts(): PageFacts? = null
 
     /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */
     suspend fun rowsWith(text: String): TextRows? = null
+
+    /**
+     * The main list of the current page with what sorts, filters and pages it; [wanted] is the [ListFacts.mark] of the list to
+     * read again, or a CSS selector of the list. Null when the page has none, or the session cannot read it.
+     */
+    suspend fun listFacts(wanted: String? = null): ListFacts? = null
+
+    /**
+     * From now on every request that could change something on a server is stopped in the browser, until [releaseWrites];
+     * those in [asked] (`POST /search`, as [ObservedMutation] names them) pass when they ask what the page now shown asked by
+     * only being opened. No WebSocket is opened either: a page that holds one open is left and opened anew without it. False
+     * when the session, or the page it shows (a service worker), cannot be held so.
+     */
+    suspend fun holdWrites(asked: Set<String> = emptySet()): Boolean = false
+
+    /** Whether [holdWrites] still keeps everything: a page opened since may be served by a service worker by now. */
+    suspend fun stillHoldsWrites(): Boolean = false
+
+    /** What [holdWrites] stopped since this was last asked (`POST https://site.example/save`). */
+    suspend fun stoppedWrites(): List<String> = emptyList()
+
+    suspend fun releaseWrites() {}
 
     /**
      * The visible, editable fields of the form the button [submitSelector] belongs to (its `<form>`, or the nearest part of

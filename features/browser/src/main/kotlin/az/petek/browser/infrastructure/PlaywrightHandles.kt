@@ -83,6 +83,8 @@ internal class PlaywrightHandles private constructor(
             credentials: PageCredentials? = null,
             others: OtherOriginRecorder? = null,
             pending: PendingCalls? = null,
+            downloads: DownloadRecorder? = null,
+            writes: PageWrites? = null,
         ): PlaywrightHandles {
             val playwright = Playwright.create()
             try {
@@ -92,12 +94,18 @@ internal class PlaywrightHandles private constructor(
                 if (options.blockedHosts.isNotEmpty()) blockHosts(context, options.blockedHosts)
                 LocalStorageSeed.script(options)?.let(context::addInitScript)
                 context.addInitScript(BundledScripts.pageWatch)
+                // Before the first page, so that a file opened in a tab of its own is noted too.
+                downloads?.let { files -> context.onPage { tab -> tab.onDownload { files.started(it, clock.now()) } } }
                 val page = context.newPage()
                 observeRealtimeTraffic(page, traffic, clock)
                 observeMutations(page, mutations, clock)
                 acceptDialogs(page, dialogs, clock)
                 if (health != null) observeHealth(page, health, clock)
                 if (others != null) observeOtherOrigins(page, others, clock)
+                if (writes != null) {
+                    page.onRequest(writes::sent)
+                    page.onWebSocket(writes::opened)
+                }
                 if (pending != null) {
                     page.onRequest(pending::sent)
                     page.onRequestFinished(pending::ended)

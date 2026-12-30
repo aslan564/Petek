@@ -12,14 +12,19 @@
 package az.petek.reporting.domain
 
 import az.petek.core.ids.AgentId
+import az.petek.core.ids.CorrelationId
 import az.petek.core.ids.IdGenerator
 import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.EvidenceSource
 import az.petek.evidence.domain.EvidenceTier
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.PAGE_ERRORS_ACTION
+import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
+import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.RaceNotes
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.StepKind
@@ -99,7 +104,65 @@ class ThreeSourceJudge(
         assertions: List<AssertionRecord>,
         steps: List<StepRecord>,
     ): List<FindingRecord> =
-        explained(judgeGroups(run, assertions, actionsOf(run, steps)), stepFindings(run, steps)) + pageErrorFindings(run, steps)
+        explained(judgeGroups(run, assertions, actionsOf(run, steps)), stepFindings(run, steps)) +
+            pageMessageFindings(run, steps) + pageErrorFindings(run, steps)
+
+    /**
+     * The browser's messages (a console error, a failed request) the testers' failed page checks kept ([PageMessage]): one
+     * finding a message, whichever pages, screens, testers and steps met it, under the first tester that did.
+     */
+    private fun pageMessageFindings(
+        run: RunRecord,
+        steps: List<StepRecord>,
+    ): List<FindingRecord> {
+        val own = steps.filter { it.runId == run.runId }
+        val kept = keptMessages(own)
+        val checks = own.filter { isFailedPageCheck(it) && it.correlationId in kept }.distinctBy { it.correlationId }
+        return checks
+            .flatMap { check -> kept.getValue(check.correlationId).map { check to it } }
+            .groupBy { (_, message) -> message.key }
+            .values
+            .map { seen ->
+                val (check, _) = seen.first()
+                val message = PageMessage.joined(seen.map { it.second }).single()
+                val testers = seen.mapNotNull { it.first.agentId }.distinct().size
+                // The reports read the problems of a finding apart at `; `, which a security policy's text holds too.
+                val said = message.said(testers).replace(PageProblems.SEPARATOR, ", ")
+                stepFinding(run, check, FailureKeys.UNHEALTHY_PAGE).copy(b = PageProblems.detail(1, listOf(said)))
+            }
+    }
+
+    /** The messages each action kept, by the action. */
+    private fun keptMessages(steps: List<StepRecord>): Map<CorrelationId, List<PageMessage>> =
+        steps
+            .filter { it.kind == StepKind.RUN && it.action.endsWith(": $PAGE_MESSAGE_ACTION") }
+            .groupBy { it.correlationId }
+            .mapValues { (_, parts) -> PageMessage.read(parts.mapNotNull { it.detail }) }
+            .filterValues { it.isNotEmpty() }
+
+    private fun isFailedPageCheck(step: StepRecord): Boolean =
+        step.kind == StepKind.RUN && ExpectedOutcomes.isWholeAction(step) && FailureKeys.of(step) == FailureKeys.UNHEALTHY_PAGE
+
+    /**
+     * [step], a failed page check, with only the problems that are its own: the browser's messages are findings of their
+     * own ([pageMessageFindings]) and stand last in its outcome. Null when nothing else is left.
+     */
+    private fun withoutMessages(
+        step: StepRecord,
+        messages: Int,
+    ): StepRecord? {
+        val told = PageProblems.read(step.detail) ?: return step
+        val problems = told.listed
+        val from =
+            PageMessage.SAID.findAll(problems).firstOrNull {
+                it.range.first == 0 ||
+                    problems.startsWith(PageProblems.SEPARATOR, it.range.first - 2)
+            }
+        if (from?.range?.first == 0) return null
+        val left = (told.count - messages).coerceAtLeast(1)
+        val own = problems.substring(0, from?.range?.first ?: problems.length).removeSuffix(PageProblems.SEPARATOR)
+        return step.copy(detail = PageProblems.detail(left, listOf(own)))
+    }
 
     /** What the page reported while an action passed ([PAGE_ERRORS_ACTION]): one finding a step and message, whoever met it. */
     private fun pageErrorFindings(
@@ -152,7 +215,8 @@ class ThreeSourceJudge(
 
     /**
      * A tester whose checks of a step failed and whose own action failed too met one problem, told twice (2026-12-29): the
-     * tester's words go into the note of the finding the checks made. A failure of the surroundings (the AI provider, the
+     * tester's words go into the note of the finding the checks made, and a problem the tester reported in words also leads
+     * its main line, since "text not seen" alone says little. A failure of the surroundings (the AI provider, the
      * test inbox) keeps its line, since it may be why the checks failed.
      */
     private fun withTesterWords(
@@ -167,7 +231,16 @@ class ThreeSourceJudge(
             if (said.isEmpty() || group.findingClass == FindingClass.INCONCLUSIVE) {
                 group
             } else {
-                group.copy(note = "${group.note} The tester's own action failed too: ${said.joinToString("; ")}")
+                val reported = said.filter { FailureKeys.find(it) == FailureKeys.PROBLEM_REPORTED }.map { it.substringAfter(':').trim() }
+                group.copy(
+                    b =
+                        if (reported.isEmpty()) {
+                            group.b
+                        } else {
+                            listOfNotNull("The tester reported: ${reported.joinToString("; ")}", group.b).joinToString(" | ")
+                        },
+                    note = "${group.note} The tester's own action failed too: ${said.joinToString("; ")}",
+                )
             }
         } + (steps - told.toSet())
     }
@@ -269,12 +342,17 @@ class ThreeSourceJudge(
         steps: List<StepRecord>,
     ): List<FindingRecord> {
         val expected = ExpectedOutcomes(steps.filter { it.runId == run.runId })
+        val messages = keptMessages(steps.filter { it.runId == run.runId })
         return steps
             .asSequence()
             // A step a tester did not get to is the roll call's to show, never a finding against the tester.
             .filter { it.runId == run.runId && it.agentId != null && it.kind !in NOT_AGENT_ACTIONS && it.action != NOT_REACHED_ACTION }
             .mapNotNull { step -> expected.failureKey(step)?.let { key -> step to key } }
-            .distinctBy { (step, key) -> Triple(step.scenarioStep, step.agentId, key) }
+            // Before the same is told once: a check that only met messages must not stand for one that found a problem.
+            .mapNotNull { (step, key) ->
+                val kept = messages[step.correlationId]?.takeIf { isFailedPageCheck(step) }
+                (if (kept == null) step else withoutMessages(step, kept.size))?.let { it to key }
+            }.distinctBy { (step, key) -> Triple(step.scenarioStep, step.agentId, key) }
             .map { (step, key) -> stepFinding(run, step, key) }
             .toList()
     }
@@ -379,26 +457,12 @@ class ThreeSourceJudge(
          * the tester's own page (`forbidden_accepted`). The agent only carried the check, so these are never a tool gap.
          */
         val SITE_DEFECTS: Map<String, FindingClass> =
-            mapOf(
-                FailureKeys.UNHEALTHY_PAGE to FindingClass.SITE_CHECK,
-                FailureKeys.ACCESS_NOT_REFUSED to FindingClass.SITE_CHECK,
-                FailureKeys.EMPTY_FORM_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_EMAIL_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.SEARCH_IGNORED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_NUMBER_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.LEFT_UNCHANGED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_LOGIN_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.PASSWORD_MISMATCH_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.FILTER_IGNORED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_SORTING to FindingClass.SITE_CHECK,
-                FailureKeys.EDIT_LOST to FindingClass.SITE_CHECK,
-                FailureKeys.SAVED_TWICE to FindingClass.SITE_CHECK,
-                FailureKeys.RULE_BROKEN to FindingClass.SITE_CHECK,
-                FailureKeys.UNEXPECTED_RESULT to FindingClass.INVESTIGATE,
-                FailureKeys.WRONG_TEXT to FindingClass.INVESTIGATE,
-                FailureKeys.ERROR_PAGE to FindingClass.SITE_CHECK,
-                FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
-            )
+            FailureKeyGroups.SITE_CHECKS.associateWith { FindingClass.SITE_CHECK } +
+                mapOf(
+                    FailureKeys.ERROR_PAGE to FindingClass.SITE_CHECK,
+                    FailureKeys.UNEXPECTED_RESULT to FindingClass.INVESTIGATE,
+                    FailureKeys.WRONG_TEXT to FindingClass.INVESTIGATE,
+                )
         const val SITE_DEFECT_NOTE = "The site failed a check that code made on what the browser saw"
         const val FORBIDDEN_ACCEPTED_NOTE = "$SITE_DEFECT_NOTE (${FailureKeys.FORBIDDEN_ACCEPTED})."
 

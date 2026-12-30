@@ -34,10 +34,12 @@ object RunFunctions {
     const val PAGE_CHECKS = "page_checks"
     const val EMPTY_FORM = "empty_form"
     const val SEARCH_FORM = "search_form"
+    const val LIST_CHECKS = "list_checks"
     const val DOUBLE_CLICK = "double_click"
     const val EDIT_FORM = "edit_form"
     const val WRONG_LOGIN = "wrong_login"
     const val FORM_TRIALS = "form_trials"
+    const val RECORD_CHECKS = "record_checks"
 
     /** Every built-in name; the campaign validator accepts exactly these (plus any custom additions). */
     val NAMES: Set<String> =
@@ -54,10 +56,12 @@ object RunFunctions {
             PAGE_CHECKS,
             EMPTY_FORM,
             SEARCH_FORM,
+            LIST_CHECKS,
             DOUBLE_CLICK,
             EDIT_FORM,
             WRONG_LOGIN,
             FORM_TRIALS,
+            RECORD_CHECKS,
         )
 
     /**
@@ -78,6 +82,7 @@ object RunFunctions {
         val engine = RunEngine(StepEvidence(recorder, artifacts, clock, ids))
         val flows = TargetFlows(verification, settings)
         val runner = FlowRunner(oracle, verification, flows, settings)
+        val accounts = AccountForms(runner)
         return RunFunctionRegistry(
             listOf(
                 LoginRunFunction(engine, runner),
@@ -90,12 +95,14 @@ object RunFunctions {
                 SiteHealthRunFunction(engine, runner),
                 PageChecksRunFunction(engine),
                 DirectUrlRunFunction(engine),
-                EmptyFormRunFunction(engine),
+                EmptyFormRunFunction(engine, accounts),
                 SearchFormRunFunction(engine),
+                ListChecksRunFunction(engine),
                 DoubleClickRunFunction(engine),
                 EditFormRunFunction(engine),
                 WrongLoginRunFunction(engine, runner),
-                FormTrialsRunFunction(engine),
+                FormTrialsRunFunction(engine, accounts),
+                RecordChecksRunFunction(engine),
             ),
             bricks = BrickRunFunction(engine, runner),
         )

@@ -29,12 +29,18 @@ import az.petek.agent.domain.ProblemKind
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.agent.domain.StepContext
 import az.petek.agent.domain.UploadFiles
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.FrameView
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
+import az.petek.browser.domain.awaitDrawn
+import az.petek.browser.domain.isBotCheck
 import az.petek.browser.domain.saysLoading
+import az.petek.browser.domain.staysOnBotCheck
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
+import az.petek.core.security.ProductionHosts
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.ArtifactStore
@@ -81,6 +87,7 @@ private val logger = KotlinLogging.logger {}
  *   nothing executed);
  * - a page that left the site under test (a link or redirect to a host that is neither the target's nor allowed) is
  *   brought back before the model sees it; one that keeps leaving -> `off_site` (Faza 24.9);
+ * - a bot check of the site's guard is waited for and never shown to the model; one that stays -> `bot_check`;
  * - [MAX_INVALID_DECISIONS] invalid decisions in a row -> `invalid_decision`;
  * - [MAX_FAILED_ACTIONS] failed browser/mail actions in a row -> `browser_error`;
  * - no verification e-mail for `get_email_code` -> `mail_timeout`; a test inbox that stayed unreachable for the
@@ -295,10 +302,24 @@ class DefaultAgentLoop(
             return snapshot
         }
 
+        /** The page behind a bot check, once the check has passed by itself; null when it stays. The model never sees the check. */
+        private suspend fun behindBotCheck(): PageSnapshot? {
+            val snapshot = settledSnapshot()
+            if (!snapshot.isBotCheck) return snapshot
+            return if (runtime.session.staysOnBotCheck()) null else settledSnapshot()
+        }
+
+        private fun botCheckStop(): Turn {
+            val message = "The page is a bot check that did not pass by itself; it is never answered, so nothing behind it was tested."
+            return Turn("wait for the bot check", StepStatus.FAILED, message, outcome = failed(FailureReason.BOT_CHECK, message))
+        }
+
         /** The page still said "Loading…" after a whole wait: it is part of the page, and no turn waits for it again. */
         private var alwaysLoading = false
 
-        private val PageSnapshot.hasContent: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
+        private val PageSnapshot.hasContent: Boolean get() =
+            reachable.isNotEmpty() || visibleText.isNotBlank() ||
+                frames.any { it.holdsSomething }
 
         /** Stops the agent when recorded model cost has reached the campaign cap. Null cost never stops a run. */
         private fun overBudget(): ActionOutcome? {
@@ -412,7 +433,7 @@ class DefaultAgentLoop(
                     "snapshot mismatch announced=${before.fingerprint()} live=${live.fingerprint()} reaction=log-and-continue"
                 }
             }
-            val sentence = ObservationDiff.sentence(before, live) ?: return
+            val sentence = ObservationDiff.sentence(before.withOwnFrames(), live.withOwnFrames()) ?: return
             val last = history.removeLastOrNull() ?: return
             history += last.copy(observation = "${last.observation} ${runtime.redact(sentence)}")
         }
@@ -441,7 +462,7 @@ class DefaultAgentLoop(
         private suspend fun nextTurn(): Turn {
             val snapshot =
                 try {
-                    settledSnapshot()
+                    behindBotCheck() ?: return botCheckStop()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -609,23 +630,39 @@ class DefaultAgentLoop(
         }
 
         /** The page as it was read for this decision is searched; the next turn's list holds what was found. */
-        private fun findElement(
+        private suspend fun findElement(
             action: AgentAction.FindElement,
             snapshot: PageSnapshot,
             described: String,
             reason: String,
         ): Turn {
             announce(snapshot)
-            val found = snapshot.matching(action.text)
-            sought = action.text to snapshot.address
+            var searched = snapshot
+            if (snapshot.matching(action.text).isEmpty()) redrawn()?.let { searched = it }
+            val found = searched.matching(action.text)
+            sought = action.text to searched.address
             val (status, observation) =
                 if (found.isEmpty()) {
                     StepStatus.FAILED to "No element's name contains ${quote(action.text)}."
                 } else {
-                    StepStatus.PASSED to found(found.size, snapshot.listed(action.text))
+                    StepStatus.PASSED to found(found.size, searched.listed(action.text))
                 }
             return Turn(described, status, observation, reason, validDecision = true, actionFailed = false)
         }
+
+        /** The page once it has drawn itself: what is not there yet is no answer. Null when it always loads, or can not be read. */
+        private suspend fun redrawn(): PageSnapshot? =
+            try {
+                if (alwaysLoading) {
+                    null
+                } else {
+                    runtime.session.awaitDrawn()
+                    runtime.session.snapshot()
+                }
+            } catch (e: BrowserActionException) {
+                logger.debug { "$label: the page could not be read again: ${e.message}" }
+                null
+            }
 
         /** The next turn shows the next part of the page's text, after the last part the first one again. */
         private fun readPage(
@@ -690,9 +727,10 @@ class DefaultAgentLoop(
                     is AgentAction.UploadFile -> action.ref
                     else -> null
                 }
-            if (ref != null && snapshot.elements.none { it.ref == ref }) {
+            if (ref != null && snapshot.reachable.none { it.ref == ref }) {
                 return Preparation.Rejected("Element [$ref] is not on the current page. Use a ref from the Elements list.")
             }
+            if (ref != null) strangeFrame(ref, snapshot)?.let { return Preparation.Rejected(it) }
             if (action is AgentAction.UploadFile) {
                 // The resolved path travels as the action's "typed text"; only a file of the test files folder.
                 return when (val found = uploads.find(action.file)) {
@@ -709,6 +747,49 @@ class DefaultAgentLoop(
                 is PlaceholderResolver.Resolution.Resolved -> Preparation.Ready(resolution.text)
                 is PlaceholderResolver.Resolution.Unresolved -> Preparation.Rejected(resolution.message)
             }
+        }
+
+        /** Whether a tester may act in [frame]: the site's own, or of a host the owner allowed. */
+        private fun isOurs(frame: FrameView): Boolean =
+            runtime.siteHosts.isEmpty() ||
+                ProductionHosts.hostOf(frame.address).let { host ->
+                    host != null && runtime.siteHosts.any { ProductionHosts.hostOf("https://$it") == host }
+                }
+
+        /**
+         * The page as a key for the loop detector: the address without its fragment and the whole page, not only what the
+         * model was shown of it, so a change beyond the listed elements (a dialog, a new row) is progress too. The text of
+         * another site's frame is left out: an advertisement there changes by itself and would hide that the tester is stuck.
+         */
+        private fun PageSnapshot.fingerprint(): String =
+            url.substringBefore('#') + "|" +
+                copy(frames = frames.map { if (isOurs(it)) it else it.copy(text = "") })
+                    .render(maxElements = Int.MAX_VALUE, maxTextChars = Int.MAX_VALUE)
+                    .hashCode()
+
+        /** The page with the text of the frames a tester works in: what an action changed there is told as well. */
+        private fun PageSnapshot.withOwnFrames(): PageSnapshot =
+            copy(
+                visibleText = (listOf(visibleText) + frames.filter(::isOurs).map { it.text }).filter { it.isNotEmpty() }.joinToString("\n"),
+            )
+
+        /**
+         * Why nothing may be done with [ref] when it is inside a frame of another site (a payment, chat or sign-in service):
+         * the page around it is the site's, but a click or a typed password would go to somebody nobody asked. Null when
+         * it may; the text of such a frame is read all the same.
+         */
+        private fun strangeFrame(
+            ref: Int,
+            snapshot: PageSnapshot,
+        ): String? {
+            val frame = snapshot.frames.firstOrNull { view -> view.elements.any { it.ref == ref } } ?: return null
+            if (isOurs(frame)) return null
+            val whose =
+                ProductionHosts.hostOf(frame.address)
+                    ?: return "Element [$ref] is inside a frame that does not say whose it is, so nothing may be clicked or typed there. " +
+                        "If the task needs it, call report_problem."
+            return "Element [$ref] is inside a frame of another site ($whose), where nothing may be clicked or typed. " +
+                "If the task needs it, call report_problem and say that $whose has to be added to allowed_hosts."
         }
 
         /**
@@ -735,7 +816,7 @@ class DefaultAgentLoop(
                     is Preparation.Ready -> {
                         val text = requireNotNull(preparation.typedText)
                         val select =
-                            snapshot.elements
+                            snapshot.reachable
                                 .firstOrNull { it.ref == field.ref }
                                 ?.tag
                                 .equals(SELECT_TAG, ignoreCase = true)
@@ -958,7 +1039,9 @@ class DefaultAgentLoop(
                 }
 
                 is AgentAction.ReadText -> {
-                    val text = session.readText(action.selector)
+                    val text =
+                        session.readText(action.selector)
+                            ?: redrawn()?.let { session.readText(action.selector) }
                     if (text == null) {
                         StepStatus.FAILED to "No element matches ${action.selector}."
                     } else {
@@ -1356,13 +1439,6 @@ class DefaultAgentLoop(
     }
 
     private fun JsonObject.reason(): String? = (this["reason"] as? JsonPrimitive)?.contentOrNull
-
-    /**
-     * The page as a key for the loop detector: the address without its fragment and the whole page, not only what the
-     * model was shown of it, so a change beyond the listed elements (a dialog, a new row) is progress too.
-     */
-    private fun PageSnapshot.fingerprint(): String =
-        url.substringBefore('#') + "|" + render(maxElements = Int.MAX_VALUE, maxTextChars = Int.MAX_VALUE).hashCode()
 
     /**
      * A path always resolves against the session's base URL (a `//host` or `/\host` form is another host, not a path);

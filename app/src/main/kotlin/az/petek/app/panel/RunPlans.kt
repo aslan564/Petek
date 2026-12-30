@@ -56,7 +56,7 @@ internal object RunPlans {
             actors = step.actors.raw,
             agentIds = actors.map { it.agentId },
             kind = if (action is StepAction.Do) "do" else "run",
-            action = describe(action),
+            action = describe(action) + step.screen?.let { " · $it" }.orEmpty(),
             emits = step.emits?.event,
             waitFor = step.waitFor?.event,
             parallel = step.parallel,
@@ -110,6 +110,14 @@ internal object RunPlans {
 
             is AssertionSpec.SavedOnce -> {
                 "saved_once '${assertion.text}' within ${assertion.within}"
+            }
+
+            is AssertionSpec.Download -> {
+                "download ${assertion.nameMatches ?: "of any name"}, at least ${assertion.minBytes} bytes, within ${assertion.within}"
+            }
+
+            is AssertionSpec.InView -> {
+                "in_view ${assertion.target}"
             }
 
             is AssertionSpec.Count -> {

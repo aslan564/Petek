@@ -64,7 +64,7 @@ internal class TargetFlows(
         if (trace.isVisible(USER_NAME)) return true
         if (trace.runtime.target.namesUser) return false
         var quiet = Duration.ZERO
-        while (GATE_FIELDS.none { trace.isVisible(it) }) {
+        while (!asksWho(trace)) {
             if (quiet >= SETTLED && trace.runtime.session
                     .networkObservation()
                     .pendingCalls == 0
@@ -77,6 +77,9 @@ internal class TargetFlows(
         }
         return false
     }
+
+    /** Whether the page shows a field of a sign-in or sign-up form. */
+    suspend fun asksWho(trace: RunTrace): Boolean = GATE_FIELDS.any { trace.isVisible(it) }
 
     private suspend fun signedInWithin(trace: RunTrace): Boolean =
         withTimeoutOrNull(settings.uiTimeout) {

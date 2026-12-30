@@ -22,10 +22,13 @@ import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.sqlite.SQLiteConfig
 import org.sqlite.SQLiteDataSource
+import org.sqlite.SQLiteErrorCode
+import org.sqlite.SQLiteException
 import org.sqlite.javax.SQLiteConnectionPoolDataSource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
+import java.sql.SQLException
 import java.util.concurrent.Executors
 import javax.sql.DataSource
 
@@ -142,6 +145,66 @@ class SqliteDatabase private constructor(
 
         /** Write connections kept open: the writer thread's, and one for a [setUp] on another thread. */
         private const val IDLE_WRITERS = 2
+
+        /**
+         * Whether [path] is a database with the table [table]; false for a missing file and one that is no database. Only
+         * reads.
+         *
+         * @throws SQLException when it is a database that cannot be read now.
+         */
+        fun hasTable(
+            path: Path,
+            table: String,
+        ): Boolean {
+            if (!Files.isRegularFile(path)) return false
+            return try {
+                reading(path) { connection ->
+                    connection.prepareStatement("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").use { statement ->
+                        statement.setString(1, table)
+                        statement.executeQuery().use { it.next() }
+                    }
+                }
+            } catch (e: SQLiteException) {
+                if (e.resultCode == SQLiteErrorCode.SQLITE_NOTADB) false else throw e
+            }
+        }
+
+        /**
+         * Copies the database [path] as it stands to the new file [copy], also while another process writes to it. What an
+         * older Pətək wrote can then be opened, and brought up to date, without touching the original.
+         */
+        fun copy(
+            path: Path,
+            copy: Path,
+        ) {
+            reading(path) { connection ->
+                connection.prepareStatement("VACUUM INTO ?").use { statement ->
+                    statement.setString(1, copy.toAbsolutePath().toString())
+                    statement.execute()
+                }
+            }
+        }
+
+        /**
+         * To read a database in WAL mode SQLite puts two small files beside it and leaves them there, or fails in a folder
+         * nobody can write to (a CI artifact, a read-only mount). While nobody writes there is no log file, and the database
+         * is read as one that does not change, which needs neither.
+         */
+        private fun <T> reading(
+            path: Path,
+            block: (Connection) -> T,
+        ): T {
+            val file = path.toAbsolutePath()
+            val inUse = listOf("-wal", "-journal").any { Files.exists(file.resolveSibling("${file.fileName}$it")) }
+            return readOnly(if (inUse) "jdbc:sqlite:$file" else "jdbc:sqlite:${file.toUri()}?immutable=1").use(block)
+        }
+
+        private fun readOnly(url: String): Connection =
+            SQLiteConfig()
+                .apply {
+                    setReadOnly(true)
+                    setBusyTimeout(BUSY_TIMEOUT_MILLIS)
+                }.createConnection(url)
 
         fun open(path: Path): SqliteDatabase {
             path.toAbsolutePath().parent?.let { Files.createDirectories(it) }

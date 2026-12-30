@@ -80,6 +80,7 @@ kimi hər dəfə eyni olan iş kərpic olmalıdır: `target_profile.flows` altı
 | 1 | düşdü: addım və ya yoxlama keçmədi |
 | 2 | başlamadı və ya dayandırıldı: konfiqurasiya, rədd edilən hədəf, yarımçıq run |
 | 3 | qərarsız: heç nə düşməyib, amma bəzi yoxlamalar qərar verə bilməyib |
+| 4 | bu kompüter götürmədi: yaddaş və ya disk çatmır; həmin run heç nə test etməyib, ssenaridə səhv yoxdur, başqa run da düşməyib |
 | 130 | Ctrl+C ilə kəsildi |
 
 Skriptdə kodu Pətəkdən dərhal sonra götürün. Əmri `grep`, `tee` və ya başqa əmrlə bitirsəniz, loqa o əmrin kodu düşür
@@ -94,6 +95,8 @@ echo "week-1 rc=$rc"
 - Saymaq üçün loqu `grep` etməyin. `petek --json run ...` nəticəni bir JSON sənədi kimi verir, loqlar stderr-də qalır.
 - Keçdi/düşdü sayı, hər addımın sübutu və gecikməsi `evidence/<run>/report/` altındadır: `index.html`, `summary.html`,
   `report.md`, `junit.xml`, `findings.sarif`. `petek run --ci` bu yolları çap edir.
+- Eyni vaxtda gedən iki run-ın hər birinə ayrıca `PETEK_EVIDENCE_DIR` verin. Sonra `petek report <run|latest> --with <o biri qovluq>`
+  ikisini bir səhifədə toplayır: `joined/<run>/index.html`. CI üçün hər iki run-ın `junit.xml` faylını verin.
 - `petek --json findings <run|latest>` hər tapıntını addımı, sorğusu, cavabı və screenshot yolu ilə verir.
 
 ## 4. Növbəni suite faylı ilə qurun
@@ -149,6 +152,17 @@ sonrakıların hamısını sındırır.
   günü keçəndə yoxlama yenidən qırmızı olur. Yanında səhifənin açıldığını göstərən qeydsiz bir yoxlama saxlayın. Qeyd
   yalnız yoxlamaya yazılır, `do` və `run` işinə yox.
 - Bir run-ın öz mətnlərini təkrar keçidlərdən ayırmaq üçün `{pass}` işlədin.
+- Fayl ixrac edən addımın özündə faylı da yoxlayın: `download: {name_matches: "\\.xlsx$", min_bytes: 1000, within_s: 15}`.
+  Üç açarın hər biri buraxıla bilər. Hesabat gələn faylların adını yazır.
+- `in_view: "İndi ödə"` və ya `in_view: "[id=pay]"` o vaxt keçir ki, istifadəçi onu səhifəni sürüşdürmədən görsün və üstünü heç nə
+  örtməsin. `#` ilə başlayan selektor dırnaqda yazılmalıdır, yoxsa YAML sətrin qalanını şərh sayır.
+  Yalnız çərçivənin (`<iframe>`) içində olan mətnə qərar verilmir: yoxlama «qərar verilmədi» ilə bitir.
+- Addımda `screen: 390x844` yazılsa, həmin addım bu ölçülü pəncərədə (məsələn, telefon ölçüsündə) gedir; növbəti addımda pəncərə
+  əvvəlki ölçüsünə qayıdır.
+- `{url}` əvəzlənən yerdir; mətnin özünü yazmaq üçün `{{url}}` yazın. JSON-da heç nə dəyişmir.
+- Çərçivənin (`<iframe>`: ödəniş formu, redaktor) içi oxunur, `visible_text` oradakı mətni tapır. Testerlər orada yalnız çərçivənin
+  hostu saytınkı olanda və ya hədəf profilinin `allowed_hosts` siyahısında olanda klikləyir və yazır. `count` və axın
+  selektorları çərçivəyə baxmır.
 - Nəsə yaradan addımın yoxlamalarını `saved_once: {text: "... {pass}", within_s: 10}` ilə bitirin: şey iki dəfə
   saxlanıbsa və ya görünüb səhifə yenilənəndə itirsə, addım keçmir. Hər forma üçün
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı və ya
@@ -156,16 +170,35 @@ sonrakıların hamısını sındırır.
   açır). Giriş üçün `run: {function: wrong_login, args: {page: /login, submit: "#in"}}` yazın: heç nə yazmadan və ya səhv
   şifrə ilə girmək olanda keçmir. Dəyişikliyi saxlayan düymə üçün
   `run: {function: edit_form, args: {page: /orders, submit: "#save"}}` yazın: səhifə yeniləndikdən sonra dəyişiklik
-  itirsə, keçmir. Köhnə qiymət sonra geri yazılır; `fields: numbers` ilə yalnız rəqəm dəyişdirilir, mətnə toxunulmur.
+  itirsə, keçmir. Köhnə qiymət sonra geri yazılır; `fields: numbers` ilə yalnız rəqəm dəyişdirilir, mətnə toxunulmur;
+  `fields: own` ilə yalnız Pətəkin özünün yazdığı qeyd dəyişdirilir.
   Axtarış, süzgəc və ya sıralama üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
-  yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir. Nəsə yaradan forma üçün
+  yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir.
+  Siyahı və ya cədvəl üçün `run: {function: list_checks, args: {page: /orders}}` yazın: siyahını sıralayır, süzür, axtarır və
+  vərəqləyir; sətirlər səhifənin dediyi ilə düz gəlməyəndə keçmir (səhv sıra, süzgəcdə başqa status, səhv sayğac və ya cəm,
+  iki səhifədə eyni sətir, səhifə yenilənəndə itən süzgəc). Saytda heç nəyi dəyişmir, silən, arxivləyən
+  və ya boşaldan linkə basmır. Sətri yalnız öz adı və ya "Bax" linki ilə açır; canlı bağlantısı olan səhifəni bağlantısız
+  yoxlayır. Səhifədə bir neçə siyahı varsa,
+  özünüzünkünü göstərin: `list: "#orders"`; yalnız bəzilərini yoxlamaq üçün: `checks: "sort,filter"` (həmçinin `counts`,
+  `search`, `paging`, `state`).
+  Nəsə yaradan forma üçün
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
-  şey saxlanırsa, keçmir. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  şey saxlanırsa, keçmir. Düymə bir-birinə bənzər sətirlərin siyahısındadırsa və onun sətrində sahə yoxdursa, addım qərar
+  vermir: yadda saxlanılanları tanımaq üçün mətn yoxdur. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
   (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
+  `shows` mətni yeni olmalıdır: səhifədə forma doldurulmazdan əvvəl də olan mətn heç nə demir və yekunda bu yazılır.
+  Yalnız boşluqdan ibarət və ya kənarında boşluq olan dəyər qoşa dırnaqda yazılır: `trial_1: 'refused | #name = "   "'`.
+  Test komandasına aid olmayan e-poçt ünvanı və telefon nömrəsi heç vaxt yazılmır; buraxılan sınaqların adı yekunda göstərilir.
+  Yeni qeydi formadan öz səhifəsinə, siyahıya və redaktə formasına qədər izləmək üçün yazın:
+  `run: {function: record_checks, args: {page: /items/new, submit: "#save", list: /items}}`. Forma siyahının üstündə və ya
+  yanındadırsa, `list` yazılmaya bilər. Kiməsə yazan forma (mesaj, cavab üçün ünvan) göndərilmir. Düyməsində yalnız "Göndər" yazılan
+  forma da göndərilmir, əgər nə `list`, nə də ünvan (`/items/new`) onun qeyd yaratdığını göstərir: addım buraxılır. Yaratdığı qeydlər saytda qalır, adları "Pətək" sözü ilə başlayır.
   Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
-  göndərmir; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
+  göndərmir, özünün yaratmadığı heç nəyi ləğv etmir, dayandırmır və pulunu qaytarmır. Yalnız özünün yaratdığını təsdiqləyir, rədd edir və ya bağlayır; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
   yoxlanmayanların arasında adı ilə göstərir.
+- `direct_url` başqa testerin obyektini açır. Saytın özü başqa testerə siyahıda göstərdiyi qeyd açıqdır, ona görə Pətək onu icazə
+  boşluğu saymır: hesabatda qeydin başqalarından gizli olub-olmadığını yoxlaya bilmədiyi yazılır.
 - Ünvanını bilmədiyiniz obyekt üçün `page: "/>/events/*"` yazın: `/` səhifəsindəki siyahının birinci tədbiri açılır.
 - Bir obyekt haqqında addım (`{event.order_created.id}`), həmin obyekti yaradan addım keçməyibsə, `creator_failed` səbəbi
   ilə buraxılır: baxmalı olduğunuz xəta yaradan addımdakı tək xətadır.
@@ -174,6 +207,8 @@ sonrakıların hamısını sındırır.
 
 - Addımların açdığı hər səhifənin sürəti özü ölçülür və hesabatın "Səhifə sürəti" bölməsində görünür. Seçdiyiniz
   səhifələri hər ekran ölçüsündə ölçmək üçün `site_health` addımına `checks: perf`, görünüşü üçün `checks: look` yazın.
+- `checks: mobile` ilə `site_health` telefonda bir-birinin üstünə düşən düymə, keçid və sahələri də bildirir. `page_checks`-in `plural`
+  yoxlaması var ("1 items", yalnız ingiliscə səhifələr).
 - Run-a saytın versiyasını verin (`petek run --release v1.4.2`), sonra `petek compare <run|latest>` əvvəlki run ilə
   tutuşdurur: nə sınıb, nə düzəlib, nə yavaşlayıb. Nəsə pisləşibsə çıxış kodu 1-dir.
 - `visible_text` və `not_visible` mətni uzun sözün içində də tapır ("Soyad" içində "Ad"). Yalnız sözün özü lazımdırsa,
@@ -194,6 +229,27 @@ Sonra:
 1. Çıxış koduna baxın (bölmə 3).
 2. `summary.html`-in üç rəfini oxuyun: saytda düzəldilməli, Pətək bacarmadı, bir insan baxmalıdır. "Pətək bacarmadı"
    rəfi saytın xətası deyil, testin boşluğudur.
+   - `bot_check`: saytın qoruyucusu ziyarətçinin insan olub-olmadığını soruşub. Pətək 20 saniyəyədək gözləyir və bu yoxlamaya
+     heç vaxt cavab vermir. Onun arxasında heç nə yoxlanmayıb, ona görə bu, saytın xətası deyil: test maşınının IP ünvanına stage
+     mühitində icazə verilməsini xahiş edin.
+   - Çox səhifədə təkrarlanan konsol xətası və ya uğursuz sorğu bir tapıntıdır: neçə səhifədə olduğuna baxın, sonra göstərilən
+     nümunələrdən birini açın. Səhifələrin tam siyahısı addımın qeydlərindədir.
+   - Test maşınının bağlantısı kəsilsə və ya dəyişsə, həmin vaxt alınmayan sorğular tapıntı kimi yazılmır.
+   - Giriş bir dəfə alınmayıb ikinci cəhddə alınırsa, hesabatda birinci cəhd buraxılmış kimi görünür. Bu, saytın xətası deyil.
 3. Dəlil yer tutur. `petek storage` nə qədər tutduğunu göstərir, `petek clean --older-than 7 --yes` köhnə run
    qovluqlarını silir, `PETEK_KEEP_DAYS` / `PETEK_EVIDENCE_MAX_GB` isə bunu hər `petek run`-dan sonra edir. Böyük keçidlərdə
    `PETEK_EVIDENCE=failures` (0.7.0-dan default): hər `do` addımının sonunda bir şəkil və səhifə ağacı, yıxılanda isə son qərarların səhifə ağacı və AI-ın gördüyü (`NNNN-prompt.txt`).
+
+## 9. Ssenarisiz test
+
+`petek test --target https://saytiniz` saytı kəşf edir, gördüklərindən ssenari yazır və onu işlədir.
+
+- `--testers` yazmasanız, test 6 testerlə gedir, kompüterin yaddaşı az testerə çatırsa, daha azı ilə; neçə tester olduğunu ilk
+  sətir deyir. Özünüz yazdığınız say çoxdursa, dərhal rədd olunur (çıxış kodu 4): daha kiçik say yazın və ya `--over-capacity`
+  əlavə edin.
+- `--max-pages N` kəşfiyyatçının bütün testdə oxuduğu fərqli səhifələrin sayıdır: ziyarətçi, bütün rollar və run-ın gedişi
+  birlikdə. Saytın bir hissəsi əvvəl oxunsun deyə onun ünvanını verin (`--target https://saytiniz/shop`).
+- Qaralama nəyi kənarda qoyduğunu və səbəbini deyir ("Left out, it deletes or closes something for good: ..."). Belə forma sizin
+  test saytınızda göndərilə bilərsə, addımı əl ilə yazın.
+- Xülasədə `robots.txt`-nin hansı səhifələri bağladığı məlum deyil yazılıbsa, saytınızın `/robots.txt` ünvanını açın: cavab 200
+  və ya 404 olmalıdır. Sonra kəşfi təkrar başladın; o vaxta qədər yalnız ilk səhifə oxunur.

@@ -14,6 +14,10 @@ package az.petek.app.cli
 import az.petek.app.testing.CliHarness
 import az.petek.app.testing.PanelLlm
 import az.petek.app.testing.PanelWaits
+import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.capacity.application.RecommendCapacityUseCase
+import az.petek.capacity.domain.HostResourceProbe
+import az.petek.capacity.domain.HostResources
 import az.petek.core.ids.RunId
 import az.petek.dashboard.domain.TestFlowView
 import az.petek.dashboard.domain.TestStage
@@ -21,8 +25,10 @@ import az.petek.evidence.domain.RunResult
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -47,6 +53,7 @@ class TestCommandTest {
             val result = cli.run("test", "--testers", "2", "--max-pages", "5")
 
             result.stdout shouldContain "Testing ${CliHarness.UNUSED_TARGET} with 2 tester(s)"
+            result.stdout shouldContain "at most 5 pages in all"
             result.stdout shouldContain "Exploration exp_"
             result.stdout shouldContain "drafted from what the explorer found"
             result.stdout shouldContain "Test bitdi"
@@ -80,6 +87,55 @@ class TestCommandTest {
         TestCommand.exitCodeOf(failed.copy(undecided = true)) shouldBe ExitCodes.INCONCLUSIVE
         TestCommand.exitCodeOf(failed) shouldBe ExitCodes.FAILURE
         TestCommand.exitCodeOf(failed.copy(result = RunResult.PASSED)) shouldBe ExitCodes.OK
+    }
+
+    /** A machine whose free memory carries [testers] at most, as `petek capacity` counts it. */
+    private suspend fun CliHarness.carries(testers: Int) {
+        val mib = 1L shl 20
+        val fitting =
+            (1L..64L).map { it * 128 * mib }.first { free ->
+                RecommendCapacityUseCase(HostResourceProbe { HostResources(8L shl 30, free, 8) })
+                    .execute(contextsPerBrowser = BrowserEngineConfig.DEFAULT_CONTEXTS_PER_BROWSER)
+                    .memoryBound == testers
+            }
+        hostResources = HostResourceProbe { HostResources(8L shl 30, fitting, 8) }
+    }
+
+    @Test
+    fun `without a tester count of the owner the test takes as many as the machine carries, and says so`() =
+        runBlocking<Unit> {
+            val cli = cli().apply { carries(2) }
+
+            val result = cli.run("test", "--max-pages", "5")
+
+            result.stdout shouldContain "2 tester(s) instead of 6"
+            result.stdout shouldContain "is going with 2 tester(s)"
+            result.stdout shouldContain "Test bitdi"
+        }
+
+    @Test
+    fun `more testers than the machine carries are refused before the site is explored, unless allowed`() =
+        runBlocking<Unit> {
+            val cli = cli().apply { carries(1) }
+
+            val refused = cli.run("test", "--testers", "2", "--max-pages", "5")
+
+            refused.statusCode shouldBe ExitCodes.MACHINE_LIMIT
+            refused.stderr shouldContain "--over-capacity"
+            refused.stdout shouldNotContain "Exploration exp_"
+            val document = Json.parseToJsonElement(cli.run("--json", "test", "--testers", "2").stdout.trim()).jsonObject
+            document["exitCode"]!!.jsonPrimitive.int shouldBe ExitCodes.MACHINE_LIMIT
+            document["machineLimit"]!!.jsonPrimitive.boolean shouldBe true
+            document["error"]!!.jsonPrimitive.content shouldContain "--over-capacity"
+            cli.run("test", "--testers", "2", "--max-pages", "5", "--over-capacity").stdout shouldContain "Test bitdi"
+        }
+
+    @Test
+    fun `a test whose run this machine could not carry exits with 4, one stopped for another reason with 2`() {
+        val stopped = TestFlowView("http://site.test", TestStage.STOPPED, Instant.EPOCH, result = RunResult.ABORTED)
+
+        TestCommand.exitCodeOf(stopped.copy(machineLimit = true)) shouldBe ExitCodes.MACHINE_LIMIT
+        TestCommand.exitCodeOf(stopped) shouldBe ExitCodes.CONFIG_OR_ABORTED
     }
 
     @Test

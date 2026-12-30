@@ -17,6 +17,22 @@ plugins {
     id("com.diffplug.spotless")
 }
 
+// `build` puts the pre-push hook into this clone (docs/CODE_REVIEW.md): a push of code nobody reviewed is refused.
+val installGitHooks =
+    tasks.register<Exec>("installGitHooks") {
+        group = "build setup"
+        description = "Copies .githooks/pre-push into the git directory of this clone."
+        val repository = layout.projectDirectory.file(".git").asFile
+        val ci = providers.environmentVariable("CI")
+        val windows = providers.systemProperty("os.name").map { it.startsWith("Windows") }
+        onlyIf("a clone, not on CI, with a shell") { repository.exists() && !ci.isPresent && !windows.get() }
+        commandLine("sh", "scripts/install-hooks.sh")
+        // A clone where the hook cannot be installed still builds.
+        isIgnoreExitValue = true
+    }
+
+tasks.named("build") { dependsOn(installGitHooks) }
+
 val libs = extensions.getByType<org.gradle.api.artifacts.VersionCatalogsExtension>().named("libs")
 
 spotless {

@@ -26,6 +26,8 @@ data class ScannedDocument(
      * an element without a ref was not visible.
      */
     val hasRefs: Boolean,
+    /** A table with headings over at least three rows of cells: a list of things. */
+    val hasTable: Boolean = false,
 ) {
     companion object {
         val EMPTY = ScannedDocument(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 0, false)
@@ -71,12 +73,15 @@ data class ScannedField(
 )
 
 /**
- * Where a field or button outside any `<form>` stands: [order] among the page's elements and the elements [around] it,
- * outermost first. [LooseForms] tells by it which button sends which fields.
+ * Where a field or button stands: [order] among the page's elements and the elements [around] it, outermost first;
+ * [section] counts the headings and lines before it. [LooseForms] tells by it which button sends which fields outside any
+ * `<form>`. [within] are the selectors of the elements around it that have a test id or an id, the nearest first.
  */
 data class DomPlace(
     val order: Int,
     val around: List<Int>,
+    val section: Int = 0,
+    val within: List<String> = emptyList(),
 )
 
 /**
@@ -94,6 +99,10 @@ data class ScannedButton(
     val formAction: String? = null,
     val formMethod: String? = null,
     val place: DomPlace? = null,
+    /** Chooses what the page shows (a tab, a switch, a button that stays pressed or opens a menu) instead of sending something. */
+    val chooses: Boolean = false,
+    /** The page itself marks it as the main button of its form, by a class or a variant called primary. */
+    val primary: Boolean = false,
 )
 
 /**
@@ -105,15 +114,25 @@ data class ScannedButton(
 object HtmlScanner {
     const val REF_ATTRIBUTE = "data-petek-ref"
     private const val METHOD_OVERRIDE = "_method"
+    private val WHITE = Regex("\\s+")
+
+    /** `btn-primary`, `primary`, `bg-primary`; not `btn-outline-primary`, `text-primary` or `hover:bg-primary`. */
+    private val PRIMARY = Regex("(?!.*(?:outline|text|border|ring|non|not|link|secondary|ghost))[a-z0-9_-]*primary")
+    private const val MIN_HEADINGS = 2
+    private const val MIN_ROWS = 3
+    private val CHOOSING_ROLES = setOf("tab", "switch", "menuitem", "option", "radio", "checkbox")
+    private val CHOOSING_STATES = setOf("aria-pressed", "aria-selected", "aria-haspopup")
 
     private val TAG =
         Regex("""<!--[\s\S]*?-->|<![^>]*>|<(/?)([A-Za-z][A-Za-z0-9:_-]*)((?:[^>"']++|"[^"]*"|'[^']*')*+)>""")
     private val ATTRIBUTE = Regex("""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
     private val RAW_TEXT = setOf("script", "style", "template", "noscript")
     private val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr")
+    private val SECTION_STARTS = setOf("h1", "h2", "h3", "h4", "h5", "h6", "hr", "legend")
     private val BUTTON_INPUTS = setOf("submit", "button", "reset", "image")
     private val ENTITY = Regex("&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z]+);")
     private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+    private val PLAIN_ID = Regex("[A-Za-z][A-Za-z0-9_-]*")
     private val WHITESPACE = Regex("\\s+")
     private val PASSWORD =
         Regex("password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])", RegexOption.IGNORE_CASE)
@@ -213,6 +232,12 @@ object HtmlScanner {
         var methodOverride: String? = null
     }
 
+    private class OpenElement(
+        val name: String,
+        val number: Int,
+        val scope: String?,
+    )
+
     private class ScanState {
         private val links = mutableListOf<ScannedLink>()
         private val forms = mutableListOf<FormBuilder>()
@@ -223,9 +248,16 @@ object HtmlScanner {
         private var imagesWithoutAlt = 0
         private var hasRefs = false
 
+        /** The headings and the rows of the table that is open, and whether the last row has cells. */
+        private var headings = 0
+        private var rows = 0
+        private var newRow = false
+        private var hasTable = false
+
         /** The open elements, outermost first, each with the number it got when it was opened. */
-        private val around = ArrayDeque<Pair<String, Int>>()
+        private val around = ArrayDeque<OpenElement>()
         private var elements = 0
+        private var sections = 0
 
         private var form: FormBuilder? = null
         private var anchor: Pair<Map<String, String>, StringBuilder>? = null
@@ -251,7 +283,9 @@ object HtmlScanner {
             attributes["data-testid"]?.takeIf { it.isNotBlank() }?.let(testIds::add)
             if (REF_ATTRIBUTE in attributes) hasRefs = true
             elements++
-            if (name !in VOID) around.addLast(name to elements)
+            if (name !in VOID) around.addLast(OpenElement(name, elements, scopeOf(attributes)))
+            if (name in SECTION_STARTS) sections++
+            table(name, attributes["role"])
             when (name) {
                 "form" -> {
                     closeForm()
@@ -306,8 +340,34 @@ object HtmlScanner {
                 "option" -> closeOption()
                 "button" -> closeButton()
             }
-            val at = around.indexOfLast { it.first == name }
+            val at = around.indexOfLast { it.name == name }
             if (at >= 0) while (around.size > at) around.removeLast()
+        }
+
+        private fun table(
+            name: String,
+            role: String?,
+        ) {
+            when {
+                name == "table" || role == "table" || role == "grid" -> {
+                    headings = 0
+                    rows = 0
+                }
+
+                name == "tr" || role == "row" -> {
+                    newRow = true
+                }
+
+                name == "th" || role == "columnheader" -> {
+                    headings++
+                }
+
+                newRow && (name == "td" || role == "cell" || role == "gridcell") -> {
+                    newRow = false
+                    rows++
+                    if (headings >= MIN_HEADINGS && rows >= MIN_ROWS) hasTable = true
+                }
+            }
         }
 
         private fun input(attributes: Map<String, String>) {
@@ -338,14 +398,20 @@ object HtmlScanner {
 
         private fun addField(field: FieldBuilder) {
             label?.third?.add(field)
-            form?.fields?.add(field) ?: looseFields.add(field.also { it.place = place() })
+            field.place = place()
+            (form?.fields ?: looseFields).add(field)
         }
 
         private fun addButton(scanned: ScannedButton) {
-            form?.buttons?.add(scanned) ?: looseButtons.add(scanned.copy(place = place()))
+            (form?.buttons ?: looseButtons).add(scanned.copy(place = place()))
         }
 
-        private fun place() = DomPlace(elements, around.map { it.second })
+        private fun place() = DomPlace(elements, around.map { it.number }, sections, around.mapNotNull { it.scope }.asReversed().toList())
+
+        /** An id is written as `#id` here: before another selector `[id="…"]` would read as the element itself. */
+        private fun scopeOf(attributes: Map<String, String>): String? =
+            attributes["data-testid"]?.takeIf { it.isNotBlank() }?.let(Selectors::testId)
+                ?: attributes["id"]?.takeIf(PLAIN_ID::matches)?.let { "#$it" }
 
         private fun button(
             tag: String,
@@ -362,6 +428,10 @@ object HtmlScanner {
             ref = attributes[REF_ATTRIBUTE]?.toIntOrNull(),
             formAction = attributes["formaction"]?.trim()?.takeIf { it.isNotEmpty() },
             formMethod = attributes["formmethod"]?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
+            chooses = attributes["role"]?.trim()?.lowercase() in CHOOSING_ROLES || CHOOSING_STATES.any { it in attributes },
+            primary =
+                listOfNotNull(attributes["class"], attributes["data-variant"], attributes["data-type"], attributes["variant"])
+                    .any { words -> words.lowercase().split(WHITE).any { PRIMARY.matches(it) } },
         )
 
         private fun closeForm() {
@@ -443,6 +513,7 @@ object HtmlScanner {
                 testIds = testIds.toList(),
                 imagesWithoutAlt = imagesWithoutAlt,
                 hasRefs = hasRefs,
+                hasTable = hasTable,
             )
         }
     }

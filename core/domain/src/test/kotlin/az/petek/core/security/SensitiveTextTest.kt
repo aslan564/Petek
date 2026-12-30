@@ -48,6 +48,8 @@ class SensitiveTextTest {
     fun `a long random path segment of a link is masked`() {
         SensitiveText.scrub("https://portal.example/verify/9f8e7d6c5b4a39281706f5e4d3c2b1a0Zz/done") shouldBe
             "https://portal.example/verify/***/done"
+        SensitiveText.scrub("the page GET /reset/9f8e7d6c5b4a39281706f5e4d3c2b1a0Zz answered 403") shouldBe
+            "the page GET /reset/*** answered 403"
     }
 
     @Test

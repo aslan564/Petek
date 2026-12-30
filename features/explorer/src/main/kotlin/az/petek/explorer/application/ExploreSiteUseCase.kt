@@ -174,8 +174,10 @@ class ExploreSiteUseCase(
         failure: Exception?,
     ): ExplorationResult {
         val before = context.takeIf { it.request.seed == null }?.let { repository.latestModel(it.request.target) }
-        val model = saveModel(context, partial = status != ExplorationStatus.COMPLETED || context.pageBudgetReached)
+        val model =
+            saveModel(context, partial = status != ExplorationStatus.COMPLETED || context.pageBudgetReached || context.robotsUnknown)
         if (before != null) controlsGone(context, before, model)
+        context.findings.settleMessages()
         val summary = context.summary(status)
         val endedAt = clock.now().wall
         repository.finish(context.id, status, endedAt, summary, model.version)
@@ -246,6 +248,10 @@ class ExploreSiteUseCase(
     ) {
         private var anonymousSession: BrowserSession? = null
         private var walk: RoleWalk? = null
+        private val wholeRun = context.request.budget.wholeRun
+
+        /** The passes that go on when the first round left something of a limit of the whole run, roles first. */
+        private val passes = ArrayDeque<CrawlPass>()
 
         /** The logged-in side, opened once, after the visitor's walk: what the site showed decides the way in. */
         private suspend fun walk(): RoleWalk =
@@ -270,18 +276,44 @@ class ExploreSiteUseCase(
             val session = sessions.open(SessionOptions(label = settings.sessionLabel, baseUrl = context.request.target))
             anonymousSession = session
             started(ExplorationPhase.ANONYMOUS, listOf(SiteModelAccumulator.ANONYMOUS))
-            CrawlPass(context, SiteModelAccumulator.ANONYMOUS, anonymous = true, ReadOnlyBrowserSession(session, context.origin)).run()
+            val pass = CrawlPass(context, SiteModelAccumulator.ANONYMOUS, anonymous = true, ReadOnlyBrowserSession(session, context.origin))
+            passes += pass
+            if (!wholeRun) return pass.run()
+            // Half of the limit is the roles': what only they are shown would be past it on a site with many open pages.
+            val rolesCome = ExplorationPhase.ROLE_BASED in context.request.phases
+            pass.run(if (rolesCome) (context.pagesLeft + 1) / 2 else context.pagesLeft)
+            if (!rolesCome) readTheRest()
+        }
+
+        /** Shares what the first round left of a limit of the whole run, and says whether pages stay unread. */
+        private suspend fun readTheRest() {
+            if (!wholeRun) return
+            for (pass in passes) {
+                if (context.deadlinePassed()) return
+                pass.goOn(context.pagesLeft)
+            }
+            context.pageBudgetReached = passes.any { it.leftUnread() }
         }
 
         private suspend fun roleBased() {
             val roleSessions = walk().sessions
-            if (roleSessions.isEmpty()) return skipped(ExplorationPhase.ROLE_BASED, "no logged-in sessions were given")
+            if (roleSessions.isEmpty()) {
+                readTheRest()
+                return skipped(ExplorationPhase.ROLE_BASED, "no logged-in sessions were given")
+            }
             val roles = roleSessions.keys.sorted()
             started(ExplorationPhase.ROLE_BASED, roles)
-            for (role in roles) {
+            val visitor = passes.toList()
+            roles.forEachIndexed { index, role ->
                 if (context.deadlinePassed()) return
-                CrawlPass(context, role, anonymous = false, ReadOnlyBrowserSession(roleSessions.getValue(role), context.origin)).run()
+                val pass = CrawlPass(context, role, anonymous = false, ReadOnlyBrowserSession(roleSessions.getValue(role), context.origin))
+                passes += pass
+                val sharing = roles.size - index
+                if (wholeRun) pass.run((context.pagesLeft + sharing - 1) / sharing) else pass.run()
             }
+            passes -= visitor.toSet()
+            passes += visitor
+            readTheRest()
         }
 
         private suspend fun trialTouch() {

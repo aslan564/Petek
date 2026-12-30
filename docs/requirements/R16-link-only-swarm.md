@@ -30,6 +30,14 @@ account between concurrent testers, and never lets testers see each other.
 - **Faza 21 — capacity**: waves; a distinct IP per tester on verified sites only.
 - **Faza 22 — demo targets**: an open-source news platform and an open-source shop on the owner's server.
 
+### What a draft cannot know from a link
+
+- Whose session it is: when the explorer met no element that shows only the user's name, the draft carries
+  `names_user: false`, and a tester counts as signed in once the sign-in form is gone. Add the selector
+  `session.user_name` and remove the line to have the person checked too.
+- A menu that opens only under the pointer: add `hover: <selector>` before the `click` in the flow. `back` returns to
+  the page before, as the browser's button does.
+
 ## Modules and key types
 
 - Faza 19: `explorer` `SmallBugCard`, `SmallBugCatalog` (the cards, each tied to the patterns that check it or saying

@@ -126,6 +126,20 @@ class SqliteExplorationRepositoryTest {
         }
 
     @Test
+    fun `a limit of the whole run and who saw a form are kept`() =
+        withRepository { repository ->
+            val whole = record().let { it.copy(request = it.request.copy(budget = ExplorationBudget(12, 5, 3, wholeRun = true))) }
+            repository.create(whole)
+            repository.find(id) shouldBe whole
+
+            val portal = Models.portal(1)
+            val pages = portal.pages.map { page -> page.copy(forms = page.forms.map { it.copy(seenBy = setOf("admin", "manager")) }) }
+            val seen = portal.copy(pages = pages, explorationId = id)
+            repository.saveModel(seen)
+            repository.latestModel(seen.target) shouldBe seen
+        }
+
+    @Test
     fun `explorations are listed newest first, per target when asked`() =
         withRepository { repository ->
             repository.create(record(ExplorationId("exp_1"), startedAt = at))
@@ -233,6 +247,9 @@ class SqliteExplorationRepositoryTest {
             repository.saveDraft(draft)
 
             repository.findings(id) shouldContainExactly listOf(finding)
+            val spread = finding.copy(otherPages = listOf("https://portal.test/a", "https://portal.test/b"))
+            repository.updateFinding(id, spread)
+            repository.findings(id) shouldContainExactly listOf(spread)
             repository.findings(ExplorationId("exp_2")) shouldBe emptyList()
             repository.artifact(ArtifactId("art_1")) shouldBe artifact.copy(sizeBytes = 43)
             repository.artifacts(id) shouldContainExactly listOf(artifact.copy(sizeBytes = 43))

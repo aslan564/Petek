@@ -29,6 +29,7 @@ import az.petek.campaign.domain.RegistrationQuota
 import az.petek.campaign.domain.RequestPattern
 import az.petek.campaign.domain.RoleQuota
 import az.petek.campaign.domain.ScenarioStep
+import az.petek.campaign.domain.ScreenSize
 import az.petek.campaign.domain.SourceLines
 import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
@@ -447,6 +448,7 @@ internal class CampaignYamlMapper(
             val parallel = fields.bool("parallel") ?: false
             val onFail = onFail(fields)
             val assertions = assertions(fields)
+            val screen = screen(fields)
             return ScenarioStep(
                 id = id,
                 phase = phase,
@@ -458,7 +460,19 @@ internal class CampaignYamlMapper(
                 assertions = assertions,
                 onFail = onFail,
                 line = item.line,
+                screen = screen,
             )
+        }
+
+        private fun screen(fields: YamlFields): ScreenSize? {
+            val written = fields.text("screen") ?: return null
+            val path = fields.pathOf("screen")
+            val sides = ScreenSize.SIDES
+            return ScreenSize.parse(written)
+                ?: reader.problem(
+                    path,
+                    "'$path' must be a window size such as 390x844, each side ${sides.first} to ${sides.last}, was '$written'",
+                )
         }
 
         private fun actors(fields: YamlFields): ActorExpression? {
@@ -625,6 +639,8 @@ internal class CampaignYamlMapper(
                 "http_status" -> httpStatus(body, path)
                 "count" -> count(body, path)
                 "saved_once" -> savedOnce(body, path)
+                "download" -> download(body, path)
+                "in_view" -> inView(body, path)
                 "latency_max" -> latencyMax(body, path)
                 "only_one_succeeds" -> onlyOneSucceeds(body, path)
                 "sql" -> sql(body, path)
@@ -713,6 +729,36 @@ internal class CampaignYamlMapper(
             val text = fields.text("text", required = true)
             val within = fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN
             return text?.let { AssertionSpec.SavedOnce(it, within) }
+        }
+
+        private fun download(
+            node: YamlNode?,
+            path: String,
+        ): AssertionSpec? {
+            val fields = body(node, path, DOWNLOAD_KEYS) ?: return null
+            val name = fields.text("name_matches")
+            val bytes = fields.int("min_bytes", required = false) ?: 1
+            return AssertionSpec.Download(name, bytes, fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN)
+        }
+
+        /** `in_view: "Pay"`, `in_view: "#pay"`, or the map `{text | selector, within_s}`. */
+        private fun inView(
+            node: YamlNode?,
+            path: String,
+        ): AssertionSpec? {
+            if (node is YamlScalar) {
+                val written = node.content.trim()
+                val names = AssertionSpec.InView.isSelector(written)
+                return AssertionSpec.InView(written.takeUnless { names }, written.takeIf { names }, DEFAULT_VISIBLE_WITHIN)
+            }
+            val fields = body(node, path, IN_VIEW_KEYS) ?: return null
+            val text = fields.text("text")
+            val selector = fields.text("selector")
+            if (fields.has("text") == fields.has("selector")) {
+                return reader.problem(path, "'$path' needs exactly one of text or selector")
+            }
+            val within = fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN
+            return if (text != null || selector != null) AssertionSpec.InView(text, selector, within) else null
         }
 
         private fun latencyMax(
@@ -816,7 +862,7 @@ internal class CampaignYamlMapper(
         val LINK_ID_KEYS = linkedSetOf("text", "regex")
         val ORACLE_ID_KEYS = linkedSetOf("path", "field")
         val DOM_ID_KEYS = linkedSetOf("selector", "attribute")
-        val STEP_KEYS = linkedSetOf("id", "actor", "do", "run", "emits", "wait_for", "parallel", "on_fail", "assert")
+        val STEP_KEYS = linkedSetOf("id", "actor", "do", "run", "emits", "wait_for", "parallel", "on_fail", "screen", "assert")
         val RUN_KEYS = linkedSetOf("function", "args")
         val EMITS_KEYS = linkedSetOf("event", "id_from", "request")
         val WAIT_FOR_KEYS = linkedSetOf("event", "timeout_s")
@@ -828,6 +874,8 @@ internal class CampaignYamlMapper(
                 "http_status",
                 "count",
                 "saved_once",
+                "download",
+                "in_view",
                 "latency_max",
                 "only_one_succeeds",
                 "sql",
@@ -838,6 +886,8 @@ internal class CampaignYamlMapper(
         val ORACLE_KEYS = linkedSetOf("path", "field", "equals", "contains")
         val HTTP_STATUS_KEYS = linkedSetOf("path", "method", "equals")
         val SAVED_ONCE_KEYS = linkedSetOf("text", "within_s")
+        val DOWNLOAD_KEYS = linkedSetOf("name_matches", "min_bytes", "within_s")
+        val IN_VIEW_KEYS = linkedSetOf("text", "selector", "within_s")
         val COUNT_KEYS = linkedSetOf("selector", "equals")
         val LATENCY_KEYS = linkedSetOf("ms")
         val ONLY_ONE_SUCCEEDS_KEYS = linkedSetOf("request", "oracle")

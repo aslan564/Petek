@@ -177,6 +177,7 @@ internal class PanelExplorerAdapter(
             ExplorationBudget(
                 maxPages = instructions.budget.maxPages.coerceIn(1, ExplorationBudget.MAX_PAGES),
                 maxMinutes = instructions.budget.maxMinutes.coerceIn(1, ExplorationBudget.MAX_MINUTES),
+                wholeRun = instructions.budget.wholeTest,
             )
         val previous = container.explorations.latestVersion(target).takeIf { it > 0 }
         val seed = continueFrom?.let { container.explorations.model(it) }?.takeIf { PanelTargets.sameSite(it.target, target) }
@@ -357,7 +358,7 @@ internal class PanelExplorerAdapter(
         sessions: BrowserSessionFactory,
     ): BrowserSessionFactory {
         val closed = closedPaths(ownership, target) ?: return sessions
-        return BrowserSessionFactory { ClosedPathsBrowserSession(sessions.open(it), target, closed) }
+        return BrowserSessionFactory { ClosedPathsBrowserSession.over(sessions.open(it), target, closed) }
     }
 
     private suspend fun explore(run: Current) {

@@ -49,6 +49,7 @@ import az.petek.orchestration.testing.setupStep
 import az.petek.orchestration.testing.step
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -327,6 +328,9 @@ class RunnerRollCallTest {
             val ran = allowed.runner().run(read, RunOptions(capacityAdvice = 2, memoryCapacity = 2, overCapacity = true))
 
             stopped.outcome shouldBe RunOutcome.ABORTED
+            stopped.abort.shouldNotBeNull().machineLimit shouldBe true
+            stopped.abort.reason shouldBe AbortDetail.reason(refused.system(ABORT_ACTION).single().detail)
+            ran.abort shouldBe null
             refused.browser.opened.shouldBeEmpty()
             AbortDetail.reason(refused.system(ABORT_ACTION).single().detail) shouldBe
                 "5 testers would be live at once, more than this machine's memory is advised to carry (2, petek capacity): " +

@@ -16,6 +16,7 @@ import az.petek.browser.domain.PageSnapshot
 import az.petek.explorer.support.FakeSite
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -23,6 +24,91 @@ import org.junit.jupiter.api.Test
 import java.net.URI
 
 class PageHeuristicsTest {
+    private fun formsOf(html: String): PageFacts =
+        PageHeuristics.inspect(
+            PageSnapshot("https://shop.test/", "Page", emptyList(), ""),
+            HtmlScanner.scan(html),
+            URI("https://shop.test/"),
+        )
+
+    @Test
+    fun `equally named fields of several cards are bound to their own card`() {
+        val facts =
+            formsOf(
+                """
+                <div data-testid="card-1"><input name="qty"><button data-testid="add-1">Add lamp</button></div>
+                <div data-testid="card-2"><input name="qty"><button data-testid="add-2">Add chair</button></div>
+                <form id="third" action="/cart" method="post"><input name="size"><button>Add table</button></form>
+                <form id="fourth" action="/cart" method="post"><input name="size"><button>Add shelf</button></form>
+                """,
+            )
+
+        facts.forms.map { form -> form.fields.single().selector } shouldContainExactlyInAnyOrder
+            listOf(
+                "input[name=\"qty\"]",
+                "[data-testid=\"card-2\"] input[name=\"qty\"]",
+                "form[action=\"/cart\"] input[name=\"size\"]",
+                "#fourth input[name=\"size\"]",
+            )
+        facts.leftOut shouldBe emptyList()
+    }
+
+    @Test
+    fun `a button named like another form's is told by the part of the page around it`() {
+        val facts =
+            formsOf(
+                """
+                <section id="mail"><input name="mail"><button>Save</button></section>
+                <section id="phone"><input name="phone"><button>Save</button></section>
+                """,
+            )
+
+        facts.forms.map { it.submitSelector } shouldContainExactly
+            listOf("role=button[name=\"Save\"]", "#phone >> role=button[name=\"Save\"]")
+    }
+
+    @Test
+    fun `a form nothing tells from the one before it is left out by name, and equal ones are learned once`() {
+        val facts =
+            formsOf(
+                """
+                <div><input name="qty"><button data-testid="lamp">Add lamp</button></div>
+                <div><input name="qty"><button data-testid="chair">Add chair</button></div>
+                <div><input name="note"><button>Send note</button></div>
+                <div><input name="note"><button>Send note</button></div>
+                """,
+            )
+
+        facts.forms.map { it.submitSelector } shouldContainExactly listOf("[data-testid=\"lamp\"]", "role=button[name=\"Send note\"]")
+        facts.leftOut.single() shouldContain "chair"
+    }
+
+    @Test
+    fun `a form with several buttons is sent by its main one`() {
+        fun sentBy(vararg buttons: String): String? =
+            formsOf("<form action=\"/things\" method=\"post\"><input name=\"title\">${buttons.joinToString("")}</form>")
+                .forms
+                .single()
+                .submitSelector
+
+        val tag = "<button>Create Tag Only</button>"
+        val draft = "<button>Save Draft</button>"
+        val whole = "role=button[name=\"Publish Release\"]"
+        sentBy(tag, draft, "<button>Publish Release</button>") shouldBe whole
+        sentBy("<button>Go</button>", "<button class=\"ui btn-primary\">Publish Release</button>") shouldBe whole
+        sentBy("<button>Publish Release</button>", "<button class=\"btn-outline-primary\">Go</button>", tag) shouldBe whole
+        sentBy("<button>Cancel</button>", "<button>Save</button>") shouldBe "role=button[name=\"Save\"]"
+        sentBy("<button>Log in</button>", "<button>Create</button>") shouldBe "role=button[name=\"Log in\"]"
+        for ((less, more) in listOf(
+            "Qaralama saxla" to "Yarat",
+            "Сохранить черновик" to "Создать",
+            "Sadece etiket oluştur" to "Kaydet",
+            "Save and add another" to "Save",
+        )) {
+            sentBy("<button>$less</button>", "<button>$more</button>") shouldBe "role=button[name=\"$more\"]"
+        }
+    }
+
     private fun inspect(
         url: String,
         build: FakeSite.PageBuilder.() -> Unit,
@@ -403,6 +489,23 @@ class PageHeuristicsTest {
         facts.accessibilityIssues[0] shouldContain "testid=search-box"
         PageHeuristics.hasUnnamedFields(facts.accessibilityIssues) shouldBe true
         facts.accessibilityIssues[2] shouldBe "1 image(s) without alt text"
+    }
+
+    @Test
+    fun `an error's name in a service description or in documentation is no leaked error`() {
+        fun anomalies(text: String) =
+            PageHeuristics
+                .inspect(PageSnapshot("https://site.test/", "App", emptyList(), text), ScannedDocument.EMPTY, URI("https://site.test/"))
+                .anomalies
+
+        anomalies(
+            "This XML file does not appear to have any style information.\n<fault name=\"a.b.BankServiceException\"/> x.y.NoError",
+        ).shouldBeEmpty()
+        anomalies("Throws a BankServiceException when the account is closed").shouldBeEmpty()
+        anomalies("Uncaught TypeError") shouldContainExactly listOf("Uncaught TypeError")
+        anomalies("TypeError: x is undefined").size shouldBe 1
+        anomalies("shop.orders.OrderException: no such order").size shouldBe 1
+        anomalies("a.".repeat(5_000)).shouldBeEmpty()
     }
 
     @Test

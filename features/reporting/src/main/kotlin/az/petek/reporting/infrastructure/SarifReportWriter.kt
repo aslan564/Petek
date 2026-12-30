@@ -11,8 +11,11 @@
 
 package az.petek.reporting.infrastructure
 
+import az.petek.core.model.MessageKeys
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
 import kotlinx.serialization.json.Json
@@ -69,14 +72,49 @@ class SarifReportWriter : ReportWriter {
                         put("result", model.run.result.name)
                         put("workspaceId", model.workspaceId.value)
                     }
-                    putJsonArray("results") { model.findings.forEach { add(result(model, it)) } }
+                    putJsonArray("results") {
+                        model.findings.zip(fingerprints(model.findings)).forEach { (finding, print) ->
+                            add(result(model, finding, print))
+                        }
+                    }
                 }
             }
         }
 
+    /**
+     * What makes each finding the same one in the next run: its class, step and tester. A message of the browser is one finding
+     * for all who met it, and who and where came first is another one each time, so it is known by its class and what it says;
+     * the step tells only two of the same words apart. Any other second finding of a tester in a step is told apart by what it says.
+     */
+    private fun fingerprints(findings: List<FindingRecord>): List<String> {
+        val taken = HashSet<String>()
+        return findings.map { finding ->
+            val base = "${finding.findingClass}:${finding.scenarioStep}:${finding.agentId ?: "-"}"
+            val message = PageProblems.read(finding.b)?.let { PageMessage.keyOf(it.listed) }
+            val said = Integer.toHexString((message ?: MessageKeys.of(finding.b.orEmpty())).hashCode())
+            when {
+                message != null -> {
+                    listOf("${finding.findingClass}:$said", "${finding.findingClass}:${finding.scenarioStep}:$said").run {
+                        firstOrNull(taken::add)
+                            ?: last()
+                    }
+                }
+
+                taken.add(base) -> {
+                    base
+                }
+
+                else -> {
+                    "$base:$said"
+                }
+            }
+        }
+    }
+
     private fun result(
         model: ReportModel,
         finding: FindingRecord,
+        fingerprint: String,
     ): JsonObject =
         buildJsonObject {
             put("ruleId", finding.findingClass.name)
@@ -98,7 +136,7 @@ class SarifReportWriter : ReportWriter {
             }
             putJsonObject(
                 "partialFingerprints",
-            ) { put("petekFinding/v1", "${finding.findingClass}:${finding.scenarioStep}:${finding.agentId ?: "-"}") }
+            ) { put("petekFinding/v1", fingerprint) }
             putJsonObject("properties") {
                 put("findingId", finding.findingId.value)
                 put("runId", finding.runId.value)

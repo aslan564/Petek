@@ -72,6 +72,17 @@ class SavedOnceTest {
         }
 
     @Test
+    fun `a list in a frame that begins again after the reload is not judged, one on the page is`() =
+        runTest {
+            for ((framed, verdict) in listOf(true to Verdict.PASSED, false to Verdict.FAILED)) {
+                shown()
+                page.rows[TEXT] = TextRows(1, 1, "", inFrame = framed)
+                goneAfterReload(TextRows(0, 0, ""))
+                check().verdict shouldBe verdict
+            }
+        }
+
+    @Test
     fun `two rows that say the same fail, before or after the reload`() =
         runTest {
             shown(rows = 2, alike = 2)
@@ -171,6 +182,23 @@ class SavedOnceTest {
             val both = evaluator.evaluate(listOf(VisibleText(TEXT, 1.seconds), spec), assertionInput(session))
             both.map { it.verdict } shouldBe listOf(Verdict.FAILED, Verdict.NOT_APPLICABLE)
             page.actions shouldNotContain "reload"
+        }
+
+    @Test
+    fun `a text that was never sent is told as such, one that was sent is not`() =
+        runTest {
+            val specs = listOf(VisibleText(TEXT, 1.seconds), spec)
+            val input = assertionInput(session).copy(actionStartedAt = clock.now())
+            for (alone in listOf(false, true)) {
+                val first = evaluator.evaluate(if (alone) listOf(spec) else specs, input).first()
+                first.verdict shouldBe Verdict.FAILED
+                first.note!! shouldContain "send nothing during this step"
+            }
+            // A text a step only looks for says nothing about what the step sends.
+            evaluator.evaluate(specs.take(1), input).single().note shouldBe null
+
+            page.observedMutations += ObservedMutation("POST", "/orders", 201, clock.now())
+            evaluator.evaluate(specs, input).first().note shouldBe null
         }
 
     private companion object {

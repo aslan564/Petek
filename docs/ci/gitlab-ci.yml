@@ -5,12 +5,13 @@
 # PETEK_LLM_MODEL, PETEK_LLM_BASE_URL and PETEK_LLM_API_KEY (masked). Pətək picks no AI vendor for you.
 #
 # Exit codes: 0 every run PASSED, 1 a run FAILED (findings in the report), 2 nothing could start, 3 a run did not pass
-# only because some checks could not be decided (nothing failed; the report names them). The JUnit XML shows
+# only because some checks could not be decided (nothing failed; the report names them), 4 the runner machine
+# could not carry a run (too little memory or disk) and no run failed. The JUnit XML shows
 # the steps in the merge request's test report; the HTML reports and the SARIF file stay as artifacts.
 petek:
   stage: test
   image:
-    name: ghcr.io/aslan564/petek:0.12.0
+    name: ghcr.io/aslan564/petek:0.12.1
     entrypoint: [""]
   services:
     - name: axllent/mailpit

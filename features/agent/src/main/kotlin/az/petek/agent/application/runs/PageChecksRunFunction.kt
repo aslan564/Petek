@@ -17,8 +17,11 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.PageFacts
+import az.petek.browser.domain.isBotCheck
 import az.petek.core.model.PathSegments
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
@@ -39,6 +42,8 @@ import kotlin.time.Duration.Companion.seconds
  *   sign is shown as its code (`&amp;`); a page that speaks of programming is not judged ([LeakedText]);
  * - `totals`: a total is the sum of the lines above it (`2 x 3 AZN`); a page with any other amount on it, such as a
  *   delivery fee or a discount, is not judged ([PageTotals]);
+ * - `plural`: a counter of an English page does not name one thing in the plural (`1 items`), a small fault listed after
+ *   the others ([CounterText]);
  * - `counts`: the number the page gives for its list is the number of its entries; `order`: a list said to be newest first
  *   does not start with the oldest; `objects`: a list entry opens its own page, not another entry's (the first, middle
  *   and last are opened). All three look at the page's largest list of links on a desktop screen ([ShownList]);
@@ -89,6 +94,8 @@ internal class PageChecksRunFunction(
             val problems = mutableListOf<String>()
             // What would make the site better but is no defect: said in the outcome, never a failure.
             val advice = mutableListOf<String>()
+            // Small things of a text, listed after every other problem: the outcome names ten.
+            val small = mutableListOf<String>()
             val titles = LinkedHashMap<String, MutableSet<String>>()
             val outbound = LinkedHashMap<String, String>()
             // One entry per page, whatever its spelling (`/en/about` and `/en/about/`), holding the address first named.
@@ -148,6 +155,13 @@ internal class PageChecksRunFunction(
                         // First of all: the outcome names ten problems, and wrong money must not hide behind missing titles.
                         if ("totals" in checks) PageTotals.problem(text)?.let { problems.add(0, "$where $it") }
                     }
+                    if (PLURAL in checks) {
+                        val said = pluralOfOne(path, facts)?.let { "$where $it" }
+                        if (said != null) {
+                            small += said
+                            if (firstFailing == null) firstFailing = job
+                        }
+                    }
                     if (checks.any { it in LIST_CHECKS } && (job.device == null || job.device == Device.DESKTOP)) {
                         problems.addAll(0, listProblems(facts, ref, checks).map { "$where $it" })
                     }
@@ -170,7 +184,7 @@ internal class PageChecksRunFunction(
                         val status =
                             probe("check the link to $url", {
                                 try {
-                                    runtime.session.request("GET", url, null).status
+                                    runtime.session.request("GET", url, null).judgedStatus()
                                 } catch (_: BrowserActionException) {
                                     NO_ANSWER
                                 }
@@ -178,7 +192,7 @@ internal class PageChecksRunFunction(
                         when {
                             status == NO_ANSWER -> problems += "$page links to $url, which does not answer"
                             status in DEAD -> problems += "$page links to $url, which answers $status"
-                            status >= REFUSED_FROM -> unverified += "$url ($status)"
+                            status >= REFUSED_FROM -> unverified += if (status == BOT_CHECKED) "$url (a bot check)" else "$url ($status)"
                         }
                     }
                 }
@@ -187,6 +201,7 @@ internal class PageChecksRunFunction(
                         problems += mirrorProblems(runtime, url, mirror)
                     }
                 }
+                problems += small.distinct()
                 val skipped =
                     if (unverified.isEmpty()) "" else " ${unverified.size} link(s) to sites that refuse automated visitors were not judged."
                 if (advice.isNotEmpty()) note("advice", StepStatus.PASSED, advice.joinToString("; "))
@@ -197,17 +212,28 @@ internal class PageChecksRunFunction(
                 } else {
                     firstFailing?.takeIf { it != jobs.last() }?.let { job ->
                         screens.show(job.device)
-                        open(job.page)
+                        opensOrSkips(job.page)
                     }
                     captureScreenshot()
                     note("problems found", StepStatus.FAILED, problems.joinToString("; "))
-                    val listed = problems.take(MAX_LISTED).joinToString("; ")
-                    failed(FailureReason.UNHEALTHY_PAGE, "${problems.size} problem(s): $listed$skipped")
+                    failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)) + skipped)
                 }
             } finally {
                 screens.restore()
             }
         }
+
+    /** A counter that says `1 items`; one still counting up is read again and only what stays is told. */
+    private suspend fun RunTrace.pluralOfOne(
+        path: String,
+        facts: PageFacts,
+    ): String? {
+        suspend fun read() =
+            CounterText.problem(act("read the counters of $path") { runtime.session.snapshot().visibleText }, facts.language)
+        val first = read() ?: return null
+        delay(LIST_WAIT)
+        return first.takeIf { it == read() }
+    }
 
     /** What the page's own list contradicts ([ShownList]); the page is open again afterwards. */
     private suspend fun RunTrace.listProblems(
@@ -235,7 +261,7 @@ internal class PageChecksRunFunction(
         if ("objects" in checks) {
             val telling = list.telling()
             for (entry in telling) {
-                open(entry.path)
+                if (!opensOrSkips(entry.path)) continue
                 val shown = act("read ${entry.path}") { runtime.session.pageFacts() } ?: continue
                 val problem =
                     runtime.session.snapshot().visibleText.let { text ->
@@ -246,7 +272,7 @@ internal class PageChecksRunFunction(
                     break
                 }
             }
-            if (telling.isNotEmpty()) open(page)
+            if (telling.isNotEmpty() && !opensOrSkips(page)) return found
         }
         if ("next" in checks) sameNextPage(facts, list, page)?.let { found += it }
         return found
@@ -261,12 +287,12 @@ internal class PageChecksRunFunction(
         val here = currentUrl()
         val next =
             facts.links.firstOrNull {
-                NEXT.matches(it.text.trim()) && PAGED.containsMatchIn(it.url) && it.url != here &&
+                SiteWords.NEXT.matches(it.text.trim()) && PAGED.containsMatchIn(it.url) && it.url != here &&
                     ShownList.pathOf(it.url) == ShownList.pathOf(here)
             } ?: return null
-        openUrl(next.url)
+        if (!opensOrSkips(next.url)) return null
         val then = act("read the next page of $page") { runtime.session.pageFacts() }?.let { ShownList.of(it.links, currentUrl()) }
-        open(page)
+        opensOrSkips(page)
         val same = then != null && list.addresses.size >= MIN_PAGE && then.addresses.toList() == list.addresses.toList()
         return "has a next page (${next.url.substringAfter(
             '?',
@@ -320,15 +346,16 @@ internal class PageChecksRunFunction(
         val status =
             probe("check the ${mirror.language} version $url", {
                 try {
-                    runtime.session.request("GET", url, null).status
+                    runtime.session.request("GET", url, null).judgedStatus()
                 } catch (_: BrowserActionException) {
                     NO_ANSWER
                 }
-            }) { it != NO_ANSWER && it < REFUSED_FROM }
+            }) { it != NO_ANSWER && (it < REFUSED_FROM || it == BOT_CHECKED) }
         if (status == NO_ANSWER) return listOf("$named, which does not answer")
-        if (status >= REFUSED_FROM) return listOf("$named, which answers $status")
+        if (status >= REFUSED_FROM && status != BOT_CHECKED) return listOf("$named, which answers $status")
         if (external(url, hostOf(mirror.from))) return emptyList()
-        openUrl(url)
+        // The browser waits a bot check of the site itself out.
+        if (!opensOrSkips(url)) return emptyList()
         val facts = act("read the ${mirror.language} version $url") { runtime.session.pageFacts() } ?: return emptyList()
         val declared = facts.language?.trim().orEmpty()
         return listOfNotNull(
@@ -426,22 +453,28 @@ internal class PageChecksRunFunction(
                 .filterNot { it.loaded }
                 .map { it.src }
                 .take(MAX_LISTED)
-        if (broken.none { answersWell(it) } || !opens(ref)) return broken
-        val again = act("look at the images once more") { runtime.session.pageFacts() } ?: return broken
+        val answers = broken.associateWith { answerOf(it) }
+        // What stands behind a bot check cannot be told to be missing.
+        val told = broken.filter { answers[it] != BOT_CHECKED }
+        if (told.none { answers[it] in ANSWERED } || !opens(ref)) return told
+        val again = act("look at the images once more") { runtime.session.pageFacts() } ?: return told
         val loaded =
             again.images
                 .filter { it.loaded }
                 .map { it.src }
                 .toSet()
-        return broken - loaded
+        return told - loaded
     }
 
-    private suspend fun RunTrace.answersWell(src: String): Boolean =
+    private suspend fun RunTrace.answerOf(src: String): Int =
         try {
-            act("ask for the image $src") { runtime.session.request("GET", src) }.status in 200..299
+            act("ask for the image $src") { runtime.session.request("GET", src) }.judgedStatus()
         } catch (_: BrowserActionException) {
-            false
+            NO_ANSWER
         }
+
+    /** The status of the answer, or [BOT_CHECKED]: a bot check's `403` says nothing about what stands behind it. */
+    private fun HttpProbeResult.judgedStatus(): Int = if (isBotCheck) BOT_CHECKED else status
 
     private fun withoutFragment(url: String): String = url.substringBefore('#')
 
@@ -454,6 +487,7 @@ internal class PageChecksRunFunction(
 
     companion object {
         const val LISTS = "lists"
+        const val PLURAL = "plural"
         val ALL_CHECKS: List<String> =
             listOf(
                 "anchors",
@@ -462,6 +496,7 @@ internal class PageChecksRunFunction(
                 "meta",
                 "leaks",
                 "totals",
+                PLURAL,
                 "counts",
                 "order",
                 "objects",
@@ -472,17 +507,12 @@ internal class PageChecksRunFunction(
             )
         private val LIST_CHECKS = setOf("counts", "order", "objects", "next")
         private const val MIN_PAGE = 3
-        private val NEXT =
-            Regex(
-                "(?:next|older)(?: page)?|növbəti(?: səhifə)?|sonrakı(?: səhifə)?|irəli|следующ\\p{L}*(?: страница)?|далее|2|[›»→>\\s]+|(?:next|növbəti|sonrakı|далее)\\s*[›»→>]+",
-                RegexOption.IGNORE_CASE,
-            )
         private val LIST_WAIT = 1.seconds
         private val HEADING_WAIT = 600.milliseconds
         private val ROWS = listOf("tbody tr", "main li", "li", "article", "[role=listitem]", "[role=row]")
 
         /** A link to another part of a list. */
-        private val PAGED = Regex("[?&](page|p|offset|cursor|after)=", RegexOption.IGNORE_CASE)
+        val PAGED = Regex("[?&](page|p|offset|cursor|after)=", RegexOption.IGNORE_CASE)
         private const val LIST_PARTS = 3
         const val DEFAULT_MAX_OUTBOUND = 40
         const val DEFAULT_MAX_MIRRORS = 30
@@ -492,6 +522,10 @@ internal class PageChecksRunFunction(
         private const val NO_ANSWER = -1
         private const val REFUSED_FROM = 400
         private val DEAD = setOf(404, 410)
+        private val ANSWERED = 200..299
+
+        /** No status of HTTP: a bot check answered instead of the page. */
+        private const val BOT_CHECKED = 1_000
         private val WEB_SCHEMES = setOf("http", "https")
         private const val MAX_LISTED = 10
         private const val ALT_EXAMPLES = 3

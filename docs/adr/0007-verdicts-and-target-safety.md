@@ -46,6 +46,7 @@ production data (rule 8). The owner also wants to test real sites that are produ
      redirect takes elsewhere is brought back before the model sees it (`off_site` when it keeps leaving), and every
      browser context refuses to open a production host or write to one (answered `204` / aborted by the session
      itself), whatever a page links to; the target itself is exempt only when `PETEK_ALLOW_PRODUCTION` allowed it.
+     *(2026-12-30)* The same holds inside a page: a frame of another host is read, but nothing is clicked or typed in it.
 
 ## Options Considered
 

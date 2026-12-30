@@ -18,7 +18,9 @@ package az.petek.explorer.domain
  */
 object Resources {
     /** Path segments that name what is done, not what it is done to (`/tickets/new`, `/tickets/{id}/edit`). */
-    val VERB_SEGMENTS: Set<String> = setOf("new", "create", "add", "edit", "update", "yeni", "yarat", "elave", "redakte")
+    val VERB_SEGMENTS: Set<String> =
+        setOf("new", "create", "add", "edit", "update", "yeni", "yarat", "elave", "redakte") +
+            setOf("ekle", "duzenle", "olustur", "создать", "добавить", "изменить", "редактировать")
 
     /** What [action] creates: named by its form's action path when it has one, else by its page. */
     fun created(
@@ -30,7 +32,7 @@ object Resources {
     fun collectionOf(pattern: String): String =
         pattern
             .split('/')
-            .lastOrNull { it.isNotEmpty() && it != UrlPatterns.ID && Keywords.fold(it) !in VERB_SEGMENTS }
+            .lastOrNull { it.isNotEmpty() && it != UrlPatterns.ID && Keywords.fold(Keywords.readable(it)) !in VERB_SEGMENTS }
             .let(::name)
 
     /** The object a pattern with ids shows or acts on: the segment right before its last id (`/tickets/{id}/approve`). */

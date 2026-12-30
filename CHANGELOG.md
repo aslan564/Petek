@@ -3,6 +3,221 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.12.1 (2026-12-30)
+
+Pətək now works a site's lists and follows a new record from its form to its page, tells a problem once instead of on
+every page, and raises fewer false alarms. A test also says before it explores when this machine cannot carry it.
+
+### Changes you will notice
+
+**What a drafted scenario does**
+
+- **Drafts work the site's lists.** One `list_checks` step (see Added) for each page with a list, a table or a button that
+  sorts, at most 8, before the steps that write.
+- **Drafts follow a new record.** One `record_checks` step (see Added) for each kind of record, at most five. The records
+  stay on the site, with their "Pətək" mark.
+- **A draft may run up to 90 minutes.** Checks of lists and records get time of their own (5 and 4 minutes each) and take
+  none from the other steps. What does not fit is left out and named in the draft.
+- **A draft names the forms it leaves out.** Forms that write over something, close or delete something for good, cannot
+  be told apart, or are past the limit of eight are listed with the reason in the draft and in the run's report.
+- **Closing a period or a year is never pressed.** "Close period", "dövrü bağla", "закрыть период" and "dönemi kapat"
+  count as irreversible, like deleting.
+- **A draft cancels nothing and decides about nothing it did not make.** "Cancel subscription", "Siparişi iptal et", "Abunəliyi
+  dayandır", "Отменить запись", "Refund" and a plain "Cancel" are pressed by no step. Approving, rejecting, assigning and "Close ticket" are done only to
+  an object the draft itself created. The draft names what it left out.
+- **`record_checks` keeps off forms that pay, order, invite or write to somebody**, by the address, the button and the fields: a
+  contact form gets none, wherever it stands, and neither does one that asks for an e-mail, a phone or a user name, books a place or
+  joins something. A button that only says "Send" or "Submit" needs a list of such things, or an address
+  such as `/items/new`, before a record is made with it. The draft and the run follow the same rule; the draft names what it left out.
+- **A button on the page of one thing is pressed only when it adds, sends or answers something.** "Suspend", "Mark as paid",
+  "Check out" and "Add to blacklist" are left to scenarios you write yourself.
+- **A form with several buttons is sent by its main one**: "Publish", not "Save draft" or "Create tag only".
+- **A draft leaves no webhook behind.** Forms that connect the site to another service are not sent by a draft or the trial
+  touch: once saved, such a connection sends the site's data out long after the run. Write the step by hand if it may.
+- **A draft changes only what the run itself wrote.** `edit_form` raised a number on older records and put it back; a run
+  stopped in between left it changed. Drafts now use `fields: own`: a field is changed only when its row, card or form
+  shows a text of Pətək's or the tester's own address. `fields: numbers` still works in your own scenarios.
+
+**Starting a test**
+
+- **`petek test` checks the machine before it explores.** Without `--testers` it takes 6 testers, or as many as the memory
+  carries, and says so. A number you wrote that is too high is refused at once with exit code 4, unless you add the new
+  `--over-capacity` (or `PETEK_OVER_CAPACITY=true`). With `--json` the answer has `machineLimit: true`. The panel's "Test et" and the MCP tool `test_site` check it too.
+- **A run your machine cannot carry has an exit code of its own, 4.** Too little memory, or no room on the disk for the
+  evidence, ended with 2, the code of a mistake in the scenario. `petek run` and a suite now end with 4, and so does
+  `petek test`, before the exploration or when the memory is found short only as its run starts. A failure still wins: when another run of the same
+  command failed, the code is 1. If your script treats 2 as "stopped", add 4. In `petek --json run` every run has
+  `abortReason` (null when it was not stopped), and the text output says `Stopped: ...`.
+- **`--max-pages N` holds for the whole test.** Each pass (the visitor, every role, the explorer during the run) had N
+  pages of its own. N is now the number of different pages read in all. The visitor takes at most half when roles follow,
+  and with a target such as `/shop` the pages under it come first. An
+  existing command with the option reads fewer pages than before: raise N to keep its reach. Without the option nothing changes.
+- **When nobody can tell what `robots.txt` closes, less is done.** A file that moved is followed, up to five redirects. A
+  server error or no answer used to count as "nothing is closed". Now the explorer reads the first page only and says why,
+  and a full test of a site open for testing does not start.
+- **A site open for testing gets ten testers at once, however the waves are cut.** Testers who stay for every wave were
+  not counted, so a few more could be there.
+
+**What the report says**
+
+- **One message of the browser is one finding.** The same console error or failed request on many pages, met by many
+  testers, was a finding on each. It is told once, with the number of pages and testers and the first pages as examples.
+  The number of findings can be lower than before on the same site.
+- **A passed step that ended on a refused page says so.** A page answered with `403` or another `4xx` that shows a text
+  is no failure by itself, and the report did not show it. The step's `page_errors` line now names the method, address and
+  status and becomes a finding to look into. A step that expects a refusal, or names the code, gets no such line.
+- **"Could not judge" is no pass anywhere.** The step said skipped while the runner's record beside it said passed and was
+  counted. It is now a value of its own in the evidence, so the number of passed steps can be lower than before.
+- **One slow page no longer takes a tester out.** A page that did not answer in time is opened once more. A sign-in of the
+  setup that failed is tried once more when the other testers are through; if that works, the first try is no finding and
+  its checks count only after the second try. When the first three testers fail again in the same way, nobody else tries. A
+  function that only checks the site never excludes its tester from the rest of the run. The step itself still fails.
+
+**What a tester sees**
+
+- **Sites in English, Azerbaijani, Russian and Turkish are read alike.** "Çıkış yap", "Hesabı kapat" and "Выход" are
+  buttons no draft may press, "Не удалось сохранить" and "Başarısız" a refusal, "Yadda saxlandı" means done. Capitals of
+  Azerbaijani and Turkish (`ŞİFRƏ`) are the same words. "Unsuccessful" and "uğursuz" no longer pass for a success. The
+  explorer follows no link that accepts something or cancels an order or a subscription.
+- **What is inside a frame is read.** Fields, buttons and text of a payment form, a map or an editor in an `<iframe>` are
+  listed under the frame's name. Testers use them when the frame is the site's own; one of another site is only read, until
+  its host is in `allowed_hosts` of the target profile or in `PETEK_ALLOWED_HOSTS`. `read_page`, `wait_text`,
+  `visible_text` and `not_visible: {text}` look there too, but no latency is measured there. The explorer, the ready
+  checks and selectors (`count`, flows) still look at the page itself only.
+- **More of what can be pressed is listed.** The `summary` of a part that opens, a button without a box of its own
+  (`display: contents`), one far down the page that is not drawn yet, and up to 3000 elements of a page instead of 1000.
+
+### Added
+
+- **`list_checks` works with a list as a tester does.** `run: {function: list_checks, args: {page: /orders}}` sorts,
+  filters, searches, turns the pages, reloads, opens a row and goes back. Code compares what the page says with its rows:
+  their order, the value chosen, the counters, "Showing 1-20 of 57", a row on two pages, a choice that is lost. The browser
+  lets out no request that could change something, opens no WebSocket and presses no link or button that reads like a deed
+  ("Delete", "Empty trash", `?archive=1`). It opens a row only by its own name or a "View" link, and sends a filter only by its
+  own button. A page with a live connection is judged without that connection. A difference must show twice; a list that changes on its own is not
+  judged. What the page's own words contradict is `rule_broken`. A search that misses a shown row is `unexpected_result`,
+  and only when other words of the row do not find it either.
+- **`record_checks` follows a new record through the site.** It makes a record with a form and compares its page, the list
+  and its edit form with what was typed. The name holds `%`, `/`, `#`, `&`, quotes, `<b>`, an emoji and Azerbaijani
+  letters, so lost text and dead links are found. It then edits the record, leaves the form unsaved, presses Escape in a
+  dialog, and tries blanks, 300 characters, a number below zero, an end before its start and a name that must be unique
+  twice. The new failure key is `record_wrong`. A note about one change ("Describe this change") need not be kept, a
+  field an editor hides is skipped, and "Voucher name" is taken as the record's name.
+- **A step can check a downloaded file.** `download: {name_matches: "\\.xlsx$", min_bytes: 1000, within_s: 15}` passes when
+  the page gave the tester such a file since the step's `do` or `run` began, also one made by a script or opened in a new
+  tab. All three keys may be left out. A file that never finishes is given up after 120 s; it used to hold the tester for ever.
+- **`in_view` checks what a visitor really sees.** `in_view: "Pay now"` or `in_view: "[id=pay]"` holds when it is wholly in
+  the window without scrolling and nothing covers it. A text that is only inside a frame is not judged.
+- **A step can run in a window of its own size.** `screen: 390x844` sets the browser window for that step only.
+- **Two evidence folders, one report.** `petek report <run|latest> --with <folder>` (several times if needed,
+  `<folder>@<run_id>` for a certain run) writes `joined/<run>/index.html` and `report.md` in your evidence folder: the runs
+  next to each other, every finding once with the runs that saw it, each step's result in each run. The other folder is
+  only read.
+- **A bot check is recognised.** A page such as "Verify you are human" gets up to 20 seconds to pass by itself and is
+  never answered. One that stays ends the step as `bot_check`, a problem of the test set-up, never a finding of the site.
+  The checks of that step are not evaluated, and the explorer does not learn the page.
+- **`page_checks` finds a wrong plural.** The new check `plural`, on unless you name your own `checks`, reports a counter
+  such as "1 items" on English pages.
+- **`site_health` finds controls that lie over each other on a phone.** The check `mobile` also reports a button, link or
+  field covered by another one. Layers, menus, sticky parts and anything that moves are not judged.
+- **`{{name}}` types `{name}` itself**, so a literal `{url}` can go into a field. Braces that hold no name (JSON,
+  `{{7*7}}`) stay as written. The SQL of `db` checks has no such escape.
+- **For contributors:** code is reviewed before it is pushed (`docs/CODE_REVIEW.md`, `scripts/gate.sh`), and a test that
+  hangs fails with the stacks of all threads after 5 minutes (15 for end-to-end, 60 for scale and live runs).
+
+### Fixed
+
+**Runs**
+
+- Every run with more than 100 testers ended with "telemetry tags carry machine words only", also with telemetry off, and
+  hid the real reason. Nothing was sent anywhere. The group in the local file is now `101-up`, and a run that cannot be
+  counted goes on.
+- A page no longer stands still while a tester pauses. When Pətək stands between the browser and the site (closed pages of
+  `robots.txt`, blocked production hosts, held writes), a button pressed right before a pause could seem to do nothing.
+- "Sent 12.50" is a sum and means that the form was taken; it was read as a time of day.
+- A trial that types an address at `example.com` is made again: such an address belongs to nobody.
+- "Place Order" is tried before the second of many "Add" buttons, and a step says which "Add" it means.
+- An answer full of comments or tags that never close no longer holds a run for many seconds while it is looked at for a bot
+  check.
+- Jackson 2.21.7 closes known vulnerabilities of the version another library brought in.
+- An answer from outside that never ends (`robots.txt`, the ownership file, the reachability check) is cut off in time.
+- What broke because the tester's own network was away or changed (`ERR_NETWORK_CHANGED`) is no finding of the site.
+- A tester kept off closed pages stays so after its browser was restored, a reload and going back. The explorer's read-only
+  view refuses key presses and signing out, and every browser call counts as a sign of life.
+
+**Signing in**
+
+- "The login page shows no form" on a site with an old session open: the session is cleared and the sign-in goes on. An open
+  session counts as the tester's own only when the page shows its name or e-mail as the signed-in user.
+- A form of the site with a password in it (a database, a mail server) no longer signs the tester out. A tester signed out
+  to try a sign-up form signs in again afterwards.
+- `wrong_login`: a sign-in button that stays disabled is the site refusing. It used to end in `browser_error` and leave
+  the tester signed out.
+- `site_health`: a page that leads a signed-out tester to the sign-in page is not judged as itself.
+
+**Checks of forms**
+
+- `form_trials` recognises a valid form that was taken without a request or a word that it is done: by the next step, a
+  result or a new row. A bad value that leaves the same trace was taken.
+- `form_trials`: a `shows` text that stood on the page before proves nothing. `hides` compares numbers like `shows` does.
+  Blanks reach the form as written, in double quotes.
+- `form_trials` types no e-mail address or phone number of anybody outside the test team; such trials are left out and named.
+- `record_checks` said that a site did not take the form when it was sent where the browser's watch does not reach, or led to a
+  page whose own words read like a refusal. A record found in the list is kept, whatever the requests say.
+- `record_checks`: "Registration deadline" beside "Start date" is no end of a period. An end before its start is `rule_broken`
+  only when the page says so, and "Names do not have to be unique" is no rule that they must.
+- "Nothing was saved" and "Not yet completed" are no success, in four languages.
+- `edit_form` with `fields: own` took any row with the word "Pətək" (a honeycomb) for a test's own. It asks for a run's code now.
+- When a text that a step was to save does not show and the page sent nothing, the note says so, and names the field for which
+  the browser held the form back.
+- `double_click` in a list of equal entries ("Add to cart" on every card) typed into the page's search field and then waited
+  for a button that was gone. It also no longer counts rows of a page nobody looked at before.
+- Labels such as "Yaşayış ünvanı" or "Essay title" are no longer taken for an age or a count. "ИНН" is known as a personal
+  number, and so are Turkish labels of counts and prices.
+- Choosing an option moves the focus to the list first, as a visitor does.
+
+**Checks of pages**
+
+- A number in a product's name is no longer read as part of its price ("Phone 15 900 AZN"). A price that can be read in two
+  ways and a range are not judged. Prices in roubles are read.
+- "Rating: high to low" is no longer held to the prices, "Least expensive first" rises, and more names of price sortings
+  are known in Turkish, Azerbaijani and Russian.
+- `direct_url`: a record the site itself offers to the second tester is not private, and a bot check's `403` is no refusal.
+  Neither is judged.
+- `page_checks`: one entry, next page or language version that cannot be opened no longer loses the whole result.
+- A problem `site_health` found is no longer listed a second time as a tester that failed.
+- `find_element`, `read_text`, `click_if_visible` and `if_visible` wait for a page that is not drawn yet before they say
+  that something is not there.
+- Words a page in Azerbaijani shows in capitals by style ("INİTİALİZE", "QIZIL") are found as they were written.
+
+**The explorer**
+
+- Several forms without `<form>` in one part of the page, and equally named fields of several cards or rows, are told apart.
+  A form nothing tells apart is left out with a note. A button below a whole list no longer sends the search field above it.
+- `robots.txt`: a file that begins with a byte order mark lost its first group, and a path in other letters (`/кабинет`) did not
+  cover its escaped form, or the reverse.
+- `record_checks` in a draft went to one file editor in many places and missed the form with a list of its own. Such a form is
+  taken once now, and an app whose forms all have the address `/` gets a check for each.
+- "Order now", "My orders" and "Resort map" no longer make a page a list. A very long dotted line no longer breaks the reading
+  of a page.
+- A page that works only with its query (`/product?item=1`) is opened with one it was linked by, never with a secret in it.
+- What breaks at an address the explorer guessed and no page links to is not reported.
+- "Loading products…" is waited for, now also in Spanish, German and French (a menu entry "Laden" is a shop, not that), and a route after the `#` is read once the page
+  before it is gone. A page that never came is named and not learned.
+- Buttons that only change the language are not pressed, buttons called by a sign alone ("⇅") are when they are known to
+  change something, and a "Save" button is not taken for one that only shows.
+- A form one role finds behind a button is tried by that role, with the rules another role's page showed.
+- A drafted step that presses a button without a text field no longer looks for a text that can never show. A draft moved to
+  the site's first page takes your own paths and `goto` steps along.
+
+**Reports**
+
+- When a tester reports a problem in words and a check of the same step fails too, the finding starts with the tester's words.
+- Every message of the browser has a fingerprint of its own in the SARIF file, whatever the order they were met in. A tool
+  that remembers findings by fingerprint sees those of earlier releases as new once.
+- A tester whose first check of a step met only messages of the browser no longer hides a problem its second check found.
+- A refused preflight (`OPTIONS ... -> 429`) was sometimes missing from the failed requests on a busy machine.
+
 ## 0.12.0 (2026-12-29)
 
 Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list

@@ -18,6 +18,7 @@ import az.petek.browser.domain.SessionOptions
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -35,11 +36,13 @@ class LookBehindTest {
     private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
     private lateinit var sessions: BrowserSessionFactory
     private val written = CopyOnWriteArrayList<String>()
+    private val asked = CopyOnWriteArrayList<String>()
 
     private val site =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
             createContext("/") { exchange ->
+                asked += exchange.requestURI.path
                 if (exchange.requestMethod != "GET") written += "${exchange.requestMethod} ${exchange.requestURI.path}"
                 val page = PAGE.toByteArray()
                 exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
@@ -90,11 +93,87 @@ class LookBehindTest {
         }
 
     @Test
+    fun `what the site keeps in the browser is after a look what it was before`() =
+        runBlocking<Unit> {
+            val address = "http://127.0.0.1:${site.address.port}"
+            val session = sessions.open(SessionOptions("tester", URI(address), defaultTimeout = 5.seconds))
+            try {
+                session.navigate("/")
+                session.waitForText("kept: az none none", 5.seconds).found shouldBe true
+                session.lookBehind("#spanish")
+                session.waitForText("kept: es open es", 5.seconds).found shouldBe true
+                session.endLookBehind() shouldBe emptyList()
+
+                session.navigate("/")
+                session.waitForText("kept: az none none", 5.seconds).found shouldBe true
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `a look opens no socket and leaves no tab behind`() =
+        runBlocking<Unit> {
+            val address = "http://127.0.0.1:${site.address.port}"
+            val session = sessions.open(SessionOptions("tester", URI(address), defaultTimeout = 5.seconds))
+            try {
+                session.navigate("/")
+                session.lookBehind("#live")
+                session.waitForText("socket refused", 5.seconds).found shouldBe true
+                session.endLookBehind() shouldBe listOf("WEBSOCKET /live")
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `a page that is closed is not asked for, whatever leads there`() =
+        runBlocking<Unit> {
+            val address = "http://127.0.0.1:${site.address.port}"
+            val session = sessions.open(SessionOptions("tester", URI(address), defaultTimeout = 5.seconds))
+            try {
+                session.keepOff("127.0.0.1") { it.startsWith("/closed") }
+                session.navigate("/")
+                asked.clear()
+                session.clickSelector("#closed")
+                session.takeKeptOff() shouldBe "/closed/page"
+                session.takeKeptOff() shouldBe null
+                session.currentUrl() shouldBe "$address/"
+                asked.none { it.startsWith("/closed") } shouldBe true
+
+                session.clickSelector("#fetch")
+                session.waitForText("fetched", 5.seconds).found shouldBe true
+                session.takeKeptOff() shouldBe null
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `a page goes on with its requests while the tester pauses`() =
+        runBlocking<Unit> {
+            val address = "http://127.0.0.1:${site.address.port}"
+            val session = sessions.open(SessionOptions("tester", URI(address), defaultTimeout = 5.seconds))
+            try {
+                session.keepOff("127.0.0.1") { it.startsWith("/closed") }
+                session.navigate("/")
+                asked.clear()
+                session.clickSelector("#chain")
+                delay(2.seconds)
+                asked.filter { it.startsWith("/part") } shouldBe listOf("/part/1", "/part/2", "/part/3")
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `a GraphQL query only reads, a mutation beside it does not`() {
         HeldWrites.isGraphQlQuery("""{"operationName":"Vouchers","query":"query Vouchers { vouchers { id } }"}""") shouldBe true
         HeldWrites.isGraphQlQuery("""{"query":"{ me { name } }"}""") shouldBe true
         HeldWrites.isGraphQlQuery("""[{"query":"query A { a }"},{"query":"mutation B { b }"}]""") shouldBe false
         HeldWrites.isGraphQlQuery("""{"title":"New ticket"}""") shouldBe false
+        HeldWrites.isGraphQlQuery("""{"name":"x","query":"shoes"}""") shouldBe false
+        HeldWrites.isGraphQlQuery("""{"name":"x","query":"query for shoes"}""") shouldBe false
     }
 
     private companion object {
@@ -102,7 +181,28 @@ class LookBehindTest {
             """
             <!doctype html><h1>Bills</h1><button id=open>Pay</button><div id=behind></div>
             <form method=post action=/sent><button id=post>Send</button></form>
+            <button id=live>Live</button><p id=socket></p><a id=closed href="/closed/page?a=1">Closed</a>
+            <button id=fetch onclick="fetch('/closed/part').then(() => { document.getElementById('socket').textContent = 'fetched' })">Part</button>
+            <button id=chain onclick="fetch('/part/1').then(() => fetch('/part/2')).then(() => fetch('/part/3'))">Chain</button>
+            <button id=spanish>Español</button><p id=kept></p>
             <script>
+            const told = () => {
+              const cookie = /lang=(\w+)/.exec(document.cookie);
+              document.getElementById('kept').textContent =
+                'kept: ' + [localStorage.lang, sessionStorage.guide || 'none', cookie ? cookie[1] : 'none'].join(' ');
+            };
+            localStorage.lang ||= 'az';
+            told();
+            document.getElementById('live').onclick = () => {
+              window.open('/other');
+              try { new WebSocket('/live') } catch (e) { document.getElementById('socket').textContent = 'socket refused' }
+            };
+            document.getElementById('spanish').onclick = () => {
+              localStorage.lang = 'es';
+              sessionStorage.guide = 'open';
+              document.cookie = 'lang=es';
+              told();
+            };
             document.getElementById('open').onclick = async () => {
               document.getElementById('behind').innerHTML = '<label>Amount to pay <input></label>';
               const draft = fetch('/draft', {method: 'PUT', body: 'x'});

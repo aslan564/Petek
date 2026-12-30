@@ -17,11 +17,17 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.SlowResponse
+import az.petek.browser.domain.isBotCheck
 import az.petek.campaign.domain.FlowNames
 import az.petek.core.model.RegistrationMode
+import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
+import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
+import kotlinx.coroutines.delay
 import java.net.URI
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * `site_health`: blind checks that need no knowledge of the site (docs/PLAN.md Faza 13), decided by code from what the
@@ -33,7 +39,8 @@ import kotlin.time.Duration.Companion.milliseconds
  * - `slow`: no request to the site took `slow_ms` (default 3000) or more;
  * - `back`: after following the page's first link, the back button returns to the page;
  * - `mobile`: at `width` (default 375) × 812 the page is not wider than the screen, and no button on it lies under
- *   something fixed to the screen wherever the page is scrolled;
+ *   something fixed to the screen wherever the page is scrolled, and on a phone no button, link or field lies under another
+ *   one, a moment later either;
  * - `session`: with the cookies gone (an expired session) the page no longer shows the signed-in user; the tester then
  *   signs in again with the `login` flow. Visitors and signed-out testers skip it;
  * - `perf`: how fast the page became usable, as the browser timed it (first byte, DOM ready, load, largest contentful
@@ -50,8 +57,9 @@ import kotlin.time.Duration.Companion.milliseconds
  * or desktop), with `share: pages` the pages, and with `share: links` each checks every page but asks about only its
  * share of the links ([PageShare]).
  *
- * Every problem is listed in the outcome (`unhealthy_page`), each once per job: a look's reload repeats the page's own
- * console errors and requests. The browser ends on the first page that went wrong, so the step's screenshot shows it.
+ * Every problem is listed in the outcome (`unhealthy_page`), each once per job. What the browser said (a console error, a
+ * failed request) is one problem however many pages repeat it, listed last with how many they are, and kept with all its
+ * pages for the judge, who joins the testers' ([PageMessage]). The browser ends on the first page that went wrong, so the step's screenshot shows it.
  * A clean site passes.
  */
 internal class SiteHealthRunFunction(
@@ -89,11 +97,14 @@ internal class SiteHealthRunFunction(
             val width = args["width"]?.toIntOrNull() ?: DEFAULT_WIDTH
             val maxLinks = args["max_links"]?.toIntOrNull() ?: DEFAULT_MAX_LINKS
             val problems = mutableListOf<String>()
+            // What the browser said, by message: every page may repeat it, and it is one problem all the same.
+            val messages = LinkedHashMap<String, PageMessage>()
             val session = runtime.session
             val screens = Screens(this)
             var firstFailing: PageShare.Job? = null
             var looks = 0
             var looksMissed = 0
+            val signedOut = mutableListOf<String>()
             try {
                 for (job in jobs) {
                     screens.show(job.device)
@@ -102,7 +113,14 @@ internal class SiteHealthRunFunction(
                     val where = job.where(path)
                     val since = now()
                     val before = problems.size
+                    var saidWrong = false
                     if (!opens(ref)) continue
+                    // The sign-in page is not the page asked for: what it says and lacks is no finding about that one.
+                    if (hasSignedIn() && !samePath(pathOf(currentUrl()), path) && isSignIn()) {
+                        note("check $path", StepStatus.SKIPPED, "it led to the sign-in page: the tester is signed out")
+                        signedOut += where
+                        continue
+                    }
                     // Read before the other checks: following a link and coming back would time that return instead.
                     if ("perf" in checks) timing(path, job.device?.key)
                     // After the timing (a reload would time itself) and before any link is followed: the page as it opened.
@@ -128,8 +146,10 @@ internal class SiteHealthRunFunction(
                         // Only paths on the site itself: links() never gives another origin, and a full URL is not followed.
                         val own = links.filter { it.startsWith("/") && !it.startsWith("//") }.take(maxLinks)
                         PageShare.links(own, args, step.share).forEach { link ->
-                            val status = probe("check link $link", { session.request("GET", link).status }) { it < BROKEN }
-                            if (status >= BROKEN) problems += "$path links to $link, which answers $status"
+                            val answer = probe("check link $link", { session.request("GET", link) }) { it.status < BROKEN || it.isBotCheck }
+                            // A bot check answers for the site, and says nothing about the page behind it.
+                            val broken = answer.status >= BROKEN && !answer.isBotCheck
+                            if (broken) problems += "$path links to $link, which answers ${answer.status}"
                         }
                     }
                     if ("back" in checks) {
@@ -138,11 +158,14 @@ internal class SiteHealthRunFunction(
                         links.firstOrNull { !samePath(pathOf(it), landed) }?.let { next -> checkBack(landed, next, where, problems) }
                     }
                     if ("mobile" in checks) checkWidth(job, path, where, width, problems)
-                    val health = act("read what the page reported") { session.health(since, slow) }
+                    val health = act("read what the page reported") { session.health(pageSince(since), slow) }
                     // Once each: a look's reload repeats what the first load reported.
                     if ("console" in checks) {
-                        health.consoleErrors.distinct().forEach { problems += "$where: console error: $it" }
-                        health.failedRequests.distinct().forEach { problems += "$where: request failed: $it" }
+                        val said =
+                            health.consoleErrors.map { PageMessage("console error", oneLine(it), listOf(where)) } +
+                                health.failedRequests.map { PageMessage("request failed", oneLine(it), listOf(where)) }
+                        said.forEach { new -> messages[new.key] = PageMessage.joined(listOfNotNull(messages[new.key], new)).single() }
+                        saidWrong = said.isNotEmpty()
                     }
                     if ("slow" in checks) {
                         health.slowResponses
@@ -150,16 +173,26 @@ internal class SiteHealthRunFunction(
                             .map { (_, same) -> same.maxBy(SlowResponse::millis) }
                             .forEach { problems += "$where: ${it.describe()}" }
                     }
-                    if (problems.size > before && firstFailing == null) firstFailing = job
+                    if ((problems.size > before || saidWrong) && firstFailing == null) firstFailing = job
                 }
                 if ("session" in checks) checkSessionExpiry(jobs.first().page, problems)
+                // Last: the judge makes findings of their own of them and keeps the problems before them.
+                messages.values.forEach { message ->
+                    problems += message.said()
+                    message.details(MAX_KEPT).forEach { note(PAGE_MESSAGE_ACTION, StepStatus.SKIPPED, it) }
+                }
                 val looked =
                     when {
                         lookRequest == null -> ""
                         looksMissed == 0 -> " Kept $looks look(s)."
                         else -> " Kept $looks look(s); $looksMissed could not be taken or kept."
                     }
-                if (problems.isEmpty()) {
+                if (problems.isEmpty() && signedOut.isNotEmpty()) {
+                    couldNotJudge(
+                        "${signedOut.size} of ${jobs.size} page(s)",
+                        "they led to the sign-in page, as the tester is signed out: ${signedOut.take(MAX_LISTED).joinToString()}.",
+                    )
+                } else if (problems.isEmpty()) {
                     succeeded("Checked ${jobs.size} page(s) for ${checks.sorted().joinToString()}: nothing wrong.$looked")
                 } else {
                     // The step's evidence is the page the browser ends on: the first page that went wrong, on its screen.
@@ -169,12 +202,14 @@ internal class SiteHealthRunFunction(
                     }
                     captureScreenshot()
                     note("problems found", StepStatus.FAILED, problems.joinToString("; "))
-                    failed(FailureReason.UNHEALTHY_PAGE, "${problems.size} problem(s): " + problems.take(MAX_LISTED).joinToString("; "))
+                    failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)))
                 }
             } finally {
                 screens.restore()
             }
         }
+
+    private suspend fun RunTrace.isSignIn(): Boolean = SIGN_IN_PAGE.containsMatchIn(pathOf(currentUrl())) && !signedIn()
 
     /** The page's width on a phone or tablet: at the job's device, or at `width` without one; a desktop is not measured. */
     private suspend fun RunTrace.checkWidth(
@@ -192,8 +227,16 @@ internal class SiteHealthRunFunction(
         // A job of a device is on its screen already; without one the page is looked at on a phone and put back.
         val own = if (device == null) runtime.session.resizeViewport(screen, PHONE_HEIGHT) else null
         try {
-            act("look for covered buttons on $path") { runtime.session.pageFacts() }?.coveredButtons.orEmpty().forEach {
+            val facts = act("look for covered buttons on $path") { runtime.session.pageFacts() } ?: return
+            facts.coveredButtons.forEach {
                 problems += "$where: the button '$it' lies under something else on a ${screen}px screen and cannot be pressed"
+            }
+            if (facts.overlaps.isEmpty()) return
+            // A layout still moving into place passes through such states: only what stays so is told.
+            delay(STAYS)
+            val stayed = act("look for covered buttons on $path again") { runtime.session.pageFacts() }?.overlaps.orEmpty()
+            facts.overlaps.filter { it in stayed }.forEach {
+                problems += "$where: '${it.name}' lies under '${it.over}' on a ${screen}px screen and cannot be pressed"
             }
         } finally {
             own?.let { runtime.session.resizeViewport(it.width, it.height) }
@@ -232,6 +275,8 @@ internal class SiteHealthRunFunction(
         flows.run(this, FlowNames.LOGIN, FlowProgress(), FailureReason.LOGIN_FAILED)
     }
 
+    private fun oneLine(text: String): String = text.replace(SPACES, " ").trim()
+
     private fun list(text: String?): List<String> =
         text
             .orEmpty()
@@ -251,6 +296,7 @@ internal class SiteHealthRunFunction(
 
     companion object {
         const val LOOK = "look"
+        private val SIGN_IN_PAGE = Regex("(?:log|sign)[-_]?(?:in|on)(?!\\p{L})|/auth(?!\\p{L})|giris|daxil|vhod", RegexOption.IGNORE_CASE)
         val ALL_CHECKS: List<String> = listOf("links", "console", "slow", "back", "mobile", "session", "perf", LOOK)
 
         /** The checks of a step that names none: a look is taken only when asked for. */
@@ -260,7 +306,12 @@ internal class SiteHealthRunFunction(
         const val DEFAULT_MAX_LINKS = 30
         private const val PHONE_HEIGHT = 812
         private const val TOLERANCE_PX = 1
+        private val STAYS = 1.seconds
         private const val BROKEN = 400
         private const val MAX_LISTED = 10
+
+        /** Shorter than the longest detail a step record keeps, so no page of a message is cut off. */
+        private const val MAX_KEPT = 1_800
+        private val SPACES = Regex("\\s+")
     }
 }

@@ -22,7 +22,10 @@ class IdeaSelectionTest {
     private val model = Models.portal()
     private val ideas = TestPatternLibrary().ideas(model, "ticket").filterNot { it.pattern.siteWide }
 
-    private fun subject(idea: TestIdea): String =
+    private fun subject(
+        idea: TestIdea,
+        model: SiteModel = this.model,
+    ): String =
         model
             .page(model.action(idea.actionId)!!.pageId)!!
             .urlPattern
@@ -45,6 +48,33 @@ class IdeaSelectionTest {
         picked.map(::subject).distinct() shouldContain "/announcements"
         // In the order the ideas came in, so the draft's steps keep their order.
         picked shouldContainExactly ideas.filter { it in picked }
+    }
+
+    @Test
+    fun `what the owner asked about gets two places of three, however many other parts the site has`() {
+        val parts = (1..10).map { "/part-$it" } + "/labels"
+        val model =
+            Models.model(
+                parts.map { Models.page(it) },
+                parts.map { Models.action("send${it.replace('/', '-')}", ActionKind.CREATE, it) },
+            )
+        val ideas = TestPatternLibrary().ideas(model, "labels").filterNot { it.pattern.siteWide }
+
+        val picked = IdeaSelection.pick(ideas, model, 6)
+
+        picked.count { subject(it, model) == "/labels" } shouldBe 4
+        picked shouldHaveSize 6
+        // Without a word from the owner every part gets its turn.
+        IdeaSelection
+            .pick(
+                TestPatternLibrary().ideas(model).filterNot {
+                    it.pattern.siteWide
+                },
+                model,
+                6,
+            ).map { subject(it, model) }
+            .toSet() shouldHaveSize
+            6
     }
 
     @Test

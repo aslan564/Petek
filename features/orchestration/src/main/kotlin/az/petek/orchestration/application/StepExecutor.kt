@@ -24,6 +24,9 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.TextWatch
+import az.petek.browser.domain.Viewport
+import az.petek.browser.domain.isBotCheck
+import az.petek.browser.domain.staysOnBotCheck
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.EmitSpec
@@ -49,6 +52,7 @@ import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.EventReceipt
 import az.petek.evidence.domain.EventRecord
 import az.petek.evidence.domain.EvidenceRecorder
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.PAGE_ERRORS_ACTION
 import az.petek.evidence.domain.SKIP_ACTION
 import az.petek.evidence.domain.SkipDetail
@@ -76,12 +80,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URI
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration
 
@@ -155,7 +161,74 @@ internal class StepExecutor(
     private val board: AgentBoard get() = services.board
     private val tasks: TaskBoard get() = services.tasks
 
-    suspend fun execute(step: ScenarioStep): StepResult = executeStep(step).also { if (it.failed) run.stepFailed(step.id) }
+    /** The sign-ins that failed in the step now running and are tried once more after it, by tester. */
+    private val putOff = ConcurrentHashMap<AgentId, PutOff>()
+
+    private inner class PutOff(
+        val action: StepAction.Run,
+        val actor: ActorContext,
+        val first: Performed,
+    )
+
+    suspend fun execute(step: ScenarioStep): StepResult =
+        signInAgain(executeStep(step)).also {
+            if (it.failed) run.stepFailed(step.id)
+        }
+
+    /**
+     * The testers [result]'s step lost at the sign-in ([SignInAgain]) try it once more, one after another, once everyone
+     * else is through: a machine or a site that was too busy for all of them at once is not any more. The second try is
+     * recorded under the first one's correlation id, and its result is the tester's result of the step. Where the first
+     * [SignInAgain.HOPELESS] of them only fail again in the same way the sign-in is broken, not slow: the others keep their
+     * first result instead of waiting for theirs one by one.
+     */
+    private suspend fun signInAgain(result: StepResult): StepResult {
+        if (putOff.isEmpty()) return result
+        delay(SignInAgain.PAUSE)
+        val again = mutableListOf<String?>()
+        val actors =
+            result.actors.map { first ->
+                val agentId = first.identity.agentId
+                val later = putOff.remove(agentId) ?: return@map first
+                if (SignInAgain.isHopeless(again)) {
+                    recordNotTriedAgain(later)
+                    return@map first
+                }
+                val step = result.step.copy(action = later.action)
+                val second =
+                    withContext(services.diagnostics.of(run.runId, agentId)) {
+                        coroutineScope {
+                            val pacer = StartPacer(this, Pacing.NONE, listOf(agentId))
+                            try {
+                                runActor(step, first.identity, ActorShare.ALONE, null, null, pacer, later.actor.correlationId)
+                            } finally {
+                                pacer.close()
+                            }
+                        }
+                    }
+                (second as ActorRun.Settled).result.also { again += it.failureKey }
+            }
+        return result.copy(actors = actors)
+    }
+
+    /** The first try was recorded as one that is made again; nobody makes it, so its failure is recorded now. */
+    private suspend fun recordNotTriedAgain(later: PutOff) {
+        val first = later.first
+        val record = actionRecord(later.actor.step, first.outcome, race = null, lost = null)
+        evidence.step(
+            run,
+            later.actor.agentId,
+            later.actor.step.id,
+            kindOf(first.action),
+            first.description,
+            first.startedAt,
+            record.status,
+            "${record.detail}; not tried once more: the first ${SignInAgain.HOPELESS} testers who tried again failed in the same way",
+            later.actor.correlationId,
+            record.tally,
+            endedAt = first.endedAt,
+        )
+    }
 
     private suspend fun executeStep(step: ScenarioStep): StepResult {
         board.stepStarted(step.id)
@@ -246,13 +319,24 @@ internal class StepExecutor(
         barrier: StartBarrier?,
         race: AssertionSpec.OnlyOneSucceeds?,
         pacer: StartPacer,
+        /** The correlation id of the first try when this is the second one ([signInAgain]). */
+        secondTryOf: CorrelationId? = null,
     ): ActorRun {
         var arrived = false
+        var ownScreen: Viewport? = null
         try {
             val actor =
-                ActorContext(step, identity, run.sessions.getValue(identity.agentId), run.agents.getValue(identity.agentId), share)
+                ActorContext(
+                    step,
+                    identity,
+                    run.sessions.getValue(identity.agentId),
+                    run.agents.getValue(identity.agentId),
+                    share,
+                    secondTryOf ?: ids.correlationId(),
+                )
             // The step's requests carry its correlation id when the owner turned the header on (Faza 14).
             actor.session.setCorrelationId(actor.correlationId.value)
+            ownScreen = step.screen?.let { resize(actor.session, Viewport(it.width, it.height)) }
             val waited =
                 step.waitFor?.let { spec ->
                     run.absentEmitter(spec.event)?.let { emitter ->
@@ -294,17 +378,30 @@ internal class StepExecutor(
                     perform(actor, action, templates, forbidden, watchStart)
                 }
             val requests = if (race != null && watchStart != null) requestsOf(actor, race, watchStart) else null
-            if (requests == null) recordAction(actor, performed, actionRecord(step, performed.outcome, race = null, lost = null))
+            val again = if (secondTryOf == null) SignInAgain.action(step, identity, performed.outcome) else null
+            if (again != null) {
+                putOff[identity.agentId] = PutOff(again, actor, performed)
+                val detail = "${detailOf(performed.outcome)}; the sign-in may be tried once more when the others are through"
+                recordAction(actor, performed, ActionRecord(StepStatus.SKIPPED, detail, Tally.NONE))
+            } else if (requests == null) {
+                recordAction(actor, performed, actionRecord(step, performed.outcome, race = null, lost = null))
+            }
             failureScreenshot(actor, performed.outcome)
             notePageErrors(actor, performed)
             val succeeded = requests?.succeeded ?: performed.outcome.succeeded
             val emitted = if (succeeded) step.emits?.let { emit(actor, it, performed, templates, watchStart) } else null
             // In the checks: the object this actor emitted when the step emits, else the one it waited for; never another's.
             val lastId = if (step.emits != null) emitted?.event?.objectId else waited?.event?.objectId
+            // What the site shows after an action that never completed says nothing about the site (see [unfinished]), nor
+            // does the page of a sign-in that is tried once more: the second try is checked.
+            val notEvaluated =
+                if (again != null) {
+                    "not evaluated: the sign-in failed; the page of a second try is checked, if there is one"
+                } else {
+                    unfinished(performed.outcome)?.let { key -> "not evaluated: the action did not complete ($key)" }
+                }
             val checks =
-                unfinished(performed.outcome)?.let { key ->
-                    // What the site shows after an action that never completed says nothing about the site (see [unfinished]).
-                    val reason = "not evaluated: the action did not complete ($key)"
+                notEvaluated?.let { reason ->
                     evidence.skippedAssertions(run, actor.stepId, step.id, identity.agentId, afterActionSpecs(step), reason)
                     Verification(emptyList(), error = false)
                 } ?: verifyActor(
@@ -319,8 +416,21 @@ internal class StepExecutor(
             return if (requests == null) ActorRun.Settled(conclude(acted, lost = null)) else ActorRun.Raced(acted)
         } finally {
             if (barrier != null && !arrived) barrier.arrive()
+            ownScreen?.let { withContext(NonCancellable) { resize(run.sessions.getValue(identity.agentId), it) } }
         }
     }
+
+    /** Gives the window [size] and answers the one it had; a browser that cannot any more says so in the step's own action. */
+    private suspend fun resize(
+        session: BrowserSession,
+        size: Viewport,
+    ): Viewport? =
+        try {
+            session.resizeViewport(size.width, size.height)
+        } catch (e: BrowserActionException) {
+            logger.warn { "run ${run.runId}: the window could not be given ${size.width}x${size.height}: ${e.message}" }
+            null
+        }
 
     // --- wait_for -------------------------------------------------------------------------------------------------
 
@@ -430,6 +540,13 @@ internal class StepExecutor(
         waited: Waited,
     ): Verification {
         val specs = receptionSpecs(actor.step)
+        if (specs.isNotEmpty() && showsBotCheck(actor)) {
+            // Behind the guard's page the receiver could not have seen it arrive: no receipt, and no verdict on the delivery.
+            releaseWatch(actor)
+            val reason = "not evaluated: the receiver's page is a bot check"
+            evidence.skippedAssertions(run, waited.stepId, actor.step.id, actor.agentId, specs, reason)
+            return Verification(emptyList(), error = false)
+        }
         val time = eventTime(waited.event)
         val watch = run.takeWatch(actor.step.id, actor.agentId)?.let { WatchedText(it.text, read(actor, it), it.exact) }
         val templates = templateContext(actor.identity, waited.event.objectId, passOf(actor.step, waited.event))
@@ -458,6 +575,15 @@ internal class StepExecutor(
         }
         return verification
     }
+
+    private suspend fun showsBotCheck(actor: ActorContext): Boolean =
+        try {
+            actor.session.snapshot().isBotCheck
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
 
     private suspend fun recordReceipt(
         actor: ActorContext,
@@ -596,10 +722,25 @@ internal class StepExecutor(
         val description = describe(action)
         board.update(actor.agentId, AgentState.WORKING, actor.step.id, description)
         tasks.update(actor.step.id, actor.agentId, TaskState.RUNNING, description)
+        if (actor.step.assertions.any { it is AssertionSpec.Download }) hearEarlierDownloads(actor)
         val started = clock.now()
         val outcome = if (action is StepAction.None) NOTHING_TO_DO else execute(actor, action, templates)
-        val checked = refusalBreached(actor, siteAnswers(actor, rateLimited(actor, outcome, started), started), forbidden, watchStart)
+        val limited = rateLimited(actor, outcome, started)
+        val answered = botCheck(actor, limited) ?: siteAnswers(actor, limited, started)
+        val checked = refusalBreached(actor, answered, forbidden, watchStart)
         return Performed(action, description, started, clock.now(), judgeRefusal(actor.step, checked))
+    }
+
+    /**
+     * A file an earlier step's page made after that step's last call is only reported at the next one, and would then count
+     * for this step: one call before the action begins takes it in.
+     */
+    private suspend fun hearEarlierDownloads(actor: ActorContext) {
+        try {
+            actor.session.downloads(clock.now(), Duration.ZERO)
+        } catch (e: BrowserActionException) {
+            logger.debug { "${actor.agentId}: the earlier downloads could not be read (${e.message})" }
+        }
     }
 
     /**
@@ -630,6 +771,33 @@ internal class StepExecutor(
         return outcome.copy(
             failureReason = FailureReason.RATE_LIMITED,
             summary = "The site answered 429 Too Many Requests: $addresses. ${outcome.summary}",
+        )
+    }
+
+    /**
+     * The outcome of an action that ended on a bot check of the site's guard, null when it did not: `bot_check`, a gap of the
+     * set-up, whatever was concluded from that page. An action that did not fail counts only when the step's checks are to
+     * read the page and the check does not pass by itself: they would read the guard's page, not the site's.
+     */
+    private suspend fun botCheck(
+        actor: ActorContext,
+        outcome: ActionOutcome,
+    ): ActionOutcome? {
+        if (outcome.failureReason == FailureReason.BOT_CHECK) return outcome
+        if (outcome.succeeded && afterActionSpecs(actor.step).none { it.readsThePage() }) return null
+        val stopped =
+            try {
+                if (outcome.succeeded) actor.session.staysOnBotCheck() else showsBotCheck(actor)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        if (!stopped) return null
+        return outcome.copy(
+            status = ActionStatus.FAILED,
+            failureReason = FailureReason.BOT_CHECK,
+            summary = "The page is a bot check, which is never answered, so the site behind it was not tested. ${outcome.summary}".trim(),
         )
     }
 
@@ -683,7 +851,10 @@ internal class StepExecutor(
         if (page.broken) return true
         if (page.byAddress || isRefusal(outcome)) return false
         return try {
-            actor.session.snapshot().let { it.elements.isEmpty() && it.visibleText.isBlank() }
+            actor.session.snapshot().let {
+                it.elements.isEmpty() && it.visibleText.isBlank() &&
+                    it.frames.none { frame -> frame.holdsSomething }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -721,9 +892,11 @@ internal class StepExecutor(
      * error, or a stop that is no refusal (the watchdog's `timeout`, `llm_unavailable`). The checks after such an action
      * are recorded as not evaluated instead of run: a tester stopped before it opened the list leaves no read receipt,
      * and that missing receipt is the tester's stop, never a defect of the site. The action's own record carries the
-     * failure. A refusal and a problem the agent reported are answers about the site, so their checks still run.
+     * failure. A refusal and a problem the agent reported are answers about the site, so their checks still run; a bot
+     * check stands before the site, so there is nothing of the site to check.
      */
     private fun unfinished(outcome: ActionOutcome): String? {
+        if (outcome.failureReason == FailureReason.BOT_CHECK) return FailureReason.BOT_CHECK.key
         val stopped = outcome.status == ActionStatus.ERROR || (outcome.status == ActionStatus.BLOCKED && !isRefusal(outcome))
         return if (stopped) outcome.failureReason?.key ?: outcome.status.name.lowercase() else null
     }
@@ -742,7 +915,8 @@ internal class StepExecutor(
      * What the page reported while the action completed ([PAGE_ERRORS_ACTION]). A flow only waits for what it was told
      * to, so "Order taken" with "Error: payment failed" beside it passes; the error text is read there. A `do` step's
      * agent read the page itself. A request the site broke on (status 500 or more) is kept for both, since the page may
-     * not show it at all. An error the scenario names (a refusal it tests) is none.
+     * not show it at all, and so is a page that opened with a `4xx`: its text alone does not say with which code. An error
+     * the scenario names (a refusal it tests, the code itself) is none.
      */
     private suspend fun notePageErrors(
         actor: ActorContext,
@@ -758,13 +932,14 @@ internal class StepExecutor(
                 val health = actor.session.health(performed.startedAt, Duration.INFINITE)
                 val thrown = PageErrors.uncaught(health.consoleErrors)
                 val broken = FailedRequests.serverErrors(health.failedRequests).map { "the site answered $it" }
+                val refused = health.lastPage?.let { refusedPage(it, actor.step, expected, performed.outcome.pageErrors) }
                 val shown =
                     when {
                         flow == null -> performed.outcome.pageErrors
                         PageErrors.speaksOfErrors(expected) -> emptyList()
                         else -> performed.outcome.pageErrors + PageErrors.shown(actor.session.snapshot().visibleText, expected)
                     }
-                (thrown + broken + shown).distinct()
+                (thrown + broken + listOfNotNull(refused) + shown).distinct()
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${actor.agentId}: the page's own errors could not be read (${e.message})" }
@@ -773,6 +948,21 @@ internal class StepExecutor(
         if (seen.isEmpty()) return
         val record = evidence.system(run, actor.agentId, PAGE_ERRORS_ACTION, StepStatus.SKIPPED, seen.joinToString("; "), actor.step.id)
         evidence.screenshot(run, record, actor.agentId, actor.session)
+    }
+
+    /**
+     * A page that answered `4xx` in words, in one line; null when the step speaks of it, or the agent told it already (it
+     * notes a page without text). A server error is not told here: it is among the failed requests.
+     */
+    private fun refusedPage(
+        answer: PageAnswer,
+        step: ScenarioStep,
+        expected: String,
+        told: List<String>,
+    ): String? {
+        if (!answer.failed || answer.broken || step.expectsRefusal || PageErrors.speaksOfErrors(expected)) return null
+        if (Regex("\\b${answer.status}\\b").containsMatchIn(expected)) return null
+        return if (told.any { answer.describe() in it }) null else "the page ${answer.describe()}"
     }
 
     private suspend fun recordAction(
@@ -793,6 +983,7 @@ internal class StepExecutor(
             record.tally,
             stepId = actor.stepId,
             endedAt = performed.endedAt,
+            judged = performed.outcome.judged,
         )
         run.settle(actor.step.id, actor.agentId)
     }
@@ -1547,6 +1738,7 @@ internal class StepExecutor(
         outcome: ActionOutcome,
     ): Tally =
         when {
+            !outcome.judged -> Tally.NONE
             outcome.succeeded -> Tally.PASS
             isExpectedRefusal(step, outcome) -> Tally.NONE
             else -> Tally.FAIL
@@ -1570,10 +1762,10 @@ internal class StepExecutor(
         val session: BrowserSession,
         val agent: TesterAgent,
         val share: ActorShare,
+        val correlationId: CorrelationId,
     ) {
         val agentId = identity.agentId
         val stepId: StepId = ids.stepId()
-        val correlationId: CorrelationId = ids.correlationId()
     }
 
     /** One actor's run of a step: final ([Settled]), or waiting for the other racers to be judged ([Raced]). */
@@ -1743,20 +1935,18 @@ internal class StepExecutor(
 
         /** Failures with a reason of their own, whatever page was open meanwhile. */
         val NOT_ABOUT_THE_PAGE: Set<FailureReason?> =
-            setOf(
-                FailureReason.RATE_LIMITED,
-                FailureReason.LLM_UNAVAILABLE,
-                FailureReason.COST_LIMIT,
-                FailureReason.MAIL_TIMEOUT,
-                FailureReason.MAIL_UNAVAILABLE,
-                FailureReason.OFF_SITE,
-                FailureReason.WRONG_TEXT,
-                FailureReason.MISSING_PREREQUISITE,
-            )
+            FailureReason.entries.filter { it.key in FailureKeyGroups.SURROUNDINGS }.toSet() +
+                setOf(
+                    FailureReason.COST_LIMIT,
+                    FailureReason.MAIL_TIMEOUT,
+                    FailureReason.OFF_SITE,
+                    FailureReason.WRONG_TEXT,
+                    FailureReason.MISSING_PREREQUISITE,
+                )
 
         fun statusOf(outcome: ActionOutcome): StepStatus =
             when (outcome.status) {
-                ActionStatus.SUCCEEDED -> StepStatus.PASSED
+                ActionStatus.SUCCEEDED -> if (outcome.judged) StepStatus.PASSED else StepStatus.SKIPPED
                 ActionStatus.FAILED -> StepStatus.FAILED
                 ActionStatus.BLOCKED -> StepStatus.BLOCKED
                 ActionStatus.ERROR -> StepStatus.ERROR
@@ -1782,6 +1972,26 @@ internal class StepExecutor(
 
         fun afterActionSpecs(step: ScenarioStep): List<AssertionSpec> =
             if (step.waitFor == null) actorSpecs(step) else actorSpecs(step).filterNot { it.isReceptionCheck() }
+
+        /** Checks that look at the page the action left open. */
+        private fun AssertionSpec.readsThePage(): Boolean =
+            when (this) {
+                is AssertionSpec.VisibleText,
+                is AssertionSpec.NotVisible,
+                is AssertionSpec.Count,
+                is AssertionSpec.SavedOnce,
+                is AssertionSpec.InView,
+                -> true
+
+                is AssertionSpec.Oracle,
+                is AssertionSpec.HttpStatus,
+                is AssertionSpec.Download,
+                is AssertionSpec.LatencyMax,
+                is AssertionSpec.OnlyOneSucceeds,
+                is AssertionSpec.Sql,
+                is AssertionSpec.Db,
+                -> false
+            }
 
         private fun AssertionSpec.isReceptionCheck(): Boolean = this is AssertionSpec.VisibleText || this is AssertionSpec.LatencyMax
 

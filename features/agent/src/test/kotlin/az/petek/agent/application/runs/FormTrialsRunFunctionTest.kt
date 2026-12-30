@@ -319,6 +319,14 @@ class FormTrialsRunFunctionTest {
         SiteNumbers.apart(setOf(BigDecimal("1000")), setOf(BigDecimal("897.5")), BigDecimal("-102.5")) shouldBe true
     }
 
+    @Test
+    fun `a number after a name is read alone too`() {
+        SiteNumbers.shows("Room 3 200", setOf(BigDecimal("200"))) shouldBe true
+        SiteNumbers.shows("Room 3 200", setOf(BigDecimal("3200"))) shouldBe true
+        SiteNumbers.shows("Total: 3 200", setOf(BigDecimal("200"))) shouldBe false
+        SiteNumbers.of("Room 3 200").single().first() shouldBe BigDecimal("3200")
+    }
+
     private companion object {
         const val SEND = "#send"
         const val PRAISED =

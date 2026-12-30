@@ -49,10 +49,12 @@ import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.SmallBugCard
 import az.petek.explorer.domain.SmallBugCatalog
 import az.petek.explorer.domain.TestPattern
+import az.petek.explorer.domain.TestPatternLibrary
 import az.petek.explorer.domain.TrialExpectation
 import az.petek.explorer.support.Models
 import az.petek.explorer.testing.InMemoryExplorationRepository
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -93,14 +95,19 @@ class GenerateScenarioUseCaseTest {
             "direct_url",
             "empty_form",
             "search_form",
+            "list_checks",
             "double_click",
             "edit_form",
             "wrong_login",
             "form_trials",
+            "record_checks",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
     private val clock = FakeHarnessClock()
+
+    /** Minutes one step of these may take. */
+    private val longChecks = mapOf("list_checks" to 5, "record_checks" to 4)
 
     private fun useCase(knownRunFunctions: Set<String> = runFunctions) =
         GenerateScenarioUseCase(validator, DefaultTemplateRenderer(), knownRunFunctions, repository, clock, SequentialIdGenerator())
@@ -168,7 +175,7 @@ class GenerateScenarioUseCaseTest {
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
         (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe
-            "anchors,images,alt,meta,leaks,totals,counts,order,objects,next,outbound,mirrors"
+            "anchors,images,alt,meta,leaks,totals,plural,counts,order,objects,next,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -280,6 +287,8 @@ class GenerateScenarioUseCaseTest {
             listOf("site_health", "site_health", "page_checks", "register_owner", "seed_company", "register_and_login")
         campaign.steps.map { it.id }.filterNot { it.endsWith("-pages") || it.endsWith("-content") } shouldContainExactly
             listOf(
+                // The list is worked before the scenario writes into it.
+                "tickets-list",
                 "announcement-submit-watch",
                 "announcement-submit-happy",
                 "announcement-submit-realtime",
@@ -296,6 +305,9 @@ class GenerateScenarioUseCaseTest {
                 // Forms sent wrongly by code cost no AI and take none of the eight places.
                 "announcement-submit-empty-form",
                 "ticket-submit-empty-form",
+                // One for each kind of record a tester may make, whatever the ideas.
+                "ticket-submit-record",
+                "announcement-submit-record",
                 "login-submit-wrong-login",
             )
         composed.covered.filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY } shouldHaveSize 8
@@ -426,7 +438,7 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
-    fun `a text field that looked empty while exploring is not typed into either, only a number is changed and put back`() {
+    fun `a text field that looked empty while exploring is not typed into either, only what the run wrote is changed`() {
         val trials = FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.TYPED, mapOf("#name" to "Other"))))
         val form = Models.form(ActionKind.UPDATE, "save", "/brands", Models.field("name")).copy(trials = trials)
         val action = Models.action("save", ActionKind.UPDATE, "/brands/wood", allowed = setOf("manager"), httpPath = "/brands")
@@ -441,7 +453,7 @@ class GenerateScenarioUseCaseTest {
             listOf(
                 StepAction.Run(
                     "edit_form",
-                    mapOf("page" to "/brands/wood", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"),
+                    mapOf("page" to "/brands/wood", "submit" to "[data-testid=\"save\"]", "fields" to "own"),
                 ),
             )
     }
@@ -505,12 +517,82 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `the blanks of a trial's values stay in the draft and in the file the owner gets`() {
+        val portal = Models.portal()
+        val values = mapOf("#name" to "   ", "#age" to " 7")
+        val trials =
+            FormTrials(mapOf("#name" to "Bakı"), listOf(values, mapOf("#name" to "")).map { FormTrial(TrialExpectation.REFUSED, it) })
+        val form = Models.form(ActionKind.SUBMIT, "last", null, Models.field("name")).copy(trials = trials)
+        val pages = portal.pages.map { if (it.urlPattern == "/tickets") it.copy(forms = it.forms + form) else it }
+
+        val composed = useCase().compose(portal.copy(pages = pages), request(maxIdeas = 50))
+
+        // FormTrialsTraceTest reads the same words back.
+        for (campaign in listOf(composed.campaign, reload(composed.yaml))) {
+            val args =
+                campaign.steps
+                    .mapNotNull { it.action as? StepAction.Run }
+                    .single { it.function == "form_trials" }
+                    .args
+            args["valid"] shouldBe "#name = Bakı"
+            args["trial_1"] shouldBe "refused | #name = \"   \" | #age = \" 7\""
+            args["trial_2"] shouldBe "refused | #name = "
+        }
+    }
+
+    @Test
+    fun `a button that only changes what the page shows is pressed by a tester, not taken for an edit of somebody's text`() {
+        val portal = Models.portal()
+        val note = Models.form(ActionKind.CREATE, "save-note", null, Models.field("note"))
+        val refresh = Models.action("refresh-rates", ActionKind.UPDATE, "/rates")
+
+        fun steps(onlyShows: Boolean) =
+            useCase()
+                .compose(
+                    portal.copy(
+                        pages = portal.pages + Models.page("/rates", note),
+                        actions = portal.actions + refresh.copy(onlyShows = onlyShows),
+                    ),
+                    request(maxIdeas = 50),
+                ).campaign.steps
+                .map { it.id }
+                .filter { "refresh-rates" in it }
+
+        steps(onlyShows = true) shouldBe listOf("refresh-rates-happy")
+        steps(onlyShows = false) shouldBe listOf("refresh-rates-edit")
+    }
+
+    @Test
+    fun `the order comes before the repeated buttons beside every dish, and a step says which of them it means`() {
+        val order = Models.form(ActionKind.SUBMIT, "place-order", null, Models.field("tip"))
+        val adds = listOf("add-burger", "add-fries", "add-salad", "add-wings").map { Models.action(it, ActionKind.CREATE, "/menu", "Add") }
+        val site =
+            Models.model(
+                listOf(Models.page("/menu", order, reachableBy = setOf("manager"))),
+                adds + Models.action("place-order", ActionKind.SUBMIT, "/menu", "Place Order"),
+            )
+
+        TestPatternLibrary().ideas(site).filter { it.pattern == TestPattern.HAPPY_PATH }.map { it.actionId } shouldBe
+            listOf("add-burger", "place-order", "add-fries", "add-salad", "add-wings")
+
+        val said =
+            useCase()
+                .compose(site, request(maxIdeas = 50))
+                .campaign.steps
+                .mapNotNull { (it.action as? StepAction.Do)?.instruction }
+        said.single { "add-fries" in it } shouldContain "'Add' əməliyyatını icra et (düymə: [data-testid=\"add-fries\"])"
+        said.single { "Place Order" in it } shouldNotContain "düymə"
+    }
+
+    @Test
     fun `the time of a run grows with its steps, up to an hour, and a small draft keeps the usual time`() {
         val settings = ScenarioSettings()
 
         listOf(3, 15, 35).map { settings.forSteps(it).budget.maxMinutes } shouldBe listOf(20, 30, 60)
         val campaign = useCase().compose(Models.portal(), request(maxIdeas = 50)).campaign
-        campaign.settings.budget.maxMinutes shouldBe minOf((campaign.setup.size + campaign.steps.size) * 2, 60)
+        val long = campaign.steps.mapNotNull { (it.action as? StepAction.Run)?.function }.sumOf { longChecks[it] ?: 0 }
+        val others = (campaign.setup + campaign.steps).count { (it.action as? StepAction.Run)?.function !in longChecks }
+        campaign.settings.budget.maxMinutes shouldBe minOf(others * 2, 60) + long
     }
 
     @Test
@@ -558,7 +640,9 @@ class GenerateScenarioUseCaseTest {
         skipped.getValue("login-submit" to TestPattern.HAPPY_PATH) shouldContain "setup run functions"
         composed.campaign.step("login-submit-wrong-login").action shouldBe
             StepAction.Run("wrong_login", mapOf("page" to "/login", "submit" to "[data-testid=\"login-submit\"]"))
-        composed.covered.flatMap { it.stepIds }.toSet() shouldBe
+        // The list and record steps come from the page, not from an idea.
+        (composed.covered.flatMap { it.stepIds } + listOf("tickets-list", "ticket-submit-record", "announcement-submit-record"))
+            .toSet() shouldBe
             (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content")).toSet()
         validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
     }
@@ -790,9 +874,9 @@ class GenerateScenarioUseCaseTest {
         val functions = campaign.allSteps.mapNotNull { (it.action as? StepAction.Run)?.function }
         functions shouldNotContain "register_owner"
         functions shouldNotContain "seed_company"
-        // Each main step is an idea's, and each idea of an action is one of an action the explorer saw.
+        // Each main step is an idea's but the one that follows a new record, and each idea of an action is one of an action the explorer saw.
         val traced = composed.covered.flatMap { it.stepIds }.toSet()
-        campaign.steps.forEach { step -> traced shouldContain step.id }
+        campaign.steps.map { it.id }.filterNot { it in traced } shouldContainExactly listOf("recipe-submit-record")
         val seen = recipes.actions.map { it.id }.toSet()
         composed.covered.filterNot { it.idea.pattern.siteWide }.forEach { seen shouldContain it.idea.actionId }
         // Setup is the visitor checks and the ways in the explorer found; the checks open only pages it visited.
@@ -1176,6 +1260,180 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a button that creates something without a text field seen is pressed, and no text is looked for`() {
+        fun steps(vararg forms: FormModel): List<ScenarioStep> {
+            val site =
+                Models.model(
+                    listOf(Models.page("/shop", *forms, testIds = listOf("cart-item"))),
+                    listOf(Models.action("add-to-cart", ActionKind.CREATE, "/shop", name = "Add", allowed = setOf("anonymous"))),
+                )
+            return useCase()
+                .compose(
+                    site,
+                    request(maxIdeas = 50).copy(tenant = Tenant.NONE),
+                ).campaign.steps
+                .filter { it.id.startsWith("add-") }
+        }
+        val behind = Models.form(ActionKind.CREATE, "save", null, Models.field("title")).copy(opener = "[data-testid=\"add-to-cart\"]")
+
+        steps().single().assertions.shouldBeEmpty()
+        steps(behind).single { it.id == "add-to-cart-happy" }.assertions.isEmpty() shouldBe false
+    }
+
+    @Test
+    fun `a page that works only with its query is opened with it`() {
+        val form = Models.form(ActionKind.CREATE, "review-submit", null, Models.field("title"))
+        val page = Models.page("/prod.html", form).copy(example = "/prod.html?item=1", table = true, lists = mapOf("/posts/{id}" to 3))
+        val login = Models.form(ActionKind.LOGIN, "login-submit", null, Models.field("password", "password"))
+        val site =
+            Models.model(
+                listOf(Models.page("/"), page, Models.page("/in", login).copy(example = "/in?shop=2")),
+                listOf(
+                    Models.action("review-submit", ActionKind.CREATE, "/prod.html", allowed = setOf("anonymous")),
+                    Models.action("login-submit", ActionKind.LOGIN, "/in", allowed = setOf("anonymous")),
+                ),
+            )
+
+        val campaign = useCase().compose(site, request(maxIdeas = 50).copy(tenant = Tenant.NONE)).campaign
+
+        val runs = (campaign.setup + campaign.steps).mapNotNull { it.action as? StepAction.Run }
+        val opened = runs.flatMap { it.args["pages"]?.split(',') ?: listOfNotNull(it.args["page"]) }.filter { "prod" in it || "/in" in it }
+        opened.toSet() shouldBe setOf("/prod.html?item=1", "/in?shop=2")
+        runs.mapNotNull { it.args["lists"] }.first() shouldBe "/prod.html?item=1>/posts/*>3"
+        (campaign.step("review-submit-happy").action as StepAction.Do).instruction shouldStartWith "/prod.html?item=1 "
+        campaign.target.paths["login"] shouldBe "/in?shop=2"
+    }
+
+    @Test
+    fun `the owner's own paths still lead where they did when the draft runs from the site's first page`() {
+        val login =
+            Flow(
+                listOf(
+                    FlowStep.Goto("/in"),
+                    FlowStep.IfVisible("#old", listOf(FlowStep.Goto("/shop/old"))),
+                    FlowStep.Goto("login"),
+                    FlowStep.SaveSession,
+                ),
+            )
+        val own =
+            TargetProfile.DEFAULT.copy(
+                paths = mapOf("login" to "/in", "help" to "/shop/help"),
+                flows = mapOf(FlowNames.LOGIN to login),
+            )
+        val asked = request().copy(tenant = Tenant.NONE, profile = own)
+
+        val moved = useCase().compose(Models.portal().copy(target = URI("https://portal.test/shop/boards")), asked).campaign.target
+
+        moved.paths["login"] shouldBe "/shop/in"
+        moved.paths["help"] shouldBe "/shop/help"
+        moved.flow(FlowNames.LOGIN)!!.steps.take(3) shouldContainExactly
+            listOf(
+                FlowStep.Goto("/shop/in"),
+                FlowStep.IfVisible("#old", listOf(FlowStep.Goto("/shop/old"))),
+                FlowStep.Goto("login"),
+            )
+        useCase()
+            .compose(Models.portal(), asked)
+            .campaign.target.paths["login"] shouldBe "/in"
+    }
+
+    private val refusesZero =
+        FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.REFUSED, mapOf("[data-testid=\"f-amount\"]" to "0"))))
+
+    private fun withForms(vararg forms: FormModel): SiteModel {
+        val portal = Models.portal()
+        return portal.copy(pages = portal.pages.map { if (it.urlPattern == "/tickets") it.copy(forms = it.forms + forms) else it })
+    }
+
+    private fun tried(name: String) =
+        Models.form(ActionKind.SUBMIT, name, null, Models.field("amount", "number")).copy(purpose = "form '$name'", trials = refusesZero)
+
+    private fun Campaign.sent(): List<String> =
+        steps.mapNotNull { it.action as? StepAction.Run }.filter { it.function in setOf("form_trials", "empty_form") }.mapNotNull {
+            it.args["submit"]
+        }
+
+    @Test
+    fun `a form whose words, button, address or opener close something for good gets no trials, and the draft names it`() {
+        val forms =
+            listOf(
+                tried("one").copy(purpose = "form 'Delete account'"),
+                tried("close-period"),
+                tried("three").copy(actionPath = "/account/delete"),
+                tried("four").copy(opener = "role=button[name=\"Close period\"]"),
+            )
+
+        forms.forEach { form ->
+            val composed = useCase().compose(withForms(form), request(maxIdeas = 50))
+
+            composed.campaign.sent() shouldNotContain form.submitSelector
+            composed.campaign.coverage.single { form.purpose.replace("'", "") in it.replace("'", "") } shouldContain "for good"
+        }
+    }
+
+    @Test
+    fun `forms that are not tried are named with the reason`() {
+        val many = (1..9).map { tried("plain-$it") }
+        val twice = tried("twice").copy(fields = List(2) { Models.field("amount", "number") })
+        val account =
+            tried(
+                "mail-change",
+            ).copy(purpose = "profile form", opener = "[data-testid=\"edit-me\"]", fields = listOf(Models.field("email", "email")))
+
+        val composed = useCase().compose(withForms(*(many + twice + account).toTypedArray()), request(maxIdeas = 50))
+
+        val said = composed.campaign.coverage
+        said.single { "plain-9" in it } shouldContain "at most 8"
+        said.single { "twice" in it } shouldContain "told apart"
+        said.single { "profile form" in it } shouldContain "sign-in data"
+        composed.yaml shouldContain "plain-9"
+    }
+
+    @Test
+    fun `a form one role finds behind a button is tried by that role, by the rules another role's page showed`() {
+        val open = tried("limit-save").copy(seenBy = setOf("manager"))
+        val behind = open.copy(trials = null, opener = "[data-testid=\"limits\"]", seenBy = setOf("employee"))
+
+        val steps = useCase().compose(withForms(open, behind), request(maxIdeas = 50)).campaign.steps
+
+        steps
+            .mapNotNull { step -> (step.action as? StepAction.Run)?.let { Triple(it.function, step.actors.raw, it.args["page"]) } }
+            .filter { it.first == "form_trials" } shouldContainExactlyInAnyOrder
+            listOf(
+                Triple("form_trials", "manager[n=1]", "/tickets"),
+                Triple("form_trials", "employee[n=1]", "/tickets press [data-testid=\"limits\"]"),
+            )
+    }
+
+    @Test
+    fun `lists and records get time of their own, and what does not fit is left out by name`() {
+        val portal = Models.portal()
+        val lists = (1..12).map { Models.page("/list-$it", reachableBy = setOf("manager")).copy(table = true) }
+        val makes =
+            (1..6).map {
+                Models.page(
+                    "/make-$it",
+                    Models.form(ActionKind.CREATE, "make-$it", "/make-$it", Models.field("title")),
+                    reachableBy = setOf("manager"),
+                )
+            }
+
+        val composed = useCase().compose(portal.copy(pages = portal.pages + lists + makes), request(maxIdeas = 50))
+
+        val campaign = composed.campaign
+        val runs = campaign.steps.mapNotNull { (it.action as? StepAction.Run)?.function }
+        val listed = runs.count { it == "list_checks" }
+        val followed = runs.count { it == "record_checks" }
+        val others = campaign.setup.size + campaign.steps.size - listed - followed
+        val minutes = campaign.settings.budget.maxMinutes
+        (minutes <= 90) shouldBe true
+        (minutes >= minOf(others * 2, 60) + listed * 5 + followed * 4) shouldBe true
+        (listed > 0 && followed > 0) shouldBe true
+        composed.covered.isEmpty() shouldBe false
+        campaign.coverage.any { "takes at most 90 minutes" in it } shouldBe (listed + followed < 13)
+    }
+
+    @Test
     fun `the draft carries what the owner wrote about the site, and says when nobody knows how it shows the user`() {
         val login =
             Flow(
@@ -1481,6 +1739,11 @@ class GenerateScenarioUseCaseTest {
         val portal = Models.portal()
         val model =
             portal.copy(
+                pages =
+                    portal.pages.map {
+                        val form = Models.form(ActionKind.CREATE, "comment-add", "/tickets/{id}/comments", Models.field("body", "textarea"))
+                        if (it.urlPattern == "/tickets/{id}") it.copy(forms = listOf(form)) else it
+                    },
                 actions =
                     portal.actions +
                         Models.action(
@@ -1614,10 +1877,45 @@ class GenerateScenarioUseCaseTest {
         campaign.step("show-search").action shouldBe
             StepAction.Run("search_form", mapOf("page" to "/", "submit" to "[data-testid=\"show\"]"))
         campaign.step("save-edit").action shouldBe
-            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"))
+            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]", "fields" to "own"))
         campaign.steps.none { it.id == "save-happy" } shouldBe true
         (campaign.step("site-content").action as StepAction.Run).args["pages"] shouldBe "/,/bookings,/>/events/*"
         validator.validate(campaign, runFunctions).shouldBeEmpty()
+    }
+
+    @Test
+    fun `each page with a list is worked once, before the scenario writes anything, by someone who sees it`() {
+        val visitor = setOf("anonymous")
+        val site =
+            Models.model(
+                listOf(
+                    Models.page("/", reachableBy = visitor),
+                    Models.page("/events", reachableBy = visitor).copy(lists = mapOf("/events/{id}" to 5)),
+                    Models.page("/events/{id}", reachableBy = visitor).copy(table = true),
+                    Models.page(
+                        "/bookings",
+                        Models.form(ActionKind.CREATE, "book", "/bookings", Models.field("name")),
+                        reachableBy = visitor,
+                    ),
+                ),
+                listOf(Models.action("book", ActionKind.CREATE, "/bookings", allowed = visitor)),
+                roles = visitor.toList(),
+            )
+        val tenant = GateMaps.tenantFor(site, owner = null, testApi = false)
+
+        val wanted = request(maxIdeas = 50).copy(tenant = tenant, testers = 1)
+        val campaign = useCase().compose(site, wanted).campaign
+
+        campaign.steps.take(2).map { it.id to it.action } shouldContainExactly
+            listOf(
+                "events-id-list" to StepAction.Run("list_checks", mapOf("page" to "/events>/events/*")),
+                "events-list" to StepAction.Run("list_checks", mapOf("page" to "/events")),
+            )
+        campaign.steps.count { (it.action as? StepAction.Run)?.function == "list_checks" } shouldBe 2
+        validator.validate(campaign, runFunctions).shouldBeEmpty()
+        // Without the owner's proof nothing is pressed.
+        val looked = useCase().compose(site, wanted.copy(readOnly = true)).campaign
+        looked.allSteps.none { (it.action as? StepAction.Run)?.function == "list_checks" } shouldBe true
     }
 
     @Test
@@ -1652,5 +1950,109 @@ class GenerateScenarioUseCaseTest {
         open.skipped.any { "administration page open to everybody" in it.reason } shouldBe true
         closed.yaml shouldContain "settings-submit"
         closed.skipped.none { "administration page" in it.reason } shouldBe true
+    }
+
+    private fun oneForm(
+        path: String,
+        kind: ActionKind,
+        name: String,
+        field: FieldModel = Models.field("reason"),
+    ): SiteModel {
+        val trials = FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.REFUSED, mapOf(field.selector to ""))))
+        val form = Models.form(kind, "go", null, field).copy(trials = trials, seenBy = setOf("manager"))
+        val pages = listOf(Models.page("/"), Models.page(path, form, reachableBy = setOf("manager")))
+        return Models.model(pages, listOf(Models.action("go", kind, path, name = name)))
+    }
+
+    @Test
+    fun `what somebody ordered or subscribed to is cancelled by no step, and the draft says why`() {
+        val pressed =
+            listOf(
+                "Cancel subscription",
+                "Cancel order",
+                "Siparişi iptal et",
+                "Abunəliyi dayandır",
+                "Отменить заказ",
+            ).map { "/plan" to it } +
+                listOf("/subscription" to "Cancel", "/orders" to "Cancel", "/orders" to "Ləğv et", "/orders" to "Отменить") +
+                listOf("Cancel plan", "End subscription", "Stop subscription", "Cancel renewal", "Refund").map { "/billing" to it } +
+                listOf("appointment", "ticket", "trial", "registration", "event", "request").map { "/mine" to "Cancel $it" } +
+                listOf("İptal et", "Randevuyu iptal et", "Отменить запись", "Bileti ləğv et").map { "/bookings" to it }
+        pressed.forEach { (path, name) ->
+            val composed = useCase().compose(oneForm(path, ActionKind.SUBMIT, name), request(maxIdeas = 50))
+
+            withClue("$path $name") {
+                composed.campaign.steps
+                    .map { it.id }
+                    .filter { it.startsWith("go-") }
+                    .shouldBeEmpty()
+                composed.campaign.coverage.any { "cancels an order" in it } shouldBe true
+            }
+        }
+    }
+
+    @Test
+    fun `nothing that was there before is approved, rejected or closed, neither by an idea nor by trials`() {
+        val cases =
+            listOf("/requests", "/requests/{id}").flatMap { path ->
+                listOf(ActionKind.REJECT to "Reject", ActionKind.APPROVE to "Təsdiqlə", ActionKind.ASSIGN to "Assign").map { path to it }
+            } + ("/tickets" to (ActionKind.UPDATE to "Close ticket")) +
+                // A comment field beside the button makes a form of another kind of it.
+                listOf("/requests", "/requests/{id}").flatMap { path ->
+                    listOf("Approve", "Təsdiqlə", "Одобрить", "Accept", "Onayla", "Rədd et").map { path to (ActionKind.CREATE to it) }
+                } +
+                listOf(
+                    "Suspend",
+                    "Ban",
+                    "Block user",
+                    "Mark as paid",
+                    "Dondur",
+                    "Заморозить",
+                    "Check out",
+                    "Check in",
+                    "Add to blacklist",
+                    "Add strike",
+                    "Send invoice",
+                    "Send to archive",
+                    "Arxivə göndər",
+                    "Отправить в архив",
+                    "Отправить в корзину",
+                    "Arşive gönder",
+                    "Çöpe gönder",
+                    "Add ban",
+                    "Bloka əlavə et",
+                    "Добавить в бан",
+                    "Send password reset",
+                    "Send to bin",
+                    "Send to junk",
+                    "Add to banned",
+                    "Add suspension",
+                    "Bloklananlara əlavə et",
+                    "Qadağa əlavə et",
+                    "Добавить блокировку",
+                    "Добавить в заблокированные",
+                    "Добавить в банлист",
+                    "Отправить в мусор",
+                    "Geri dönüşüm kutusuna gönder",
+                    "Yasaklılara ekle",
+                ).map {
+                    "/requests/{id}" to (ActionKind.CREATE to it)
+                }
+        cases.forEach { (path, action) ->
+            val site = oneForm(path, action.first, action.second, Models.field("days", "number"))
+            // The list a visitor sees leads to objects no step makes.
+            val list = Models.page("/requests", reachableBy = setOf("manager")).copy(lists = mapOf("/requests/{id}" to 3))
+            val pages = if (path == "/requests/{id}") site.pages + list else site.pages
+
+            val composed = useCase().compose(site.copy(pages = pages), request(maxIdeas = 50))
+
+            withClue("$path ${action.second}") {
+                composed.campaign.steps
+                    .map { it.id }
+                    .filter { it.startsWith("go-") && !it.endsWith("permission") }
+                    .shouldBeEmpty()
+                composed.campaign.coverage.any { "decides about something" in it } shouldBe true
+            }
+        }
     }
 }

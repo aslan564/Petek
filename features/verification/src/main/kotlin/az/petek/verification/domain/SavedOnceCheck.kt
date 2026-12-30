@@ -11,6 +11,7 @@
 
 package az.petek.verification.domain
 
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.TextRows
 import az.petek.campaign.domain.AssertionSpec
@@ -47,7 +48,7 @@ internal class SavedOnceCheck {
             return result.of(Verdict.NOT_APPLICABLE, null, "the preceding visible_text already failed for this text")
         }
         if (!seen(session, rendered.text, spec.within)) {
-            return result.of(Verdict.FAILED, "not seen within ${AssertionText.ms(spec.within)}", null)
+            return result.of(Verdict.FAILED, "not seen within ${AssertionText.ms(spec.within)}", nothingSent(input))
         }
         val before =
             session.rowsWith(rendered.text)
@@ -64,6 +65,7 @@ internal class SavedOnceCheck {
         val undecided =
             when {
                 before.rows == 0 -> "the text stood in no list of the page"
+                before.inFrame -> "it stood in a frame, which begins again at its first page"
                 pathOf(session.currentUrl()) != pathOf(address) -> "the page opened at another address"
                 after.view != before.view -> "the page opened another view"
                 before.partial || after.partial -> "the page shows only a part of its list"
@@ -78,6 +80,28 @@ internal class SavedOnceCheck {
             "gone after a reload",
             "the page showed it in a list, but loading the page again did not: it was not kept",
         )
+    }
+
+    /**
+     * Why a text that is not there says nothing about how the site keeps things: no request that writes left the page since the
+     * step began. Null when one did, or when nobody can tell.
+     */
+    suspend fun nothingSent(input: AssertionInput): String? {
+        val session = input.session ?: return null
+        val since = input.actionStartedAt ?: return null
+        return try {
+            if (session.mutations(since).isNotEmpty()) return null
+            val field = if (session.isSelectorVisible(HELD_BACK)) session.readAttribute("$HELD_BACK >> nth=0", "name").orEmpty() else null
+            val why =
+                when {
+                    field == null -> ""
+                    field.isEmpty() -> ": the browser held the form back, as a field of it is empty or wrong"
+                    else -> ": the browser held the form back, as its field '$field' is empty or wrong"
+                }
+            "the page was seen to send nothing during this step, so there was nothing to save$why"
+        } catch (e: BrowserActionException) {
+            null
+        }
     }
 
     private suspend fun duplicate(
@@ -135,6 +159,9 @@ internal class SavedOnceCheck {
         /** A zero browser timeout would mean "wait forever". */
         val MIN_WAIT = 1.milliseconds
         const val REFUSED_FROM = 400
+
+        /** Fields a browser marks when it does not let a form go; before anybody sends it they are not marked. */
+        const val HELD_BACK = ":is(input, select, textarea):user-invalid"
 
         /** One click's requests go out together; a tester decides to press again only after looking at the page. */
         val ONE_CLICK = 700.milliseconds

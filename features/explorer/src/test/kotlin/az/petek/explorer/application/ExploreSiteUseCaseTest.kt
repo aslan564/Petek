@@ -11,7 +11,9 @@
 
 package az.petek.explorer.application
 
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.PageHealth
+import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.security.TargetPolicy
 import az.petek.core.testing.SequentialIdGenerator
@@ -23,6 +25,7 @@ import az.petek.explorer.domain.ExplorationObserver
 import az.petek.explorer.domain.ExplorationPhase
 import az.petek.explorer.domain.ExplorationRepository
 import az.petek.explorer.domain.ExplorationRequest
+import az.petek.explorer.domain.ExplorationResult
 import az.petek.explorer.domain.ExplorationStatus
 import az.petek.explorer.domain.FindingKind
 import az.petek.explorer.domain.Provenance
@@ -324,6 +327,52 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a page behind a bot check is noted, not learned and no finding`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Səbət", "/cart")
+                link("Kataloq", "/catalog")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            site.botCheck("/catalog")
+            site.botCheck("/cart", looks = 5)
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/cart")
+            result.record.summary!!
+                .notes
+                .count { "/catalog" in it && "bot check" in it } shouldBe 1
+            llm.requests.size shouldBe 2
+        }
+
+    @Test
+    fun `a page that did not load because the tester's own network was away is opened again, and is no finding`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Kataloq", "/catalog")
+                link("Səbət", "/cart")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            var opened = 0
+            site.onNavigate = {
+                if ("/catalog" in it && ++opened == 1) throw BrowserActionException("navigate failed: net::ERR_NETWORK_CHANGED")
+                if ("/cart" in it) throw BrowserActionException("navigate failed: net::ERR_INTERNET_DISCONNECTED")
+            }
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/catalog")
+            result.record.summary!!
+                .notes
+                .count { "/cart" in it && "network" in it } shouldBe 1
+        }
+
+    @Test
     fun `a site that shows its first page at every address has no sign-in page to learn`() =
         runTest {
             val home: FakeSite.PageBuilder.() -> Unit = { link("Səbət", "/cart") }
@@ -470,9 +519,12 @@ class ExploreSiteUseCaseTest {
             console.pageUrl shouldBe "https://portal.test/about"
             console.detail shouldContain "TypeError: x is undefined"
             console.evidence.shouldNotBeEmpty()
-            val failed = result.findings.single { it.kind == FindingKind.FAILED_REQUEST }
-            failed.severity shouldBe Severity.HIGH
-            failed.detail shouldContain "GET /api/news -> 500"
+            // One finding a message: what failed on the server's side is graver than a missing picture.
+            val (server, missing) = result.findings.filter { it.kind == FindingKind.FAILED_REQUEST }
+            server.severity shouldBe Severity.HIGH
+            server.detail shouldContain "GET /api/news -> 500"
+            missing.severity shouldBe Severity.MEDIUM
+            missing.detail shouldContain "GET /img/a.png -> 404"
             val mobile = result.findings.single { it.kind == FindingKind.MOBILE_OVERFLOW }
             mobile.detail shouldContain "120 px wider"
             result.findings.none { it.pageUrl == "https://portal.test/" && it.kind == FindingKind.MOBILE_OVERFLOW } shouldBe true
@@ -848,6 +900,174 @@ class ExploreSiteUseCaseTest {
             result.record.summary!!
                 .notes
                 .joinToString() shouldContain "robots.txt keeps 1 path rule(s)"
+        }
+
+    private fun Collection<String>.joined() = joinToString("; ")
+
+    @Test
+    fun `a robots file the site moved is read where it is now`() =
+        runTest {
+            publicSite()
+            site.redirect("/robots.txt", "/files/robots.txt")
+            site.robotsAt = "/files/robots.txt"
+            site.robotsTxt = "User-agent: *\nDisallow: /help\n"
+
+            val result = useCase().execute(request())
+
+            result.model.pages.map { it.urlPattern } shouldNotContain "/help"
+            result.model.partial shouldBe false
+        }
+
+    @Test
+    fun `when nobody knows what robots txt closes only the first page is read, and the summary says why`() =
+        runTest {
+            suspend fun explored(unknown: FakeSite.() -> Unit): ExplorationResult {
+                val site = FakeSite(target)
+                site.page("/", "Mağaza") { link("Kömək", "/help") }
+                site.page("/help", "Kömək") { text("Cavablar") }
+                site.page("/login", "Giriş") { text("Giriş") }
+                site.unknown()
+                return ExploreSiteUseCase(
+                    site.factory(),
+                    llm,
+                    artifacts,
+                    InMemoryExplorationRepository(),
+                    site.clock,
+                    ids,
+                    policy,
+                    TestTargetCheck.REFUSE_ALL,
+                    ExplorerSettings(),
+                    TestApiProbe.NONE,
+                ).execute(request())
+            }
+
+            val unknown: List<FakeSite.() -> Unit> =
+                listOf(
+                    { status("/robots.txt", 503) },
+                    { silent += "/robots.txt" },
+                    { redirect("/robots.txt", "https://other.test/robots.txt") },
+                    { redirect("/robots.txt", "/robots.txt") },
+                )
+            unknown.map { explored(it) }.forEach { result ->
+                result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/")
+                result.model.partial shouldBe true
+                result.record.summary!!
+                    .notes
+                    .joined() shouldContain "robots.txt"
+            }
+            explored { status("/robots.txt", 403) }.model.pages.map { it.urlPattern } shouldContain "/help"
+        }
+
+    @Test
+    fun `a page only linked with its query keeps such an address, one linked without it needs none`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Çəkic", "/prod.html?item=1")
+                link("Mişar", "/prod.html?item=2")
+                link("Kömək, menyudan", "/help?from=menu")
+                link("Kömək", "/help")
+                link("Dəvət", "/invite?token=abc123")
+                link("Səbət", "/#/basket?id=7")
+            }
+            site.page("/prod.html", "Çəkic") { text("Çəkic") }
+            site.page("/help", "Kömək") { text("Cavablar") }
+            site.page("/invite", "Dəvət") { text("Dəvət olundunuz") }
+            site.page("/#/basket", "Səbət") { text("Səbətiniz") }
+
+            val pages =
+                useCase()
+                    .execute(request())
+                    .model.pages
+                    .associate { it.urlPattern to it.address }
+
+            pages shouldBe
+                mapOf(
+                    "/" to "/",
+                    "/prod.html" to "/prod.html?item=1",
+                    "/help" to "/help",
+                    "/invite" to "/invite",
+                    "/#/basket" to "/#/basket?id=7",
+                )
+        }
+
+    @Test
+    fun `what breaks at an address the explorer made up is not told as the site's fault`() =
+        runTest {
+            val broken = PageHealth.NONE.copy(consoleErrors = listOf("TypeError: x is null"))
+            site.page("/", "Mağaza") { text("Xoş gəldiniz") }
+            site.page("/login", "Giriş", health = broken) { text("NaN giriş") }
+            useCase()
+                .execute(request())
+                .findings
+                .filter { "/login" in it.pageUrl }
+                .shouldBeEmpty()
+
+            site.page("/", "Mağaza") { link("Giriş", "/login") }
+            useCase()
+                .execute(request())
+                .findings
+                .filter { "/login" in it.pageUrl }
+                .shouldNotBeEmpty()
+        }
+
+    @Test
+    fun `a page that never stops loading is not learned, and the summary names it`() =
+        runTest {
+            site.page("/", "Mağaza") { link("Səbət", "/cart") }
+            site.page("/cart", "Səbət") { text("Cargando…") }
+
+            val result = useCase().execute(request())
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/")
+            result.record.summary!!
+                .notes
+                .joined() shouldContain "/cart"
+        }
+
+    @Test
+    fun `a route after the hash is learned once it no longer shows the page before it`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Heç vaxt", "/#/never")
+                link("Hesab", "/#/auth/login")
+            }
+            site.page("/#/auth/login", "Giriş") {
+                formless {
+                    field("E-poçt", "email", testId = "mail")
+                    submit("Daxil ol", testId = "enter")
+                }
+            }
+            site.page("/#/never", "Heç vaxt") { text("Gəlmir") }
+            site.keepsShowing("/#/auth/login", 5)
+            site.keepsShowing("/#/never", Int.MAX_VALUE)
+
+            val result = useCase().execute(request())
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly listOf("/", "/#/auth/login")
+            result.model
+                .pageByPattern("/#/auth/login")!!
+                .title shouldBe "Giriş"
+            result.record.summary!!
+                .notes
+                .joined() shouldContain "/#/never"
+        }
+
+    @Test
+    fun `a button that only says the name of a language is not pressed for a look`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                button("Español", testId = "to-spanish")
+                button("EN", testId = "to-english")
+                button("Yeni qeyd", testId = "new-note")
+            }
+
+            useCase().execute(request())
+
+            site.sessions
+                .flatMap { it.actions }
+                .filter { it.startsWith("lookBehind") }
+                .map { it.substringAfter(' ') } shouldContainExactly
+                listOf("[data-testid=\"new-note\"]")
         }
 
     @Test
@@ -1263,6 +1483,7 @@ class ExploreSiteUseCaseTest {
                 button("Ödə", "pay")
                 clickable("Plătește")
                 clickable("Azərsu, iyul")
+                clickable("Yeni hesab", PageSnapshot.DISCLOSURE)
                 button("Yenilə", "refresh")
                 button("Sil", "remove")
             }
@@ -1277,17 +1498,52 @@ class ExploreSiteUseCaseTest {
             site.opens += mapOf("[data-testid=\"pay\"]" to "/paying", "[data-testid=\"refresh\"]" to "/paying")
             site.writes += "[data-testid=\"refresh\"]"
 
-            val home =
-                useCase()
-                    .execute(request())
-                    .model.pages
-                    .first { it.urlPattern == "/" }
+            val result = useCase().execute(request())
+            val home = result.model.pages.first { it.urlPattern == "/" }
 
             home.forms.single().opener shouldBe "[data-testid=\"pay\"]"
             home.forms.single().submitSelector shouldBe "[data-testid=\"confirm\"]"
+            result.model.actions.none { it.onlyShows } shouldBe true
             site.sessions.flatMap { it.actions }.filter { it.startsWith("lookBehind") } shouldContainExactlyInAnyOrder
-                listOf("[data-testid=\"pay\"]", "[data-testid=\"refresh\"]", ":text-is(\"Plătește\")").map { "lookBehind $it" }
+                listOf(
+                    "[data-testid=\"pay\"]",
+                    "[data-testid=\"refresh\"]",
+                    ":text-is(\"Plătește\")",
+                    ":text-is(\"Yeni hesab\")",
+                ).map { "lookBehind $it" }
             site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true
+        }
+
+    @Test
+    fun `a button that only changes what the page shows is known as one, also one whose name is a sign`() =
+        runTest {
+            site.page("/", "Rates") {
+                text("1 EUR = 5 RON")
+                button("Refresh", "refresh")
+                button("⇅", "swap")
+                button("Save", "b1")
+                form("/note") {
+                    field("note", "text", "Note")
+                    submit("Send", "send")
+                }
+            }
+            val llm =
+                ScriptedLlmClient { request ->
+                    val listed = prompt(request).lines()
+                    val actions =
+                        listOf("Refresh", "⇅", "Save").mapNotNull { name ->
+                            listed.firstNotNullOfOrNull { Regex("\\[(\\d+)].*\"$name\"").find(it) }?.let {
+                                """{"ref": ${it.groupValues[1]}, "name": "$name", "kind": "UPDATE"}"""
+                            }
+                        }
+                    JsonObject(purposeOnly(request) + ("actions" to Json.parseToJsonElement("[${actions.joinToString()}]")))
+                }
+
+            val result = useCase(llm).execute(request())
+
+            result.model.actions
+                .filter { it.onlyShows }
+                .map { it.selector } shouldContainExactlyInAnyOrder listOf("refresh", "swap").map { "[data-testid=\"$it\"]" }
         }
 
     @Test

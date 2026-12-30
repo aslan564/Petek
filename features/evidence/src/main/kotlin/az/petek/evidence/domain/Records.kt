@@ -82,9 +82,10 @@ const val COVERAGE_ACTION = "scenario_coverage"
 const val EXPLORER_NOTES_ACTION = "explorer_notes"
 
 /**
- * How the summary of a `run` step begins that sent a form but could not tell what the site did with it. Its record is
- * SKIPPED, neither passed nor failed: the site did nothing wrong, but nothing was checked, so the report names it beside
- * what the scenario left out.
+ * How the summary of a check begins that did its work but could not tell what the site did with it. What counts is
+ * [StepRecord.judged]; only a run stored before that was kept is told by these words. Its record is SKIPPED, neither
+ * passed nor failed: the site did nothing wrong, but nothing was checked, so the report names it beside what the scenario
+ * left out.
  */
 const val NOT_JUDGED = "could not judge"
 
@@ -337,6 +338,8 @@ data class StepRecord(
     val snapshotHash: String? = null,
     /** How many page fingerprints this agent had announced when [snapshotHash] was written. */
     val snapshotVersion: Int? = null,
+    /** False for a check that did its work but could not tell what the site did with it ([NOT_JUDGED]). */
+    val judged: Boolean = true,
 )
 
 data class EventRecord(

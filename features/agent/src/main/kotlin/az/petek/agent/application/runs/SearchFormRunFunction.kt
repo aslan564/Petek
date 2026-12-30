@@ -18,8 +18,6 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.core.model.PathSegments
-import az.petek.evidence.domain.NOT_JUDGED
-import java.math.BigDecimal
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -93,11 +91,11 @@ internal class SearchFormRunFunction(
         val judged = mutableListOf<String>()
         for (field in fields.filter { it.type == "select" }.take(MAX_SELECTS)) {
             val options = field.options.zip(field.optionLabels).filter { (value, _) -> value != field.value }
-            val sortings = options.mapNotNull { (value, label) -> Direction.of(label)?.let { Triple(value, label, it) } }
+            val sortings = options.mapNotNull { (value, label) -> SortWish.priceWay(label, field.label)?.let { Triple(value, label, it) } }
             for ((value, label, direction) in sortings) {
                 val prices = choose(page, submit, field, value)?.list?.prices() ?: continue
                 judged += "'$label'"
-                if (!direction.fits(prices)) {
+                if (!prices.follow(direction)) {
                     captureScreenshot()
                     return failed(
                         FailureReason.WRONG_SORTING,
@@ -152,42 +150,6 @@ internal class SearchFormRunFunction(
         return Chosen(objects(), pending || currentUrl() != address)
     }
 
-    /** Which way a sorting by price goes, by what its option says. */
-    private enum class Direction {
-        UP,
-        DOWN,
-        ;
-
-        fun fits(prices: List<BigDecimal>): Boolean =
-            prices.zipWithNext().all { (first, next) -> if (this == UP) first <= next else first >= next }
-
-        companion object {
-            private val RISING =
-                Regex(
-                    "low(?:est)?\\b.{0,12}\\bhigh|cheap(?:est)?\\b|price.{0,3}(?:asc|↑)|ucuz\\p{L}*.{0,6}baha|əvvəl\\p{L}* ucuz|" +
-                        "ucuzlar əvvəl|" +
-                        "qiymət.{0,12}(?:artan|↑)|сначала (?:дешев|недорог)|возрастани\\p{L}* цен|цен.{0,12}возраст",
-                    RegexOption.IGNORE_CASE,
-                )
-            private val FALLING =
-                Regex(
-                    "high(?:est)?\\b.{0,12}\\blow|expensive\\b|price.{0,3}(?:desc|↓)|baha\\p{L}*.{0,6}ucuz|əvvəl\\p{L}* baha|" +
-                        "qiymət.{0,12}(?:azalan|↓)|сначала дорог|убывани\\p{L}* цен|цен.{0,12}убыв",
-                    RegexOption.IGNORE_CASE,
-                )
-
-            fun of(label: String): Direction? {
-                val up = RISING.find(label)
-                val down = FALLING.find(label)
-                return when {
-                    up != null && down == null -> UP
-                    down != null && up == null -> DOWN
-                    else -> null
-                }
-            }
-        }
-    }
-
     private class Look(
         val path: String,
         val objects: Set<String>,
@@ -196,7 +158,7 @@ internal class SearchFormRunFunction(
         val asked: Boolean = false,
     )
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the search: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the search", "$why.")
 
     private suspend fun RunTrace.search(
         page: String,

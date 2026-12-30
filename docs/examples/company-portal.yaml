@@ -33,6 +33,8 @@ target_profile:
     login.company_code: 'input[autocomplete="organization"]'
     login.submit: 'form button[type="submit"]'
     login.error: '[role="alert"], [role="dialog"]'
+    # Only the user's name, so every sign-in is checked to be the right person. Where a site has no such element, leave
+    # this out and write `names_user: false` in target_profile (whose session it is stays unchecked then).
     session.user_name: 'aside button[aria-label="Profil"] p.font-medium'
     session.user_role: 'aside button[aria-label="Profil"] p.text-xs'
     session.logout: 'aside button[aria-label="Çıxış"]'
@@ -63,6 +65,8 @@ target_profile:
     mask:
       - visual.online_count
       - 'aside .news-ticker'
+  # Steps not needed here: `hover: <selector>` (a menu that opens only under the pointer) and `back` (the browser's
+  # back button).
   flows:
     # Owner sign-up: the form, then the verification link from the e-mail (a backend page), then the SPA's status page
     # until the registration saga has created the company. It ends signed out; register_owner then publishes the

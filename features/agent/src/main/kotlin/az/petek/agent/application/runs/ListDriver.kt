@@ -1,0 +1,280 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ListControl
+import az.petek.browser.domain.VisitCounters
+import az.petek.evidence.domain.StepStatus
+import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
+
+private val logger = KotlinLogging.logger {}
+
+/** Works the list of one page for `list_checks`: opens it, presses what stands beside it and waits until its rows stand still. */
+internal class ListDriver(
+    private val trace: RunTrace,
+    private val page: String,
+    private val named: String?,
+) {
+    private val session get() = trace.runtime.session
+    private var mark: String? = named
+    private var address = ""
+    private var base: Pair<List<String>, Int?>? = null
+    private var asked: Set<String> = emptySet()
+
+    /** Whether a press since [stopped] was last asked left the list as it was. */
+    private var stoodStill = false
+
+    /** The sockets the page wants by only being opened. */
+    private var usual: Set<String> = emptySet()
+
+    /** What was stopped and not asked for yet. */
+    private val pending = mutableListOf<String>()
+    private var passedOver: Set<String> = emptySet()
+
+    /** The most rows the page showed at once: a view with fewer is no full page of a longer list. */
+    var most = 0
+        private set
+
+    /** Opens the page for the first time; null when it shows no list. */
+    suspend fun first(): ListView? {
+        val since = trace.now()
+        trace.open(page)
+        address = trace.currentUrl()
+        val view = settled(null)?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
+        mark = view.facts.mark
+        passedOver = ListView.strangers(view.facts.lines, view.facts.rows.size)
+        base = view.ids to view.stated?.total
+        asked = session.mutations(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
+        return view
+    }
+
+    /** Keeps the page from changing anything from now on; why it cannot be judged so, or null. */
+    suspend fun hold(): String? {
+        if (!trace.act("let the page change nothing on the site") { session.holdWrites(asked) }) {
+            return "the browser cannot keep $page from changing something"
+        }
+        noteOpening()
+        if (usual.isEmpty()) return null
+        val view = settled(null)
+        noteOpening()
+        return "$page does not show its list without its open connection".takeIf { view == null || view.ids to view.stated?.total != base }
+    }
+
+    private suspend fun collect(): List<String> = session.stoppedWrites().also { pending += it }
+
+    /** Tells what the page just opened wants by itself: a socket for that is no trial's. */
+    private suspend fun noteOpening() {
+        usual = usual + collect().filter { it.startsWith(SOCKET) }
+    }
+
+    /**
+     * What was stopped since this was last asked, without what only counts visits and what every opening wants. What merely looks
+     * like a counter (`/api/events`) counts as one only when the list showed something else all the same: a list that stood still
+     * may have asked for its rows there.
+     */
+    suspend fun stopped(): List<String> {
+        collect()
+        val all = pending.toList().also { pending.clear() }
+        val moved = !stoodStill
+        stoodStill = false
+        return all.filterNot {
+            it in usual || (!it.startsWith(SOCKET) && (VisitCounters.covers(it) || (moved && VisitCounters.probablyCovers(it, address))))
+        }
+    }
+
+    /**
+     * What a press showed. A page that lives by a socket may ask for its rows there: that nothing came says nothing then.
+     */
+    private fun ListView?.after(from: ListView): ListView? {
+        val same = this?.sameAs(from) == true
+        if (same) stoodStill = true
+        return takeUnless { usual.isNotEmpty() && same }
+    }
+
+    /** Lets the tester's browser write again, whatever ended the checks: the steps after this one need it. */
+    suspend fun release() =
+        withContext(NonCancellable) {
+            try {
+                // What the page puts off for a moment must not go out behind the last trial.
+                leave()
+            } catch (e: BrowserActionException) {
+                logger.debug { "The page was not left before writes were let out again: ${e.message}" }
+            } finally {
+                session.releaseWrites()
+                if (usual.isNotEmpty()) reconnect()
+            }
+        }
+
+    /** The page was refused its socket; the steps after this one find it as a visitor does. */
+    private suspend fun reconnect() =
+        try {
+            trace.act("open the page as visitors see it") { session.reload() }
+        } catch (e: BrowserActionException) {
+            logger.debug { "The page was not opened again: ${e.message}" }
+        }
+
+    private suspend fun leave() =
+        try {
+            trace.act("leave the page as it was") { session.reload() }
+        } catch (_: BrowserActionException) {
+            trace.act("leave the page") { session.navigate("about:blank") }
+        }
+
+    private suspend fun requireHold() {
+        if (!session.stillHoldsWrites()) throw BrowserActionException("the browser can no longer keep the page from changing something")
+    }
+
+    /** Whether [selector], which says [label], would do something to the list instead of showing it otherwise; that is never pressed. */
+    private suspend fun isAct(
+        selector: String,
+        label: String,
+        sends: Boolean = false,
+    ): Boolean {
+        val said = WORDS.mapNotNull { trace.attribute(selector, it) } + label + session.readText(trace.selector(selector)).orEmpty()
+        val address = trace.attribute(selector, "href") ?: trace.attribute(selector, "formaction")
+        val act =
+            said.any { if (sends) ListActs.sends(it) else ListActs.does(it) } ||
+                (address != null && ListActs.does("", address, trace.currentUrl()))
+        if (act) trace.note("press ${trace.describe(selector)}", StepStatus.SKIPPED, "not pressed: it looks like it changes something")
+        return act
+    }
+
+    /** The page opened anew, showing the list the step began with. */
+    suspend fun start(): ListView {
+        collect()
+        trace.openUrl(address)
+        requireHold()
+        val view = settled(null)
+        noteOpening()
+        if (view == null || view.ids to view.stated?.total != base) throw ListChanged()
+        return view
+    }
+
+    suspend fun press(
+        selector: String,
+        from: ListView,
+        label: String = "",
+        sends: Boolean = false,
+    ): ListView? {
+        if (isAct(selector, label, sends)) return null
+        trace.click(selector)
+        return settled(from).after(from)
+    }
+
+    /** Makes [choice] and applies it where the page wants a button for that. */
+    suspend fun choose(
+        choice: Choice,
+        from: ListView,
+    ): ListView? {
+        val control = choice.control
+        if (control.type == ListControl.Type.SELECT) {
+            // The words are read before the value, and a value may be the words of another option.
+            if (ListActs.does(choice.name)) return null
+            val label = control.options.firstOrNull { it.value == choice.value }?.label
+            trace.select(control.selector, label?.takeIf { it.isNotBlank() } ?: choice.value.orEmpty())
+        } else {
+            if (isAct(control.selector, control.label)) return null
+            trace.click(control.selector)
+        }
+        val seen = settled(from)
+        val submit = control.submit ?: return seen.after(from)
+        if (seen == null || !seen.sameAs(from)) return seen
+        // Something has to be pressed, and nobody can tell what.
+        if (submit.isEmpty()) return null
+        return if (trace.isVisible(submit)) press(submit, from, sends = true) else seen.after(from)
+    }
+
+    suspend fun search(
+        word: String,
+        from: ListView,
+    ): ListView? {
+        val field = from.facts.search ?: return null
+        trace.fill(field.selector, word)
+        val seen = settled(from)
+        if (seen == null || !seen.sameAs(from)) return seen
+        field.submit?.let { submit ->
+            if (submit.isEmpty()) return null
+            if (trace.isVisible(submit)) return press(submit, from, sends = true)
+            // The key presses the button that is not shown.
+            if (isAct(submit, "", sends = true)) return null
+        }
+        trace.press(field.selector, "Enter")
+        return settled(from).after(from)
+    }
+
+    suspend fun reload(): ListView? {
+        trace.act("reload the page") { session.reload() }
+        requireHold()
+        return settled(null)
+    }
+
+    /** The list as it was after its row [opened] was opened and left again. */
+    class Returned(
+        val view: ListView,
+        val opened: String,
+    )
+
+    /** Opens the first row that has a link which only opens a page of its own and goes back; null when none has. */
+    suspend fun openAndBack(from: ListView): Returned? {
+        val here = trace.currentUrl()
+        val (row, link) = ListActs.opening(from.facts.rows, here) ?: return null
+        val path = ShownList.pathOf(here)
+        trace.click(link.selector)
+        repeat(MAX_OPENING) { if (ShownList.pathOf(trace.currentUrl()) == path) delay(GAP) }
+        if (ShownList.pathOf(trace.currentUrl()) == path) return null
+        trace.back()
+        return settled(null)?.takeIf { ShownList.pathOf(it.address) == path }?.let { Returned(it, ListView.idOf(row)) }
+    }
+
+    /**
+     * The list once it stands still. After a press it is given longer while nothing differs [from] before: some pages wait
+     * a moment before they ask the site.
+     */
+    suspend fun settled(from: ListView?): ListView? {
+        var last: ListView? = null
+        var calm = 0
+        repeat(MAX_LOOKS) {
+            delay(GAP)
+            val now = session.listFacts(mark)?.let { ListView(it, trace.currentUrl(), passedOver) }
+            val waiting = session.networkObservation().pendingCalls > 0 || now?.facts?.busy == true
+            val same = if (now == null) last == null else last?.sameAs(now) == true
+            calm = if (same && !waiting) calm + 1 else 0
+            last = now
+            val enough = if (now == null || (from != null && now.sameAs(from)) || now.ids.isEmpty()) LONG_CALM else CALM
+            if (calm >= enough) {
+                most = maxOf(most, now?.ids?.size ?: 0)
+                return now
+            }
+        }
+        // It never came to rest, so it is not known what it shows.
+        return null
+    }
+
+    private fun ListView.sameAs(other: ListView): Boolean =
+        ids == other.ids && address == other.address && facts.lines == other.facts.lines && facts.columns == other.facts.columns &&
+            facts.rows.map { it.text } == other.facts.rows.map { it.text } && facts.lost == other.facts.lost
+
+    private companion object {
+        val GAP = 200.milliseconds
+        const val SOCKET = "WEBSOCKET "
+        val WORDS = listOf("value", "name", "title", "aria-label")
+        const val CALM = 2
+        const val LONG_CALM = 6
+        const val MAX_LOOKS = 60
+        const val MAX_OPENING = 15
+    }
+}

@@ -12,12 +12,26 @@
 package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.DialogEvent
+import az.petek.browser.domain.DownloadedFile
+import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
+import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OpenedPage
+import az.petek.browser.domain.PageFacts
+import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
+import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.TextRows
+import az.petek.browser.domain.TextWatch
+import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
+import az.petek.browser.domain.WindowPlace
+import az.petek.core.time.HarnessTimestamp
 import java.nio.file.Path
 import kotlin.time.Duration
 
@@ -48,6 +62,13 @@ internal class ProgressReportingSession(
 
     // A look waits for the page to settle, seconds at a time: a sign of life when it starts and when it ends.
     override suspend fun look(request: LookRequest): PageLook? = tracked { delegate.look(request) }
+
+    // A large file is waited for.
+    override suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+        named: Regex?,
+    ): List<DownloadedFile> = tracked { delegate.downloads(since, patience, named) }
 
     override suspend fun click(ref: Int) = tracked { delegate.click(ref) }
 
@@ -132,4 +153,91 @@ internal class ProgressReportingSession(
     ): HttpProbeResult = tracked { delegate.request(method, path, body) }
 
     override suspend fun networkObservation(): NetworkObservation = tracked { delegate.networkObservation() }
+
+    override suspend fun press(
+        ref: Int,
+        key: String,
+    ) = tracked { delegate.press(ref, key) }
+
+    override suspend fun pressSelector(
+        selector: String,
+        key: String,
+    ) = tracked { delegate.pressSelector(selector, key) }
+
+    override suspend fun hoverSelector(selector: String) = tracked { delegate.hoverSelector(selector) }
+
+    override suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) = tracked { delegate.keepOff(host, closed) }
+
+    override suspend fun takeKeptOff(): String? = tracked { delegate.takeKeptOff() }
+
+    override suspend fun lookBehind(selector: String) = tracked { delegate.lookBehind(selector) }
+
+    override suspend fun endLookBehind(): List<String> = tracked { delegate.endLookBehind() }
+
+    override suspend fun watchText(
+        key: String,
+        text: String,
+        exact: Boolean,
+    ): TextWatch = tracked { delegate.watchText(key, text, exact) }
+
+    override suspend fun stopTextWatch(key: String): TextWatch = tracked { delegate.stopTextWatch(key) }
+
+    override suspend fun setCorrelationId(id: String?) = tracked { delegate.setCorrelationId(id) }
+
+    override suspend fun drainDialogs(): List<DialogEvent> = tracked { delegate.drainDialogs() }
+
+    override suspend fun mutations(since: HarnessTimestamp): List<ObservedMutation> = tracked { delegate.mutations(since) }
+
+    override suspend fun health(
+        since: HarnessTimestamp,
+        slowAfter: Duration,
+    ): PageHealth = tracked { delegate.health(since, slowAfter) }
+
+    override suspend fun links(): List<String> = tracked { delegate.links() }
+
+    override suspend fun goBack(): Boolean = tracked { delegate.goBack() }
+
+    override suspend fun reload() = tracked { delegate.reload() }
+
+    override suspend fun clearCookies() = tracked { delegate.clearCookies() }
+
+    override suspend fun forgetSignIn() = tracked { delegate.forgetSignIn() }
+
+    override suspend fun horizontalOverflow(
+        width: Int,
+        height: Int,
+    ): Int? = tracked { delegate.horizontalOverflow(width, height) }
+
+    override suspend fun resizeViewport(
+        width: Int,
+        height: Int,
+    ): Viewport? = tracked { delegate.resizeViewport(width, height) }
+
+    override suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? = tracked { delegate.windowPlace(selector, text) }
+
+    override suspend fun pageFacts(): PageFacts? = tracked { delegate.pageFacts() }
+
+    override suspend fun rowsWith(text: String): TextRows? = tracked { delegate.rowsWith(text) }
+
+    override suspend fun listFacts(wanted: String?): ListFacts? = tracked { delegate.listFacts(wanted) }
+
+    override suspend fun holdWrites(asked: Set<String>): Boolean = tracked { delegate.holdWrites(asked) }
+
+    override suspend fun stillHoldsWrites(): Boolean = tracked { delegate.stillHoldsWrites() }
+
+    override suspend fun stoppedWrites(): List<String> = tracked { delegate.stoppedWrites() }
+
+    override suspend fun releaseWrites() = tracked { delegate.releaseWrites() }
+
+    override suspend fun formFields(submitSelector: String): List<FormField>? = tracked { delegate.formFields(submitSelector) }
+
+    override suspend fun pageTiming(): PageTiming? = tracked { delegate.pageTiming() }
+
+    override suspend fun takeOpenedPages(): List<OpenedPage> = tracked { delegate.takeOpenedPages() }
 }

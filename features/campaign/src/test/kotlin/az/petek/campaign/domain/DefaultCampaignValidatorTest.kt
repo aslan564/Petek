@@ -582,6 +582,23 @@ class DefaultCampaignValidatorTest {
         }
 
         @Test
+        fun `download needs an action in its own step, a pattern that compiles and sensible numbers`() {
+            fun download(
+                name: String? = null,
+                bytes: Int = 1,
+                within: Duration = 5.seconds,
+            ) = asserting(AssertionSpec.Download(name, bytes, within))
+
+            issues(download("report-.*\\.xlsx$")).shouldBeEmpty()
+            issue(asserting(AssertionSpec.Download(null, 1, 5.seconds), action = StepAction.None), "needs a do or run in the same step")
+            issue(download(name = "report["), "name_matches is not a valid pattern")
+            issue(download(name = " "), "name_matches is not a valid pattern")
+            issue(download(bytes = -1), "min_bytes must not be negative")
+            issue(download(within = Duration.ZERO), "within_s must be positive")
+            issue(download(within = 121.seconds), "within_s must be at most 120")
+        }
+
+        @Test
         fun `only_one_succeeds needs the request that decides the race`() {
             val bare = issue(race(AssertionSpec.OnlyOneSucceeds()), "needs the request that decides the race")
 

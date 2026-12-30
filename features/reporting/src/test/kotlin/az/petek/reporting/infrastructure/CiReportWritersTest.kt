@@ -11,7 +11,10 @@
 
 package az.petek.reporting.infrastructure
 
+import az.petek.core.ids.AgentId
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
 import az.petek.evidence.testing.InMemoryArtifactStore
 import az.petek.evidence.testing.InMemoryEvidence
@@ -130,6 +133,42 @@ class CiReportWritersTest {
         }
 
     @Test
+    fun `an action that could not judge is a skipped case with its own words, whatever its calls did`() =
+        runTest {
+            val evidence = InMemoryEvidence()
+            evidence.create(ReportTestData.run())
+            val why = "could not judge the form: no list shows what was sent"
+            listOf(
+                step("trial", "a02", action = "form_trials: open /pay", kind = StepKind.RUN, stepId = "s1", correlation = "c2"),
+                step(
+                    "trial",
+                    "a02",
+                    StepStatus.SKIPPED,
+                    kind = StepKind.RUN,
+                    detail = why,
+                    action = "run form_trials",
+                    stepId = "s2",
+                    correlation = "c2",
+                ),
+            ).forEach { evidence.step(it) }
+            val model =
+                BuildReportUseCase(evidence, evidence, InMemoryArtifactStore(Path.of("/evidence")), AgentDirectory { emptyMap() })
+                    .build(ReportTestData.RUN_ID)
+
+            val xml = JUnitReportWriter().render(model)
+
+            val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+            val suite = document.getElementsByTagName("testsuite").item(0)
+            suite.attributes.getNamedItem("skipped").nodeValue shouldBe "1"
+            document
+                .getElementsByTagName("skipped")
+                .item(0)
+                .attributes
+                .getNamedItem("message")
+                .nodeValue shouldBe why
+        }
+
+    @Test
     fun `each db check is its own JUnit case, failed with its difference`() {
         val base = SampleReport.model()
         val model =
@@ -181,6 +220,43 @@ class CiReportWritersTest {
             .jsonPrimitive.content shouldBe
             "../a01/0001-screenshot.png"
         SarifReportWriter().render(SampleReport.model()) shouldNotContain "javascript:"
+    }
+
+    @Test
+    fun `two messages one tester met in a step are two SARIF results a tool can tell apart`() {
+        val base = SampleReport.model()
+        val messages =
+            listOf("GET /api/news -> 500", "GET /api/me -> 403").mapIndexed { index, request ->
+                ReportTestData.finding(
+                    "fnd_m$index",
+                    "pages",
+                    "a01",
+                    FindingClass.SITE_CHECK,
+                    a = null,
+                    b = "unhealthy_page: 1 problem(s): request failed on 2 pages (/a, /b): $request",
+                    c = null,
+                    note = "The site failed a check.",
+                )
+            }
+
+        fun prints(findings: List<FindingRecord>): List<String> {
+            val sarif = Json.parseToJsonElement(SarifReportWriter().render(base.copy(findings = findings))).jsonObject
+            val results = sarif["runs"]!!.jsonArray.single().jsonObject["results"] as JsonArray
+            return results.map {
+                it.jsonObject["partialFingerprints"]!!
+                    .jsonObject["petekFinding/v1"]!!
+                    .jsonPrimitive.content
+            }
+        }
+
+        val prints = prints(messages)
+        prints.distinct().size shouldBe 2
+        // The same ones in the next run, met in another order, on another page or alone.
+        prints(messages.reversed()) shouldBe prints.reversed()
+        prints(listOf(messages[1].copy(b = "unhealthy_page: 1 problem(s): /c (phone): request failed: GET /api/me -> 403"))) shouldBe
+            listOf(prints[1])
+        // Nor does it matter who met it first, and in which step.
+        prints(listOf(messages[1].copy(agentId = AgentId("a07"), scenarioStep = "home"))) shouldBe listOf(prints[1])
     }
 
     @Test

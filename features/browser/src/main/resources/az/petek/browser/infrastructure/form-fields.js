@@ -10,7 +10,8 @@
  */
 
 // The visible, editable fields of the form a button belongs to: its <form>, or the nearest part of the page around it
-// that has fields. Reads only.
+// that has fields. An entry of a list, where every entry has a button of the same name, has the fields in the entry or none:
+// the ones around the list (its search, its filter) are not what the button sends. Reads only.
 (button) => {
   const FIELDS = 'input, textarea, select';
   const SKIPPED = ['hidden', 'submit', 'button', 'reset', 'image', 'file'];
@@ -26,11 +27,20 @@
   };
   const usable = (el) => !picksRows(el) && !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
   let fields = button.form ? Array.from(button.form.elements).filter((el) => el.matches(FIELDS) && usable(el)) : [];
-  for (let part = button.parentElement; fields.length === 0 && part && part !== document.body; part = part.parentElement) {
-    fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
+  const called = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  const PRESSED = 'button, a, [role="button"], input[type="submit"], input[type="button"]';
+  // Whether the next part is one of several of its kind that all have such a button, with no field in any of them.
+  const isEntry = (part) => Array.from(part.parentElement.children).some((other) => other !== part &&
+    other.tagName === part.tagName && other.className === part.className && called(button) !== '' &&
+    [other, ...other.querySelectorAll(PRESSED)].some((el) => el.matches(PRESSED) && called(el) === called(button)));
+  let entry = false;
+  for (let part = button; fields.length === 0 && !entry && part.parentElement && part !== document.body; part = part.parentElement) {
+    if (part !== button) fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
+    if (fields.length > 0) break;
+    entry = isEntry(part) && !Array.from(part.parentElement.querySelectorAll(FIELDS)).some(usable);
   }
   // Nothing around both but the page itself: its fields, without those of its frame (a search, a menu) and other forms.
-  if (fields.length === 0) {
+  if (fields.length === 0 && !entry) {
     const elsewhere = 'header, nav, footer, aside, form, dialog';
     fields = Array.from(document.body.querySelectorAll(FIELDS)).filter((el) => usable(el) && !el.closest(elsewhere));
   }
@@ -61,26 +71,37 @@
     const before = cell && cell.previousElementSibling ? text(cell.previousElementSibling.innerText) : '';
     return label || text(el.getAttribute('aria-label')) || text(el.placeholder) || before || text(el.name);
   };
-  // What people leave empty by design, or what the page says may stay empty.
+  // Words are compared without marks: "ŞİFRƏ", "Şifrə" and "sifre" are one, whatever the page's language makes of its capitals.
+  const plain = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/ə/g, 'e');
+  // What people leave empty by design, or what the page says may stay empty. Each list: English, Azerbaijani, Russian, Turkish.
   const OPTIONAL = new RegExp([
-    'optional', 'istəyə bağlı', 'vacib deyil', 'məcburi deyil', 'не ?обязательн', 'по желанию',
-    'coupon', 'promo', 'voucher', 'kupon', 'промокод', 'купон', 'middle name', 'line 2',
-    'note', 'comment', 'remark', 'qeyd', 'şərh', 'примечан', 'комментар',
-  ].join('|'), 'i');
-  const CALLED = new RegExp('^((your|full|first|last) ?)?(name|title|subject)$|^(ad|adınız|ad(,| və)? ?soyad|başlıq|mövzu)$|' +
-    '^(имя|фио|название|заголовок|тема)$', 'i');
+    'optional', 'coupon', 'promo', 'voucher', 'middle name', 'line 2', 'note(?!book)', 'comment', 'remark',
+    'isteye bagli', 'vacib deyil', 'mecburi deyil', 'kupon', 'qeyd(?!iyyat)', 'serh',
+    'не ?обязательн', 'по желанию', 'промокод', 'купон', 'примечан', 'комментар',
+    'istege bagli', 'zorunlu degil', 'opsiyonel', 'indirim kodu', 'aciklama', 'yorum', '(^| )(notu|notunuz|notlar)( |$)',
+  ].map((word) => word.normalize('NFD').replace(/\p{M}/gu, '')).join('|'));
+  const CALLED = new RegExp('^(((your|full|first|last) ?)?(name|title|subject)|' +
+    'ad|adiniz|ad(,| ve)? ?soyad|basliq|movzu|имя|фио|название|заголовок|тема|isim|isminiz|baslik|konu)$');
   // An empty search is a search for everything, also in a form of its own.
-  const SEARCH = /search|axtar|поиск|filter|süzgəc|фильтр/i;
+  const SEARCH = /search|filter|axtar|suzgec|поиск|фильтр|filtre|(^| )(ara|arama)($| )/;
   // "0,00", "1 000", "250": a number stands in the field, or shows how to write one. A date or a phone number does not match.
   const NUMBER = /^(\d{1,3}([ .,]\d{3})+|\d+)([.,]\d{1,2})?$/;
   const numeric = (el) => el.type === 'text' && !/^(cc-|one-time-code|tel)/.test(el.autocomplete || '') &&
     (/^(numeric|decimal)$/.test(el.inputMode || '') || /^\^?(\\d|\[0-9\])/.test(el.pattern || '') ||
       NUMBER.test((el.value || el.placeholder || '').trim()));
   // A password some pages ask for in a plain text field (HtmlScanner in the explorer says the same).
-  const PASSWORD = /password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])/i;
+  const PASSWORD = /password|passwd|passphrase|pwd|parol|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])/;
   const typeOf = (el, says) => {
     if (el.tagName !== 'INPUT') return el.tagName.toLowerCase();
-    return el.type === 'text' && PASSWORD.test(says) ? 'password' : el.type;
+    return el.type === 'text' && PASSWORD.test(plain(says)) ? 'password' : el.type;
+  };
+  // The row, card or form a field stands in, in words. One that holds the same field twice is a list of several things.
+  const besideOf = (el, label) => {
+    const part = el.closest('tr, li, article, fieldset, dialog, [role="row"], [role="listitem"], [role="dialog"], form');
+    if (!part) return '';
+    const inside = Array.from(part.querySelectorAll(FIELDS)).filter((other) => usable(other) && other.type !== 'password');
+    if (inside.filter((other) => other.type === el.type && labelOf(other) === label).length > 1) return '';
+    return [part.innerText, ...inside.map((other) => other.value)].join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
   };
   const chosen = new Set();
   return fields.filter((el) => {
@@ -93,7 +114,7 @@
     const says = [label, el.name, el.placeholder, el.id].join(' ');
     // A form of one field asks for that field, whatever it is called: a comment form without a comment is empty.
     const alone = fields.filter((other) => !['checkbox', 'radio'].includes(other.type)).length === 1;
-    const optional = el.type === 'search' || SEARCH.test(says) || (!el.required && !alone && OPTIONAL.test(says));
+    const optional = el.type === 'search' || SEARCH.test(plain(says)) || (!el.required && !alone && OPTIONAL.test(plain(says)));
     const starred = /\*/.test(label) || el.getAttribute('aria-required') === 'true';
     const options = el.tagName === 'SELECT' ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '') : [];
     const type = typeOf(el, says);
@@ -104,7 +125,7 @@
       names: text([el.name, el.id, el.placeholder].join(' ')),
       example: text(el.placeholder),
       optional,
-      required: !optional && (el.required || starred || CALLED.test(label.replace(/[*:]/g, '').trim())),
+      required: !optional && (el.required || starred || CALLED.test(plain(label.replace(/[*:]/g, '').trim()))),
       options: options.map((o) => o.value),
       optionLabels: options.map((o) => text(o.text)),
       value: type === 'password' ? '' : text(el.value),
@@ -112,6 +133,8 @@
       min: el.min || '',
       max: el.max || '',
       length: el.maxLength > 0 ? el.maxLength : 0,
+      exact: type === 'password' || el.value === text(el.value),
+      beside: besideOf(el, label),
     };
   });
 }

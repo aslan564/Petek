@@ -11,12 +11,16 @@
 
 package az.petek.orchestration.domain
 
+import az.petek.campaign.domain.OpenSiteRun
+import az.petek.campaign.domain.RoleQuota
 import az.petek.core.ids.AgentId
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
 import az.petek.core.security.Secret
 import az.petek.identity.domain.Identity
+import az.petek.orchestration.testing.campaign
 import az.petek.orchestration.testing.managers
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -55,6 +59,20 @@ class WavesTest {
         plan.waves.flatten().none { it.role == Role.ADMIN } shouldBe true
         plan.waves.indices.forEach { plan.live(it).first().agentId shouldBe AgentId("a01") }
         plan.maxLive shouldBe 5
+    }
+
+    @Test
+    fun `an open site is judged by at least as many testers as any wave holds`() {
+        for (testers in 1..13) {
+            val crew = company.take(testers)
+            val roles = RoleQuota(1, crew.count { it.role == Role.MANAGER }, crew.count { it.role == Role.EMPLOYEE })
+            for (size in listOf(1, 3, 4, 12, 50)) {
+                val live = Waves.plan(crew, size)?.maxLive ?: crew.size
+                val settings = campaign().settings.copy(testers = testers, roles = roles, waveSize = size)
+
+                withClue("$testers testers, waves of $size") { (live <= OpenSiteRun.mostAtOnce(settings)) shouldBe true }
+            }
+        }
     }
 
     @Test

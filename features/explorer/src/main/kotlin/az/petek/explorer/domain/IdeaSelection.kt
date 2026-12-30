@@ -18,8 +18,13 @@ package az.petek.explorer.domain
  * (what the pages are about: `/tickets` and `/tickets/{id}` are one subject), the subject with the most important idea
  * first; in its turn a subject gives its most important idea of a pattern it has not given yet, so it is checked in
  * different ways (who may, what happens, who sees it) before the same way twice.
+ *
+ * What the owner asked about ([TestIdea.asked]) comes first: it gets two places of every three, and the rest of the site
+ * shares the others. On a large site the rounds alone would give the part the owner named one place among dozens.
  */
 object IdeaSelection {
+    private const val OTHERS_SHARE = 3
+
     /**
      * At most [max] of [ideas] (ordered most important first, as [TestPatternLibrary.ideas] gives them), in that same
      * order. Ideas about the whole site are not for this: they take no place.
@@ -30,6 +35,17 @@ object IdeaSelection {
         max: Int,
     ): List<TestIdea> {
         if (ideas.size <= max) return ideas
+        val (asked, others) = ideas.partition { it.asked }
+        val forOthers = minOf(others.size, max - minOf(asked.size, max - max / OTHERS_SHARE))
+        val picked = deal(asked, model, max - forOthers) + deal(others, model, forOthers)
+        return ideas.filter { it in picked }
+    }
+
+    private fun deal(
+        ideas: List<TestIdea>,
+        model: SiteModel,
+        max: Int,
+    ): Set<TestIdea> {
         val waiting = LinkedHashMap<String, MutableList<TestIdea>>()
         ideas.forEach { waiting.getOrPut(subjectOf(it, model)) { mutableListOf() } += it }
         val given = HashMap<String, MutableSet<TestPattern>>()
@@ -45,7 +61,7 @@ object IdeaSelection {
                 picked += next
             }
         }
-        return ideas.filter { it in picked }
+        return picked
     }
 
     /** The address of the idea's page up to its first id, e.g. `/tickets` for `/tickets/{id}/comments`; the action when no page is known. */

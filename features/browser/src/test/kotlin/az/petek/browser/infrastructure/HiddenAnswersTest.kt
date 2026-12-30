@@ -66,4 +66,16 @@ class HiddenAnswersTest {
 
         found shouldContainExactly listOf("POST https://api.test/r4 -> 500")
     }
+
+    @Test
+    fun `the status of a refused preflight counts also when it comes after the preflight's end`() {
+        answers.sent("late", "OPTIONS", "https://api.test/a", "Preflight")
+        answers.finished("late")
+        answers.answered("late", 429)
+        answers.sent("broken", "OPTIONS", "https://api.test/b", "Preflight")
+        answers.failed("broken", byCors = false)
+        answers.answered("broken", 503)
+
+        found shouldContainExactly listOf("OPTIONS https://api.test/a -> 429", "OPTIONS https://api.test/b -> 503")
+    }
 }

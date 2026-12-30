@@ -71,6 +71,24 @@ class HealthRecorderTest {
     }
 
     @Test
+    fun `what broke when the tester's own network changed is no failure of the site`() {
+        val page = "https://shop.test/app.js"
+        recorder.consoleError("uncaught: TypeError: Failed to fetch", at)
+        failures() shouldBe emptyList()
+        recorder.since(at, 3.seconds) { it }.consoleErrors shouldContainExactly listOf("uncaught: TypeError: Failed to fetch")
+
+        recorder.failed("GET", page, "net::ERR_NETWORK_CHANGED", at)
+        recorder.failed("GET", page, "net::ERR_INTERNET_DISCONNECTED", at)
+        recorder.consoleError("Failed to load resource: net::ERR_NETWORK_CHANGED", at, page)
+        recorder.consoleError("Failed to load resource: net::ERR_INTERNET_DISCONNECTED", at, page)
+        recorder.consoleError("TypeError: x is undefined", at)
+
+        failures() shouldBe emptyList()
+        // The page's own words for a call that did not get through are the same network's.
+        recorder.since(at, 3.seconds) { it }.consoleErrors shouldContainExactly listOf("TypeError: x is undefined")
+    }
+
+    @Test
     fun `a request without an answer keeps the browser's reason`() {
         recorder.failed("GET", "https://api.shop.test/a", "net::ERR_CONNECTION_REFUSED", at)
         recorder.failed("GET", "https://stats.example/a", "net::ERR_CONNECTION_REFUSED", at)

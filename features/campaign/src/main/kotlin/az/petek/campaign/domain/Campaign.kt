@@ -224,7 +224,29 @@ data class ScenarioStep(
     val onFail: OnFail?,
     /** 1-based line in the campaign file, for error messages and reports. */
     val line: Int,
+    /** The browser window each tester has during this step and its checks; null leaves it as it is. */
+    val screen: ScreenSize? = null,
 )
+
+/** `screen: 390x844`: a browser window's width and height in CSS pixels. */
+data class ScreenSize(
+    val width: Int,
+    val height: Int,
+) {
+    override fun toString(): String = "${width}x$height"
+
+    companion object {
+        /** Smaller than any phone and larger than any desk: a side outside is a slip of the pen. */
+        val SIDES = 200..5000
+        private val WRITTEN = Regex("(\\d{1,6})\\s*[x×]\\s*(\\d{1,6})", RegexOption.IGNORE_CASE)
+
+        /** The size [text] says (`390x844`), or null when it says none or a side is outside [SIDES]. */
+        fun parse(text: String): ScreenSize? {
+            val (width, height) = WRITTEN.matchEntire(text.trim())?.destructured ?: return null
+            return ScreenSize(width.toInt(), height.toInt()).takeIf { it.width in SIDES && it.height in SIDES }
+        }
+    }
+}
 
 /**
  * The step tests that an action is forbidden: its assertions check the refusal itself (`not_visible` of the control,
@@ -326,6 +348,8 @@ sealed interface AssertionSpec {
             is HttpStatus -> copy(knownIssue = issue)
             is Count -> copy(knownIssue = issue)
             is SavedOnce -> copy(knownIssue = issue)
+            is Download -> copy(knownIssue = issue)
+            is InView -> copy(knownIssue = issue)
             is LatencyMax -> copy(knownIssue = issue)
             is OnlyOneSucceeds -> copy(knownIssue = issue)
             is Sql -> copy(knownIssue = issue)
@@ -382,6 +406,47 @@ sealed interface AssertionSpec {
         override val knownIssue: KnownIssue? = null,
     ) : AssertionSpec {
         override val type = "saved_once"
+    }
+
+    /**
+     * The step brought a file: within [within] of the check, the page gave the browser one of at least [minBytes] bytes
+     * since the step's action began, whose name [nameMatches] finds. No templates: braces belong to the pattern.
+     */
+    data class Download(
+        val nameMatches: String?,
+        val minBytes: Int,
+        val within: Duration,
+        override val knownIssue: KnownIssue? = null,
+    ) : AssertionSpec {
+        override val type = "download"
+
+        companion object {
+            /** A click gives a file up after this long, so a check that waits longer would wait for nothing. */
+            val MAX_WITHIN = 120.seconds
+        }
+    }
+
+    /**
+     * The element [selector] names, or the text [text], is wholly within the browser window and nothing lies over it, at
+     * the latest after [within]: a visitor sees it without scrolling. Exactly one of the two is set.
+     */
+    data class InView(
+        val text: String?,
+        val selector: String?,
+        val within: Duration,
+        override val knownIssue: KnownIssue? = null,
+    ) : AssertionSpec {
+        override val type = "in_view"
+
+        /** What is looked for, as reports name it. */
+        val target: String get() = selector?.let { "`$it`" } ?: "\"${text.orEmpty()}\""
+
+        companion object {
+            private val SELECTOR = Regex("""^([#.\[].*|(role|css|xpath|text)=.*|[a-z][a-z0-9-]*[#.\[]\S.*)$""")
+
+            /** `in_view: "#save"`: a text that is written like a selector is one, any other is looked for on the page. */
+            fun isSelector(written: String): Boolean = SELECTOR.matches(written)
+        }
     }
 
     data class Count(
