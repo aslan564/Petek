@@ -59,6 +59,7 @@ internal class RestoringBrowserSession(
     /** What the session was asked to hold back ([holdWrites]); a new context must not let it out. */
     @Volatile
     private var held: Set<String>? = null
+
     /** The window size asked for last: a new context starts with its own. */
     @Volatile
     private var screen: Viewport? = null

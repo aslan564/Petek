@@ -43,6 +43,8 @@ class FormBehindButtonTest {
                 "wrong_login",
                 "empty_form",
                 "form_trials",
+                "list_checks",
+                "record_checks",
             ),
             InMemoryExplorationRepository(),
             FakeHarnessClock(),
