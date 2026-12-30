@@ -144,21 +144,26 @@ class RecordStepsTest {
 
     @Test
     fun `a rule kept in the settings is a record where the owner asked for that address, what is set already is not`() {
-        fun rule(
-            path: String,
-            vararg fields: FieldModel,
-        ) = Models.page(path, Models.form(ActionKind.UPDATE, "save", path, *fields), reachableBy = manager)
         val pattern = Models.field("pattern", required = true)
-        val pages =
-            listOf(
-                rule("/shop/settings/tags", pattern),
-                rule("/shop/settings/general", pattern, Models.field("motto").copy(prefilled = true)),
-                rule("/shop/settings/keys", pattern),
-                rule("/shop/settings", pattern),
-            )
+        // Whether the button of the form was taken for one that makes ("Protect tag") or for one that saves ("Save rule").
+        listOf(ActionKind.UPDATE, ActionKind.CREATE).forEach { kind ->
+            fun rule(
+                path: String,
+                vararg fields: FieldModel,
+            ) = Models.page(path, Models.form(kind, "save", path, *fields), reachableBy = manager)
+            val pages =
+                listOf(
+                    rule("/shop/settings/tags", pattern),
+                    rule("/shop/settings/general", pattern, Models.field("motto").copy(prefilled = true)),
+                    rule("/shop/settings/keys", pattern),
+                    rule("/shop/settings", pattern),
+                )
 
-        records(pages).shouldBeEmpty()
-        records(pages, asks = "Test /shop/settings").map { it.args["page"] } shouldContainExactly listOf("/shop/settings/tags")
+            withClue(kind) {
+                records(pages).shouldBeEmpty()
+                records(pages, asks = "Test /shop/settings").map { it.args["page"] } shouldContainExactly listOf("/shop/settings/tags")
+            }
+        }
     }
 
     @Test

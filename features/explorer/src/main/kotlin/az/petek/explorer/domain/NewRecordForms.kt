@@ -139,7 +139,7 @@ object NewRecordForms {
         val submit = form.submitSelector ?: return null
         val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
         val name = action?.name.orEmpty()
-        val rule = form.kind != ActionKind.CREATE && addsARule(page, form, area)
+        val rule = addsARule(page, form, area)
         val leftAlone =
             !(form.kind == ActionKind.CREATE || rule) ||
                 MaySend.refusal(form, page.urlPattern, page.reachableBy, name, action?.httpPath.orEmpty()) != null ||
@@ -150,7 +150,7 @@ object NewRecordForms {
 
     /**
      * A part of the settings that keeps a list of its own (`/settings/tags`), where the owner asked for that address: its form
-     * comes empty and wants a text, whatever its button says ("Save rule"). A form that shows what is set holds texts.
+     * comes empty and wants a text, whatever its button says ("Save rule", "Protect tag"). A form that shows what is set holds texts.
      */
     private fun addsARule(
         page: PageModel,
@@ -164,7 +164,7 @@ object NewRecordForms {
                 .dropWhile { it != "settings" }
                 .drop(1)
         return under.isNotEmpty() && under.none { part -> part.split('-', '_').any { it in LETS_IN } } && area.covers(page.urlPattern) &&
-            form.kind in setOf(ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
+            form.kind in setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
             form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
     }
 
