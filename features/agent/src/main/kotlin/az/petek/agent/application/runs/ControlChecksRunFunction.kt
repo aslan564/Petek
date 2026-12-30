@@ -23,11 +23,13 @@ import kotlin.time.Duration.Companion.minutes
  * do nothing at all: no part of the page changes, nothing is asked of the site, no dialog, window or other page comes up, no
  * text is copied, nothing is scrolled to. So do parts of the page that only look like buttons (the pointer turns into a hand).
  *
- * - Nothing that could change the site is let out while it presses, so pressing "Pay" pays nothing: that the page tried to is
- *   the answer.
- * - What moves by itself, a clock or a carousel, is watched first and is no answer.
- * - A silent button is pressed again on a page opened anew, with more time, and once more after the button beside it: the choice
- *   that already stands has nothing to do either. Only one silent every time is told.
+ * - It presses in a copy of the tester's browser that is thrown away ([az.petek.browser.domain.ButtonTrial]), and from the first
+ *   press on nothing is let out there, so pressing "Pay" pays nothing and "Log out" signs nobody out: that the page wanted to ask
+ *   for something is the answer.
+ * - What moves by itself, a clock or a carousel, is watched first and is no answer; nor is what follows any click.
+ * - A silent button is pressed again on a page opened anew that had time to wake up, and once more after the one beside it: the
+ *   choice that already stands has nothing to do either. One of a menu is told only when two pages agree, since the page one is
+ *   at leads nowhere. Only one silent every time is told.
  * - Not pressed: what is disabled, chosen or without a name, the button of a form, one beside an empty field, one that ends or
  *   gives back something, and words that may rightly do nothing on a page just opened ([ControlWords]).
  */

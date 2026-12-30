@@ -80,8 +80,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
   (`DiskGuard` yalnız `RunCommand.checkDisk`-dən çağırılır); ortaq başlanğıc yoluna keçməlidir.
 - **Ölü düymələr və teq (`control_checks`, `markup_form`):** formanın öz düyməsi, sahəsi boş olan düymə və obyektin öz səhifəsi
-  basılmır; siyahının üstündəki "Sil" təsdiqsiz işləyirsə, deyilmir. `markup_form` yalnız öz yazdığı brauzerdə baxır, başqa
-  rolun səhifəsinə yox. Parolun gücünü göstərən zolaq, geri sayan saat və saat qurşağı hələ yoxlanmır.
+  basılmır; siyahının üstündəki "Sil" təsdiqsiz işləyirsə, deyilmir. Menyunun susan düyməsi yalnız iki səhifədə susanda
+  deyilir. Nüsxə brauzerə cookie, `localStorage` və `sessionStorage` keçir, `IndexedDB` yox: girişi orada saxlayan saytda
+  düymələr qonaq kimi basılır. `markup_form` yalnız öz yazdığı brauzerdə baxır, başqa rolun səhifəsinə yox; `record_checks`
+  eyni sahəyə yazdığı teqin itdiyini `record_wrong` kimi ayrıca deyə bilər. Parolun gücünü göstərən zolaq, geri sayan saat və saat qurşağı hələ yoxlanmır.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və
   `postgres://ad:parol@host` şəklini yox; belə `before_run` düşəndə sirr sübutda, loqda və `abortReason`-da görünür.
 - **AI sayğacı:** `UsageMeter` telemetriya sayğacını qorumasız çağırır; provayder mənfi token sayı qaytarsa,

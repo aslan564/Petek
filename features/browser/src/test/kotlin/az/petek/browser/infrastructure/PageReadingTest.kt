@@ -27,6 +27,7 @@ import com.sun.net.httpserver.HttpServer
 import io.kotest.assertions.withClue
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
@@ -344,12 +345,26 @@ class PageReadingTest {
             session.pageFacts()?.openSecrets shouldBe emptyList()
             session.pageFacts()?.givenConsents shouldBe emptyList()
         }
+        opened("/other-open-secrets") { session ->
+            session.pageFacts()?.openSecrets shouldBe listOf("ŞİFRƏ", "Şifrəni təkrarlayın", "Contraseña")
+            session.pageFacts()?.givenConsents shouldBe listOf("Endirim və kampaniyalar barədə yaz")
+        }
+        opened("/own-choices") { session -> session.pageFacts()?.givenConsents shouldBe emptyList() }
     }
 
     @Test
     fun `what can be pressed is read with the reason why a press would prove nothing`() =
         opened("/to-press") { session ->
-            session.pageControls()?.controls?.map { listOfNotNull(it.name, it.passed, "looks".takeIf { _ -> it.looksOnly }) } shouldBe
+            val trial = session.buttonTrial().shouldNotBeNull()
+            trial.open(session.currentUrl()).controls.map {
+                listOfNotNull(
+                    it.name,
+                    it.passed,
+                    "looks".takeIf { _ ->
+                        it.looksOnly
+                    },
+                )
+            } shouldBe
                 listOf(
                     listOf("Go"),
                     listOf("Forgot it?"),
@@ -540,11 +555,26 @@ class PageReadingTest {
                 "/kept-secrets" to
                     "<main><form><label>Password <input type=password></label>" +
                     "<label>PIN <input style='-webkit-text-security:disc'></label>" +
-                    "<label>PIN code <input name=city value=110001></label><label>Password hint <input>" +
+                    "<label>PIN code <input name=city value=110001></label>" +
+                    "<label>PIN kodu <input autocomplete=one-time-code></label><label>Şəxsiyyət vəsiqəsinin PIN kodu <input></label>" +
+                    "<label>Meeting password <input></label><label>Wi-Fi password <input></label><label>Forgot password? <input></label>" +
+                    "<label>Password hint <input>" +
                     "</label><label>Pinned note <input></label>" +
                     "<label><input type=checkbox> Send me special offers</label><label>" +
                     "<input type=checkbox checked> Remember me</label></form>" +
                     "<section><label><input type=checkbox checked> Newsletter</label></section></main>",
+                "/other-open-secrets" to
+                    "<main><form><label>ŞİFRƏ <input></label><label>Şifrəni təkrarlayın <input></label>" +
+                    "<label>Contraseña <input></label>" +
+                    "<label><input type=checkbox checked> Endirim və kampaniyalar barədə yaz</label></form></main>",
+                "/own-choices" to
+                    "<main><form><label>Current password <input type=password></label><label>New password <input type=password></label>" +
+                    "<label><input type=checkbox checked> Newsletter</label></form>" +
+                    "<form><label>E-mail <input value=a@b.test></label><label>Password <input type=password></label>" +
+                    "<label><input type=checkbox checked> Send me special offers</label></form>" +
+                    "<form><label>E-mail <input></label><label>Password <input type=password></label>" +
+                    "<label><input type=checkbox checked> I do not want special offers</label>" +
+                    "<label><input type=checkbox> I accept the terms</label></form></main>",
                 "/to-press" to
                     "<main><h1>Shop</h1><button>Go</button><a href='#'>Forgot it?</a>" +
                     "<a href='/real'>A page</a><a href='#part'>A part</a>" +

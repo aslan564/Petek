@@ -28,6 +28,10 @@ class NoteSite(
 ) : AutoCloseable {
     /** Title and text of every note taken. */
     val notes = CopyOnWriteArrayList<Pair<String, String>>()
+
+    /** Whether somebody went on from the list of notes to the page behind it. */
+    @Volatile
+    var toured = false
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     val baseUrl: URI get() = URI("http://127.0.0.1:${server.address.port}")
 
@@ -63,8 +67,21 @@ class NoteSite(
             "/notes" -> {
                 OK to
                     "<h1>Notes</h1><ul>" +
-                    notes.joinToString("") { (title, text) -> "<li>${shown(title, "title")}: ${shown(text, "text")}</li>" } +
-                    "</ul>"
+                    (
+                        if ("keeps to itself" in
+                            habits
+                        ) {
+                            emptyList()
+                        } else {
+                            notes
+                        }
+                    ).joinToString("") { (title, text) -> "<li>${shown(title, "title")}: ${shown(text, "text")}</li>" } +
+                    "</ul>" +
+                    "<form method=\"post\" action=\"/tour\"><button>Next</button></form>"
+            }
+
+            "/tour" -> {
+                OK to "<h1>Tour</h1>".also { toured = true }
             }
 
             "/search" -> {
@@ -81,6 +98,7 @@ class NoteSite(
     private fun save(sent: Map<String, String>): Pair<Int, String> {
         val (title, text) = sent["title"].orEmpty() to sent["text"].orEmpty()
         if ('<' in title && "plain names" in habits) return BAD to noteForm("The title is invalid: letters only")
+        if ("breaks" in habits) return BROKEN to "<h1>Something went wrong</h1>"
         notes += title to text
         return SEE_OTHER to "/notes"
     }
@@ -114,6 +132,7 @@ class NoteSite(
         const val OK = 200
         const val SEE_OTHER = 303
         const val BAD = 422
+        const val BROKEN = 500
         const val ORDER = """<main></main><script>
         const main = document.querySelector('main'); let name = '';
         const first = () => {

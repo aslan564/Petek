@@ -631,7 +631,7 @@ internal class BasketCheck(
     private fun notJudged(
         why: String,
         stays: String = "",
-    ) = succeeded("$NOT_JUDGED the basket of ${trace.addressOf(page)}: $why.$stays")
+    ) = couldNotJudge("the basket of ${trace.addressOf(page)}", "$why.$stays")
 
     private companion object {
         const val THINGS = 3

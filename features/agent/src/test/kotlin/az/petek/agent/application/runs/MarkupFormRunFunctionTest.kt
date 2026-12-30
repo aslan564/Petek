@@ -33,10 +33,13 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
 import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 
 /** `markup_form` against [NoteSite] in real Chromium: a site that keeps a text a text has nothing to tell. */
+@Execution(ExecutionMode.CONCURRENT)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class MarkupFormRunFunctionTest {
     private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
@@ -87,11 +90,30 @@ class MarkupFormRunFunctionTest {
                 .map { habit ->
                     async {
                         val site = NoteSite(habits = setOfNotNull(habit))
-                        type(site, "/new", "/notes").also { withClue("$habit") { site.notes shouldHaveSize 1 } }
+                        type(site, "/new", "/notes").also { withClue("$habit") { site.notes shouldHaveSize 1 } }.also {
+                            site.toured shouldBe
+                                false
+                        }
                     }
                 }.awaitAll()
-                .forEach { it.fine() }
+                .forEach {
+                    it.fine()
+                    it.judged shouldBe true
+                }
             listOf("/search", "/order").map { async { type(NoteSite(), it) } }.awaitAll().forEach { it.fine() }
+        }
+
+    @Test
+    fun `a site that shows the text to nobody, or breaks, is not judged`() =
+        runBlocking<Unit> {
+            for ((habit, words) in listOf("keeps to itself" to "none of its pages shows it", "breaks" to "it was not taken")) {
+                val outcome = type(NoteSite(habits = setOf(habit)), "/new", "/notes")
+                outcome.fine()
+                withClue(outcome.summary) {
+                    outcome.judged shouldBe false
+                    outcome.summary shouldContain words
+                }
+            }
         }
 
     @Test

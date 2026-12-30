@@ -260,35 +260,49 @@
     }
     return Array.from(found).slice(0, 10);
   };
+  const bareLabel = (said) => said.slice(0, 200).trim().replace(/[*:]{1,3}$/, '').trim();
   // The words of a field: its label, else what names it.
   const labelOf = (field) => {
     const named = (field.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean);
     const beside = field.labels && field.labels.length > 0 ? Array.from(field.labels) : named;
     const said = beside.map(text).join(' ').trim() || field.getAttribute('aria-label') || field.getAttribute('placeholder') || '';
-    if (said) return said.replace(/[*:]+\s*$/, '').trim();
+    if (said) return bareLabel(said);
     const before = field.previousElementSibling;
-    return before && before.children.length === 0 ? text(before).replace(/[*:]+\s*$/, '').trim() : '';
+    return before && before.children.length === 0 ? bareLabel(text(before)) : '';
   };
-  const SECRET = /(?<!\p{L})(?:password|passwort|parol(?:a|ă|u|anız|ası)?|şifrə(?:niz|si)?|şifre(?:niz|si)?|пароль)(?!\p{L})|(?<!\p{L})(?:pin|пин)(?:[ -]?(?:kod|kodu|код))?$/iu;
-  // Words about a password that are no password: its hint, its rules, the name of a network.
-  const ABOUT_SECRET = /hint|name|adı|policy|length|uzunlu|strength|manager|generat|link|e-?mail|e-?poçt|expir|reset|zip|post|area|подсказ|длин|ipucu|\?/i;
+  const SECRET = new RegExp('(?<!\\p{L})(?:password|passwort|passphrase|contraseñ?a|parol(?:a|ă|u|anız|ası|unuz)?|şifrə(?:niz|si|ni|nin)?|şifre(?:niz|si|ni|nin)?|пароль)(?!\\p{L})|' +
+    '(?<!\\p{L})(?:pin|пин)(?:[ -]?(?:kod|kodu|code|код))?$', 'iu');
+  // Words about a password that are no password (its hint, its rules, the name of a network), one that is meant to be handed on
+  // (of a meeting, of a guest network), and the personal number some papers call a PIN.
+  const ABOUT_SECRET = new RegExp('hint|name|adı|policy|length|uzunlu|strength|manager|generat|link|e-?mail|e-?poçt|expir|reset|zip|post|area|подсказ|длин|' +
+    'ipucu|\\?|meeting|wi-?fi|network|room|guest|toplantı|görüş|şəbəkə|otaq|конференц|сет[ьи]|vəsiqə|şəxsiyyət|kimlik|fin', 'i');
+  // A capital İ and its small letter are two signs to a pattern.
+  const plain = (label) => label.replace(/İ/g, 'i').replace(/ı/g, 'i').toLowerCase().replace(/i̇/g, 'i');
+  const isSecret = (label) => label.split(' ').length <= 4 && [label, plain(label)].some((one) => SECRET.test(one)) && !ABOUT_SECRET.test(label);
   const hides = (field) => {
     const mark = getComputedStyle(field).webkitTextSecurity;
-    return field.type === 'password' || (mark && mark !== 'none');
+    return field.type === 'password' || (mark && mark !== 'none') || /disc|dots|password|security/i.test(getComputedStyle(field).fontFamily) ||
+      field.autocomplete === 'one-time-code';
   };
   const openSecrets = () => Array.from(document.querySelectorAll('input'))
     .filter((field) => ['text', 'tel', 'number'].includes(field.type) && visible(field) && !field.readOnly && !field.disabled && !field.value && !hides(field))
-    .map(labelOf).filter((label) => label.split(' ').length <= 4 && SECRET.test(label) && !ABOUT_SECRET.test(label)).slice(0, 3);
+    .map(labelOf).filter(isSecret).slice(0, 3);
   const ADVERTISING = /newsletter|marketing|promotion|promo(?!\p{L})|special offers|(?:offers|deals|news|updates) (?:and|by|via|from|from us)|advertis|reklam|kampaniya|endirim|xəbər bülleten|(?:təklif|yenilik)lər|рассылк|реклам|акци(?:и|ях)|предложени|kampanya|bülten|fırsat|oferte|promo[țt]i|noutăț/iu;
   const TERMS = /terms|conditions|privacy|şərt|qayda|razıyam|услови|правил|соглас|koşul|sözleşme|termeni|condi[țt]i/iu;
-  // On the page of somebody's settings such a box shows what they chose before; where an account is made they chose nothing yet.
+  // "I do not want your offers", ticked, agrees to nothing.
+  const REFUSES = /(?<!\p{L})(?:not|don'?t|no|never|istəmirəm|göndərməyin|не|istemiyorum|gönderme|nu)(?!\p{L})/iu;
+  // On the page of somebody's settings such a box shows what they chose before; where an account is made they chose nothing yet:
+  // nothing is filled in, no password from before is asked for, and a new one or the terms are.
   const givenConsents = () => Array.from(document.querySelectorAll('input[type="checkbox"]'))
     .filter((box) => {
-      if (!box.checked || box.disabled || !ADVERTISING.test(labelOf(box))) return false;
+      if (!box.checked || box.disabled || !ADVERTISING.test(labelOf(box)) || REFUSES.test(labelOf(box))) return false;
       const scope = box.form || box.closest('section, article, main, [role="main"]') || document.body;
       const others = Array.from(scope.querySelectorAll('input[type="checkbox"]')).filter((it) => it !== box);
-      const secrets = Array.from(scope.querySelectorAll('input')).filter((it) => it.type === 'password' || SECRET.test(labelOf(it)));
-      return (secrets.length > 0 && secrets.every((it) => !it.value)) || others.some((it) => !it.checked && TERMS.test(labelOf(it)));
+      if (others.some((it) => !it.checked && TERMS.test(labelOf(it)))) return true;
+      const typed = Array.from(scope.querySelectorAll('input')).filter((it) => ['text', 'email', 'tel', 'password'].includes(it.type) && visible(it));
+      const secrets = typed.filter((it) => it.type === 'password' || isSecret(labelOf(it)));
+      const before = secrets.some((it) => it.autocomplete === 'current-password' || /current|old|cari|köhnə|indiki|текущ|стар|mevcut|eski/i.test(labelOf(it)));
+      return secrets.length > 0 && !before && typed.every((it) => !it.value);
     }).map((box) => labelOf(box).slice(0, 80)).slice(0, 3);
   const missing = new Set();
   for (const a of document.querySelectorAll('a[href^="#"]')) {

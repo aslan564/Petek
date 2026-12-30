@@ -16,6 +16,7 @@ import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
@@ -26,7 +27,6 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.OpenedPage
-import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
@@ -306,13 +306,7 @@ internal class RestoringBrowserSession(
 
     override suspend fun layersOutside(): List<LayerFact> = guarded { it.layersOutside() }
 
-    override suspend fun pageControls(watched: Duration): PageControls? = guarded { it.pageControls(watched) }
-
-    override suspend fun pressAndWatch(
-        selector: String,
-        moving: Set<String>,
-        within: Duration,
-    ): String? = guarded { it.pressAndWatch(selector, moving, within) }
+    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? = guarded { it.buttonTrial(asked) }
 
     override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
 

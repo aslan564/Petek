@@ -23,13 +23,14 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * `markup_form`: a tester types a harmless tag nobody knows (`<petek-1a2b-1>Petek</petek-1a2b-1>`) into the text fields of the form
+ * `markup_form`: a tester types a harmless tag nobody knows (`<petek-1a2b-1>Petek 1a2bx1</petek-1a2b-1>`) into the text fields of the form
  * that the button `submit` of `page` sends. A site shows it as the text it is, takes it out or turns it down. One that makes an
  * element of it would do the same with the script of a stranger, and that is told (`markup_run`), with the field it was typed
- * in. The tag does nothing: it has no script, no address and no look of its own.
+ * in. The tag does nothing: it has no script, no address and no look of its own. That the text stayed a text is said only when
+ * it was seen somewhere; else nobody can tell (another tester may be the one who is shown it).
  *
- * Looked for as it is typed (a preview), after the form is sent, on the parts after it, which are passed as long as they only
- * lead on ([FormParts]), and on `page` and `list` (optional) opened anew. A field that asks for code is left alone. A site that
+ * Looked for as it is typed (a preview), after the form is sent, on the parts after it when its own button leads on, which are
+ * passed as long as they only lead on too ([FormParts]), and on `page` and `list` (optional) opened anew. A field that asks for code is left alone. A site that
  * refuses such a name gets a plain one the second time, with the tag in its longer texts only.
  */
 internal class MarkupFormRunFunction(
@@ -64,6 +65,9 @@ internal class MarkupFormRunFunction(
         /** The name of each field by the tag that was typed into it. */
         private val typed = LinkedHashMap<String, String>()
 
+        /** Whether what was typed showed on a page, as a text. */
+        private var shown = false
+
         suspend fun run(): ActionOutcome {
             val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
             if (first.none(::takesMarkup)) return notJudged("it has no field for free text")
@@ -71,7 +75,7 @@ internal class MarkupFormRunFunction(
             if (typed.isEmpty()) return notJudged("its fields take no text that long")
             sent.found?.let { return told(it) }
             var taken = sent.result
-            if (taken.turnedDown && first.any { it.type == LONG_TEXT && takesMarkup(it) } &&
+            if (taken.ruled && first.any { it.type == LONG_TEXT && takesMarkup(it) } &&
                 first.any { it.type != LONG_TEXT && takesMarkup(it) }
             ) {
                 val again = trace.formOn(page, submit) ?: return notJudged("the form was not shown again")
@@ -79,7 +83,10 @@ internal class MarkupFormRunFunction(
                 second.found?.let { return told(it) }
                 taken = second.result
             }
-            if (taken.turnedDown) {
+            if (taken.turnedDown && !taken.ruled) {
+                return notJudged("it was not taken, and the site did not say that the tag is why (${taken.describe()})")
+            }
+            if (taken.ruled) {
                 return succeeded(
                     "The form on ${trace.addressOf(page)} does not take a tag in a text (${taken.describe()}).",
                 )
@@ -88,7 +95,9 @@ internal class MarkupFormRunFunction(
                 if (!trace.opens(address)) continue
                 settle(session, trace.now(), visibleLines(session))
                 madeOf()?.let { return told("$it on ${trace.addressOf(address)}") }
+                look()
             }
+            if (!shown) return notJudged("it took the text, but none of its pages shows it to this tester")
             return succeeded(
                 "What was typed into ${typed.values.distinct().joinToString()} of the form on ${trace.addressOf(page)} stayed a text.",
             )
@@ -108,6 +117,7 @@ internal class MarkupFormRunFunction(
             var fields = first
             var button = submit
             var parts = 0
+            val leadsOn = FormParts.leadsOn(session.readText(submit).orEmpty()) && refused(submit, first) == null
             while (true) {
                 val values = valuesFor(fields, marked)
                 FormValues.fill(trace, fields, values)
@@ -115,13 +125,26 @@ internal class MarkupFormRunFunction(
                 madeOf()?.let { return Sent(EMPTY, "$it while it is typed") }
                 val result = trace.sendForm(button, fields, values)
                 madeOf()?.let { return Sent(result, "$it once the form is sent") }
-                if (++parts >= MOST_PARTS || !(result.moved || result.left)) return Sent(result, null)
+                look()
+                // After a form of one part comes a page of its own, whose "Next" and "Review" belong to something else.
+                if (!leadsOn || ++parts >= MOST_PARTS || !(result.moved || result.left)) return Sent(result, null)
                 button = onward() ?: return Sent(result, null)
                 fields = trace.act("read the fields of the next part") { session.formFields(button) }.orEmpty()
-                val words = session.readText(button).orEmpty()
-                val path = ShownList.pathOf(trace.currentUrl())
-                if (FormParts.refusal(path, words, fields.map { "${it.label} ${it.names}" }) != null) return Sent(result, null)
+                if (refused(button, fields) != null) return Sent(result, null)
             }
+        }
+
+        private suspend fun refused(
+            button: String,
+            fields: List<FormField>,
+        ): String? {
+            val words = session.readText(button).orEmpty()
+            return FormParts.refusal(ShownList.pathOf(trace.currentUrl()), words, fields.map { "${it.label} ${it.names}" })
+        }
+
+        private suspend fun look() {
+            val text = session.snapshot().visibleText
+            shown = shown || typed.keys.any { signOf(it) in text }
         }
 
         private suspend fun onward(): String? =
@@ -143,7 +166,7 @@ internal class MarkupFormRunFunction(
             val texts =
                 fields.filter(marked).filter { usual[it.selector] == PLAIN }.mapNotNull { field ->
                     val own = "$tag-${typed.size + 1}"
-                    val text = "<$own>$PLAIN</$own>"
+                    val text = "<$own>$PLAIN ${signOf(own)}</$own>"
                     if (field.length in 1 until text.length) return@mapNotNull null
                     typed[own] = "'${field.label.trim(' ', '*', ':').ifEmpty { field.example.ifEmpty { field.type } }}'"
                     field.selector to text
@@ -164,7 +187,7 @@ internal class MarkupFormRunFunction(
             )
         }
 
-        private fun notJudged(why: String) = succeeded("$NOT_JUDGED the form on ${trace.addressOf(page)}: $why.")
+        private fun notJudged(why: String) = couldNotJudge("the form on ${trace.addressOf(page)}", "$why.")
     }
 
     private companion object {
@@ -183,6 +206,9 @@ internal class MarkupFormRunFunction(
                 RegexOption.IGNORE_CASE,
             )
         val EMPTY = FormResult(emptyList(), false, "", "", emptySet(), false, false, false)
+
+        /** The words inside a tag that only this one has. */
+        fun signOf(tag: String) = tag.removePrefix("petek-").replace('-', 'x')
 
         fun takesMarkup(field: FormField): Boolean =
             field.type in FREE && FormValues.kindOf(field) in FREE && !CODE.containsMatchIn("${field.label} ${field.example}")

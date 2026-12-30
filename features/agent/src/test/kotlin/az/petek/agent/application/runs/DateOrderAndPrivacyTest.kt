@@ -14,21 +14,26 @@ package az.petek.agent.application.runs
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.ListRow
 import az.petek.browser.domain.PageFacts
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
+import java.time.Instant
 
 class DateOrderAndPrivacyTest {
+    private companion object {
+        val NOW: Instant = Instant.parse("2025-11-01T10:00:00Z")
+    }
+
     private fun list(vararg days: String) = ListFacts("list", days.mapIndexed { at, day -> ListRow("$at", "Payment $at\n$day\n12.50 AZN") })
 
     private fun problem(
         heading: String,
         vararg days: String,
-    ) = DateOrder.problem(list(*days), "$heading\n" + days.joinToString("\n") { "Payment\n$it" })
+    ) = DateOrder.problem(list(*days), "$heading\n" + days.joinToString("\n") { "Payment\n$it" }, NOW)
 
     @Test
     fun `dates in the order of their digits are told, by the day or in no order at all they are not`() {
@@ -38,6 +43,8 @@ class DateOrderAndPrivacyTest {
         problem("History", "12.10.2025", "01.09.2025", "28.09.2025", "19.08.2025", "30.08.2025", "28.07.2025").shouldBeNull()
         // One month: the digits and the days agree.
         problem("History", "30.08.2025", "28.08.2025", "22.08.2025", "19.08.2025", "12.08.2025", "01.08.2025").shouldBeNull()
+        // Birthdays through the year.
+        problem("Team", "30.12.1990", "28.11.1985", "22.07.2001", "19.05.1979", "12.03.1995", "01.02.1988").shouldBeNull()
         // Too few to tell from chance.
         problem("History", "30.08.2025", "28.09.2025", "28.07.2025", "19.08.2025").shouldBeNull()
         // The month first: in order for whoever reads it so.
@@ -51,6 +58,14 @@ class DateOrderAndPrivacyTest {
             problem(heading, *up)!! shouldContain "calls a list \"$heading\", but it starts with the oldest"
         }
         problem("Recent payments", *up.reversedArray()).shouldBeNull()
+        for (heading in listOf("Son ödəniş tarixi", "Son gün", "Son başvuru tarihi", "Последний срок", "Latest date")) {
+            problem(heading, *up).shouldBeNull()
+        }
+        // The nearest of what is still to come stands first.
+        problem("Latest events", "2025-07-01", "2025-08-12", "2026-01-30").shouldBeNull()
+        // The page says another order, or calls every entry so.
+        problem("Recent payments\nSort by date", *up).shouldBeNull()
+        problem("Son ödəniş\nSon ödəniş", *up).shouldBeNull()
         for (heading in listOf("Payments", "Last name", "Son", "Upcoming payments", "The recent changes of our prices are these")) {
             problem(heading, *up).shouldBeNull()
         }
@@ -66,7 +81,7 @@ class DateOrderAndPrivacyTest {
         val said = told("Pay with\nCard 4539 8842 1100 4821\nTotal").single()
         said shouldContain "4821"
         said shouldNotContain "4539"
-        told("Visa\n4539-8842-1100-4821").single().shouldNotBeNull()
+        told("Visa\n4539-8842-1100-4824").single() shouldContain "4824"
     }
 
     @Test
@@ -80,8 +95,15 @@ class DateOrderAndPrivacyTest {
                 "Order 4539 8842 1100 4821",
                 "Card account AZ21 4539 8842 1100 4821 0000",
                 "Card 1539 8842 1100 4821",
+                "Library card 4539 8842 1100 4824",
+                "Donate to card 4539 8842 1100 4824",
+                "Yardım üçün kart: 4539 8842 1100 4824",
+                "Card 5500 0000 0000 0004",
+                // A number on a picture of a card, that no bank can have given.
+                "Visa\n4539 8842 1100 4821",
             )
-        fine.forEach { told(it).shouldBeEmpty() }
+        fine.forEach { withClue(it) { told(it).shouldBeEmpty() } }
+        PrivacyWords.withoutNumbers("Leyla 4539 8842 1100 4824, room 12") shouldBe "Leyla …4824, room 12"
     }
 
     @Test

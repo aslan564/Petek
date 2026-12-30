@@ -11,7 +11,7 @@
 
 // What on the page looks as if it could be pressed, in page order, each marked `[data-petek-press="N"]`: buttons, links that
 // lead to no address (`#`), and parts the pointer turns into a hand on. Returns `[{selector, name, looks, beside, passed}]`:
-// `beside` is one for all of a row of like controls, `passed` says why pressing it proves nothing. Presses nothing.
+// `beside` is one for all of a row of like controls, `menu` says that it stands in a menu or at the head of the page, `passed` says why pressing it proves nothing. Presses nothing.
 () => {
   const MARK = 'data-petek-press';
   const CONTROL = 'button, [role="button"], input[type="button"], a, [role="link"], [role="menuitem"], [role="tab"]';
@@ -35,12 +35,16 @@
     ['active', 'on', 'open', 'checked'].includes(el.getAttribute('data-state'));
   // An empty field right beside the button: with nothing typed the button may well have nothing to do. A link ("Forgot your
   // password?") needs no field, and a part of the page with many buttons is no form.
+  // Right beside the field such a row of buttons belongs to it, as under a message being written; further out it does not.
+  const isEmpty = (field) => !words(field.value === undefined ? field.textContent : field.value);
   const besideEmptyField = (el) => {
     if (el.tagName === 'A') return false;
     for (let at = el.parentElement, up = 0; at && at !== document.body && up < 3; at = at.parentElement, up++) {
       const fields = Array.from(at.querySelectorAll(TYPED)).filter(shown);
-      if (fields.length > 0 && at.querySelectorAll('button, [role="button"]').length > 3) return false;
-      if (fields.length > 0) return fields.some((field) => !words(field.value === undefined ? field.textContent : field.value));
+      if (fields.length > 0) return (at.querySelectorAll('button, [role="button"]').length <= (up === 0 ? 6 : 3)) && fields.some(isEmpty);
+      // Something has to be ticked first: what to compare, what to vote for.
+      const ticks = Array.from(at.querySelectorAll('input[type="checkbox"], input[type="radio"]')).filter((box) => shown(box) || box.closest('label'));
+      if (ticks.length > 0) return !ticks.some((box) => box.checked);
     }
     return false;
   };
@@ -54,16 +58,26 @@
     return besideEmptyField(el) ? 'field' : '';
   };
   document.querySelectorAll(`[${MARK}]`).forEach((el) => el.removeAttribute(MARK));
+  const MENU = 'header, nav, [role="navigation"], [role="banner"], [role="menubar"], [role="menu"]';
+  // The part whose children are the like controls: a button may stand alone in an item of a list.
+  const rowOf = (el) => {
+    let row = el.parentElement;
+    for (let up = 0; up < 3 && row !== document.body && row.children.length === 1; up++) row = row.parentElement;
+    if (/^(LI|TD|TH)$/.test(row.tagName) && row !== document.body) row = row.parentElement;
+    return row;
+  };
   const rows = new Map();
   const found = [];
   const add = (el, style, looks) => {
     const number = found.length + 1;
     el.setAttribute(MARK, number);
     const kind = `${el.tagName} ${looks}`;
-    if (!rows.has(el.parentElement)) rows.set(el.parentElement, new Map());
-    const row = rows.get(el.parentElement);
+    const place = rowOf(el);
+    if (!rows.has(place)) rows.set(place, new Map());
+    const row = rows.get(place);
     if (!row.has(kind)) row.set(kind, number);
-    found.push({ selector: `[${MARK}="${number}"]`, name: nameOf(el), looks, beside: row.get(kind), passed: why(el, style) });
+    const menu = el.closest(MENU) !== null;
+    found.push({ selector: `[${MARK}="${number}"]`, name: nameOf(el), looks, beside: row.get(kind), menu, passed: why(el, style) });
   };
   for (const el of document.body.querySelectorAll('*')) {
     if (found.length >= MOST) break;
@@ -71,16 +85,16 @@
     const style = getComputedStyle(el);
     if (el.matches(CONTROL)) {
       if (el.tagName === 'A') {
-        const href = el.getAttribute('href');
+        const href = el.hasAttribute('href') ? el.getAttribute('href').trim() : null;
         // A real address is asked for by the check of links.
-        if (href !== null && !/^\s*(#|javascript:.*)?\s*$/i.test(href)) continue;
+        if (href !== null && href !== '' && href !== '#' && !href.slice(0, 11).toLowerCase().startsWith('javascript:')) continue;
         if (href === null && !el.getAttribute('role') && style.cursor !== 'pointer') continue;
       }
       if (el.parentElement.closest(CONTROL) || el.hasAttribute('popovertarget') || el.hasAttribute('commandfor')) continue;
       add(el, style, false);
     } else if (style.cursor === 'pointer' && getComputedStyle(el.parentElement).cursor !== 'pointer' &&
       !el.closest(`${CONTROL}, label, select, option, input, textarea, summary, svg, canvas, iframe`) &&
-      !el.querySelector('input, select, textarea, iframe, video, audio')) {
+      !el.querySelector('a[href], button, [role="button"], input, select, textarea, iframe, video, audio')) {
       add(el, style, true);
     }
   }

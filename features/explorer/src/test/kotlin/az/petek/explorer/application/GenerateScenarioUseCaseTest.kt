@@ -600,8 +600,9 @@ class GenerateScenarioUseCaseTest {
 
         listOf(3, 15, 35).map { settings.forSteps(it).budget.maxMinutes } shouldBe listOf(20, 30, 60)
         val campaign = useCase().compose(Models.portal(), request(maxIdeas = 50)).campaign
-        val long = campaign.steps.mapNotNull { (it.action as? StepAction.Run)?.function }.sumOf { longChecks[it] ?: 0 }
-        val others = campaign.setup.size + campaign.steps.count { (it.action as? StepAction.Run)?.function !in longChecks }
+        val functions = (campaign.setup + campaign.steps).map { (it.action as? StepAction.Run)?.function }
+        val long = functions.sumOf { longChecks[it] ?: 0 }
+        val others = functions.count { it !in longChecks }
         campaign.settings.budget.maxMinutes shouldBe minOf(others * 2, 60) + long
     }
 

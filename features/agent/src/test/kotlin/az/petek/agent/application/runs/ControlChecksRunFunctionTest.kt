@@ -19,11 +19,16 @@ import az.petek.agent.testing.ButtonSite
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.browser.domain.PageControl
+import az.petek.browser.domain.PageControls
+import az.petek.browser.domain.PressAnswer
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.infrastructure.PlaywrightBrowserEngine
+import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.time.SystemHarnessClock
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -34,10 +39,13 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
 import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 
 /** `control_checks` against [ButtonSite] in real Chromium: a healthy page has nothing to tell. */
+@Execution(ExecutionMode.CONCURRENT)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ControlChecksRunFunctionTest {
     private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
@@ -95,13 +103,13 @@ class ControlChecksRunFunctionTest {
             listOf(
                 "moves by itself",
                 "answers late",
-            ).map { async { press(ButtonSite(habits = setOf(it))) } }.awaitAll().forEach { it.fine() }
+            ).map { async { press(ButtonSite(habits = setOf(it, "short"))) } }.awaitAll().forEach { it.fine() }
         }
 
     @Test
     fun `a button, a link and cards that do nothing are told, a clock beside them is no answer`() =
         runBlocking<Unit> {
-            val outcome = press(ButtonSite(defects = setOf("button", "link", "cards"), habits = setOf("moves by itself")))
+            val outcome = press(ButtonSite(defects = setOf("button", "link", "cards"), habits = setOf("moves by itself", "short")))
             outcome.told(
                 FailureReason.CONTROL_DEAD,
                 "3 problem(s)",
@@ -114,15 +122,105 @@ class ControlChecksRunFunctionTest {
     @Test
     fun `a silent link of the menu is told once however many pages carry it`() =
         runBlocking<Unit> {
-            val outcome = press(ButtonSite(defects = setOf("menu")), pages = "/,/help")
-            outcome.told(FailureReason.CONTROL_DEAD, "1 problem(s): /: 'Our story'")
+            val outcome = press(ButtonSite(defects = setOf("menu"), habits = setOf("short")), pages = "/,/help")
+            outcome.told(FailureReason.CONTROL_DEAD, "1 problem(s): / and /help: 'Our story' of the menu does nothing")
+            // The place one is at leads nowhere, and nothing says that it is not this one.
+            press(ButtonSite(defects = setOf("menu"), habits = setOf("short")), pages = "/help").run {
+                fine()
+                withClue(summary) { summary shouldContain "which may be its own page" }
+            }
+        }
+
+    @Test
+    fun `what answers in a way hard to see, or stands for what is chosen already, is not told`() =
+        runBlocking<Unit> {
+            val site = ButtonSite(habits = setOf("short", "honest"))
+            press(site).fine()
+            site.writes.shouldBeEmpty()
+        }
+
+    @Test
+    fun `nothing a press or a page being left sends gets out, and the tester stays signed in`() =
+        runBlocking<Unit> {
+            val site = ButtonSite(habits = setOf("short", "says goodbye"))
+            press(site, pages = "/,/help").fine()
+            // What the tester's own page sends as the tester goes on is the site's usual work.
+            withClue(site.asked.toList()) { site.asked.count { it == "/gone" } shouldBe 0 }
+            withClue(site.writes.toList()) { site.writes.size shouldBeLessThanOrEqual TESTERS_OWN }
+            withClue(site.cookies.toList()) { site.cookies.first() shouldContain "who=me" }
+        }
+
+    @Test
+    fun `a click that is only counted and a ring around the pointer are no answer`() =
+        runBlocking<Unit> {
+            press(ButtonSite(defects = setOf("button"), habits = setOf("short", "counts clicks")))
+                .told(FailureReason.CONTROL_DEAD, "1 problem(s): /: 'Shop now' does nothing")
+        }
+
+    @Test
+    fun `what a finding calls a part of a page holds no whole number of a card`() =
+        runBlocking<Unit> {
+            val outcome = press(ButtonSite(defects = setOf("numbers"), habits = setOf("short")))
+            outcome.told(FailureReason.CONTROL_DEAD, "Leyla …4824")
+            withClue(outcome.summary) { outcome.summary shouldNotContain "4539" }
+        }
+
+    private suspend fun fake(setUp: FakeBrowserSession.() -> Unit): Pair<ActionOutcome, FakeBrowserSession> {
+        val session = FakeBrowserSession("tester").apply(setUp)
+        val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
+        return fixture.run("control_checks", mapOf("pages" to "/")) to session
+    }
+
+    @Test
+    fun `what was silent before the browser stopped is told, a browser that stops at once tells nothing`() =
+        runBlocking<Unit> {
+            val two = PageControls(listOf(PageControl("#one", "Shop now", beside = 1), PageControl("#two", "Call us", beside = 2)))
+            val (told, half) =
+                fake {
+                    controls = two
+                    trialBreaksAt = 4
+                }
+            told.told(FailureReason.CONTROL_DEAD, "'Shop now' does nothing", "the browser stopped there")
+            half.actions.last { "trial" in it } shouldBe "throw the trial away"
+            val (nothing, _) =
+                fake {
+                    controls = two
+                    trialBreaksAt = 1
+                }
+            nothing.fine()
+            nothing.judged shouldBe false
+        }
+
+    @Test
+    fun `a button that answers once another was pressed stood chosen, one that never does is dead`() =
+        runBlocking<Unit> {
+            val row = PageControls(listOf(PageControl("#day", "Day view", beside = 1), PageControl("#week", "Week view", beside = 1)))
+            val (chosen, _) =
+                fake {
+                    controls = row
+                    pressAnswers["#day"] = listOf(null, null, PressAnswer("the page changed"))
+                    pressAnswers["#week"] = listOf(PressAnswer("the page changed"))
+                }
+            chosen.fine()
+            val (dead, _) =
+                fake {
+                    controls = row
+                    pressAnswers["#week"] = listOf(PressAnswer("the page changed"))
+                }
+            dead.told(FailureReason.CONTROL_DEAD, "'Day view' does nothing")
         }
 
     @Test
     fun `a page that cannot live without writing is not judged`() =
         runBlocking<Unit> {
-            val outcome = press(ButtonSite(habits = setOf("writes at once"), defects = setOf("button")))
+            val outcome = press(ButtonSite(habits = setOf("writes at once", "short"), defects = setOf("button")))
             outcome.fine()
             withClue(outcome.summary) { outcome.summary shouldNotContain "each did something" }
+            outcome.judged shouldBe false
         }
+
+    private companion object {
+        /** The two pages the tester opens say goodbye twice each. */
+        const val TESTERS_OWN = 4
+    }
 }

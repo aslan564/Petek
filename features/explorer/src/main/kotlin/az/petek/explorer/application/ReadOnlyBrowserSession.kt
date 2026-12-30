@@ -14,9 +14,9 @@ package az.petek.explorer.application
 import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LayerFact
-import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.Viewport
@@ -75,15 +75,9 @@ internal class ReadOnlyBrowserSession(
 
     override suspend fun basketFacts(): BasketFacts? = delegate.basketFacts()
 
-    override suspend fun pageControls(watched: Duration): PageControls? = delegate.pageControls(watched)
-
     override suspend fun layersOutside(): List<LayerFact> = refuse("opening menus")
 
-    override suspend fun pressAndWatch(
-        selector: String,
-        moving: Set<String>,
-        within: Duration,
-    ): String? = refuse("pressing a button")
+    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? = refuse("pressing buttons")
 
     override suspend fun click(ref: Int) = refuse("click")
 

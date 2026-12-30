@@ -1081,21 +1081,10 @@ interface BrowserSession {
     suspend fun layersOutside(): List<LayerFact> = emptyList()
 
     /**
-     * What on the current page can be pressed, or looks so; presses nothing. The page is first only [watched] for that long, so
-     * that what moves by itself ([PageControls.moving]) is no answer to a press later. Null when the session cannot tell.
+     * Buttons pressed only to see that they do something, in copies of this session's browser; null when it cannot make one.
+     * [asked] are the writes the page sends by being opened (`POST /search`), let out again while it opens.
      */
-    suspend fun pageControls(watched: Duration = Duration.ZERO): PageControls? = null
-
-    /**
-     * Presses [selector] and tells in a word the first thing that came of it [within] that time: a part of the page that
-     * changed, a request, another address, a dialog, a copied text; null when nothing did but what is [moving] anyway. It
-     * presses, so the caller first lets nothing out that writes ([holdWrites]).
-     */
-    suspend fun pressAndWatch(
-        selector: String,
-        moving: Set<String>,
-        within: Duration,
-    ): String? = throw UnsupportedOperationException("this session cannot watch a press")
+    suspend fun buttonTrial(asked: Set<String> = emptySet()): ButtonTrial? = null
 
     /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */
     suspend fun rowsWith(text: String): TextRows? = null

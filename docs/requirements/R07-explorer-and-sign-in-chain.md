@@ -55,7 +55,8 @@ must be able to register, read the OTP, and fall back to provided credentials if
   at most two forms in several parts, from their first part, outside the administration pages and only when no part pays, orders
   or decides (`FormParts`); the others are named as left out. Neither pays or sends the whole form.
 - `control_checks` is drafted once for each role, for at most ten pages it is shown, outside the administration pages; the pages
-  with a sign-in or sign-up form are pressed in the setup, by a tester who is still a visitor. `markup_form` is drafted for at
+  with a sign-in or sign-up form are pressed in the setup, by a tester who is still a visitor. When a run has no
+  time for all long checks, these are left out before those of lists and records. `markup_form` is drafted for at
   most five forms that make something new or search, take a free text and may be sent by a draft (`MaySend`). Neither is drafted
   for a read-only exploration, and what the instructions say to leave alone is left out.
 - What the instructions say to leave alone is read before what they ask for (`AskedArea`, `Instructions`). A sentence without any

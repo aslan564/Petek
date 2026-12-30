@@ -11,11 +11,52 @@
 
 package az.petek.browser.domain
 
-/** What on a page looks as if it could be pressed, and what on it changes [moving] with nobody pressing anything. */
+import kotlin.time.Duration
+
+/**
+ * Presses buttons in a copy of a tester's browser: signed in like the tester, made anew for every [open] and thrown away
+ * afterwards, so whatever a press does to the browser (signs out, keeps an answer for later, opens a tab) reaches neither the
+ * tester nor the site. While a page opens, only what asks for something is let out; from the first press on, nothing at all is,
+ * not even a page or a picture: that the page wanted it is the answer.
+ */
+interface ButtonTrial {
+    /**
+     * Opens [address] in a new copy and reads its controls. With [watched] the page is first left alone for that long, and then
+     * clicked where nothing is, to learn what moves by itself and what follows any click; the copy is no good for a press then.
+     */
+    suspend fun open(
+        address: String,
+        watched: Duration = Duration.ZERO,
+    ): PageControls
+
+    /** The controls of the open page as they are now. */
+    suspend fun controls(): List<PageControl>
+
+    /** Presses [selector] and tells the first thing that came of it [within] that time but for what is [moving]; null: nothing. */
+    suspend fun press(
+        selector: String,
+        moving: Set<String>,
+        within: Duration,
+    ): PressAnswer?
+
+    suspend fun close()
+}
+
+/** What came of a press, in a word; [leads] away: the page asked for something to show, another page above all. */
+data class PressAnswer(
+    val what: String,
+    val leads: Boolean = false,
+)
+
+/** What on a page looks as if it could be pressed. */
 data class PageControls(
     val controls: List<PageControl>,
-    /** Marks of the changes seen while the page was only watched, for [BrowserSession.pressAndWatch]. */
+    /** Marks of what changes with nobody pressing anything, or after any click; for [ButtonTrial.press]. */
     val moving: Set<String> = emptySet(),
+    /** Where the page stands once it has opened, without its query. */
+    val address: String = "",
+    /** What it wanted to write while it opened, and was not let to: `POST https://site.example/hello`. */
+    val stopped: List<String> = emptyList(),
 )
 
 /** A button, or a part of a page that looks like one. */
@@ -27,6 +68,8 @@ data class PageControl(
     val looksOnly: Boolean = false,
     /** The same number for like controls standing side by side: the steps of a switch, the tabs of a page. */
     val beside: Int = 0,
+    /** It stands in a menu or at the head of the page, where the place one is at already leads nowhere. */
+    val inMenu: Boolean = false,
     /** Why pressing it proves nothing now (`disabled`, `chosen`, `nameless`, `here`, `form`, `field`); null when it can be judged. */
     val passed: String? = null,
 )

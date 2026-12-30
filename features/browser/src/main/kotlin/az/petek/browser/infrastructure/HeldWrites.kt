@@ -29,11 +29,14 @@ internal class HeldWrites(
     private val opening: List<SentWrite> = emptyList(),
 ) {
     private val stopped = mutableListOf<String>()
+
+    /** From now on nothing is let out, not even a question: `GET /tasks/1/archive` changes something as well. */
+    var everything = false
     private val handler =
         Consumer<Route> { route ->
             val request = route.request()
             when {
-                reads(request) || passes(request) -> {
+                !everything && (reads(request) || passes(request)) -> {
                     route.fallback()
                 }
 

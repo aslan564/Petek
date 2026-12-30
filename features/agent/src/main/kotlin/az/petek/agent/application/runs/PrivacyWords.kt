@@ -18,16 +18,24 @@ internal object PrivacyWords {
     private val CARD = Regex("(?<![\\d\\p{Lu}-])[2-6]\\d{3}([ -])\\d{4}\\1\\d{4}\\1(\\d{4})(?![ -]?\\d)")
     private val OF_A_CARD = Regex("card|(?<!\\p{L})kart|карт[аыуе]?(?!\\p{L})|visa|maestro", RegexOption.IGNORE_CASE)
 
-    /** A number to try the page with, or one that is no secret. */
+    /** A number to try the page with, a picture of a card, or one that is meant to be known: where to send a gift. */
     private val NO_SECRET =
         Regex(
-            "(?<!\\p{L})(?:tests?|examples?|sample|demo|gift|loyalty|bonus|vouchers?|coupons?|nümunə|hədiyyə|sınaq|пример|тестов|подароч|" +
-                "бонусн|örnek|hediye)",
+            "(?<!\\p{L})(?:tests?|examples?|sample|demo|gift|loyalty|bonus|vouchers?|coupons?|library|member|donat|charit|transfer to|" +
+                "nümunə|hədiyyə|sınaq|kitabxana|yardım|ianə|köçür|пример|тестов|подароч|бонусн|библиотеч|пожертв|перевод|помощ|" +
+                "örnek|hediye|kütüphane|bağış|havale)",
             RegexOption.IGNORE_CASE,
         )
     private val KNOWN_FOR_TESTS =
-        setOf("4242424242424242", "4111111111111111", "5555555555554444", "4000000000000002", "4012888888881881", "5105105105105100")
+        setOf("4242424242424242", "4111111111111111", "5555555555554444", "4000000000000002", "4012888888881881", "5105105105105100") +
+            setOf("5500000000000004", "2223003122003222", "5200828282828210")
     private const val AROUND = 2
+
+    /** The page itself calls it a card's number in the same line; the picture of a card shows its number alone. */
+    private val SAID = Regex("(?:card(?:ul)?|kart(?:ı|ınız)?|карт[аыуе]?)(?: (?:number|no|nömrəsi))?[ :]{1,3}$", RegexOption.IGNORE_CASE)
+    private val LONG_NUMBER = Regex("\\d(?:[ -]?\\d){12,18}")
+    private const val SHOWN = 4
+    private const val BASE = 10
 
     fun problems(
         facts: PageFacts,
@@ -37,6 +45,13 @@ internal object PrivacyWords {
             listOfNotNull(wholeCard(visibleText)) +
             facts.givenConsents.map { "has the box '$it' ticked before the visitor agreed to anything" }
 
+    /** [text] with the digits of every number as long as a card's hidden but for the last four. */
+    fun withoutNumbers(text: String): String = LONG_NUMBER.replace(text) { "…" + it.value.filter(Char::isDigit).takeLast(SHOWN) }
+
+    /** The check digit of a real card's number; the made-up number on the picture of a card seldom has it. */
+    private fun isRight(digits: String): Boolean =
+        digits.reversed().mapIndexed { at, digit -> digit.digitToInt() * (1 + at % 2) }.sumOf { it / BASE + it % BASE } % BASE == 0
+
     /** The number itself is not repeated in the finding: only its end. */
     private fun wholeCard(visibleText: String): String? {
         val lines = visibleText.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -45,7 +60,9 @@ internal object PrivacyWords {
                 val number = CARD.find(lines[at]) ?: return@mapNotNull null
                 val near = lines.subList(maxOf(0, at - AROUND), minOf(lines.size, at + AROUND + 1)).joinToString("\n")
                 if (!OF_A_CARD.containsMatchIn(near) || NO_SECRET.containsMatchIn(near)) return@mapNotNull null
-                if (number.value.filter(Char::isDigit) in KNOWN_FOR_TESTS) return@mapNotNull null
+                val digits = number.value.filter(Char::isDigit)
+                val said = SAID.containsMatchIn(lines[at].substring(0, number.range.first))
+                if (digits in KNOWN_FOR_TESTS || (!isRight(digits) && !said)) return@mapNotNull null
                 number.groupValues[2]
             }
         return ends.firstOrNull()?.let { "shows the whole number of a card (… $it) where its last four digits are enough" }

@@ -55,7 +55,8 @@ import kotlin.time.Duration.Companion.seconds
  * - `counts`: the number the page gives for its list is the number of its entries; `order`: a list said to be newest first
  *   does not start with the oldest, and dates stand by the day, not by their first digits ([DateOrder]);
  *   `objects`: a list entry opens its own page, not another entry's (the first, middle
- *   and last are opened). All three look at the page's largest list of links on a desktop screen ([ShownList]);
+ *   and last are opened). They look at the page's largest list of links on a desktop screen ([ShownList]), the dates at its
+ *   main list or table;
  *   The entry's only price or date must be named on that page too;
  * - `next`: the next page of a list ("Next", `?page=2`) does not show the very same entries again;
  * - `outbound`: the links to other sites answer; up to `max_outbound` (default 40) distinct addresses are asked once,
@@ -297,7 +298,7 @@ internal class PageChecksRunFunction(
     private suspend fun RunTrace.dateOrder(path: String): String? {
         suspend fun read(): String? {
             val list = act("read the dates of the list of $path") { runtime.session.listFacts() } ?: return null
-            return DateOrder.problem(list, runtime.session.snapshot().visibleText)
+            return DateOrder.problem(list, runtime.session.snapshot().visibleText, now().wall)
         }
         val first = read() ?: return null
         delay(LIST_WAIT)

@@ -14,6 +14,7 @@ package az.petek.orchestration.application
 import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
@@ -24,12 +25,14 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.OpenedPage
+import az.petek.browser.domain.PageControl
 import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.PressAnswer
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
@@ -236,13 +239,25 @@ internal class ProgressReportingSession(
 
     override suspend fun layersOutside(): List<LayerFact> = tracked { delegate.layersOutside() }
 
-    override suspend fun pageControls(watched: Duration): PageControls? = tracked { delegate.pageControls(watched) }
+    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? =
+        tracked { delegate.buttonTrial(asked) }?.let { trial ->
+            object : ButtonTrial {
+                override suspend fun open(
+                    address: String,
+                    watched: Duration,
+                ): PageControls = tracked { trial.open(address, watched) }
 
-    override suspend fun pressAndWatch(
-        selector: String,
-        moving: Set<String>,
-        within: Duration,
-    ): String? = tracked { delegate.pressAndWatch(selector, moving, within) }
+                override suspend fun controls(): List<PageControl> = tracked { trial.controls() }
+
+                override suspend fun press(
+                    selector: String,
+                    moving: Set<String>,
+                    within: Duration,
+                ): PressAnswer? = tracked { trial.press(selector, moving, within) }
+
+                override suspend fun close() = tracked { trial.close() }
+            }
+        }
 
     override suspend fun rowsWith(text: String): TextRows? = tracked { delegate.rowsWith(text) }
 

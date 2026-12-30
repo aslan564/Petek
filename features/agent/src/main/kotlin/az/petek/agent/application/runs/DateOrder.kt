@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListFacts
+import java.time.Instant
 
 /**
  * Lists whose dates stand in an order nobody can have wanted: sorted by the letters of the date instead of by the day
@@ -31,27 +32,41 @@ internal object DateOrder {
             "^(?:recent(?:ly)?|latest|newest|son(?=\\s)|ən (?:son|yeni)|последние|недавние|en (?:son|yeni))(?!\\p{L})[^.!?\\d]*$",
             RegexOption.IGNORE_CASE,
         )
+
+    /** A day something ends by ("Son ödəniş tarixi"), not a list of the latest: the nearest one stands first there. */
+    private val LAST_DAY =
+        Regex("tarix|tarih|(?<!\\p{L})(?:gün|müddət|vaxt|müraciət|başvuru|срок|день|дата|date|day)", RegexOption.IGNORE_CASE)
+
+    /** The page says, or lets one choose, another order. */
+    private val OTHER_ORDER = Regex("oldest|ən köhnə|(?<!\\p{L})sort|sırala|сначала старые|сортир|en eski", RegexOption.IGNORE_CASE)
     private const val MOST_WORDS = 4
     private const val HEADING_ABOVE = 6
 
     /** So many different days stand in the order of their letters by chance in one list of some hundreds. */
     private const val MIN_AS_TEXT = 6
     private const val MIN_LATEST = 3
+    private const val MOST_YEARS = 3
+    private const val YEAR = 4
+    private const val A_DAY = 86_400
 
     /** What is wrong with the days of [list] on a page that shows [visibleText]; null when nothing is, or it cannot be told. */
     fun problem(
         list: ListFacts,
         visibleText: String,
+        now: Instant,
     ): String? {
         val rows = list.rows.filterNot { it.pinned || it.nested }
         if (list.grouped || rows.size < MIN_LATEST) return null
-        return sortedAsText(rows.map { it.text }) ?: oldestFirst(rows.map { it.text }, visibleText)
+        return sortedAsText(rows.map { it.text }) ?: oldestFirst(rows.map { it.text }, visibleText, now)
     }
 
     private fun sortedAsText(rows: List<String>): String? {
         val days = rows.map { WRITTEN_DAY.findAll(it).singleOrNull()?.value ?: return null }
         if (days.distinct().size < MIN_AS_TEXT) return null
         val readings = ListValues.dates(days).ifEmpty { return null }
+        // Birthdays go through the year, whatever year they were in.
+        val years = days.map { it.takeLast(YEAR).toInt() }
+        if (years.max() - years.min() > MOST_YEARS) return null
         if (!inOrder(days) || readings.any(::inOrder)) return null
         val at = readings.first().let { real -> brokenAt(days, real) } ?: return null
         return "lists its dates by their first digits, not by the day: ${days[at]} stands before ${days[at + 1]}, " +
@@ -75,18 +90,22 @@ internal object DateOrder {
     private fun oldestFirst(
         rows: List<String>,
         visibleText: String,
+        now: Instant,
     ): String? {
         val days = rows.map { ANY_DAY.findAll(it).singleOrNull()?.value ?: return null }
         val readings = ListValues.dates(days).ifEmpty { return null }
         val up = readings.all { real -> real.distinct().size >= MIN_LATEST && real.zipWithNext().all { (one, next) -> one <= next } }
-        if (!up) return null
+        // What is still to come stands with the nearest first, whatever it is called.
+        if (!up || readings.any { it.last() > now.epochSecond + A_DAY }) return null
         val lines = visibleText.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val first = lines.indexOfFirst { days.first() in it }
         if (first < 0) return null
         val heading =
             lines.subList(maxOf(0, first - HEADING_ABOVE), first).lastOrNull {
-                LATEST.containsMatchIn(it) && it.split(' ').size in 2..MOST_WORDS
+                LATEST.containsMatchIn(it) && it.split(' ').size in 2..MOST_WORDS && !LAST_DAY.containsMatchIn(it)
             } ?: return null
+        // Said once for every entry it is the entry's own label.
+        if (lines.count { it == heading } > 1 || OTHER_ORDER.containsMatchIn(visibleText)) return null
         return "calls a list \"$heading\", but it starts with the oldest (${days.first()} before ${days.last()})"
     }
 }

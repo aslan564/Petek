@@ -273,7 +273,7 @@ internal class FormPartsRunFunction(
             return failed(FailureReason.PARTS_WRONG, "${found.size} problem(s) with the parts of the form on $where: $told.")
         }
 
-        private fun notJudged(why: String) = succeeded("$NOT_JUDGED the parts of the form on ${trace.addressOf(page)}: $why.")
+        private fun notJudged(why: String) = couldNotJudge("the parts of the form on ${trace.addressOf(page)}", "$why.")
     }
 
     private companion object {

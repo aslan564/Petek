@@ -41,13 +41,32 @@ internal object ControlWords {
             setOf("наверх", "вверх", "сохранить", "применить", "главная", "стоп", "пауза", "ещё", "еще", "далее", "пропустить") +
             setOf("temizle", "sıfırla", "yenile", "önceki", "sonraki", "iptal", "yukarı", "kaydet", "uygula", "anasayfa", "durdur", "atla")
     private val FOLDED = NOTHING_YET.map(WordMatching::fold).toSet()
+
+    /** The page one starts from, which is often the page one is on. */
+    private val HOME =
+        Regex("(?<!\\p{L})(?:home ?page|ana (?:səhifə|sayfa)|главная страница|start page)(?!\\p{L})", RegexOption.IGNORE_CASE)
     private const val MIN_LETTERS = 2
+    private const val MOST_SHOWN = 40
 
     fun worthAPress(control: PageControl): Boolean {
         val name = control.name
-        return control.passed == null && name.count(Char::isLetter) >= MIN_LETTERS &&
+        return control.passed == null && name.count(Char::isLetter) >= MIN_LETTERS && !HOME.containsMatchIn(name) &&
             WordMatching.words(name).none { WordMatching.fold(it) in FOLDED } &&
             !UnsafeLinks.looksUnsafe(name) && !EndingWords.cancelsAnything(name) &&
             !WordMatching.containsStem(name, EndingWords.CLOSES)
     }
+
+    /** What a finding calls [control]: a part of a page may hold anything, somebody's card and name too. */
+    fun shown(control: PageControl): String = shown(control.name)
+
+    fun shown(name: String): String =
+        PrivacyWords.withoutNumbers(name).let {
+            if (it.length >
+                MOST_SHOWN
+            ) {
+                it.take(MOST_SHOWN).trimEnd() + "…"
+            } else {
+                it
+            }
+        }
 }

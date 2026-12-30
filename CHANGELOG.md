@@ -17,9 +17,11 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 ### Finds more
 
 - **Buttons and links that do nothing.** `control_checks` presses each button of a page and tells the ones after which nothing
-  changes, nothing is asked of the site and nothing opens, three tries long. A disabled or already chosen one is left alone.
+  changes, nothing is asked of the site and nothing opens, tried again with more time. A disabled or already chosen one is left
+  alone. The presses happen in a copy of the tester's browser that is thrown away, and nothing they send reaches the site.
 - **Texts that the site runs as code.** `markup_form` types a tag without any effect into a form and tells a site that makes a
-  part of its page of it. It sends no script and no other attack.
+  part of its page of it. It sends no script and no other attack. A site that shows the text to nobody is not judged.
+- **"Could not judge" of `form_parts` and `basket_checks`** no longer counts as a check that passed.
 - **Dates in the order of their first digits.** `order` tells a list where 02.03 stands before 15.01 because the day was
   compared, not the date, and a list called newest first whose dates run the other way.
 

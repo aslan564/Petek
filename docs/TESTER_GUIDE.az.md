@@ -189,7 +189,7 @@ sonrakıların hamısını sındırır.
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}` yazın: geri qayıdanda yazılanlar itirsə, keçmir. Belə
   addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın.
   Heç nə etməyən düymələri tapmaq üçün `run: {function: control_checks, args: {pages: "/,/orders"}}` yazın: bu səhifələrin hər
-  düyməsinə basır, saytda heç nəyi dəyişmir. Saytın yazını yazı kimi göstərdiyini yoxlamaq üçün
+  düyməsinə brauzerin atılan nüsxəsində basır, saytda heç nəyi dəyişmir. Saytın yazını yazı kimi göstərdiyini yoxlamaq üçün
   `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` yazın (`list` aşağıdakı kimidir): formaya zərərsiz bir teq
   yazır; sayt ondan səhifənin hissəsini düzəldirsə, keçmir. Formanı göndərən hər kəs kimi bir qeyd yaradır. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
@@ -214,7 +214,8 @@ sonrakıların hamısını sındırır.
 
 - Addımların açdığı hər səhifənin sürəti özü ölçülür və hesabatın "Səhifə sürəti" bölməsində görünür. Seçdiyiniz
   səhifələri hər ekran ölçüsündə ölçmək üçün `site_health` addımına `checks: perf`, görünüşü üçün `checks: look` yazın.
-- `checks: mobile` ilə `site_health` telefonda bir-birinin üstünə düşən düymə, keçid və sahələri də bildirir. `page_checks`-in `plural`
+- `checks: mobile` ilə `site_health` telefonda bir-birinin üstünə düşən düymə, keçid və sahələri də bildirir. `page_checks`-in `privacy` yoxlaması açıq görünən parol
+  sahəsini, bütöv yazılmış kart nömrəsini və əvvəlcədən işarələnmiş reklam razılığını tapır. Onun `plural`
   yoxlaması var ("1 items", yalnız ingiliscə səhifələr).
 - Run-a saytın versiyasını verin (`petek run --release v1.4.2`), sonra `petek compare <run|latest>` əvvəlki run ilə
   tutuşdurur: nə sınıb, nə düzəlib, nə yavaşlayıb. Nəsə pisləşibsə çıxış kodu 1-dir.

@@ -162,7 +162,7 @@ petek run suite.yaml
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}`: it fails when going back loses what was typed. To test a
   form behind such a part write `page: "/join pass #next"`.
   To find buttons that do nothing add `run: {function: control_checks, args: {pages: "/,/orders"}}`: it presses every button of
-  these pages and changes nothing on the site. To see that the site shows a text as a text add
+  these pages in a copy of the browser that is thrown away, and changes nothing on the site. To see that the site shows a text as a text add
   `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` (`list` as below): it types a harmless tag and fails when
   the site makes a part of its page of it. It saves a record, like anybody who sends the form.
   For a page with rules of its own (limits, fees, totals) write what must happen:
@@ -195,8 +195,9 @@ petek run suite.yaml
 
 - Every page a step opens is timed; the report's "Səhifə sürəti" lists them. Add a `site_health` step with `checks: perf`
   to time named pages on every screen size, and with `checks: look` to record how they look.
-- `site_health` with `checks: mobile` also reports controls that lie over each other on a phone. `page_checks` has the check `plural`
-  ("1 items", English pages).
+- `site_health` with `checks: mobile` also reports controls that lie over each other on a phone. `page_checks` has the check
+  `privacy`: a password field that shows what is typed, the whole number of a card, a box for advertising ticked
+  ahead. Its check `plural` tells "1 items" (English pages).
 - Name the release (`petek run <file> --release v1.4.2`), then `petek compare <run|latest>` says what broke, what was
   fixed and what got slower. It exits with 1 when something got worse.
 - `visible_text` and `not_visible` also find a part of a longer word ("Ad" in "Soyad"). Add `exact: true` when only the

@@ -214,7 +214,7 @@ class ClosedPathsBrowserSessionTest {
                 "resizeViewport",
                 "windowPlace",
                 "pageFacts",
-                "pageControls",
+                "buttonTrial",
                 "rowsWith",
                 "listFacts",
                 "formFields",

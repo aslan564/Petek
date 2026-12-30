@@ -83,15 +83,15 @@ import az.petek.explorer.domain.UrlPatterns
  */
 internal class ScenarioComposer(
     private val whole: SiteModel,
-    private val settings: ScenarioSettings,
+    val settings: ScenarioSettings,
     private val testApi: Boolean,
     private val templates: TemplateRenderer,
     private val actors: ActorExpressionParser,
     private val readOnly: Boolean = false,
     /** What the owner asked about: its forms and lists are tried first. */
-    private val area: AskedArea = AskedArea.of(null, whole.target),
+    val area: AskedArea = AskedArea.of(null, whole.target),
 ) {
-    private val model = area.allowed(whole)
+    val model = area.allowed(whole)
 
     private sealed interface Outcome {
         data class Covered(
@@ -119,7 +119,7 @@ internal class ScenarioComposer(
     }
 
     private val steps = mutableListOf<ScenarioStep>()
-    private val stepIds = HashSet<String>()
+    val stepIds = HashSet<String>()
     private val creators = LinkedHashMap<String, Creator>()
     private val creatorsByResource = LinkedHashMap<String, Creator>()
 
@@ -154,17 +154,18 @@ internal class ScenarioComposer(
     val leftOut: Map<String, List<String>> get() = leftAside
 
     /** The steps that take a minute or two, and the minutes the checks of lists and records may take beside them. */
-    val shortSteps: Int get() = setupSteps().size + mainSteps.size - mainSteps.count { minutesOf(it) > 0 }
-    val longMinutes: Int get() = mainSteps.sumOf(::minutesOf)
+    val shortSteps: Int get() = (setupSteps() + mainSteps).count { minutesOf(it) == 0 }
+    val longMinutes: Int get() = (gateChecks + mainSteps).sumOf(::minutesOf)
 
     private fun minutesOf(step: ScenarioStep): Int =
         when ((step.action as? StepAction.Run)?.function) {
             settings.setup.listChecks -> ScenarioSettings.LIST_MINUTES
-            settings.setup.recordChecks, settings.setup.controlChecks -> ScenarioSettings.RECORD_MINUTES
+            settings.setup.recordChecks -> ScenarioSettings.RECORD_MINUTES
+            settings.setup.controlChecks -> ScenarioSettings.CONTROL_MINUTES
             else -> 0
         }
 
-    private fun leaveOut(
+    fun leaveOut(
         reason: String,
         what: String,
     ) {
@@ -192,7 +193,11 @@ internal class ScenarioComposer(
                     }
             }
         // Before the checks of the pages, which end the run: following a record is more telling than one more look.
-        if (!readOnly) listOf(::recordChecks, ::basketChecks, ::formParts, ::listChecks, ::markupForms, ::controlChecks).forEach { it() }
+        if (!readOnly) listOf(::recordChecks, ::basketChecks, ::formParts, ::listChecks).forEach { it() }
+        if (!readOnly) {
+            steps += markupSteps()
+            controlSteps().forEach { if (it.phase == StepPhase.SETUP) gateChecks += it else steps += it }
+        }
         val outcomes = ofActions + siteChecks(siteWide)
         formTrials()
         fitLongChecks()
@@ -356,77 +361,13 @@ internal class ScenarioComposer(
             }
     }
 
-    /** `markup_form` for the forms that make something new or search, and take a free text. */
-    private fun markupForms() {
-        val listOf = NewRecordForms.of(model, area).associate { (it.page.id to it.submit) to it.list }
-        model.pages
-            .flatMap { page -> page.forms.map { page to it } }
-            .filter { (page, form) ->
-                val makes = form.kind == ActionKind.CREATE || form.kind == ActionKind.SUBMIT
-                form.fields.any { it.type in FREE_TEXT } && !form.behindForm && !LinkPolicy.isAdminPage(page.urlPattern) &&
-                    (form.purpose == SEARCH_FORM || (makes && (UrlPatterns.ID !in page.urlPattern || isOwnObject(page))))
-            }.filter { (page, form) -> maySend(form, page) && (!form.leadsOn || mayPass(form, page)) }
-            .sortedByDescending { (page, form) -> area.of(form, page) }
-            .forEachIndexed { place, (page, form) ->
-                if (place >= MAX_MARKED) {
-                    return@forEachIndexed leaveOut("a draft types a tag into $MAX_MARKED forms at most", named(form, page))
-                }
-                val submit = form.submitSelector?.takeIf(::literal) ?: return@forEachIndexed
-                if (!literal(form.opener.orEmpty())) return@forEachIndexed
-                val action = actionOf(form, page)
-                val role = roleOf(form, action, page) ?: return@forEachIndexed
-                val (address, _) = objectPage(page) ?: return@forEachIndexed
-                val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-markup") { it !in stepIds }
-                val list = listOf[page.id to submit]?.let { mapOf("list" to it) }.orEmpty()
-                val args = mapOf("page" to form.openedFrom(address), "submit" to submit) + list
-                steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.markupForm, args))
-            }
-    }
-
-    /**
-     * `control_checks` for the buttons of the pages, one step for each role: what one role is shown another may not be. The pages
-     * where people sign in or up, and those only a visitor was shown, are looked at before anybody signs in.
-     */
-    private fun controlChecks() {
-        val pages =
-            model.pages.filter { page ->
-                !LinkPolicy.isAdminPage(page.urlPattern) && ',' !in page.address && literal(page.address)
-            }
-
-        fun roleOn(page: PageModel) = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
-        val (gates, inside) = pages.partition { page -> roleOn(page) == null || page.forms.any { it.kind in GATES } }
-        pressed("gate-controls", gates, settings.team.roles.first(), StepPhase.SETUP)?.let(gateChecks::add)
-        inside
-            .groupBy(::roleOn)
-            .forEach { (role, own) -> role?.let { pressed("${it.key}-controls", own, it, StepPhase.MAIN) }?.let(steps::add) }
-    }
-
-    private fun pressed(
-        name: String,
-        pages: List<PageModel>,
-        role: Role,
-        phase: StepPhase,
-    ): ScenarioStep? {
-        val open =
-            pages.sortedByDescending { area.of(it) }.mapNotNull { page ->
-                // One step makes no object of its own to look at, so an object's page is looked at where one is listed.
-                formPage(page)?.takeIf { (_, before) -> before.isEmpty() }?.first?.let { page to it }
-            }
-        open.drop(MAX_PRESSED).forEach { (page, _) ->
-            leaveOut("a draft presses the buttons of $MAX_PRESSED pages of a role", page.urlPattern)
-        }
-        val addresses = open.take(MAX_PRESSED).map { it.second }.ifEmpty { return null }
-        val run = StepAction.Run(settings.setup.controlChecks, mapOf("pages" to addresses.joinToString(",")))
-        return step(Slugs.firstFree(name) { it !in stepIds }, phase, single(role), run)
-    }
-
-    private fun actionOf(
+    fun actionOf(
         form: FormModel,
         page: PageModel,
     ) = model.actions.firstOrNull { it.pageId == page.id && it.selector == form.submitSelector }
 
     /** Whether every part of [form] may be sent on ([FormParts.refusal]); one that may not is named. */
-    private fun mayPass(
+    fun mayPass(
         form: FormModel,
         page: PageModel,
     ): Boolean {
@@ -487,7 +428,7 @@ internal class ScenarioComposer(
     }
 
     /** Whether [form] may be tried; one that may not is named with the reason, unless there is nothing to try. */
-    private fun maySend(
+    fun maySend(
         form: FormModel,
         page: PageModel,
     ): Boolean {
@@ -518,7 +459,7 @@ internal class ScenarioComposer(
         return (form.trials != null || form.opener != null) && !isOwnObject(page)
     }
 
-    private fun named(
+    fun named(
         form: FormModel,
         page: PageModel,
     ): String = "${site(form.purpose)} of ${page.urlPattern}"
@@ -534,7 +475,7 @@ internal class ScenarioComposer(
         }
 
     /** Who sends [form]: somebody it was shown to. */
-    private fun roleOf(
+    fun roleOf(
         form: FormModel,
         action: ActionModel?,
         page: PageModel,
@@ -559,20 +500,17 @@ internal class ScenarioComposer(
 
     /**
      * Checks of records and lists by turns, the most telling first, as many as a run has time for beside its other steps: the
-     * others keep their time whatever a site lists. What does not fit is named.
+     * others keep their time whatever a site lists. The buttons get what is left. What does not fit is named.
      */
     private fun fitLongChecks() {
-        val records = steps.filter { minutesOf(it) > 0 && it !in lists }
+        val presses = (gateChecks + steps).filter { (it.action as? StepAction.Run)?.function == settings.setup.controlChecks }
+        val records = steps.filter { minutesOf(it) > 0 && it !in lists && it !in presses }
         val byTurns = (0 until maxOf(records.size, lists.size)).flatMap { listOfNotNull(records.getOrNull(it), lists.getOrNull(it)) }
         var left = ScenarioSettings.longMinutesBeside(shortSteps)
         val dropped =
-            byTurns.filter { step ->
-                val fits = minutesOf(step) <= left
-                if (fits) left -= minutesOf(step)
-                !fits
-            }
+            (byTurns + presses).filterNot { step -> (minutesOf(step) <= left).also { fits -> if (fits) left -= minutesOf(step) } }
         steps.removeAll(dropped)
-        listed.removeAll(dropped)
+        listOf(listed, gateChecks).forEach { it.removeAll(dropped) }
         dropped.forEach { leaveOut("a run takes at most ${ScenarioSettings.LONGEST_RUN} minutes", it.id) }
     }
 
@@ -622,7 +560,7 @@ internal class ScenarioComposer(
             MaySend.mayChangeTheThing(action.kind, page.urlPattern, action.name)
 
     /** Whether [page] is that of one object a step of this draft makes ([objectPage]). */
-    private fun isOwnObject(page: PageModel): Boolean = UrlPatterns.ID in page.urlPattern && objectPage(page) != null
+    fun isOwnObject(page: PageModel): Boolean = UrlPatterns.ID in page.urlPattern && objectPage(page) != null
 
     /**
      * The site-wide checks (Faza 13, 19) of [ideas], done by code: `site_health` for what a visitor meets while a page
@@ -1248,7 +1186,7 @@ internal class ScenarioComposer(
      * Null when the page needs an object that no observed action creates, or more than one object (only one can be
      * referred to).
      */
-    private fun objectPage(page: PageModel): Pair<String, List<String>>? =
+    fun objectPage(page: PageModel): Pair<String, List<String>>? =
         when (page.urlPattern.split('/').count { it == UrlPatterns.ID }) {
             0 -> page.address to emptyList()
             1 -> creatorFor(Resources.objectOf(page.urlPattern))?.let { withObject(page.urlPattern, it.event) to it.steps }
@@ -1259,7 +1197,7 @@ internal class ScenarioComposer(
      * [objectPage], or, for a form anyone finds on an object the visitor saw listed (signing up for an event), the first
      * object of that list: such objects are the site's own, and no step of the draft can create one.
      */
-    private fun formPage(page: PageModel): Pair<String, List<String>>? =
+    fun formPage(page: PageModel): Pair<String, List<String>>? =
         objectPage(page)
             ?: model.pages
                 .firstOrNull { page.urlPattern in it.lists && UrlPatterns.ID !in it.urlPattern }
@@ -1338,7 +1276,7 @@ internal class ScenarioComposer(
     private fun escapeRegex(text: String): String = text.map { if (it in REGEX_META) "\\$it" else "$it" }.joinToString("")
 
     /** Campaign templates read braces as placeholders: a selector with braces would make the whole draft invalid. */
-    private fun literal(selector: String): Boolean = '{' !in selector && '}' !in selector
+    fun literal(selector: String): Boolean = '{' !in selector && '}' !in selector
 
     /** Which one is meant when several buttons of [page] say the same ("Add" beside every dish). */
     private fun which(
@@ -1354,14 +1292,14 @@ internal class ScenarioComposer(
 
     private fun actorRole(action: ActionModel): Role? = campaignRoles(action.allowedRoles).firstOrNull { settings.team.count(it) > 0 }
 
-    private fun campaignRoles(names: Collection<String>): List<Role> {
+    fun campaignRoles(names: Collection<String>): List<Role> {
         val roles = names.mapNotNull(Role::fromKey).toSet()
         if (settings.tenant == Tenant.NONE) return settings.team.roles.filter { it in roles }
         return PREFERENCE.filter { it in roles }
     }
 
     /** The company's admin is one person; any other role (every role of a site without companies) is picked by index. */
-    private fun single(role: Role): String = if (role == Role.ADMIN && settings.tenant == Tenant.COMPANY) "admin" else "${role.key}[n=1]"
+    fun single(role: Role): String = if (role == Role.ADMIN && settings.tenant == Tenant.COMPANY) "admin" else "${role.key}[n=1]"
 
     private fun everyone(role: Role): String = if (role == Role.ADMIN && settings.tenant == Tenant.COMPANY) "admin" else "${role.key}[*]"
 
@@ -1405,7 +1343,7 @@ internal class ScenarioComposer(
         }
     }
 
-    private fun step(
+    fun step(
         id: String,
         phase: StepPhase,
         actor: String,
@@ -1480,17 +1418,10 @@ internal class ScenarioComposer(
         const val MAX_SHOPS = 2
         private const val LEFT_ALONE = "the instructions say to leave it alone"
         const val MAX_PARTED = 2
-        const val MAX_MARKED = 5
-        const val MAX_PRESSED = 10
-        val FREE_TEXT = setOf("text", "textarea", "search")
-        val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
         val MAKING = Regex("/[_-]?(?:new|create|add)(?:/.*)?$", RegexOption.IGNORE_CASE)
 
         /** The most kinds of object a visitor sees listed whose own page is checked as well. */
         const val MAX_EXAMPLES = 3
-
-        /** How the explorer names a form that searches ([FormClassifier]). */
-        const val SEARCH_FORM = "search form"
 
         const val MAX_SITE_TEXT = 60
         const val REGEX_META = ".[]{}()*+?^$|\\"

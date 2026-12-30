@@ -25,6 +25,7 @@ import com.microsoft.playwright.Request
 import com.microsoft.playwright.Response
 import com.microsoft.playwright.Route
 import com.microsoft.playwright.options.Proxy
+import com.microsoft.playwright.options.ServiceWorkerPolicy
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.net.URI
 import java.net.URISyntaxException
@@ -48,7 +49,11 @@ internal class PlaywrightHandles private constructor(
     val browser: Browser,
     val context: BrowserContext,
     val page: Page,
+    private val another: (state: String) -> BrowserContext,
 ) {
+    /** A new context like this one, with what the site keeps in this one now; the caller closes it. */
+    fun copy(): BrowserContext = another(context.storageState())
+
     /** Closes in dependency order and keeps going when a step fails, so the driver process always ends. */
     fun release() {
         listOf<Pair<String, () -> Unit>>(
@@ -89,7 +94,8 @@ internal class PlaywrightHandles private constructor(
             val playwright = Playwright.create()
             try {
                 val browser = connector.connect(playwright)
-                val context = browser.newContext(contextOptions(options, connector.ignoreTlsErrors, connector.locale))
+                val wanted = contextOptions(options, connector.ignoreTlsErrors, connector.locale)
+                val context = browser.newContext(wanted.apply { options.storageState?.let { setStorageStatePath(it) } })
                 context.setDefaultTimeout(options.defaultTimeout.toPlaywrightTimeout())
                 if (options.blockedHosts.isNotEmpty()) blockHosts(context, options.blockedHosts)
                 LocalStorageSeed.script(options)?.let(context::addInitScript)
@@ -122,7 +128,15 @@ internal class PlaywrightHandles private constructor(
                 ) {
                     page.onRequest { request -> credentials.sent(request.url(), request.resourceType(), request.headers()) }
                 }
-                return PlaywrightHandles(playwright, browser, context, page)
+                return PlaywrightHandles(playwright, browser, context, page) { state ->
+                    // Its own service worker would answer and send where nobody looks.
+                    val like = contextOptions(options, connector.ignoreTlsErrors, connector.locale).setStorageState(state)
+                    browser.newContext(like.setServiceWorkers(ServiceWorkerPolicy.BLOCK)).also { copy ->
+                        copy.setDefaultTimeout(options.defaultTimeout.toPlaywrightTimeout())
+                        if (options.blockedHosts.isNotEmpty()) blockHosts(copy, options.blockedHosts)
+                        copy.addInitScript(BundledScripts.pageWatch)
+                    }
+                }
             } catch (e: Exception) {
                 runCatching { playwright.close() }
                 throw e
@@ -194,7 +208,6 @@ internal class PlaywrightHandles private constructor(
                 .setLocale(locale)
                 .setTimezoneId(TIMEZONE)
                 .setIgnoreHTTPSErrors(ignoreTlsErrors)
-                .apply { options.storageState?.let { setStorageStatePath(it) } }
                 .apply {
                     val system = if (options.proxy == null) EnvironmentProxy.forSite(options.baseUrl) else null
                     (options.proxy ?: system?.proxy)?.let { proxy ->
