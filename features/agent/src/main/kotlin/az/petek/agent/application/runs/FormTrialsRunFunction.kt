@@ -290,7 +290,7 @@ internal class FormTrialsRunFunction(
         val fields = formOn(form.page, form.submit).orEmpty()
         val texts = fields.filter { it.type !in CHOSEN && it.type != "password" }
         if (texts.isEmpty()) return false
-        attempt(form, texts.associate { it.selector to "" }, send = true)?.let { leftBy(form, it, valid, noise) }
+        uncovered(form) { attempt(form, texts.associate { it.selector to "" }, send = true) }?.let { leftBy(form, it, valid, noise) }
         return form.tellsApart
     }
 
@@ -311,7 +311,7 @@ internal class FormTrialsRunFunction(
             }
             if (turnedDown(seen, taken)) {
                 // The first form may have taken the only place there was: then the valid one is turned down now, too.
-                val again = attempt(form, emptyMap(), send = true)
+                val again = uncovered(form) { attempt(form, emptyMap(), send = true) }
                 if (again == null || turnedDown(again, taken)) return Verdict(emptyList(), told = false)
                 return Verdict(listOf(Broken(ruled, "it turned down ${seen.typed}$rule (${result.describe()})")), told = true)
             }

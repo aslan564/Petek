@@ -18,14 +18,19 @@ import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.Viewport
+import az.petek.browser.domain.mutationsSeen
 import az.petek.browser.testing.EveryCall
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.testing.FakeHarnessClock
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import kotlin.time.Duration.Companion.seconds
@@ -195,8 +200,43 @@ class RestoringBrowserSessionTest {
             clock.advance(1.seconds)
             val after = clock.now()
 
-            shouldThrow<BrowserActionException> { session.mutations(before) }
-            session.mutations(after).shouldBeEmpty()
+            val late = opened.single().mutated("DELETE", "/orders/7", 200).copy(at = after)
+            opened.single().observedMutations += late
+
+            shouldThrow<RequestsUnknownException> { session.mutations(before) }.seen shouldContain late
+            session.mutationsSeen(before) shouldContain late
+            session.mutations(after) shouldContainExactly listOf(late)
+        }
+
+    @Test
+    fun `a step cancelled while the browser is opened again leaves the guards on the new one`() =
+        runBlocking<Unit> {
+            val opening = CompletableDeferred<Unit>()
+            val go = CompletableDeferred<Unit>()
+            val session =
+                RestoringBrowserSession(
+                    LosingContext(first),
+                    {
+                        opening.complete(Unit)
+                        go.await()
+                        fresh()
+                    },
+                    { _, _, _ -> },
+                    clock,
+                )
+            session.keepOff("site.test") { true }
+            val step = launch { session.clickSelector("#approve") }
+            opening.await()
+            step.cancel()
+            go.complete(Unit)
+            step.join()
+
+            session.active shouldBe opened.single()
+            opened
+                .single()
+                .keptOff
+                .single()
+                .first shouldBe "site.test"
         }
 
     private fun fresh() = FakeBrowserSession("a07").also { opened += it }

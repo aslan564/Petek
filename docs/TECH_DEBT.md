@@ -45,6 +45,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   orada bitir. Playwright-ın sürücü prosesi onun daxili sahəsindən oxunur, ona görə Playwright yenilənəndə `FrozenPageTest` keçməlidir.
   İki kiçik boşluq: (1) sürücü bağlananda Playwright yazma qoruyucularını səhifədən bir an tez götürür, bu anda səhifənin
   taymerlə göndərdiyi yazı keçə bilər; (2) basış anında brauzer çöksə (donmasa), basış yeni brauzerdə təkrar edilir.
+  Qeydiyyat düyməsi basılan anda səhifə donsa, `register_and_login` ikinci cəhddə formanı yenə göndərir: sayt birincini
+  qəbul edibsə, «ünvan tutulub» deyir və bu, qeydiyyat xətası kimi yazılır.
 - **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
   gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
 - **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not

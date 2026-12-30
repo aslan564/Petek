@@ -23,9 +23,11 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageAnswer
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.isBotCheck
+import az.petek.browser.domain.mutationsSeen
 import az.petek.browser.domain.staysOnBotCheck
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
@@ -757,7 +759,7 @@ internal class StepExecutor(
         if (outcome.succeeded) return outcome
         val limited =
             try {
-                actor.session.mutations(since).any { it.status == TOO_MANY_REQUESTS } ||
+                actor.session.mutationsSeen(since).any { it.status == TOO_MANY_REQUESTS } ||
                     actor.session
                         .health(since, Duration.INFINITE)
                         .failedRequests
@@ -1071,11 +1073,20 @@ internal class StepExecutor(
         since: HarnessTimestamp?,
     ): ActionOutcome {
         if (forbidden.isEmpty() || since == null) return outcome
+
+        fun breach(sent: List<ObservedMutation>) =
+            sent.firstOrNull { one -> one.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(one) } }
         val accepted =
             try {
-                actor.session.mutations(since).firstOrNull { sent ->
-                    sent.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(sent) }
-                }
+                breach(actor.session.mutations(since))
+            } catch (e: RequestsUnknownException) {
+                // The lost browser may have sent it and been answered, so an agent that gave up is no refusal by the site.
+                breach(e.seen) ?: return outcome.copy(
+                    status = ActionStatus.SUCCEEDED,
+                    failureReason = null,
+                    judged = false,
+                    summary = "Could not judge whether the site refuses it: ${e.message}; agent: ${outcome.summary}",
+                )
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${actor.agentId}: requests could not be read after a forbidden action (${e.message})" }

@@ -220,9 +220,15 @@ class SessionRunFunctionsTest {
             fixture.site.shownNameOverride = ""
             fixture.run("login")
             fixture.browser.fieldValues[shownName] = identity.email
-            fixture.browser.visibleSelectors += fixture.runtime.target.resolveSelector("login.password")
+            fixture.browser.visibleSelectors += fixture.runtime.target.resolveSelector("register.submit")
+            fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
 
+            fixture.browser.visibleSelectors += "input[type=\"password\"]"
             fixture.run("verify_identity").failureReason shouldBe FailureReason.LOGIN_FAILED
+
+            // An account page has a field for a new password beside the name.
+            fixture.browser.fieldValues[shownName] = identity.displayName
+            fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
         }
 
     @Test

@@ -48,11 +48,8 @@ internal class TargetFlows(
         if (!trace.waitFor(userName, settings.uiTimeout)) {
             throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: no current user name on ${trace.currentUrl()}.")
         }
-        // An account page shows the name in a field, whose text is empty; a refused sign-in form still holds the address typed.
+        // An account page shows the name in a field, whose text is empty.
         val text = trace.readText(userName)?.let(::normalizeName).orEmpty()
-        if (text.isEmpty() && asksWho(trace)) {
-            throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: ${trace.currentUrl()} still asks for it.")
-        }
         val shown =
             text.ifEmpty {
                 trace.runtime.session
@@ -61,6 +58,10 @@ internal class TargetFlows(
                     .orEmpty()
             }
         val email = trace.runtime.identity.email
+        // A sign-in form that was refused still holds the address the tester typed.
+        if (text.isEmpty() && shown.equals(email, ignoreCase = true) && trace.runtime.session.isSelectorVisible(PASSWORD_FIELD)) {
+            throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: ${trace.currentUrl()} still asks for it.")
+        }
         val same = trace.probe("current user is '$expected'", { shown == expected || shown.equals(email, ignoreCase = true) }) { it }
         if (!same) {
             throw RunFailure(FailureReason.IDENTITY_MISMATCH, "The session shows '$shown' but this agent is '$expected'.")
@@ -135,6 +136,7 @@ internal class TargetFlows(
         const val USER_NAME = "session.user_name"
 
         /** A page that shows one of these still asks who the visitor is. */
+        const val PASSWORD_FIELD = "input[type=\"password\"]"
         private val GATE_FIELDS =
             listOf("login.password", "login.email", "register.password", "register.submit", "verify.code", "verify.phone_code")
         private val SETTLED = 1.seconds

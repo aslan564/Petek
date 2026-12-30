@@ -13,6 +13,7 @@ package az.petek.verification.domain
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.TextRows
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.evidence.domain.EvidenceSource
@@ -111,16 +112,25 @@ internal class SavedOnceCheck {
     ): AssertionResult {
         val observed = "${rows.alike} rows that say the same"
         val again =
-            sentAgain(input) ?: return result.of(Verdict.FAILED, observed, "one step left the same thing in the list ${rows.alike} times")
+            try {
+                sentAgain(input)
+            } catch (e: RequestsUnknownException) {
+                return result.of(Verdict.INCONCLUSIVE, observed, "${e.message}: the tester may have sent it twice")
+            } ?: return result.of(Verdict.FAILED, observed, "one step left the same thing in the list ${rows.alike} times")
         return result.of(Verdict.INCONCLUSIVE, observed, "the tester's page sent it more than once ($again), so the site may be right")
     }
 
     private suspend fun wroteNothing(input: AssertionInput): Boolean {
         val since = input.actionStartedAt ?: return true
-        return input.session
-            ?.mutations(since)
-            .orEmpty()
-            .isEmpty()
+        return try {
+            input.session
+                ?.mutations(since)
+                .orEmpty()
+                .isEmpty()
+        } catch (e: RequestsUnknownException) {
+            // Nobody can tell, and only a page that is known to write is blamed for losing something.
+            e.seen.isEmpty()
+        }
     }
 
     /** The accepted request the tester's page sent again after a pause no single click explains; null when there is none. */

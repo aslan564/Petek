@@ -231,7 +231,7 @@ internal class CrawlPass(
         context.accumulator.role(role, anonymous)
         for (url in urls) {
             currentCoroutineContext().ensureActive()
-            if (context.deadlinePassed()) return
+            if (context.deadlinePassed() || lost) return
             if (context.policy.verdict(url) != LinkVerdict.Follow) continue
             // What the exploration created itself is looked at whatever the limit.
             visit(QueuedLink(url, budget.maxDepth, 0, order++, guessed = false), counted = false)
@@ -389,7 +389,8 @@ internal class CrawlPass(
     ) {
         lost = true
         context.pagesLost += pattern
-        context.notes += "$role: the browser was lost at $pattern, so neither it nor the pages after it were read (${e.message})"
+        context.notes +=
+            "$role: the browser was lost at $pattern, so what was left of it and the pages after it were not read (${e.message})"
     }
 
     /** Opens [url], once more when this machine's own network was away or changed meanwhile: that says nothing about the page. */
@@ -658,6 +659,8 @@ internal class CrawlPass(
         try {
             look()
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: BrowserContextLostException) {
             throw e
         } catch (e: BrowserActionException) {
             logger.debug { "Reading $what as $role failed: ${e.message}" }

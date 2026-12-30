@@ -16,6 +16,7 @@ import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
@@ -111,6 +112,21 @@ class FormTrialsTraceTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "as 3 trials"
+        }
+
+    @Test
+    fun `what was wrong stays told when the empty form that tells answers apart is covered`() =
+        runTest {
+            site { age ->
+                if (age.isEmpty()) throw BrowserActionException("failed: <div> intercepts pointer events")
+                said = "Premium for a $age-year-old"
+            }
+
+            val outcome = run("typed | #age = 41 | shows: 77.00", young)
+
+            outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+            outcome.summary shouldContain "it does not show '77.00'"
+            outcome.summary shouldContain "Something lay over"
         }
 
     @Test

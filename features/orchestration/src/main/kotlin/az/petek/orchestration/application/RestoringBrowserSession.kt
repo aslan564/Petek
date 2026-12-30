@@ -31,6 +31,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
@@ -38,8 +39,10 @@ import az.petek.browser.domain.WaitOutcome
 import az.petek.browser.domain.WindowPlace
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
@@ -119,19 +122,32 @@ internal class RestoringBrowserSession(
             if (current !== lost) return@withLock true
             if (restores >= maxRestores) return@withLock false
             restores++
-            runCatching { lost.close() }
-            val fresh = reopen()
-            current = fresh
-            restoredAt = clock.now()
-            screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
-            val url = lastUrl
+            // A step that is cancelled meanwhile must not leave the tester a closed browser, or one without its guards.
+            withContext(NonCancellable) { replace(lost, cause) }
+            true
+        }
+
+    private suspend fun replace(
+        lost: BrowserSession,
+        cause: BrowserContextLostException,
+    ) {
+        runCatching { lost.close() }
+        val fresh = reopen()
+        try {
             // Before the page is opened: it may write, or lead to a closed one, as it opens.
             keptOff.forEach { (host, closed) -> fresh.keepOff(host, closed) }
             held?.let { fresh.holdWrites(it) }
-            if (url != null) runCatching { fresh.navigate(url) }
-            onRestored(restores, cause.message.orEmpty(), url)
-            true
+        } catch (e: BrowserActionException) {
+            runCatching { fresh.close() }
+            throw e
         }
+        current = fresh
+        restoredAt = clock.now()
+        screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
+        val url = lastUrl
+        if (url != null) runCatching { fresh.navigate(url) }
+        onRestored(restores, cause.message.orEmpty(), url)
+    }
 
     private fun reopenedSince(since: HarnessTimestamp): Boolean = restoredAt?.let { it.monotonicNanos >= since.monotonicNanos } == true
 
@@ -286,7 +302,7 @@ internal class RestoringBrowserSession(
     override suspend fun mutations(since: HarnessTimestamp): List<ObservedMutation> {
         val sent = guarded { it.mutations(since) }
         if (reopenedSince(since)) {
-            throw BrowserActionException("the browser was opened again meanwhile, so the requests it had sent are not known")
+            throw RequestsUnknownException("the browser was opened again meanwhile, so the requests it had sent are not known", sent)
         }
         return sent
     }

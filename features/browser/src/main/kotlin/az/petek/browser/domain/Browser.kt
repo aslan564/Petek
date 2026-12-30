@@ -1014,7 +1014,8 @@ interface BrowserSession {
      * An answer is timestamped when the session sees it, which may be a moment after it arrived; reading makes the
      * session catch up first. A caller that wants only the requests of one action therefore reads once right before
      * taking the action's start time (so answers to earlier requests are seen, and timestamped, before it) and once
-     * after the action. Sessions that cannot see network traffic keep the default: none.
+     * after the action. Sessions that cannot see network traffic keep the default: none. Throws
+     * [RequestsUnknownException] when the browser was replaced since then.
      */
     suspend fun mutations(since: HarnessTimestamp): List<ObservedMutation> = emptyList()
 
@@ -1207,6 +1208,23 @@ open class BrowserActionException(
 class ClosedPageException(
     message: String,
 ) : BrowserActionException(message)
+
+/** The browser was replaced meanwhile, so what the page sent is known only in part: [seen] is what the new browser saw. */
+class RequestsUnknownException(
+    message: String,
+    val seen: List<ObservedMutation>,
+) : BrowserActionException(message)
+
+/**
+ * [BrowserSession.mutations] for whoever looks for a request that was made: what was seen, also when it is not all there was.
+ * Whoever concludes from a request that is missing asks the session itself.
+ */
+suspend fun BrowserSession.mutationsSeen(since: HarnessTimestamp): List<ObservedMutation> =
+    try {
+        mutations(since)
+    } catch (e: RequestsUnknownException) {
+        e.seen
+    }
 
 /**
  * The browser context itself is gone (the page or browser crashed, or was closed under the session): no call on this

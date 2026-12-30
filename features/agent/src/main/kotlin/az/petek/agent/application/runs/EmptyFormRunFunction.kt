@@ -100,6 +100,9 @@ internal class EmptyFormRunFunction(
 
         /** Sends that something lying over the button did not let through. */
         var blocked = 0
+
+        /** How many more forms were meant to be sent and were not, for any reason. */
+        var unsent = 0
     }
 
     private suspend fun RunTrace.judge(
@@ -164,7 +167,8 @@ internal class EmptyFormRunFunction(
                     captureScreenshot()
                     "${addressOf(page)} opened an account although ${named(listOf(repeated))} was another password (${it.describe()})."
                 }
-        val blockedBefore = form.blocked
+        val unsent = form.unsent
+        val sent = form.sent
         // Read before anything else is taken: the last form sent was accepted or changed nothing.
         val numbers =
             counted?.let { numbers(form, filled, FormValues.quantity(fields)?.selector, it) }.orEmpty() +
@@ -172,7 +176,7 @@ internal class EmptyFormRunFunction(
                     limited?.let { overLimit(form, filled, it) },
                     FormValues.money(fields)?.let { overBalance(form, filled, it) },
                 )
-        val numbersTried = form.blocked == blockedBefore
+        val numbersTried = form.unsent == unsent && form.sent > sent
         val wrong =
             WrongValue
                 .of(fields)
@@ -356,10 +360,11 @@ internal class EmptyFormRunFunction(
         instead: Map<String, String> = emptyMap(),
     ): FormResult? =
         try {
-            again(form, instead)
+            again(form, instead).also { if (it == null) form.unsent++ }
         } catch (e: ControlCoveredException) {
             note("send the form once more", StepStatus.SKIPPED, e.message)
             form.blocked++
+            form.unsent++
             null
         }
 

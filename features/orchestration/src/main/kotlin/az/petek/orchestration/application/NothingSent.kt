@@ -32,12 +32,16 @@ internal object NothingSent {
      */
     private val SAID_DONE =
         Regex(
-            "\\b(?:I|we|was|were|been|successfully|and)\\s+$DONE\\b|\\b$DONE\\s+(?:the|an?|it|my|this)\\b|" +
+            "\\b(?:I|we|I've|have|has|was|were|been|successfully|and)\\s+$DONE\\b|" +
+                "\\b$DONE\\s+(?:the|an?|it|my|this|successfully)\\b|\\b$DONE\\s*(?:[.!;,]|$)|" +
                 "göndərildi|göndərdim|yaradıldı|yaratdım|saxlanıldı|saxladım|" +
                 "(?:отправил|отправлен|создал|создан|сохранил|сохран[её]н)[аоы]?(?!\\p{L})|" +
                 "gönderildi|gönderdim|oluşturuldu|oluşturdum|kaydedildi|kaydettim",
             RegexOption.IGNORE_CASE,
         )
+
+    /** What the page itself says, as the agent quotes it: "the status 'Sent' is shown". */
+    private val QUOTED = Regex("«[^»]*»|“[^”]*”|\"[^\"]*\"|(?<!\\p{L})'[^']*'(?!\\p{L})")
 
     /** [outcome] of an agent's own action begun at [since], with that sentence when it is due. */
     suspend fun note(
@@ -45,7 +49,7 @@ internal object NothingSent {
         outcome: ActionOutcome,
         since: HarnessTimestamp,
     ): ActionOutcome {
-        if (!SAID_DONE.containsMatchIn(outcome.summary)) return outcome
+        if (!SAID_DONE.containsMatchIn(QUOTED.replace(outcome.summary, " "))) return outcome
         val invalid =
             try {
                 if (session.mutations(since).isNotEmpty() || maySendUnseen(session)) return outcome

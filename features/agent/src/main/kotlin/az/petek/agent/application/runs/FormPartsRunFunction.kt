@@ -20,6 +20,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.FormParts
 import az.petek.evidence.domain.NOT_JUDGED
+import az.petek.evidence.domain.StepStatus
 
 /**
  * `form_parts`: a tester goes through a form in several parts ("Personal", "Account", "Review") from the button `submit` on
@@ -72,6 +73,9 @@ internal class FormPartsRunFunction(
             return FormParts.refusal(ShownList.pathOf(trace.currentUrl()), name, fields.map { "${it.label} ${it.names}" })
         }
 
+        /** Set when the walk ended as something lay over a part. */
+        private var covered: String? = null
+
         /** How many parts were sent. */
         private var sent = 0
 
@@ -81,7 +85,8 @@ internal class FormPartsRunFunction(
             } catch (e: ControlCoveredException) {
                 // What was seen until then stands.
                 if (sent == 0) throw e
-                stopped = "something lay over what is to be pressed"
+                covered = "something lay over what is to be pressed"
+                stopped = covered
                 outcome(sent)
             }
 
@@ -107,7 +112,11 @@ internal class FormPartsRunFunction(
             }
             if (sent == 0) return notJudged("the first part did not lead on with ordinary values")
             if (button == null && stopped == null) lastPart()
-            skipped()
+            try {
+                skipped()
+            } catch (e: ControlCoveredException) {
+                trace.note("press twice on the first part", StepStatus.SKIPPED, e.message)
+            }
             return outcome(sent)
         }
 
@@ -276,7 +285,7 @@ internal class FormPartsRunFunction(
         private fun outcome(parts: Int): ActionOutcome {
             val where = trace.addressOf(page)
             if (found.isEmpty()) {
-                if (compared.isEmpty()) return notJudged("none of them can be opened again or shows what was typed")
+                if (compared.isEmpty()) return notJudged(covered ?: "none of them can be opened again or shows what was typed")
                 val end = stopped?.let { " The part after them was not sent: $it." }.orEmpty()
                 val kept = if (compared.any { it != QUICK }) "kept what was typed" else "went on part by part"
                 return succeeded(

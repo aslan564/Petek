@@ -12,6 +12,7 @@
 package az.petek.verification.domain
 
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.TextRows
 import az.petek.campaign.domain.AssertionSpec.SavedOnce
 import az.petek.campaign.domain.AssertionSpec.VisibleText
@@ -113,6 +114,16 @@ class SavedOnceTest {
                 it.verdict shouldBe Verdict.INCONCLUSIVE
                 it.note!! shouldContain "POST /orders -> 201, 3 times"
             }
+        }
+
+    @Test
+    fun `two rows prove nothing when the browser was replaced meanwhile, as the tester may have sent it twice`() =
+        runTest {
+            shown(rows = 2, alike = 2)
+            page.mutationsFailure = RequestsUnknownException("the browser was opened again meanwhile", emptyList())
+
+            val input = assertionInput(session).copy(actionStartedAt = clock.now())
+            evaluator.evaluate(listOf(spec), input).single().verdict shouldBe Verdict.INCONCLUSIVE
         }
 
     @Test

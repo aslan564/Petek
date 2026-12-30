@@ -243,6 +243,26 @@ class EmptyFormRunFunctionTest {
         }
 
     @Test
+    fun `a form that is gone once it was taken is not said to refuse a wrong number`() =
+        runTest {
+            browser.forms[SEND] = listOf(name, FormField("#people", "number", "How many people", optional = false))
+            var presses = 0
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) opened()
+                if (action == "clickSelector $SEND") {
+                    browser.mutated("POST", "/orders", if (++presses == 1) 422 else 201)
+                    shown = if (presses == 1) "Order\nName is required" else "Order\nSaved"
+                    if (presses == 2) browser.visibleSelectors -= SEND
+                }
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldNotContain "wrong number"
+        }
+
+    @Test
     fun `a site that saves an order without a name is a defect of the site`() =
         runTest {
             site { name ->

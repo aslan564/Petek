@@ -72,6 +72,9 @@ class RunnerNothingSentTest {
         val texts =
             listOf(
                 "I submitted the form, the list does not show it",
+                "Message sent successfully",
+                "Form submitted.",
+                "I've sent 3 messages",
                 "Forma göndərildi, amma görünmür",
                 "Форма отправлена",
                 "Form gönderildi",
@@ -98,6 +101,7 @@ class RunnerNothingSentTest {
                 "12 registered users are listed",
                 "Есть кнопка «Создание» и «Сохранение»",
                 "Siyahıda üç etiket var",
+                "Siyahıda 'Göndərildi' statusu görünür",
                 "Kaydet düğmesi görünüyor",
             )
         texts.forEach { detailOf(ActionOutcome(ActionStatus.SUCCEEDED, it), StepAction.Do("Read the list")) shouldBe it }
