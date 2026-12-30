@@ -200,7 +200,8 @@ sonrakıların hamısını sındırır.
   Formanın yox, "Yeni" düyməsinin köməyi ilə nəsə qurulan yerdə (lövhə, hesabat, görünüş) yazın:
   `run: {function: build_checks, args: {page: /home, button: "role=button[name='Yeni']", about: "lövhə"}}`. Birini qurur, yenidən açır,
   adını və sahələrini dəyişir, sonra silir, amma yalnız başqa heç nəyin silinməyəcəyinə əmin olanda. Silə bilmədiyi saytda qalır,
-  adı "Pətək" sözü ilə başlayır.
+  adı "Pətək" sözü ilə başlayır; sayt ad soruşmadan nəsə yaradıbsa, nəticə onun adsız qala biləcəyini deyir. Yalnız təzə qurulanı
+  dəyişən sahələr doldurulur.
   Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
   göndərmir, özünün yaratmadığı heç nəyi ləğv etmir, dayandırmır və pulunu qaytarmır. Yalnız özünün yaratdığını təsdiqləyir, rədd edir və ya bağlayır; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
   yoxlanmayanların arasında adı ilə göstərir.

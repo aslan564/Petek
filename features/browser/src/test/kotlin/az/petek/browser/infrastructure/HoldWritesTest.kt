@@ -128,6 +128,12 @@ class HoldWritesTest {
 
             session.presses("#remove") shouldBe listOf("POST $address/rpc")
             session.presses("#ask") shouldBe emptyList()
+            session.clickSelector("#mutate")
+            session.waitForText("done #mutate", 5.seconds).found shouldBe true
+            session.stoppedRequests().single().let {
+                it.name shouldBe "POST $address/graphql"
+                it.byBody shouldBe true
+            }
             session.presses("#mutate") shouldBe listOf("POST $address/graphql")
             session.presses("#named") shouldBe listOf("POST $address/graphql")
             written.toList() shouldBe emptyList()

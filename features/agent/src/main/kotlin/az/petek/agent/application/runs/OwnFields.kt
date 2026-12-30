@@ -12,9 +12,12 @@
 package az.petek.agent.application.runs
 
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.AboutOthers
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageElement
+import az.petek.browser.domain.RecordCandidate
 import az.petek.browser.domain.UnsafeLinks
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.delay
@@ -27,8 +30,9 @@ private val logger = KotlinLogging.logger {}
  * The fields the page of [work] shows as plain text and turns into a box when they are pressed: each is given a value, which is
  * to be there when the page is opened again, and then another that is left with Escape, which is not.
  *
- * Which parts of the page are such fields is found while nothing that writes can leave the browser; a part that sends
- * something, leads away or offers things to choose from is left alone, and so is a box that asks how to reach somebody.
+ * Which parts of the page are such fields is found while nothing that writes can leave the browser: a value is typed and entered there
+ * first, and only where that would change [work] alone ([OwnWork.changes]) is it done for good. A page of one's own shows what belongs
+ * to others too, as a view shows everybody's records, and a line for a comment looks like a field.
  */
 internal class OwnFields(
     private val trace: RunTrace,
@@ -38,6 +42,7 @@ internal class OwnFields(
     private val name: (String) -> RecordText,
 ) {
     private val session get() = trace.runtime.session
+    private val escape = EscapeCheck(trace, findings)
 
     /** One such field: the [place]th part of the page that can be pressed, as it stands when the page was just opened. */
     private class Field(
@@ -49,6 +54,8 @@ internal class OwnFields(
         val label: String,
         val box: String,
         val kind: Kind,
+        /** What it was seen to take. */
+        val value: Typed,
     )
 
     private enum class Kind { TEXT, NUMBER, LINK }
@@ -60,16 +67,17 @@ internal class OwnFields(
     )
 
     suspend fun check() {
-        val fields = find()
-        for (field in fields) {
+        for (field in find()) {
             if (late()) {
                 findings.untried += "'${field.label}' of ${work.kind}"
                 continue
             }
             try {
                 follow(field)
+            } catch (e: BrowserContextLostException) {
+                throw e
             } catch (e: BrowserActionException) {
-                findings.untried += "'${field.label}' of ${work.kind} (${e.message.orEmpty().lineSequence().first().take(MAX_SAID)})"
+                findings.untried += "'${field.label}' of ${work.kind} (${firstLine(e)})"
             }
         }
     }
@@ -82,48 +90,79 @@ internal class OwnFields(
         if (!work.open()) return emptyList()
         val asked = session.mutations(before).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
         val fields = mutableListOf<Field>()
-        if (!session.holdWrites(asked)) return emptyList()
-        try {
-            if (!work.open()) return emptyList()
-            session.stoppedWrites()
-            val here = session.currentUrl()
-            val parts = parts()
-            for ((place, part) in parts.withIndex()) {
-                if (fields.size >= MOST_FIELDS || late()) break
-                if (work.name.code in part.name || UnsafeLinks.looksUnsafe(part.name) || part.name.length > LONGEST_NAME) continue
-                val box =
-                    try {
-                        opened(place, part.name)
-                    } catch (e: BrowserActionException) {
-                        // Something lies over it, or it went away: no field a person could press.
-                        logger.debug { "'${part.name}' could not be pressed: ${e.message}" }
-                        null
-                    }
-                val left = session.currentUrl() != here
-                val sent = session.stoppedWrites().isNotEmpty()
-                val offers = session.snapshot().elements.any { it.role == "option" }
-                if (box != null && !left && !sent && !offers) {
-                    kindOf("${part.name} ${box.name}")?.let {
-                        fields +=
-                            Field(place, parts.size, part.name, labelOf(part.name), box.name, it)
-                    }
-                }
-                if (left || sent || box != null) {
-                    if (!work.open()) break
-                    session.stoppedWrites()
-                }
-            }
-        } finally {
-            session.releaseWrites()
-        }
+        val tried = trace.whileNothingIsSent(asked) { fields.also { look(it) } }
+        if (tried == null) findings.untried += "the fields of ${work.kind} (the browser cannot keep its page from changing something)"
         return fields
     }
 
-    private suspend fun parts(): List<PageElement> =
-        session.snapshot().elements.filter {
-            it.role == "clickable" && it.enabled &&
-                !it.inDialog
+    private suspend fun look(fields: MutableList<Field>) {
+        if (!work.open()) return
+        val opening = session.stoppedRequests().map { it.name }.toSet()
+        val here = session.currentUrl()
+        val parts = parts()
+        var unreached = 0
+        var idle = 0
+        for ((place, part) in parts.withIndex()) {
+            // Fields stand together; a long row of parts that are none is a table or a list.
+            if (fields.size >= MOST_FIELDS || idle >= MOST_IDLE || late()) return
+            if (work.name.code in part.name || UnsafeLinks.looksUnsafe(part.name) || part.name.length >= LONGEST_NAME) continue
+            // A page opened since may have found a way past what holds it.
+            if (!session.stillHoldsWrites()) return
+            var touched = true
+            try {
+                val box = opened(place, part.name)
+                idle = if (box == null) idle + 1 else 0
+                val sent = session.stoppedRequests().any { it.name !in opening }
+                val offers = session.snapshot().elements.any { it.role == "option" }
+                touched = box != null || sent || session.currentUrl() != here
+                val kind = box?.let { kindOf("${part.name} ${it.name}") }
+                if (box != null && kind != null && !sent && !offers && session.currentUrl() == here) {
+                    val label = labelOf(part.name)
+                    taken(box, label, kind, opening)?.let { fields += Field(place, parts.size, part.name, label, box.name, kind, it) }
+                }
+            } catch (e: BrowserContextLostException) {
+                throw e
+            } catch (e: BrowserActionException) {
+                // Something lies over it, or it went away: no field a person could press.
+                logger.debug { "'${part.name}' could not be pressed: ${e.message}" }
+                if (++unreached >= MOST_UNREACHED) return
+            }
+            if (touched) {
+                if (!work.open()) return
+                session.stoppedRequests()
+            }
         }
+    }
+
+    /** The value [box] would send, when that would change [work] and nothing else; null when it sends none, or anything besides. */
+    private suspend fun taken(
+        box: PageElement,
+        label: String,
+        kind: Kind,
+        opening: Set<String>,
+    ): Typed? {
+        for (value in values(label, kind)) {
+            val now = session.snapshot().elements.firstOrNull { takesText(it) && it.name == box.name } ?: return null
+            trace.act("fill '${box.name}' '${value.whole}'") { session.fill(now.ref, value.whole) }
+            trace.paced("press Enter in '${box.name}'") { session.press(now.ref, "Enter") }
+            repeat(SENT_LOOKS) {
+                delay(LOOK_GAP)
+                val sent = session.stoppedRequests().filterNot { it.name in opening || BuildWords.asks(it.name) }
+                if (sent.isNotEmpty()) {
+                    // What follows the first request belongs to it as well.
+                    delay(LOOK_GAP)
+                    val all = sent + session.stoppedRequests().filterNot { it.name in opening || BuildWords.asks(it.name) }
+                    return value.takeIf { all.all(work::changes) }
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun parts(): List<PageElement> =
+        session.snapshot().elements.filter { it.role == "clickable" && it.enabled && !it.inDialog }
+
+    private fun takesText(element: PageElement) = BuildWords.isText(element) || (element.role == "spinbutton" && element.enabled)
 
     /**
      * Presses the [place]th part, called [label] now, and gives the box that comes up. Where a part only changes under the mouse, what it
@@ -134,21 +173,21 @@ internal class OwnFields(
         label: String,
     ): PageElement? {
         val before = session.snapshot().elements
-        val standing = before.filter(BuildWords::isText).map { it.name }
+        val standing = before.filter(::takesText).map { it.name }
         val part = parts().getOrNull(place)?.takeIf { it.name == label } ?: return null
-        trace.paced("press '${label.take(MAX_SAID)}'") { session.click(part.ref) }
+        trace.paced("press '${shortOf(label)}'") { session.click(part.ref) }
         delay(LOOK_GAP)
         fresh(standing)?.let { return it }
         val now = parts().getOrNull(place)?.takeIf { it.name.startsWith(label) } ?: return null
         val value = "[data-petek-ref=\"${now.ref}\"] >> :text-matches(\"\\\\S\"):not(a):not(a *) >> nth=-1"
         if (!session.isSelectorVisible(value)) return null
-        trace.paced("press the value of '${label.take(MAX_SAID)}'") { session.clickSelector(value) }
+        trace.paced("press the value of '${shortOf(label)}'") { session.clickSelector(value) }
         delay(LOOK_GAP)
         return fresh(standing)
     }
 
     private suspend fun fresh(standing: List<String>): PageElement? =
-        session.snapshot().elements.filter(BuildWords::isText).let { boxes ->
+        session.snapshot().elements.filter(::takesText).let { boxes ->
             val left = standing.toMutableList()
             boxes.firstOrNull { !left.remove(it.name) }
         }
@@ -156,105 +195,107 @@ internal class OwnFields(
     // --- what becomes of a value ----------------------------------------------------------------------------------------
 
     private suspend fun follow(field: Field) {
+        val what = "'${field.label}' of ${work.kind}"
         val silent = field.kind == Kind.LINK && refusesSilently(field)
-        val first = values(field).firstOrNull { enter(field, it) }
-        if (first == null) {
-            findings.untried += "'${field.label}' of ${work.kind} (it did not take what was typed)"
+        val answers = enter(field, field.value)
+        if (answers == null) {
+            findings.untried += "$what (it did not take what was typed)"
             return
         }
         if (silent) {
             findings.found(
                 FailureReason.UNEXPECTED_RESULT,
-                "'${field.label}' of ${work.kind} did not take '$NO_LINK' and no word on the page says why",
+                "$what did not take '$NO_LINK' and no word on the page says why",
             )
         }
-        if (keeps(field, first)) escaped(field, first)
+        if (late()) return
+        if (!keeps(field, answers)) return
+        if (late()) {
+            findings.untried += "Escape in $what"
+            return
+        }
+        // What the field holds now, so that its own part of the page is known again.
+        var current = field.value
+        val others = listOf(value(field.kind, 1), value(field.kind, 2))
+        escape.check(
+            what = what,
+            values = others.map { it.whole },
+            type = { whole ->
+                open(field, current)?.also { trace.act("fill '${it.name}' '$whole'") { session.fill(it.ref, whole) } }
+            },
+            stands = { whole ->
+                others.first { it.whole == whole }.let { value -> (work.open() && shows(field, value)).also { if (it) current = value } }
+            },
+        )
     }
 
-    /** Types [value] and presses Enter; true when the page took it: the box is gone and the value stands in its place. */
+    /** Types [value] and presses Enter; what the site answered when the page took it: the box is gone and the value stands in its place. */
     private suspend fun enter(
         field: Field,
         value: Typed,
-    ): Boolean {
-        val box = open(field, null) ?: return false
-        type(box, value)
-        trace.paced("press Enter in '${box.name}'") { session.press(box.ref, "Enter") }
-        delay(SAVES_WITHIN)
-        return !isOpen(field) && shows(field, value)
-    }
-
-    private suspend fun keeps(
-        field: Field,
-        value: Typed,
-    ): Boolean {
-        findings.judged++
-        repeat(2) {
-            if (!work.open()) return false
-            if (shows(field, value)) return true
-        }
-        findings.found(
-            FailureReason.EDIT_LOST,
-            "'${value.whole}' typed into '${field.label}' of ${work.kind} was shown there and is gone after its page was opened again",
-        )
-        return false
-    }
-
-    /**
-     * Another value left with Escape is not to be kept. Where it is, one more is typed and the page left without Escape: a page
-     * that keeps that one too saves whatever is typed, and Escape has nothing to take back there.
-     */
-    private suspend fun escaped(
-        field: Field,
-        current: Typed,
-    ) {
-        val value = value(field.kind, 1)
-        val box = open(field, current) ?: return
-        type(box, value)
+    ): List<ObservedMutation>? {
+        val box = open(field, null) ?: return null
         session.mutations(trace.now())
         val since = trace.now()
-        trace.paced("press Escape in '${box.name}'") { session.press(box.ref, "Escape") }
-        delay(SAVES_WITHIN)
-        val answers = session.mutations(since).filter(BuildWords::mayWrite)
-        findings.judged++
-        repeat(2) { if (!work.open() || !shows(field, value)) return }
-        val other = value(field.kind, 2)
-        val again = open(field, value)
-        if (again == null) {
-            findings.untried += "Escape in '${field.label}' of ${work.kind} (it did not open again)"
-            return
-        }
-        type(again, other)
-        if (!work.open() || shows(field, other)) return
-        findings.found(
-            FailureReason.RECORD_WRONG,
-            "'${value.whole}' typed into '${field.label}' of ${work.kind} and left with Escape was saved" +
-                answers.firstOrNull()?.let { " (${it.describe()})" }.orEmpty(),
-        )
+        trace.act("fill '${box.name}' '${value.whole}'") { session.fill(box.ref, value.whole) }
+        delay(LOOK_GAP)
+        trace.paced("press Enter in '${box.name}'") { session.press(box.ref, "Enter") }
+        // What a page saves a while after the last key is not to be cut off by leaving it.
+        var looks = 0
+        while (looks++ < ANSWER_LOOKS && session.mutations(since).none(work::isAbout)) delay(LOOK_GAP)
+        return session.mutations(since).takeIf { !isOpen(field) && shows(field, value) }
     }
 
-    private suspend fun type(
-        box: PageElement,
-        value: Typed,
-    ) {
-        trace.act("fill '${box.name}' '${value.whole}'") { session.fill(box.ref, value.whole) }
-        delay(SAVES_WITHIN)
+    /** Whether the page still shows what was typed; told only when the site answered that it keeps it and it stands nowhere any more. */
+    private suspend fun keeps(
+        field: Field,
+        answers: List<ObservedMutation>,
+    ): Boolean {
+        val value = field.value
+        for (wait in LOST_LOOKS) {
+            delay(wait)
+            if (!work.open()) return false
+            if (shows(field, value)) {
+                findings.judged++
+                return true
+            }
+        }
+        val own = answers.filter(work::isAbout)
+        val before = parts().getOrNull(field.place)?.name == field.words
+        val elsewhere = session.showsWithin(value.seen, LOOK_GAP) || words().contains(value.seen, ignoreCase = true)
+        if (!before || elsewhere || own.isEmpty() || own.any { it.status >= REFUSED_FROM }) {
+            findings.untried += "'${field.label}' of ${work.kind} (it was not sure that the site had taken it)"
+            return false
+        }
+        findings.judged++
+        findings.found(
+            FailureReason.EDIT_LOST,
+            "'${value.whole}' typed into '${field.label}' of ${work.kind} was shown there and is gone after its page was opened again " +
+                "(${own.first().describe()})",
+        )
+        return false
     }
 
     /** Whether the empty [field] neither takes what is no link at all nor says a word about it, twice. */
     private suspend fun refusesSilently(field: Field): Boolean {
         val box = open(field, null) ?: return false
-        trace.act("fill '${box.name}' '$NO_LINK'") { session.fill(box.ref, NO_LINK) }
         val before = words()
         session.mutations(trace.now())
         val since = trace.now()
+        trace.act("fill '${box.name}' '$NO_LINK'") { session.fill(box.ref, NO_LINK) }
+        var said = false
         repeat(2) {
-            val now = session.snapshot().elements.firstOrNull { BuildWords.isText(it) && it.value == NO_LINK } ?: return false
+            val now = session.snapshot().elements.firstOrNull { takesText(it) && it.value == NO_LINK } ?: return false
             trace.paced("press Enter in '${now.name}'") { session.press(now.ref, "Enter") }
-            delay(SAVES_WITHIN)
+            // A word that goes again after a moment was said all the same.
+            repeat(SAID_LOOKS) {
+                delay(SAID_GAP)
+                said = said || words() != before || session.isSelectorVisible(REFUSED)
+            }
         }
+        val stays = session.snapshot().elements.firstOrNull { takesText(it) && it.value == NO_LINK } ?: return false
         findings.judged++
-        val stays = session.snapshot().elements.any { BuildWords.isText(it) && it.value == NO_LINK }
-        return stays && session.mutations(since).none(BuildWords::mayWrite) && words() == before
+        return !said && stays.description == box.description && session.mutations(since).none { BuildWords.mayWrite(it) }
     }
 
     private suspend fun words(): String =
@@ -281,7 +322,7 @@ internal class OwnFields(
     }
 
     private suspend fun isOpen(field: Field): Boolean {
-        val boxes = session.snapshot().elements.filter(BuildWords::isText)
+        val boxes = session.snapshot().elements.filter(::takesText)
         return boxes.any { it.name == field.box && !it.value.isNullOrBlank() }
     }
 
@@ -299,10 +340,13 @@ internal class OwnFields(
     }
 
     /** What to type first; a link field called by the name of a service often takes only an address of that service. */
-    private fun values(field: Field): List<Typed> {
-        val any = value(field.kind, 0)
-        if (field.kind != Kind.LINK || !SERVICE.matches(field.label) || LINKS.containsMatchIn(field.label)) return listOf(any)
-        return listOf(any, Typed("https://www.${field.label.lowercase()}.com/${any.seen}", any.seen))
+    private fun values(
+        label: String,
+        kind: Kind,
+    ): List<Typed> {
+        val any = value(kind, 0)
+        if (kind != Kind.LINK || !SERVICE.matches(label) || LINKS.containsMatchIn(label)) return listOf(any)
+        return listOf(any, Typed("https://www.${label.lowercase()}.com/${any.seen}", any.seen))
     }
 
     private fun value(
@@ -320,11 +364,16 @@ internal class OwnFields(
 
     private fun kindOf(words: String): Kind? =
         when {
-            LEFT_ALONE.containsMatchIn(words) -> null
+            LEFT_ALONE.containsMatchIn(words) || toOthers(words) -> null
             LINKS.containsMatchIn(words) -> Kind.LINK
             NUMBER_WORDS.containsMatchIn(words) -> Kind.NUMBER
             else -> Kind.TEXT
         }
+
+    private fun toOthers(words: String) =
+        AboutOthers.refusal(
+            RecordCandidate(page = "", button = "save", fields = listOf(RecordCandidate.Asked(words, "text")), listed = true),
+        ) != null
 
     /** A field with nothing in it often says its name twice, the second time where the value will stand. */
     private fun labelOf(words: String): String {
@@ -334,15 +383,26 @@ internal class OwnFields(
 
     private companion object {
         const val MOST_FIELDS = 6
+
+        const val MOST_IDLE = 12
+
+        /** With so many out of reach something lies over the page. */
+        const val MOST_UNREACHED = 3
         const val LONGEST_NAME = 80
-        const val MAX_SAID = 60
+        const val SENT_LOOKS = 8
+        const val ANSWER_LOOKS = 8
+        const val SAID_LOOKS = 5
         const val SHOWN_LOOKS = 10
         const val NO_LINK = "pətək link deyil"
         val NUMBERS = listOf("417", "538", "649")
         val SERVICE = Regex("[A-Za-z]{3,20}")
         val SPACES = Regex("\\s+")
         val LOOK_GAP = 400.milliseconds
-        val SAVES_WITHIN = 1.5.seconds
+        val SAID_GAP = 300.milliseconds
+        val LOST_LOOKS = listOf(0.seconds, 2.seconds, 3.seconds)
+
+        /** The page, or the browser itself, marks what stands there as wrong. */
+        const val REFUSED = ":is([aria-invalid=\"true\"], input:invalid:focus, textarea:invalid:focus)"
 
         fun word(words: String) = Regex("(?<!\\p{L})(?:$words)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
@@ -350,6 +410,10 @@ internal class OwnFields(
         val LEFT_ALONE =
             word(
                 "e-?mails?|phones?|mobile|tel|owner|assignee|members?|users?|password|key|token|search|filter|date|time|due|birthday|" +
+                    "comments?|messages?|reply|replies|invite\\p{L}*|share|recipients?|guests?|attendees?|participants?|" +
+                    "reviewers?|collaborators?|contacts?|" +
+                    "şərh\\p{L}*|rəy\\p{L}*|mesaj\\p{L}*|dəvət\\p{L}*|paylaş\\p{L}*|" +
+                    "коммент\\p{L}*|сообщени\\p{L}*|пригла\\p{L}*|yorum\\p{L}*|davet\\p{L}*|" +
                     "e-?poçt|telefon\\p{L}*|sahib\\p{L}*|istifadəçi\\p{L}*|parol|axtar\\p{L}*|tarix\\p{L}*|vaxt\\p{L}*|" +
                     "почта|телефон|владелец|пользовател\\p{L}*|пароль|поиск|дата|время|срок|e-?posta|sahibi|kullanıcı|şifre|ara|tarih\\p{L}*|saat",
             )

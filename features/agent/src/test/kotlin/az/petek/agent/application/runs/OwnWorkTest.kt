@@ -11,6 +11,7 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.StoppedWrite
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -26,6 +27,48 @@ class OwnWorkTest {
         OwnWork.idIn("https://portal.example/object/company/$long") shouldBe long
         OwnWork.idIn("https://portal.example/dashboard/my-board") shouldBe null
         OwnWork.idIn("https://portal.example:8080/") shouldBe null
+    }
+
+    @Test
+    fun `an address that ends in a part of a thing, or in something without an id, names none`() {
+        OwnWork.idIn("https://portal.example/projects/12/boards/my-board") shouldBe null
+        OwnWork.idIn("https://portal.example/projects/12/tasks") shouldBe null
+        OwnWork.idIn("https://portal.example/w/$long/tasks") shouldBe null
+        OwnWork.thingsIn("https://portal.example/projects/12/tasks/7") shouldBe setOf("project 12", "task 7")
+        OwnWork.thingsIn("https://portal.example/projects/12/tasks/7", within = true) shouldBe setOf("project 12")
+    }
+
+    @Test
+    fun `a request takes away a thing alone only when nothing else is named in it`() {
+        val work = "https://portal.example/board/3"
+        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3")) shouldBe true
+        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3", setOf("3"))) shouldBe true
+        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://portal.example/api/board/3", setOf("4", "5"))) shouldBe false
+        OwnWork.takesAwayAlone(work, StoppedWrite("DELETE https://elsewhere.test/api/board/3")) shouldBe false
+        OwnWork.isAbout("https://app.portal.example/board/3", "DELETE https://api.portal.example/board/3") shouldBe true
+    }
+
+    @Test
+    fun `a thing may be called otherwise in the site's requests`() {
+        val question = "https://portal.example/question/41-my-question"
+        OwnWork.calledIn("/api/card") shouldBe "card"
+        OwnWork.calledIn("/api/board/3") shouldBe null
+        OwnWork.calledIn("/") shouldBe null
+        OwnWork.isAbout(question, "PUT https://portal.example/api/card/41") shouldBe false
+        OwnWork.isAbout(question, "PUT https://portal.example/api/card/41", called = "card") shouldBe true
+        OwnWork.isAbout(question, "PUT https://portal.example/api/card/42", called = "card") shouldBe false
+        OwnWork.isAbout(question, "PUT https://portal.example/api/table/41", called = "card") shouldBe false
+    }
+
+    @Test
+    fun `where one address takes all orders a change is known by the only long id it names`() {
+        val work = "https://portal.example/object/company/$long"
+        val address = "POST https://portal.example/graphql"
+        OwnWork.changes(work, StoppedWrite(address, setOf(long), byBody = true)) shouldBe true
+        OwnWork.changes(work, StoppedWrite(address, setOf(long, long.replace('3', '4')), byBody = true)) shouldBe false
+        OwnWork.changes(work, StoppedWrite(address, emptySet(), byBody = true)) shouldBe false
+        OwnWork.takesAwayAlone(work, StoppedWrite(address, setOf(long), byBody = true)) shouldBe false
+        OwnWork.changes("https://portal.example/board/3", StoppedWrite(address, setOf("3"), byBody = true)) shouldBe false
     }
 
     @Test

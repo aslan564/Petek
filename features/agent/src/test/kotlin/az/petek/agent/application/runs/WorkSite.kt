@@ -68,6 +68,45 @@ internal enum class WorkDefect {
 
     /** No defect: a field of a thing keeps what is typed while it is typed. */
     FIELDS_SAVE_WHILE_TYPING,
+
+    /** No defect: a new board opens the project that lists it, which can be renamed and deleted, and links to nothing. */
+    LANDS_ON_PROJECT,
+
+    /** No defect: a board shows a row that belongs to somebody else's record, which is filled in where it stands. */
+    SHOWS_OTHERS,
+
+    /** "Move to trash" throws away all boards, and is sent again after a second when it did not go through. */
+    TRASH_ALL_AGAIN,
+
+    /** No defect: a name of blanks becomes "Untitled". */
+    NAMES_BLANKS_ITSELF,
+
+    /** No defect: a new name is kept two seconds after the last key, Escape or not. */
+    SAVES_LATE,
+
+    /** No defect: the site says that something is no link while it is typed. */
+    WARNS_WHILE_TYPING,
+
+    /** No defect: a field shows what was typed and tells that it was not saved. */
+    REFUSES_FIELDS_LOUDLY,
+
+    /** "New" is gone once a board was made; the board loses its names. */
+    ONE_ONLY,
+
+    /** No defect: visits are counted by an address of the site that fails. */
+    COUNTER_FAILS,
+
+    /** No defect: what was thrown away leads to the start page, which still names it among what was seen last. */
+    TRASH_LEADS_HOME,
+
+    /** The menu of every page has a "Trash", and what was thrown away stays as it was. */
+    TRASH_KEEPS_BESIDE_TRASH,
+
+    /** No defect: the form for a new board has no button to create it, only one that sends it to everybody. */
+    ONLY_SENDS,
+
+    /** No defect: a deletion is by a link, and the only one on the page is of somebody else's board. */
+    DELETE_LINK_OF_OTHERS,
 }
 
 /**
@@ -92,6 +131,9 @@ internal class WorkSite(
 
     val things = CopyOnWriteArrayList(listOf(Thing(1, "board", "Somebody's board"), Thing(1, "question", "Somebody's question")))
     val invited = AtomicInteger()
+
+    /** How often the project that holds the boards, or somebody's record in a board, was changed. */
+    val othersChanged = AtomicInteger()
     private val ids = AtomicInteger(1)
     private val broken = AtomicInteger()
 
@@ -116,6 +158,16 @@ internal class WorkSite(
         val body = exchange.requestBody.readBytes().decodeToString()
         val parts = path.trim('/').split('/')
         when {
+            path == "/api/track" -> {
+                exchange.send(500, "application/json", "{}")
+            }
+
+            // A deletion by a link, as old sites have it.
+            path.endsWith("/drop") -> {
+                things.first { it.id == 1 }.thrownAway = true
+                exchange.send(200, "text/html", "gone")
+            }
+
             !path.startsWith("/api/") -> {
                 exchange.send(200, "text/html", page())
             }
@@ -129,7 +181,14 @@ internal class WorkSite(
             }
 
             exchange.requestMethod == "GET" -> {
-                exchange.send(200, "application/json", things.filterNot { it.thrownAway }.joinToString(",", "[", "]", transform = ::json))
+                exchange.send(
+                    200,
+                    "application/json",
+                    things
+                        .filterNot {
+                            it.thrownAway && !has(WorkDefect.ONE_ONLY)
+                        }.joinToString(",", "[", "]", transform = ::json),
+                )
             }
 
             else -> {
@@ -146,6 +205,11 @@ internal class WorkSite(
     ) {
         val kind = parts[1]
         when {
+            kind == "project" || kind == "row" -> {
+                othersChanged.incrementAndGet()
+                exchange.send(200, "application/json", "{}")
+            }
+
             kind == "invite" -> {
                 invited.incrementAndGet()
                 exchange.send(200, "application/json", "{}")
@@ -167,13 +231,16 @@ internal class WorkSite(
             else -> {
                 val thing = things.first { it.kind == kind && it.id == parts[2].toInt() }
                 if (parts.getOrNull(3) == "trash") {
-                    if (!has(WorkDefect.TRASH_KEEPS)) thing.thrownAway = true
-                } else if (parts.getOrNull(3) == "field") {
-                    val (field, value) = body.split('=', limit = 2)
+                    if (!has(WorkDefect.TRASH_KEEPS) && !has(WorkDefect.TRASH_KEEPS_BESIDE_TRASH)) thing.thrownAway = true
+                } else if (body.startsWith("field:")) {
+                    if (has(WorkDefect.REFUSES_FIELDS_LOUDLY)) return exchange.send(422, "application/json", "{}")
+                    val (field, value) = body.removePrefix("field:").split('=', limit = 2)
                     if (!(field == "Website" && has(WorkDefect.LOSES_LINKS))) thing.fields[field] = value
                 } else {
                     if (has(WorkDefect.REFUSES_NAMES)) return exchange.send(400, "application/json", "{}")
-                    if (!has(WorkDefect.LOSES_NAMES)) thing.name = body
+                    if (!has(WorkDefect.LOSES_NAMES) && !has(WorkDefect.ONE_ONLY)) {
+                        thing.name = if (body.isBlank() && has(WorkDefect.NAMES_BLANKS_ITSELF)) "Untitled" else body
+                    }
                 }
                 exchange.send(200, "application/json", json(thing))
             }
@@ -242,8 +309,9 @@ internal class WorkSite(
               document.getElementById('off').onclick = () => over.innerHTML = '';
               ok.onclick = () => act(given.value).catch(() => document.getElementById('said').textContent = 'That did not work.');
             };
-            const keep = kind => name => send('POST', '/api/' + kind, name).then(t => location.href = '/' + kind + '/' + t.id + '-own');
-            const board = () => dialog('New board', 'Name', 'Create', keep('board'));
+            if (has('TRASH_KEEPS_BESIDE_TRASH')) document.querySelector('header').append(make('a', 'Trash', {href: '/trash'}));
+            const keep = kind => name => { if (has('COUNTER_FAILS')) fetch('/api/track', {method: 'POST', body: 'x'}); return new Promise(r => setTimeout(r, has('COUNTER_FAILS') ? 400 : 0)).then(() => send('POST', '/api/' + kind, name)).then(t => location.href = has('LANDS_ON_PROJECT') ? '/project/12' : '/' + kind + '/' + t.id + '-own'); };
+            const board = () => has('ONLY_SENDS') ? dialog('New board', 'Name', 'Launch', name => send('POST', '/api/invite', name)) || (document.getElementById('given').onkeydown = e => { if (e.key === 'Enter') document.getElementById('ok').click(); }) : dialog('New board', 'Name', 'Create', keep('board'));
             const question = () => {
               main.innerHTML = '<h1>Pick your data</h1>'; const list = make('div'); list.setAttribute('role', 'listbox');
               ['Browse all', 'Orders', 'People'].forEach(n => { const o = make('div', n, {tabIndex: 0, onclick: () => {
@@ -256,6 +324,7 @@ internal class WorkSite(
               const i = make('input', '', {id: 'inline'}); i.setAttribute('aria-label', 'Name'); main.prepend(i); i.focus();
               i.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/board/' + t.id, i.value).then(home); };
             });
+            if (has('ONE_ONLY')) { document.getElementById('new').style.display = 'none'; send('GET', '/api/all').then(all => { if (all.every(t => t.id === 1)) document.getElementById('new').style.display = ''; }); }
             document.getElementById('new').onclick = () => has('MAKES_AT_ONCE') ? atOnce()
               : showMenu(menu, has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
             const home = () => send('GET', '/api/all').then(all => {
@@ -263,18 +332,30 @@ internal class WorkSite(
               all.forEach(t => { const l = make('li'); l.append(make('a', t.name, {href: '/' + t.kind + '/' + t.id})); main.lastChild.append(l); });
             });
             const [, kind, slug] = location.pathname.split('/');
-            const own = () => send('GET', '/api/' + kind + '/' + parseInt(slug)).then(t => {
+            const project = () => send('GET', '/api/all').then(all => {
+              main.innerHTML = '<h1>Project of everybody</h1>'; const i = make('input', '', {value: 'Project of everybody'}); i.setAttribute('aria-label', 'Name');
+              i.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/project/12', i.value); };
+              const goal = make('div', 'Goal', {style: 'cursor: pointer'});
+              goal.onclick = () => { if (goal.querySelector('input')) return; const g = make('input', '', {placeholder: 'Goal value'}); goal.innerHTML = ''; goal.append(g); g.focus(); g.onkeydown = e => { if (e.key === 'Enter') send('PUT', '/api/project/12/field', g.value).then(() => goal.textContent = 'Goal ' + g.value); }; };
+              main.append(i, goal, make('button', 'Delete project', {onclick: () => send('DELETE', '/api/project/12')}), make('button', 'Delete', {onclick: () => send('DELETE', '/api/project/12')}));
+              all.forEach(t => main.append(make('div', t.name, {style: 'cursor: pointer'})));
+            });
+            const own = () => kind === 'project' ? project() : send('GET', '/api/' + kind + '/' + parseInt(slug)).then(t => {
               const at = '/api/' + kind + '/' + t.id; main.innerHTML = '';
+              if (t.gone && has('TRASH_LEADS_HOME')) { location.href = '/home'; return; }
               if (t.gone) { main.append(make('h1', t.name), make('p', 'This is in the trash.'), make('button', 'Restore')); return; }
               const field = () => {
                 const i = make('input', '', {id: 'title', value: t.name}); i.setAttribute('aria-label', 'Name');
-                const save = () => { if (i.value === t.name) return; if (!i.value.trim() && !has('TAKES_BLANKS')) { i.value = t.name; return; } t.name = i.value; send('PUT', at, i.value).catch(() => { document.getElementById('note').textContent = 'That name cannot be used.'; }); };
+                const save = () => { if (i.value === t.name) return; if (!i.value.trim() && !has('TAKES_BLANKS') && !has('NAMES_BLANKS_ITSELF')) { i.value = t.name; return; } t.name = i.value; send('PUT', at, i.value).catch(() => { document.getElementById('note').textContent = 'That name cannot be used.'; }); };
                 i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { if (!has('ESCAPE_SAVES')) i.value = t.name; i.blur(); } };
+                if (has('SAVES_LATE')) { let wait; i.oninput = () => { clearTimeout(wait); const v = i.value; wait = setTimeout(() => { if (v.trim()) send('PUT', at, v); }, 2000); }; i.onkeydown = null; return i; }
                 if (has('SAVES_WHILE_TYPING')) i.oninput = save; i.onblur = save; return i;
               };
               const at2 = make('div', '', {id: 'more'}), h = make('h1', t.name), dots = make('button', '…');
-              const trash = () => (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', '')).then(() => location.reload());
-              const items = [['Duplicate', () => {}], ['Move to trash', () => {
+              const all = () => send('DELETE', '/api/' + kind).catch(() => setTimeout(all, 1000));
+              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', '')).then(() => location.reload());
+              if (has('DELETE_LINK_OF_OTHERS')) main.append(make('a', 'Delete', {href: '/board/1/drop'}));
+              const items = has('DELETE_LINK_OF_OTHERS') ? [['Duplicate', () => {}]] : [['Duplicate', () => {}], ['Move to trash', () => {
                 over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?</p></div>';
                 over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { over.innerHTML = ''; trash(); }}));
               }]];
@@ -285,21 +366,28 @@ internal class WorkSite(
               if (/*FIELDS*/) ['Website', 'Budget', 'Remark', 'Contact e-mail'].forEach(f => {
                 const row = make('div'); row.style.cursor = 'pointer';
                 const show = v => { t.fields[f] = v; row.innerHTML = ''; row.append(make('span', f), ' ', make('b', v || f)); };
-                const keep = v => send('PUT', at + '/field', f + '=' + v);
+                const keep = v => send('PUT', at, 'field:' + f + '=' + v);
                 row.onclick = () => {
                   if (row.querySelector('input')) return;
                   const old = t.fields[f], i = make('input', '', {value: old, placeholder: f + ' value'});
                   row.innerHTML = ''; row.append(i); i.focus();
+                  if (has('WARNS_WHILE_TYPING') && f === 'Website') i.oninput = () => said.textContent = i.value.startsWith('http') ? '' : 'Enter a valid link.';
+                  if (has('REFUSES_FIELDS_LOUDLY')) { i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; show(v); keep(v).catch(() => said.textContent = 'Not saved.'); } }; return; }
                   if (has('FIELDS_SAVE_WHILE_TYPING')) i.oninput = () => keep(i.value);
                   i.onkeydown = e => {
                     if (e.key === 'Escape') { if (has('FIELD_ESCAPE_SAVES') && f === 'Budget') { keep(i.value); show(i.value); } else show(old); }
                     if (e.key !== 'Enter') return;
-                    if (f === 'Website' && !i.value.startsWith('http')) { if (!has('REFUSES_LINKS_SILENTLY')) said.textContent = 'That is no link.'; return; }
+                    if (f === 'Website' && !i.value.startsWith('http')) { if (!has('REFUSES_LINKS_SILENTLY') && !has('WARNS_WHILE_TYPING')) said.textContent = 'That is no link.'; return; }
                     keep(i.value); show(i.value);
                   };
                 };
                 show(t.fields[f]); main.append(row);
               });
+              if (has('SHOWS_OTHERS')) {
+                const cell = make('div', 'Acme Ltd', {style: 'cursor: pointer'}), note = make('div', 'Leave a comment', {style: 'cursor: pointer'});
+                const opens = (part, path) => part.onclick = () => { if (part.querySelector('input')) return; const i = make('input', '', {value: '', placeholder: 'Text'}); part.innerHTML = ''; part.append(i); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; send('PUT', path, v).then(() => part.textContent = v); } }; };
+                opens(cell, '/api/row/77'); opens(note, '/api/row/78'); main.append(cell, note);
+              }
               main.append(make('div', 'Tell everybody', {style: 'cursor: pointer', onclick: () => send('POST', '/api/invite', '')}), said);
             }).catch(() => main.innerHTML = '<h1>Not found</h1>');
             slug ? own() : home();

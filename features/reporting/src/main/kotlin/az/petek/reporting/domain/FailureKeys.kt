@@ -125,7 +125,7 @@ object FailureKeys {
     /** `double_click` left the same thing in the list more than once. */
     const val SAVED_TWICE = "saved_twice"
 
-    /** `record_checks`: a record the run made is not shown, kept or changed as it was typed. */
+    /** `record_checks`, `build_checks`: a record the run made is not shown, kept or changed as it was typed. */
     const val RECORD_WRONG = "record_wrong"
 
     /** `basket_checks`: a basket does not hold, count or sum what the tester put into it. */

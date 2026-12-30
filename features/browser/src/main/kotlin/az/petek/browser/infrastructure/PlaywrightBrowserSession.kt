@@ -34,6 +34,7 @@ import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.browser.domain.SessionOptions
+import az.petek.browser.domain.StoppedWrite
 import az.petek.browser.domain.TargetPaths
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
@@ -800,7 +801,9 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun stillHoldsWrites(): Boolean =
         perform("see whether anything could still get past") { readingOnly != null && !writesPastUs() }
 
-    override suspend fun stoppedWrites(): List<String> =
+    override suspend fun stoppedWrites(): List<String> = stoppedRequests().map { it.name }
+
+    override suspend fun stoppedRequests(): List<StoppedWrite> =
         perform("read what was stopped") {
             // A question to the page brings in what it told before.
             runCatching { page.evaluate("() => 0") }

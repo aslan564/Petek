@@ -11,6 +11,7 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.StoppedWrite
 import com.microsoft.playwright.BrowserContext
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.Request
@@ -28,7 +29,7 @@ internal class HeldWrites(
     private val passing: Set<String> = emptySet(),
     private val opening: List<SentWrite> = emptyList(),
 ) {
-    private val stopped = mutableListOf<String>()
+    private val stopped = mutableListOf<StoppedWrite>()
     private val handler =
         Consumer<Route> { route ->
             val request = route.request()
@@ -38,7 +39,7 @@ internal class HeldWrites(
                 }
 
                 else -> {
-                    stopped += PageWrites.nameOf(request)
+                    stopped += told(request)
                     // A page that would open by a post stays where it is instead of showing the browser's error page.
                     if (request.isNavigationRequest) {
                         route.fulfill(Route.FulfillOptions().setStatus(NO_CONTENT))
@@ -55,11 +56,11 @@ internal class HeldWrites(
     fun hold() = context.route(EVERYTHING, handler)
 
     /** What was stopped since this was last asked. */
-    fun take(): List<String> = stopped.toList().also { stopped.clear() }
+    fun take(): List<StoppedWrite> = stopped.toList().also { stopped.clear() }
 
     /** Keeps whatever [page] shows from opening a WebSocket; false when the browser cannot promise that. */
     fun holdSockets(page: Page): Boolean {
-        sockets = HeldSockets.of(page) { stopped += "WEBSOCKET $it" }
+        sockets = HeldSockets.of(page) { stopped += StoppedWrite("WEBSOCKET $it") }
         return sockets != null
     }
 
@@ -71,7 +72,7 @@ internal class HeldWrites(
 
     /** Notes the sockets [page] wanted and closes the tabs that were opened meanwhile, before the page is left. */
     fun endOn(page: Page) {
-        (runCatching { page.evaluate(SOCKETS) }.getOrNull() as? List<*>).orEmpty().forEach { stopped += "WEBSOCKET $it" }
+        (runCatching { page.evaluate(SOCKETS) }.getOrNull() as? List<*>).orEmpty().forEach { stopped += StoppedWrite("WEBSOCKET $it") }
         context.pages().filterNot { it in tabs }.forEach { it.close() }
     }
 
@@ -79,7 +80,13 @@ internal class HeldWrites(
     fun release(): List<String> {
         context.unroute(EVERYTHING, handler)
         sockets?.release()
-        return stopped.toList()
+        return stopped.map { it.name }
+    }
+
+    private fun told(request: Request): StoppedWrite {
+        val name = PageWrites.nameOf(request)
+        val body = PageWrites.bodyOf(request).orEmpty()
+        return StoppedWrite(name, NamedIds.of(request.url().substringAfter('?', "")) + NamedIds.of(body), isGraphQl(name, body))
     }
 
     /** One address may answer questions and take orders, so what is sent there is compared as well; GraphQL queries are read apart. */

@@ -658,6 +658,18 @@ data class PageFacts(
     val clippedTexts: List<String> = emptyList(),
 )
 
+/**
+ * A request [BrowserSession.holdWrites] stopped: [name] (`POST https://site.example/save`), and the things its query and its body name by
+ * an id. Nothing else of the body is told.
+ */
+data class StoppedWrite(
+    val name: String,
+    /** The numbers given as an `id` or `ids`, and every long id wherever it stands. */
+    val ids: Set<String> = emptySet(),
+    /** One address takes all orders there (GraphQL): what is changed is said in the body alone. */
+    val byBody: Boolean = false,
+)
+
 /** The control (or text) [name] lies under the control (or text) [over]. */
 data class OverlapFact(
     val name: String,
@@ -1098,6 +1110,9 @@ interface BrowserSession {
 
     /** What [holdWrites] stopped since this was last asked (`POST https://site.example/save`). */
     suspend fun stoppedWrites(): List<String> = emptyList()
+
+    /** The same as [stoppedWrites], and takes them like it, with the things each request names. */
+    suspend fun stoppedRequests(): List<StoppedWrite> = stoppedWrites().map { StoppedWrite(it) }
 
     suspend fun releaseWrites() {}
 

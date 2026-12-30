@@ -28,8 +28,9 @@ import kotlin.time.Duration.Companion.seconds
  * chooses what it is made of from what the site offers then, leads on, gives it a marked name and saves it.
  *
  * Nothing that stood on the page before the press is ever pressed, except the button itself: only what came up since, by a
- * word that saves or leads on, or as one of several to choose. A form about people, access, money or messages is left alone
- * by the rule `record_checks` has ([AboutOthers]). What was made counts only once its own address shows the name again.
+ * word that saves or leads on, or as one of several to choose. Before each press the words on the way, the page that is open and
+ * the fields that came up are judged by the rule `record_checks` has ([AboutOthers]): what is about people, access, money or
+ * messages is left alone. What was made counts only once a page that is about it alone shows its name again.
  */
 internal class OwnWorkMaker(
     private val trace: RunTrace,
@@ -49,17 +50,27 @@ internal class OwnWorkMaker(
     }
 
     private val session get() = trace.runtime.session
+    private val pages = RecordPages(trace, page, button, list = null)
     private val start = trace.now().wall
     private var codes = 0
 
     private var standing: Map<Key, Int> = emptyMap()
     private val pressed = HashSet<Key>()
 
+    /** What the page of the button names already: whatever leads there was not made now. */
+    private var known: Set<String> = emptySet()
+
     /** The words of all that was pressed on the way, the button first: what they lead to is about what they say. */
     private val way = mutableListOf<String>()
 
     /** The button was pressed and nothing after it. */
     private var begun = false
+
+    /** The site took something since the button was pressed, and it has no name yet. */
+    private var unnamed = false
+
+    /** Which of [SOMEBODY] the page of the button had before it was pressed. */
+    private var asksAnyway: Set<String> = emptySet()
 
     /** What the button itself says. */
     private var words = ""
@@ -73,7 +84,7 @@ internal class OwnWorkMaker(
         begun = true
         val fresh = fresh()
         if (nameField(fresh) != null) return emptyList()
-        return fresh.filter { mayChoose(it) }.map { it.name.trim() }.distinct()
+        return fresh.filter { mayChoose(it, fresh) }.map { it.name.trim() }.distinct()
     }
 
     /**
@@ -83,7 +94,13 @@ internal class OwnWorkMaker(
     suspend fun make(kind: String?): Built {
         if (!begun) begin()
         begun = false
-        val from = pathOf(session.currentUrl())
+        val built = lead(kind)
+        noteAnswers()
+        if (built !is Built.Not || built.broke || !unnamed) return built
+        return Built.Not("${built.why}; something without a name may have stayed on the site")
+    }
+
+    private suspend fun lead(kind: String?): Built {
         if (kind != null) {
             val item = fresh().firstOrNull { it.name.trim() == kind } ?: return Built.Not("'$kind' was not offered again")
             press(item)
@@ -91,31 +108,29 @@ internal class OwnWorkMaker(
         repeat(MOST_PRESSES) {
             val fresh = fresh()
             val field = nameField(fresh)
-            if (field != null) return named(field, fresh, BuildWords.thing(kind ?: words), from)
-            val next =
-                fresh.firstOrNull { BuildWords.leadsOn(it) && it.enabled }
-                    ?: fresh.firstOrNull {
-                        BuildWords.saves(it) && it.enabled &&
-                            refusal(it.name, fresh.filter(BuildWords::isText).map(PageElement::name)) == null
-                    }
-                    ?: fresh.firstOrNull { mayChoose(it) }
-                    ?: return Built.Not("nothing more could be chosen, and nothing asked for a name")
+            if (field != null) return named(field, fresh, BuildWords.thing(kind ?: words))
+            val next = next(fresh) ?: return Built.Not("nothing more could be chosen, and nothing asked for a name")
+            refusal(next.name, fresh)?.let { return Built.Not(it) }
             press(next)
         }
         return Built.Not("no name was asked for after $MOST_PRESSES choices")
     }
 
-    private suspend fun mayChoose(element: PageElement) =
-        BuildWords.isChoice(element) && refusal("create", emptyList(), element.name) == null
+    /** What leads to the name; a form that asks for something else is not sent without one, as its thing would never be found again. */
+    private suspend fun next(fresh: List<PageElement>): PageElement? =
+        fresh.firstOrNull { BuildWords.leadsOn(it) && it.enabled }
+            ?: fresh.firstOrNull { BuildWords.saves(it) && it.enabled }?.takeIf { fresh.none(BuildWords::isText) }
+            ?: fresh.firstOrNull { mayChoose(it, fresh) }
+
+    private suspend fun mayChoose(
+        element: PageElement,
+        among: List<PageElement>,
+    ) = BuildWords.isChoice(element) && among.none(BuildWords::asksForSomebody) &&
+        refusal("create", among.filter(BuildWords::isText), element) == null
 
     private suspend fun begin() {
         trace.open(page)
-        if (!trace.waitFor(button, START_WAIT)) {
-            throw RunFailure(
-                FailureReason.MISSING_PREREQUISITE,
-                "${trace.addressOf(page)} has no button ${trace.describe(button)} now",
-            )
-        }
+        if (!trace.waitFor(button, START_WAIT)) throw missing("has no button ${trace.describe(button)} now")
         standing =
             session
                 .snapshot()
@@ -124,15 +139,39 @@ internal class OwnWorkMaker(
                 .eachCount()
         pressed.clear()
         way.clear()
+        known =
+            (
+                session
+                    .pageFacts()
+                    ?.links
+                    .orEmpty()
+                    .map { it.url } + session.currentUrl()
+            ).flatMap { OwnWork.thingsIn(it) }.toSet()
         words =
             listOfNotNull(
                 trace.attribute(button, "aria-label"),
                 session.readText(button),
             ).firstOrNull { it.any(Char::isLetter) }.orEmpty().trim()
+        asksAnyway = SOMEBODY.filter { session.isSelectorVisible(it) }.toSet()
+        // The draft judged the button it saw; the selector may lead to another one by now.
+        if (UnsafeLinks.looksUnsafe(words)) throw missing("has another button there now: '$words'")
+        refusal(words, emptyList())?.let { throw missing("has a button '$words' that is not pressed: $it") }
         way += words
+        noteAnswers()
+        unnamed = false
         trace.click(button)
         settle()
     }
+
+    private fun missing(what: String) = RunFailure(FailureReason.MISSING_PREREQUISITE, "${trace.addressOf(page)} $what")
+
+    /** Reads what the site answered so far; what it took before a name was given has none. */
+    private suspend fun noteAnswers() {
+        if (session.mutations(marked ?: trace.now()).any { it.status < REFUSED_FROM && BuildWords.mayWrite(it, words) }) unnamed = true
+        marked = trace.now()
+    }
+
+    private var marked: HarnessTimestamp? = null
 
     /** What came up since the button was pressed and was not pressed itself; of a dialog that is open, only what it holds. */
     private suspend fun fresh(): List<PageElement> {
@@ -158,17 +197,20 @@ internal class OwnWorkMaker(
         field: PageElement,
         fresh: List<PageElement>,
         kind: String,
-        from: String,
     ): Built {
-        val asked = fresh.filter(BuildWords::isText).map { it.name }
         val save = fresh.lastOrNull(BuildWords::saves)
-        refusal(save?.name ?: "create", asked)?.let { return Built.Not(it) }
+        refusal(save?.name ?: "create", fresh)?.let { return Built.Not(it) }
+        // Enter presses whatever button the form has.
+        if (save == null) {
+            fresh.firstOrNull { BuildWords.doesMore(it) || (it.role == "button" && refusal(it.name, fresh) != null) }?.let {
+                return Built.Not("beside its name stands '${it.name}', which may do more than keep it")
+            }
+        }
         val needsName = save != null && holdsBack(field, save, "")
         val name = name()
         type(field, name.whole)
-        // Read once before the start, so answers to earlier requests are not taken for this one's.
-        session.mutations(trace.now())
-        val since = trace.now()
+        noteAnswers()
+        val since = marked ?: trace.now()
         val button =
             save?.let { named ->
                 now { it.name == named.name && it.role == named.role && it.inDialog == named.inDialog }.lastOrNull()
@@ -179,13 +221,16 @@ internal class OwnWorkMaker(
             if (!button.enabled) return Built.Not("'${button.name}' stayed held back after a name was typed")
             press(button)
         }
-        val answers = answered(since)
+        val answers = answered(since, kind)
         answers.firstOrNull { it.status >= SERVER_ERROR }?.let { return Built.Not("the site answered ${it.describe()}", broke = true) }
-        if (answers.none { it.status < REFUSED }) {
+        if (answers.none { it.status < REFUSED_FROM }) {
             return Built.Not("nothing was saved" + answers.firstOrNull()?.let { " (${it.describe()})" }.orEmpty())
         }
-        val address = find(name, from) ?: return Built.Not("no page of its own shows it after it was saved")
-        return Built.Made(OwnWork(trace, name, kind, address, needsName))
+        unnamed = false
+        marked = trace.now()
+        val address = find(name) ?: return Built.Not("no page about it alone was found after it was saved as '${name.whole}'")
+        val called = answers.firstOrNull { it.method == "POST" && it.status < REFUSED_FROM }?.let { OwnWork.calledIn(it.path) }
+        return Built.Made(OwnWork(trace, name, kind, address, needsName, called))
     }
 
     /** Whether [save] cannot be pressed while [text] stands in [field]. */
@@ -215,43 +260,53 @@ internal class OwnWorkMaker(
 
     private suspend fun now(which: (PageElement) -> Boolean): List<PageElement> = session.snapshot().elements.filter(which)
 
-    /** The address of the page that is about the thing called [name] alone: where a link of that name leads, or where the site went. */
-    private suspend fun find(
-        name: RecordText,
-        from: String,
-    ): String? {
+    /**
+     * The address of the page that is about the thing called [name] alone: where a link that says its name leads, or where the site went.
+     * A page that only lists it (its project, a board with its card) is never that one: what it names may not have been there before, and
+     * the page has to be called by the name, unless the name itself is the link that leads there.
+     */
+    private suspend fun find(name: RecordText): String? {
         repeat(FIND_ROUNDS) {
             delay(FIND_GAP)
             session.awaitDrawn()
             val here = session.currentUrl()
-            val site = originOf(here)
-            val links =
+            val links = pages.ownLinks(name.code).filterNot(UnsafeLinks::looksUnsafe).map(::plain)
+            val called =
                 session
                     .pageFacts()
                     ?.links
                     .orEmpty()
-                    .filter {
-                        it.text.contains(
-                            name.code,
-                            ignoreCase = true,
-                        ) && originOf(it.url) == site && !UnsafeLinks.looksUnsafe(it.url)
-                    }.map { it.url }
-            val places = (listOf(here).filter { pathOf(it) != from } + links).filter { OwnWork.idIn(it) != null }.distinct()
+                    .filter { it.text.trim() == name.whole }
+                    .map { plain(it.url) }
+            val places = (links + plain(here)).distinct().filter(::isNew)
             for (place in places) {
                 trace.openUrl(place)
-                if (session.showsWithin(name.code)) {
-                    return place.substringBefore('#')
-                }
+                val shown = session.showsWithin(name.code) && OwnWork.idIn(session.currentUrl()) == OwnWork.idIn(place)
+                if (shown && (place in called || isCalled(name))) return place
             }
             if (places.isNotEmpty()) trace.openUrl(here)
         }
         return null
     }
 
-    private suspend fun answered(since: HarnessTimestamp): List<ObservedMutation> {
+    /** Whether [address] is that of one thing no page named before the button was pressed. */
+    private fun isNew(address: String): Boolean =
+        OwnWork.idIn(address) != null && (OwnWork.thingsIn(address) - OwnWork.thingsIn(address, within = true)).none { it in known }
+
+    /** Whether the open page is called [name]: by its title, its heading or the field its own name stands in. */
+    private suspend fun isCalled(name: RecordText): Boolean {
+        val facts = session.pageFacts()
+        if ((facts?.headings.orEmpty() + facts?.title.orEmpty()).any { it.contains(name.code, ignoreCase = true) }) return true
+        return session.snapshot().elements.any { it.value.orEmpty().trim() == name.whole && BuildWords.isText(it) }
+    }
+
+    private suspend fun answered(
+        since: HarnessTimestamp,
+        kind: String,
+    ): List<ObservedMutation> {
         repeat(ANSWER_LOOKS) {
             delay(LOOK_GAP)
-            val answers = session.mutations(since)
+            val answers = session.mutations(since).filter { BuildWords.mayWrite(it, kind) }
             if (answers.isNotEmpty()) return answers
         }
         return emptyList()
@@ -270,23 +325,43 @@ internal class OwnWorkMaker(
     }
 
     /**
-     * Why nothing is made with the button [saves] and the fields [asked], reached by what was pressed so far and [next]; null
-     * when it makes a thing of the tester's own.
+     * Why the button [saves] is not pressed among the elements [among] that came up, reached by what was pressed so far and [next]; null
+     * when it makes a thing of the tester's own. A page is judged by its address, and a thing to choose by the page of such things.
      */
     private suspend fun refusal(
         saves: String,
-        asked: List<String>,
-        next: String = "",
-    ): String? =
-        AboutOthers.refusal(
-            RecordCandidate(
-                page = pathOf(trace.addressOf(page)),
-                button = saves,
-                opener = "new ${(way + next).joinToString(" ")}".trim(),
-                fields = asked.map { RecordCandidate.Asked(it, "text") },
-                listed = false,
-            ),
-        )
+        among: List<PageElement>,
+        next: PageElement? = null,
+    ): String? {
+        val asked =
+            among
+                .filter(
+                    BuildWords::isText,
+                ).map { RecordCandidate.Asked("${it.name} ${it.description.orEmpty()}", "text", it.name) }
+        if (asked.any { RecordForm.isNotForTrials(it.words) }) return "its form asks for a card, a connection or permissions"
+        val special = if (among.isEmpty()) emptyList() else SOMEBODY.filter { it !in asksAnyway && session.isSelectorVisible(it) }
+        if (PASSWORD in special) return "its form asks for a password"
+        // An entry of a menu says what is made; what a list offers (a table called "Orders") is only what it is made from.
+        val chosen =
+            next
+                ?.takeIf { it.role == "menuitem" }
+                ?.name
+                ?.trim()
+                ?.replace(' ', '-')
+        val places =
+            listOf(trace.addressOf(page), session.currentUrl()).map(::pathOf) + listOfNotNull(chosen, chosen?.plus("s")).map { "/$it" }
+        return places.firstNotNullOfOrNull { place ->
+            AboutOthers.refusal(
+                RecordCandidate(
+                    page = place,
+                    button = saves,
+                    opener = (way + next?.name.orEmpty()).joinToString(" ").trim(),
+                    fields = asked + listOfNotNull(RecordCandidate.Asked("", "email").takeIf { special.isNotEmpty() }),
+                    listed = false,
+                ),
+            )
+        }
+    }
 
     /** A "Save" of a dialog is another button than the "Save" of the page that opened it. */
     private data class Key(
@@ -303,21 +378,16 @@ internal class OwnWorkMaker(
         const val LOOKS = 6
         const val ANSWER_LOOKS = 20
         const val FIND_ROUNDS = 3
-        const val REFUSED = 400
         const val SERVER_ERROR = 500
+        const val PASSWORD = "input[type=password] >> nth=0"
+        val SOMEBODY = listOf(PASSWORD, "input[type=email] >> nth=0", "input[type=tel] >> nth=0")
         val LOOK_GAP = 300.milliseconds
         val SETTLE = 400.milliseconds
         val FIND_GAP = 1.seconds
         val START_WAIT = 10.seconds
 
-        fun pathOf(url: String): String =
-            url
-                .substringAfter("://")
-                .substringAfter('/', "")
-                .substringBefore('#')
-                .substringBefore('?')
-                .let { "/$it" }
+        fun plain(address: String): String = address.substringBefore('#').substringBefore('?')
 
-        fun originOf(url: String): String = url.split('/').take(3).joinToString("/")
+        fun pathOf(url: String): String = plain(url).substringAfter("://").substringAfter('/', "").let { "/$it" }
     }
 }

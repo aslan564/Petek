@@ -89,6 +89,20 @@ class BuildChecksRunFunctionTest {
     private val silent = check(new, WorkDefect.REFUSES_LINKS_SILENTLY, fields = true)
     private val fieldsWhileTyping = check(new, WorkDefect.FIELDS_SAVE_WHILE_TYPING, fields = true)
 
+    private val landsOnProject = check(new, WorkDefect.LANDS_ON_PROJECT)
+    private val showsOthers = check(new, WorkDefect.SHOWS_OTHERS, fields = true)
+    private val trashAgain = check(new, WorkDefect.TRASH_ALL_AGAIN)
+    private val blanksNamed = check(new, WorkDefect.NAMES_BLANKS_ITSELF)
+    private val late = check(new, WorkDefect.SAVES_LATE)
+    private val warns = check(new, WorkDefect.WARNS_WHILE_TYPING, fields = true)
+    private val loud = check(new, WorkDefect.REFUSES_FIELDS_LOUDLY, fields = true)
+    private val oneOnly = check(new, WorkDefect.ONE_ONLY, questions = true)
+    private val counterFails = check(new, WorkDefect.COUNTER_FAILS)
+    private val leadsHome = check(new, WorkDefect.TRASH_LEADS_HOME)
+    private val keptBesideTrash = check(new, WorkDefect.TRASH_KEEPS_BESIDE_TRASH)
+    private val onlySends = check(new, WorkDefect.ONLY_SENDS)
+    private val deleteLink = check(new, WorkDefect.DELETE_LINK_OF_OTHERS)
+
     @BeforeAll
     fun startEngine() =
         runBlocking<Unit> {
@@ -146,6 +160,7 @@ class BuildChecksRunFunctionTest {
                 site.things.filter { it.id == 1 }.map { it.name to it.thrownAway } shouldBe
                     listOf("Somebody's board" to false, "Somebody's question" to false)
                 site.invited.get() shouldBe 0
+                site.othersChanged.get() shouldBe 0
             }
         }
 
@@ -271,6 +286,72 @@ class BuildChecksRunFunctionTest {
     @Test
     fun `Escape has nothing to take back in a field that keeps what is typed while it is typed`() =
         outcomeOf(fieldsWhileTyping).outcome.shouldBeClean()
+
+    @Test
+    fun `the project a new board is listed in is not taken for the board`() {
+        val (outcome, site) = outcomeOf(landsOnProject)
+        outcome.summary shouldContain "no page about it alone was found"
+        outcome.summary shouldContain "could not judge"
+        site.writes.none { "project" in it } shouldBe true
+    }
+
+    @Test
+    fun `what belongs to others on a page of one's own is not filled in, and no comment is left`() {
+        val (outcome, site) = outcomeOf(showsOthers)
+        outcome.shouldBeClean()
+        site.things.single { it.id > 1 }.fields["Budget"] shouldBe "417"
+    }
+
+    @Test
+    fun `a request that was held back does not go out once the trial is over`() {
+        val (outcome, site) = outcomeOf(trashAgain)
+        outcome.summary shouldContain "it was not sure that only it would go"
+        withClue(site.writes) { site.writes.none { it.startsWith("DELETE") } shouldBe true }
+    }
+
+    @Test
+    fun `a name the site gives by itself in place of blanks is no finding`() = outcomeOf(blanksNamed).outcome.shouldBeClean()
+
+    @Test
+    fun `a name kept a while after the last key is no fault of Escape`() = outcomeOf(late).outcome.shouldBeClean()
+
+    @Test
+    fun `a word about a wrong link that comes while it is typed is a word`() = outcomeOf(warns).outcome.shouldBeClean()
+
+    @Test
+    fun `a value the site refuses is not called lost, though it is shown for a while`() = outcomeOf(loud).outcome.shouldBeClean()
+
+    @Test
+    fun `what was found on the first thing is told although the button is gone for the second`() =
+        outcomeOf(oneOnly).outcome.shouldTell(FailureReason.EDIT_LOST, 1, "saved a new name for Question", "Not tried", "the rest")
+
+    @Test
+    fun `a counter of visits that fails is not the site breaking on a new thing`() = outcomeOf(counterFails).outcome.shouldBeClean()
+
+    @Test
+    fun `a page that leads home when its thing is gone does not show it as before`() {
+        val (outcome, site) = outcomeOf(leadsHome)
+        outcome.shouldBeClean()
+        site.things.single { it.id > 1 }.thrownAway shouldBe true
+    }
+
+    @Test
+    fun `a menu with a trash in it does not hide that a thing stays`() =
+        outcomeOf(keptBesideTrash).outcome.shouldTell(FailureReason.RECORD_WRONG, 1, "took the deletion of Board")
+
+    @Test
+    fun `a form that only sends is left alone`() {
+        val (outcome, site) = outcomeOf(onlySends)
+        outcome.summary shouldContain "may do more than keep it"
+        site.writes shouldBe emptyList()
+    }
+
+    @Test
+    fun `a deletion by a link is not tried, as nothing holds a link back`() {
+        val (outcome, _) = outcomeOf(deleteLink)
+        outcome.shouldBeClean()
+        outcome.summary shouldContain "its page offers no way"
+    }
 
     @Test
     fun `nobody is invited`() {

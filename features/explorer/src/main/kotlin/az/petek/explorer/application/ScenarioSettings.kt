@@ -225,7 +225,7 @@ data class ScenarioSettings(
         private const val MINUTES_PER_STEP = 2
         private const val MOST_MINUTES = 60
 
-        /** The most minutes a run with checks of lists and records gets, and what one such check may take. */
+        /** The most minutes a run with checks of lists, records and things it builds gets, and what one such check may take. */
         const val LONGEST_RUN = 90
         const val LIST_MINUTES = 5
         const val RECORD_MINUTES = 4

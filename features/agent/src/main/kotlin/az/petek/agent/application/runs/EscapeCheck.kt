@@ -1,0 +1,73 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.PageElement
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+
+/**
+ * What is typed into a field and left with Escape is not to be kept. Where it is, something else is typed and the page left as long
+ * afterwards without Escape: a page that keeps that too saves whatever is typed, and Escape has nothing to take back there.
+ */
+internal class EscapeCheck(
+    private val trace: RunTrace,
+    private val findings: RecordFindings,
+) {
+    private val session get() = trace.runtime.session
+
+    /**
+     * Tries it with the first two of [values] in the field that [type] opens anew and types into (null when it does not open);
+     * [stands] opens the page anew and tells whether it shows a value.
+     */
+    suspend fun check(
+        what: String,
+        values: List<String>,
+        type: suspend (String) -> PageElement?,
+        stands: suspend (String) -> Boolean,
+    ) {
+        val (left, kept) = values
+        val box = type(left) ?: return untried(what)
+        delay(TYPED)
+        val since = trace.now()
+        // The box may have been drawn anew since, and one that is gone has been left already.
+        val now = session.snapshot().elements.firstOrNull { BuildWords.isText(it) && it.value == left } ?: return untried(what)
+        trace.paced("press Escape in '${box.name}'") { session.press(now.ref, "Escape") }
+        delay(LEFT)
+        val answer = session.mutations(since).firstOrNull { BuildWords.mayWrite(it) }
+        if (!stands(left) || !stands(left)) {
+            findings.judged++
+            return
+        }
+        type(kept) ?: return untried(what)
+        delay(TYPED + LEFT + SPARE)
+        findings.judged++
+        if (stands(kept)) return
+        findings.found(
+            FailureReason.RECORD_WRONG,
+            "'$left' typed into $what and left with Escape was saved" + answer?.let { " (${it.describe()})" }.orEmpty(),
+        )
+    }
+
+    private fun untried(what: String) {
+        findings.untried += "Escape in $what (it did not open again)"
+    }
+
+    private companion object {
+        val TYPED = 1500.milliseconds
+        val LEFT = 1500.milliseconds
+
+        /** The page without Escape has more time to save, never less. */
+        val SPARE = 1000.milliseconds
+    }
+}

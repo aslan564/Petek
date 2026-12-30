@@ -321,13 +321,19 @@ internal class ScenarioComposer(
 
     /** `build_checks` with the buttons that start something new and show no form ([Makers]), whatever the ideas. */
     private fun buildChecks() {
+        Makers.leftAlone(model, area).forEach { (maker, reason) ->
+            leaveOut("nothing is built with it: $reason", "${site(maker.action.name)} of ${maker.page.urlPattern}")
+        }
         val makers = Makers.of(model, area).filter { literal(it.action.selector) }
         makers.drop(MAX_MAKERS).forEach {
             leaveOut("a draft builds with $MAX_MAKERS buttons at most", "${site(it.action.name)} of ${it.page.urlPattern}")
         }
         makers.take(MAX_MAKERS).forEach { (page, action) ->
-            val role = actorRole(action) ?: return@forEach
-            val (address, _) = objectPage(page) ?: return@forEach
+            val role = actorRole(action)
+            val address = objectPage(page)?.first
+            if (role == null || address == null) {
+                return@forEach leaveOut("no tester can open its page by an address", "${site(action.name)} of ${page.urlPattern}")
+            }
             val about = area.words.joinToString(",").takeIf { it.isNotEmpty() && literal(it) }
             val args = listOfNotNull("page" to address, "button" to action.selector, about?.let { "about" to it })
             val id = Slugs.firstFree("${Slugs.of(action.name).ifEmpty { "new" }}-build") { it !in stepIds }

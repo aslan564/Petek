@@ -15,7 +15,7 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.FailureReason
 import az.petek.browser.domain.FormField
 
-/** What `record_checks` found wrong with the records of [page], what it could compare and what it could not try. */
+/** What `record_checks` or `build_checks` found wrong with the records of [page], what it could compare and what it could not try. */
 internal class RecordFindings(
     private val trace: RunTrace,
     private val page: String,

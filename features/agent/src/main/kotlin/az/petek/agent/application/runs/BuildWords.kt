@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.UnsafeLinks
+import az.petek.browser.domain.VisitCounters
 
 /** How buttons and fields on the way to a new thing of one's own are called ([OwnWorkMaker], [BuildCheck]). */
 internal object BuildWords {
@@ -23,17 +24,20 @@ internal object BuildWords {
 
     private const val FEW_MORE = "(?: \\p{L}+){0,2}"
 
+    /** "Lövhəni sil", "Panoyu kaydet": the word for what is done stands last in some languages. */
+    private const val FEW_BEFORE = "(?:\\p{L}+ ){0,2}"
+
     /** Keeps the thing. */
     private val SAVES =
         whole(
-            "(?:save|create|add|done|finish|yadda saxla|saxla|yarat|əlavə et|сохранить|создать|добавить|готово|" +
-                "kaydet|oluştur|ekle|bitir)$FEW_MORE",
+            "(?:save|create|add|done|finish|update|apply|ok|сохранить|создать|добавить|готово|обновить|применить)$FEW_MORE|" +
+                "$FEW_BEFORE(?:yadda saxla|saxla|yarat|əlavə et|yenilə|tətbiq et|bitir|kaydet|oluştur|ekle|güncelle|uygula)",
         )
 
     /** Leads on to the point where the thing can be kept. */
     private val LEADS_ON =
         whole(
-            "visualize|run|run query|preview|next|next step|continue|növbəti|davam( et)?|далее|продолжить|ileri|devam( et)?",
+            "visualize|preview|next|next step|continue|növbəti|davam( et)?|далее|продолжить|ileri|devam( et)?",
         )
 
     /** What a thing is called by. */
@@ -44,7 +48,7 @@ internal object BuildWords {
 
     /** Looks for things, or names somebody or something else than the new thing. */
     private val NOT_ITS_NAME =
-        word("search|filter|find|jump|user ?name|host|domain|file|e-?mail|axtar|axtarış|поиск|найти|фильтр|ara|filtre")
+        word("search|filter|find|jump|select|table|column|user ?name|host|domain|file|e-?mail|axtar|axtarış|поиск|найти|фильтр|ara|filtre")
 
     /** Shows all there is instead of choosing one, or leads away from the new thing. */
     private val NO_CHOICE =
@@ -52,23 +56,54 @@ internal object BuildWords {
 
     /** Opens the menu of what can be done with the thing. */
     private val MORE =
-        word("more|options|actions|menu|command menu|daha çox|seçimlər|əməliyyatlar|menyu|ещё|еще|действия|меню|daha fazla|işlemler|menü")
+        whole(
+            "(?:(?:open|show|view) )?(?:(?:more|other) )?(?:options|actions|menu)|more|command menu|" +
+                ".{1,40}(?:and|və|и|ve) (?:more|digər|ещё|diğer)|" +
+                "daha çox|(?:digər |daha çox )?(?:seçimlər|əməliyyatlar)|menyu|ещё|еще|(?:другие )?действия|меню|" +
+                "daha fazla|(?:diğer )?(?:işlemler|seçenekler)|menü",
+        )
 
     private val EDITS =
-        whole("(?:edit|rename|adını dəyiş|redaktə(?: et)?|редактировать|переименовать|изменить|düzenle|yeniden adlandır)(?: \\p{L}+){0,2}")
+        whole(
+            "(?:edit|rename|modify|change name|редактировать|переименовать|изменить|правка)$FEW_MORE|" +
+                "$FEW_BEFORE(?:adını dəyiş(?:dir)?|redaktə(?: et)?|düzəliş(?: et)?|düzəlt|düzenle|yeniden adlandır|adını değiştir)",
+        )
 
     /** What is the same for every thing of a kind, or for the whole site. */
     private val FOR_ALL =
         word("layout|settings|profile|account|fields?|görünüş|tənzimləmə\\p{L}*|макет|настройки|профиль|düzen|ayarlar\\p{L}*")
     private val DELETES =
-        whole("(?:move to (?:the )?trash|trash|delete|sil|zibil qutusuna at|удалить|в корзину|çöpe taşı|çöp kutusuna taşı)$FEW_MORE")
+        whole(
+            "(?:move to (?:the )?(?:trash|bin)|trash|delete|remove|удалить|убрать|в корзину|переместить в корзину)$FEW_MORE|" +
+                "$FEW_BEFORE(?:sil|zibil qutusuna at|çöpe taşı|çöp kutusuna taşı|kaldır)",
+        )
     private val GONE =
         word(
-            "trash|deleted|removed|restore|not found|no longer|doesn.?t exist|does not exist|silinib|silindi|bərpa et|tapılmadı|" +
-                "удал[её]н\\p{L}*|восстановить|не найден\\p{L}*|silindi|geri yükle|bulunamadı",
+            "trash|bin|archived|deleted|removed|restore|put back|not found|no longer|doesn.?t exist|does not exist|" +
+                "silinib|silindi|silinmiş\\p{L}*|zibil\\p{L}*|arxiv\\p{L}*|bərpa(?: et)?|geri qaytar|tapılmadı|" +
+                "удал[её]н\\p{L}*|корзин\\p{L}*|архив\\p{L}*|восстановить|вернуть|не найден\\p{L}*|" +
+                "çöp\\p{L}*|arşiv\\p{L}*|geri (?:yükle|al)|bulunamadı",
+        )
+
+    /** Does more with a thing than keep it. */
+    private val DOES_MORE =
+        word(
+            "launch|start|run|submit|order|go live|activate|deploy|execute|schedule|share|post|" +
+                "başlat|işə sal|göndər|sifariş\\p{L}*|paylaş|запустить|начать|отправить|поделиться|çalıştır|gönder|yayına al",
+        )
+
+    /** Whom a list to choose from is about. */
+    private val SOMEBODY =
+        word(
+            "assign\\p{L}*|owner|members?|people|users?|person|recipients?|guests?|attendees?|reviewers?|collaborators?|" +
+                "məsul\\p{L}*|sahib\\p{L}*|üzv\\p{L}*|istifadəçi\\p{L}*|исполнител\\p{L}*|владелец|участник\\p{L}*|пользовател\\p{L}*|" +
+                "atanan\\p{L}*|üye\\p{L}*|kullanıcı\\p{L}*",
         )
 
     private val PRESSED = setOf("button", "link", "menuitem", "option", "clickable")
+
+    /** A link is a question to the server, which nothing holds back: one that deletes would do so while it is only tried. */
+    private val DELETERS = setOf("button", "menuitem")
     private val CHOICES = setOf("menuitem", "option")
 
     fun saves(element: PageElement): Boolean = element.role == "button" && SAVES.matches(element.name.trim())
@@ -78,10 +113,18 @@ internal object BuildWords {
     fun edits(element: PageElement): Boolean =
         element.role in PRESSED && EDITS.matches(element.name.trim()) && !FOR_ALL.containsMatchIn(element.name)
 
-    fun deletes(element: PageElement): Boolean = element.role in PRESSED && DELETES.matches(element.name.trim())
+    /** Deletes one thing, and by its words nothing wider ("Delete project", "Delete 3 items"). */
+    fun deletes(element: PageElement): Boolean =
+        element.role in DELETERS && DELETES.matches(element.name.trim()) && Confirmation.isNarrow(element.name)
+
+    fun doesMore(element: PageElement): Boolean = element.role == "button" && DOES_MORE.containsMatchIn(element.name)
+
+    /** Asks for a person to be chosen or named. */
+    fun asksForSomebody(element: PageElement): Boolean =
+        element.role in setOf("textbox", "combobox", "searchbox", "listbox") && SOMEBODY.containsMatchIn(element.name)
 
     fun opensMenu(element: PageElement): Boolean =
-        element.role == "button" && element.enabled && (MORE.containsMatchIn(element.name) || element.name.trim() in DOTS)
+        element.role == "button" && element.enabled && (MORE.matches(element.name.trim()) || element.name.trim() in DOTS)
 
     /** A field for the name of the thing. */
     fun takesName(element: PageElement): Boolean =
@@ -95,27 +138,46 @@ internal object BuildWords {
             !UnsafeLinks.looksUnsafe(element.name)
 
     /** What is made, by the button that makes it: "Company" of "Create new Company"; the button's own words when it names nothing. */
-    fun thing(button: String): String = STARTS.replaceFirst(button, "").trim().ifEmpty { button }
+    fun thing(button: String): String = ENDS.replace(STARTS.replaceFirst(button, ""), "").trim().ifEmpty { button }
 
-    fun saysGone(text: String): Boolean = GONE.containsMatchIn(text)
+    /** The words of [text] that say something is gone or in a bin; a menu may hold some at all times, so they are compared. */
+    fun goneIn(text: String): Map<String, Int> =
+        GONE
+            .findAll(text)
+            .map { it.value.lowercase() }
+            .groupingBy { it }
+            .eachCount()
 
     private val STARTS =
         Regex(
             "^[^\\p{L}]*(?:(?:create|add)(?: an?)?(?: new)?|new|yeni|создать|добавить|новый|новая|новое)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
+    private val ENDS = Regex(" (?:yarat|əlavə et|oluştur|ekle)[^\\p{L}]*$", RegexOption.IGNORE_CASE)
     private val DOTS = setOf("…", "...", "⋮", "⋯", "•••")
 
     /** Whether [request] (`POST https://site.example/api/search`) only asks although it is sent like one that writes. */
-    fun asks(request: String): Boolean = request.startsWith("POST ") && ASKS.containsMatchIn(request)
+    fun asks(request: String): Boolean =
+        request.startsWith("POST ") &&
+            request.substringAfter(' ').substringBefore('?').let { ASKS.containsMatchIn(it) || VisitCounters.covers(it) }
 
-    /** Whether [answer] may be to a request that keeps something; an address for asking and writing alike may. */
-    fun mayWrite(answer: ObservedMutation): Boolean = !asks(answer.describe())
+    /**
+     * Whether [answer] may be to a request that keeps something; an address for asking and writing alike may. [about] is the kind of thing
+     * that is worked on: where that is an event, `/api/events` counts no visits.
+     */
+    fun mayWrite(
+        answer: ObservedMutation,
+        about: String = "",
+    ): Boolean {
+        val address = "${answer.origin ?: OWN}${answer.path}"
+        return !asks("${answer.method} $address") && !VisitCounters.probablyCovers(address, "$OWN/${about.lowercase().replace(' ', '-')}")
+    }
 
     /** Whether the address of [answer] leaves no doubt that its request was one that keeps something. */
     fun writes(answer: ObservedMutation): Boolean = mayWrite(answer) && !BOTH.containsMatchIn(answer.path)
 
-    private val ASKS =
-        Regex("/(?:query|queries|search|dataset|recents?|views?|events?|track|analytics|telemetry|metrics|logs?|query_metadata)(?:[/? ]|$)")
+    /** Only as the last word of an address: `/api/search/7/delete` is an order. */
+    private val ASKS = Regex("/(?:query|search|dataset|recents?|query_metadata|heartbeat|presence|ping|logs?)/?$", RegexOption.IGNORE_CASE)
+    private const val OWN = "https://site"
     private val BOTH = Regex("/(?:graphql|metadata|rpc|trpc)(?:[/?]|$)")
 }

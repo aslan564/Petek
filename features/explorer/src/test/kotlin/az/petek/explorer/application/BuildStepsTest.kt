@@ -109,13 +109,22 @@ class BuildStepsTest {
     }
 
     @Test
+    fun `a button that is left alone is named with the reason`() {
+        val model = Models.model(pages = listOf(home), actions = listOf(new(), new(name = "Create member", id = "member")))
+
+        Makers.of(model).map { it.action.name } shouldContainExactly listOf("New")
+        Makers.leftAlone(model).map { (maker, why) -> maker.action.name to why } shouldContainExactly
+            listOf("Create member" to "it lets somebody in")
+    }
+
+    @Test
     fun `a name says whether something new is started, in four languages`() {
         val starts =
             listOf("New", "+ New", "New question", "Create new Company", "Create a board", "Add view", "Yeni panel", "Panel yarat") +
                 listOf("Yeni gösterge paneli", "Pano oluştur", "Создать", "Создать отчёт", "Новая доска")
         val others =
             listOf("New messages (3)", "What's new", "Add to favorites", "Add filter", "Add column", "Create account", "Newsletter") +
-                listOf("Yeni mesajlar", "Süzgəc əlavə et", "Добавить фильтр", "Save", "Settings")
+                listOf("Yeni mesajlar", "Süzgəc əlavə et", "Добавить фильтр", "Save", "Settings", "Add your data")
         for (name in starts) withClue(name) { Makers.startsSomethingNew(name) shouldBe true }
         for (name in others) withClue(name) { Makers.startsSomethingNew(name) shouldBe false }
     }

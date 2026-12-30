@@ -29,6 +29,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.StoppedWrite
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
@@ -244,6 +245,8 @@ internal class ProgressReportingSession(
     override suspend fun stillHoldsWrites(): Boolean = tracked { delegate.stillHoldsWrites() }
 
     override suspend fun stoppedWrites(): List<String> = tracked { delegate.stoppedWrites() }
+
+    override suspend fun stoppedRequests(): List<StoppedWrite> = tracked { delegate.stoppedRequests() }
 
     override suspend fun releaseWrites() = tracked { delegate.releaseWrites() }
 

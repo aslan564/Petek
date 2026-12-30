@@ -26,11 +26,33 @@ data class Maker(
  * left to `record_checks` ([NewRecordForms]).
  */
 object Makers {
+    /** The buttons that would start something new and are left alone all the same, each with the reason. */
+    fun leftAlone(
+        model: SiteModel,
+        area: AskedArea = AskedArea.of(null, model.target),
+    ): List<Pair<Maker, String>> =
+        candidates(model)
+            .filter { area.mayWorkOn(it.page) && SiteModelAccumulator.ANONYMOUS !in it.page.reachableBy }
+            .mapNotNull { maker -> refusal(maker)?.let { maker to it } }
+            .distinctBy { nameOf(it.first) }
+
     /** One per name, on the page the owner asked about first and then on the one nearest the start; none a visitor sees. */
     fun of(
         model: SiteModel,
         area: AskedArea = AskedArea.of(null, model.target),
-    ): List<Maker> {
+    ): List<Maker> =
+        candidates(model)
+            .filter { area.mayWorkOn(it.page) && SiteModelAccumulator.ANONYMOUS !in it.page.reachableBy && refusal(it) == null }
+            .sortedWith(
+                compareByDescending<Maker> { area.of(it.action, it.page) }.thenBy { it.page.urlPattern.count { sign -> sign == '/' } },
+            ).distinctBy(::nameOf)
+
+    private fun nameOf(maker: Maker): String =
+        maker.action.name
+            .trim()
+            .lowercase()
+
+    private fun candidates(model: SiteModel): List<Maker> {
         val pages = model.pages.associateBy { it.id }
         val sent = model.pages.flatMap { page -> page.forms.flatMap { listOf(page.id to it.submitSelector, page.id to it.opener) } }.toSet()
         val openers =
@@ -42,24 +64,16 @@ object Makers {
             .filter { it.kind == ActionKind.CREATE && !it.onlyShows && startsSomethingNew(it.name) }
             .filter { (it.pageId to it.selector) !in sent && it.selector !in openers }
             .mapNotNull { action -> pages[action.pageId]?.let { Maker(it, action) } }
-            .filter { (page, action) -> mayPress(page, action, area) }
-            .sortedWith(
-                compareByDescending<Maker> { area.of(it.action, it.page) }.thenBy { it.page.urlPattern.count { sign -> sign == '/' } },
-            ).distinctBy {
-                it.action.name
-                    .trim()
-                    .lowercase()
-            }
     }
 
-    private fun mayPress(
-        page: PageModel,
-        action: ActionModel,
-        area: AskedArea,
-    ): Boolean =
-        area.mayWorkOn(page) && SiteModelAccumulator.ANONYMOUS !in page.reachableBy &&
-            !LinkPolicy.looksIrreversible(action.name, action.selector) && !MaySend.cancels(action.name) &&
-            AboutOthers.refusal(RecordCandidate(page = page.urlPattern, button = action.name, fields = emptyList(), listed = false)) == null
+    /** Why a draft does not press the button of [maker]; null when it may. */
+    private fun refusal(maker: Maker): String? {
+        val (page, action) = maker
+        if (LinkPolicy.looksIrreversible(action.name, action.selector) || MaySend.cancels(action.name)) return "it may take something away"
+        return AboutOthers.refusal(
+            RecordCandidate(page = page.urlPattern, button = action.name, fields = emptyList(), listed = false),
+        )
+    }
 
     /** "New", "+ New question", "Create new Company", "Yeni panel", "Panel yarat"; "New messages (3)" and "Add to favorites" are not. */
     internal fun startsSomethingNew(name: String): Boolean = STARTS.matches(name.trim()) && !NO_THING.containsMatchIn(name)
@@ -76,7 +90,7 @@ object Makers {
     private val NO_THING =
         Regex(
             "(?<!\\p{L})(?:to|from|filters?|sort|columns?|fields?|reactions?|comments?|messages?|updates?|accounts?|orders?|payments?|" +
-                "passwords?|keys?|tokens?|version|releases? notes|what|" +
+                "passwords?|keys?|tokens?|version|releases? notes|what|your|my|" +
                 "süzgəc|sütun|sahə|şərh|mesaj\\p{L}*|hesab|sifariş|parol|фильтр|столбец|поле|комментарий|сообщени\\p{L}*|" +
                 "аккаунт|заказ|пароль|" +
                 "filtre|sütunu?|alan|yorum|hesap|sipariş|şifre)(?!\\p{L})",

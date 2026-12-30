@@ -59,7 +59,8 @@ internal class RecordCheck(
         val endsLast = PageRules.endAfterStart(said)?.take(MAX_SHOWN)
 
         val record =
-            maker.create() ?: return findings.outcome("no record was made with the form filled in${maker.answer?.let { " ($it)" }.orEmpty()}")
+            maker.create()
+                ?: return findings.outcome("no record was made with the form filled in${maker.answer?.let { " ($it)" }.orEmpty()}")
         if (!pages.find(record)) return findings.outcome("no page shows the new record: ${record.result.describe()}")
         part("the record as typed") { shown.of(record) }
         part("an edit") { edited(record) }
