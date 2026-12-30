@@ -517,9 +517,12 @@ class ExploreSiteUseCaseTest {
             console.pageUrl shouldBe "https://portal.test/about"
             console.detail shouldContain "TypeError: x is undefined"
             console.evidence.shouldNotBeEmpty()
-            val failed = result.findings.single { it.kind == FindingKind.FAILED_REQUEST }
-            failed.severity shouldBe Severity.HIGH
-            failed.detail shouldContain "GET /api/news -> 500"
+            // One finding a message: what failed on the server's side is graver than a missing picture.
+            val (server, missing) = result.findings.filter { it.kind == FindingKind.FAILED_REQUEST }
+            server.severity shouldBe Severity.HIGH
+            server.detail shouldContain "GET /api/news -> 500"
+            missing.severity shouldBe Severity.MEDIUM
+            missing.detail shouldContain "GET /img/a.png -> 404"
             val mobile = result.findings.single { it.kind == FindingKind.MOBILE_OVERFLOW }
             mobile.detail shouldContain "120 px wider"
             result.findings.none { it.pageUrl == "https://portal.test/" && it.kind == FindingKind.MOBILE_OVERFLOW } shouldBe true

@@ -97,6 +97,35 @@ class ExplorationTrackerTest {
     }
 
     @Test
+    fun `a limit of the whole test is shown as it is, and a page two people read counts once`() {
+        val tracker = ExplorationTracker("https://portal.test", "", budget.copy(wholeTest = true), start, null)
+        tracker.apply(ExplorerFixtures.started())
+        tracker.apply(ExplorerFixtures.phaseStarted(ExplorationPhase.ANONYMOUS))
+        tracker.apply(ExplorerFixtures.visited("/login"))
+        tracker.apply(ExplorerFixtures.phaseStarted(ExplorationPhase.ROLE_BASED, roles = listOf("admin", "employee")))
+        tracker.apply(ExplorerFixtures.visited("/login", role = "admin"))
+        tracker.apply(ExplorerFixtures.visited("/orders", role = "admin"))
+
+        val view = tracker.view(at(3))
+        view.budget.maxPages shouldBe 40
+        view.phases.map { it.pagesVisited } shouldContainExactly listOf(1, 1, 0)
+    }
+
+    @Test
+    fun `a finding told again with more pages takes the place of the first`() {
+        val tracker = tracker()
+        tracker.apply(ExplorerFixtures.started())
+        val first = ExplorerFixtures.finding()
+        tracker.apply(first)
+        val logged = tracker.view(at(1)).activity.size
+        tracker.apply(first.copy(finding = first.finding.copy(otherPages = listOf("https://portal.test/a"))))
+
+        val view = tracker.view(at(2))
+        view.findings.single().detail shouldContain "2 səhifədə: /, /a"
+        view.activity.size shouldBe logged
+    }
+
+    @Test
     fun `visited pages are newest first, the current page is the latest and the live model groups actions by page`() {
         val tracker = tracker(previous = 2)
         tracker.apply(ExplorerFixtures.started())

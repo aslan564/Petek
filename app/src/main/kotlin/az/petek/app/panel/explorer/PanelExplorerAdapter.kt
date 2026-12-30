@@ -177,6 +177,7 @@ internal class PanelExplorerAdapter(
             ExplorationBudget(
                 maxPages = instructions.budget.maxPages.coerceIn(1, ExplorationBudget.MAX_PAGES),
                 maxMinutes = instructions.budget.maxMinutes.coerceIn(1, ExplorationBudget.MAX_MINUTES),
+                wholeRun = instructions.budget.wholeTest,
             )
         val previous = container.explorations.latestVersion(target).takeIf { it > 0 }
         val seed = continueFrom?.let { container.explorations.model(it) }?.takeIf { PanelTargets.sameSite(it.target, target) }

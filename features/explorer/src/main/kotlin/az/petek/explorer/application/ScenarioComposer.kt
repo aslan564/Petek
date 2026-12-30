@@ -345,7 +345,7 @@ internal class ScenarioComposer(
         val content =
             patterns
                 .mapNotNull { PAGE_CHECKS[it] }
-                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS + LIST_CHECKS }
+                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS + PLURAL + LIST_CHECKS }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
@@ -1162,6 +1162,7 @@ internal class ScenarioComposer(
         const val TRIAL_PARTS = " | "
         const val MAX_TRIED_FORMS = 8
         const val TOTALS = "totals"
+        const val PLURAL = "plural"
         const val LEAKS = "leaks"
         val LIST_CHECKS = listOf("counts", "order", "objects", "next")
 
@@ -1200,6 +1201,7 @@ internal class ScenarioComposer(
                 "meta",
                 LEAKS,
                 TOTALS,
+                PLURAL,
                 "counts",
                 "order",
                 "objects",

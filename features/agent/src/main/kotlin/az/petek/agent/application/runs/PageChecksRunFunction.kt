@@ -39,6 +39,8 @@ import kotlin.time.Duration.Companion.seconds
  *   sign is shown as its code (`&amp;`); a page that speaks of programming is not judged ([LeakedText]);
  * - `totals`: a total is the sum of the lines above it (`2 x 3 AZN`); a page with any other amount on it, such as a
  *   delivery fee or a discount, is not judged ([PageTotals]);
+ * - `plural`: a counter of an English page does not name one thing in the plural (`1 items`), a small fault listed after
+ *   the others ([CounterText]);
  * - `counts`: the number the page gives for its list is the number of its entries; `order`: a list said to be newest first
  *   does not start with the oldest; `objects`: a list entry opens its own page, not another entry's (the first, middle
  *   and last are opened). All three look at the page's largest list of links on a desktop screen ([ShownList]);
@@ -89,6 +91,8 @@ internal class PageChecksRunFunction(
             val problems = mutableListOf<String>()
             // What would make the site better but is no defect: said in the outcome, never a failure.
             val advice = mutableListOf<String>()
+            // Small things of a text, listed after every other problem: the outcome names ten.
+            val small = mutableListOf<String>()
             val titles = LinkedHashMap<String, MutableSet<String>>()
             val outbound = LinkedHashMap<String, String>()
             // One entry per page, whatever its spelling (`/en/about` and `/en/about/`), holding the address first named.
@@ -148,6 +152,13 @@ internal class PageChecksRunFunction(
                         // First of all: the outcome names ten problems, and wrong money must not hide behind missing titles.
                         if ("totals" in checks) PageTotals.problem(text)?.let { problems.add(0, "$where $it") }
                     }
+                    if (PLURAL in checks) {
+                        val said = pluralOfOne(path, facts)?.let { "$where $it" }
+                        if (said != null) {
+                            small += said
+                            if (firstFailing == null) firstFailing = job
+                        }
+                    }
                     if (checks.any { it in LIST_CHECKS } && (job.device == null || job.device == Device.DESKTOP)) {
                         problems.addAll(0, listProblems(facts, ref, checks).map { "$where $it" })
                     }
@@ -187,6 +198,7 @@ internal class PageChecksRunFunction(
                         problems += mirrorProblems(runtime, url, mirror)
                     }
                 }
+                problems += small.distinct()
                 val skipped =
                     if (unverified.isEmpty()) "" else " ${unverified.size} link(s) to sites that refuse automated visitors were not judged."
                 if (advice.isNotEmpty()) note("advice", StepStatus.PASSED, advice.joinToString("; "))
@@ -208,6 +220,18 @@ internal class PageChecksRunFunction(
                 screens.restore()
             }
         }
+
+    /** A counter that says `1 items`; one still counting up is read again and only what stays is told. */
+    private suspend fun RunTrace.pluralOfOne(
+        path: String,
+        facts: PageFacts,
+    ): String? {
+        suspend fun read() =
+            CounterText.problem(act("read the counters of $path") { runtime.session.snapshot().visibleText }, facts.language)
+        val first = read() ?: return null
+        delay(LIST_WAIT)
+        return first.takeIf { it == read() }
+    }
 
     /** What the page's own list contradicts ([ShownList]); the page is open again afterwards. */
     private suspend fun RunTrace.listProblems(
@@ -454,6 +478,7 @@ internal class PageChecksRunFunction(
 
     companion object {
         const val LISTS = "lists"
+        const val PLURAL = "plural"
         val ALL_CHECKS: List<String> =
             listOf(
                 "anchors",
@@ -462,6 +487,7 @@ internal class PageChecksRunFunction(
                 "meta",
                 "leaks",
                 "totals",
+                PLURAL,
                 "counts",
                 "order",
                 "objects",

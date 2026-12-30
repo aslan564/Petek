@@ -180,13 +180,21 @@ internal class PanelTestFlowAdapter(
     private suspend fun goOn(
         instructions: PanelInstructions,
         from: ExplorationId,
-    ): StartedExploration? =
-        try {
-            explorer.begin(instructions, continueFrom = from)
+    ): StartedExploration? {
+        val budget = instructions.budget
+        // A limit of the whole test counts what the exploration before the run read.
+        val left = if (budget.wholeTest) budget.maxPages - (explorer.model(from)?.pages?.size ?: 0) else budget.maxPages
+        if (left <= 0) {
+            logger.info { "The explorer does not go on during the run: the limit of ${budget.maxPages} page(s) is used up" }
+            return null
+        }
+        return try {
+            explorer.begin(instructions.copy(budget = budget.copy(maxPages = left)), continueFrom = from)
         } catch (e: PanelException) {
             logger.info { "The explorer could not go on during the run: ${e.message}" }
             null
         }
+    }
 
     /**
      * Stops the exploration that went on during the run, now that the run ended, and drafts the next run's scenario from

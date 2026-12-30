@@ -506,6 +506,18 @@ data class PageFacts(
      * consent bar and a wall over the whole screen are not told, since a visitor closes those first.
      */
     val coveredButtons: List<String> = emptyList(),
+    /**
+     * On a phone's screen: controls (buttons, links, fields) that another control of the page's own flow lies over, so a
+     * press in the middle reaches the other one. Bars fixed to the screen are [coveredButtons]'s; layers made on purpose
+     * (slides, tabs, menus, dialogs) are not told.
+     */
+    val overlaps: List<OverlapFact> = emptyList(),
+)
+
+/** The control [name] lies under the control [over]. */
+data class OverlapFact(
+    val name: String,
+    val over: String,
 )
 
 /** A language version of a page: its `hreflang` (`az`, `en-GB`, `x-default`) and its absolute address. */

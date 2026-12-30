@@ -15,10 +15,12 @@ import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.BrowserTopology
+import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TextWatch
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
+import io.kotest.assertions.withClue
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
@@ -43,7 +45,7 @@ class PageReadingTest {
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
             createContext("/") { exchange ->
-                val body = PAGES.getValue(exchange.requestURI.path).toByteArray()
+                val body = (PAGES + MEANT_TO_OVERLAP).getValue(exchange.requestURI.path).toByteArray()
                 exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
                 exchange.sendResponseHeaders(200, body.size.toLong())
                 exchange.responseBody.write(body)
@@ -236,6 +238,25 @@ class PageReadingTest {
         }
 
     @Test
+    fun `two controls lying over each other on a phone are told, and only while the screen is narrow`() =
+        opened("/overlap") { session ->
+            session.pageFacts()?.overlaps shouldBe emptyList()
+
+            session.resizeViewport(375, 812)
+            session.pageFacts()?.overlaps shouldBe listOf(OverlapFact("Buy", "Search"), OverlapFact("Code", "Send"))
+        }
+
+    @Test
+    fun `controls that are meant to lie over each other are not told as overlapping`() {
+        MEANT_TO_OVERLAP.keys.forEach { path ->
+            opened(path) { session ->
+                session.resizeViewport(375, 812)
+                withClue(path) { session.pageFacts()?.overlaps shouldBe emptyList() }
+            }
+        }
+    }
+
+    @Test
     fun `a field called a password is one whatever its type, and tells its names and example`() =
         opened("/plain-password") { session ->
             val (user, password) = session.formFields("#send")!!
@@ -275,6 +296,9 @@ class PageReadingTest {
                 "/bar" to
                     "<button>Buy</button><p style='height:3000px'></p><button style='margin-bottom:120px'>End</button>" +
                     "<div style='position:fixed;bottom:0;left:0;right:0;height:90px;background:red'></div>",
+                "/overlap" to
+                    "$ROW$TWO<style>@media(min-width:600px){.b{left:300px}}</style><p style='height:2000px'></p>" +
+                    "<div class=row><input class=a aria-label=Code><button class=b>Send</button></div>",
                 "/dialog" to
                     "<button>Buy</button><div role=dialog style='position:fixed;top:0;left:0;right:0;height:60%;background:red'>Hi</div>",
                 "/live" to
@@ -309,6 +333,38 @@ class PageReadingTest {
                     "<form><label>Kind <select name=k><option value=''>All" +
                     "<option value=l>Light<option value=w selected>Wood</select></label>" +
                     "<input name=n type=number value=2><input name=p type=password value=secret><button id=send>Send</button></form>",
+            )
+
+        /** Two buttons of one row: the second lies over the middle of the first, whose left end is still seen. */
+        private const val ROW =
+            "<meta name=viewport content='width=device-width'><style>.row{position:relative;height:60px}.row>*{position:absolute;top:0;" +
+                "height:40px}.a{left:0;width:120px}.b{left:40px;width:200px}</style>"
+        private const val TWO = "<div class=row><button class=a>Buy</button><button class=b>Search</button></div>"
+
+        /** Pages where the same two controls lie like that on purpose, or where nobody can tell. */
+        private val MEANT_TO_OVERLAP =
+            mapOf(
+                "/side" to "$ROW<style>.b{left:130px}</style>$TWO",
+                "/edge" to "$ROW<style>.b{left:90px}</style>$TWO",
+                "/menu-shut" to "$ROW<style>.a{opacity:0}</style>$TWO",
+                "/menu-under" to "$ROW<style>.a{z-index:-1}</style>$TWO",
+                "/hidden-whole" to "$ROW<style>.a{left:60px}</style>$TWO",
+                "/off-screen" to "$ROW<style>.row{left:-400px}</style>$TWO",
+                "/sticky" to "$ROW<style>.b{position:sticky}</style>$TWO",
+                "/fixed" to "$ROW<style>.b{position:fixed}</style>$TWO",
+                "/layer" to "$ROW<div class=row><button class=a>Buy</button><div role=dialog class=b><button>Search</button></div></div>",
+                "/moves" to "$ROW<style>@keyframes m{to{margin-left:300px}}.b{animation:m 60s infinite}</style>$TWO",
+                "/by-script" to "$ROW<div class=row><button class=a>Buy</button><button class=b style='left:40px'>Search</button></div>",
+                "/one-aim" to "$ROW<div class=row><a class=a href=/x>Buy</a><a class=b href=/x>Search</a></div>",
+                "/carousel" to
+                    "$ROW<style>.s{overflow-x:auto;width:300px;height:60px}.w{width:900px}</style><div class=row><div class=s>" +
+                    "<div class=w><button style='width:120px;height:40px'>Buy</button></div></div><button class=b>Search</button></div>",
+                "/file" to "$ROW<div class=row><button class=a>Buy</button><input type=file class=b aria-label=Search></div>",
+                "/see-through" to "$ROW<style>.b{pointer-events:none}</style>$TWO",
+                "/cards" to "$ROW<style>.row{height:300px}.row>*{height:240px}</style>$TWO",
+                "/wrapped" to
+                    "<meta name=viewport content='width=device-width'><p style='width:200px'>Read " +
+                    "<a href=/a>the long terms of the shop and</a> then <a href=/b>the rules of delivery and return of goods</a> first</p>",
             )
     }
 }

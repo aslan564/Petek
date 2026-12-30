@@ -145,11 +145,15 @@ data class RegistrationSplit(
     val total: Int get() = invite + companyCode
 }
 
-/** Limits of a campaign: run time, actions an agent may take per run, and pages the explorer may visit. */
+/**
+ * Limits of a campaign: run time, actions an agent may take per run, and pages the explorer may visit: as a visitor and as
+ * each role, or with [wholeTest] in the whole test, whoever looks and however often the explorer starts.
+ */
 data class PanelBudget(
     val maxMinutes: Int,
     val maxStepsPerAgent: Int,
     val maxPages: Int,
+    val wholeTest: Boolean = false,
 ) {
     fun problems(): List<FieldProblem> =
         buildList {

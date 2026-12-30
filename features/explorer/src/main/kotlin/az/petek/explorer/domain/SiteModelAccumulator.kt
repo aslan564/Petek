@@ -120,12 +120,13 @@ class SiteModelAccumulator(
         role: String,
     ): URI? = examples[urlPattern to role]
 
-    /** Adds [forms] a known page showed only after a button of it was pressed. */
+    /** Adds [forms] a known page showed to [role] only after a button of it was pressed. */
     fun recordForms(
+        role: String,
         pageId: String,
         forms: List<FormModel>,
     ) {
-        pages.values.firstOrNull { it.id == pageId }?.add(forms)
+        pages.values.firstOrNull { it.id == pageId }?.add(role, forms)
     }
 
     /** Merges one page load; returns the page as it stands now. */
@@ -331,7 +332,7 @@ class SiteModelAccumulator(
             if (title.isBlank()) title = observation.title
             if (purpose.isBlank()) purpose = observation.purpose.orEmpty()
             reachableBy += observation.role
-            add(observation.forms)
+            add(observation.role, observation.forms)
             testIds.addAll(observation.testIds.take(MAX_TEST_IDS - testIds.size.coerceAtMost(MAX_TEST_IDS)))
             linkCount = maxOf(linkCount, observation.linkCount)
             if (loadMs == null) loadMs = observation.loadMs
@@ -339,14 +340,18 @@ class SiteModelAccumulator(
             observation.lists.forEach { (pattern, count) -> lists.merge(pattern, count, ::maxOf) }
         }
 
-        fun add(found: List<FormModel>) {
-            found.forEach { form ->
+        fun add(
+            role: String,
+            found: List<FormModel>,
+        ) {
+            found.map { it.copy(seenBy = it.seenBy + role) }.forEach { form ->
                 forms.merge(form.key, form) { old, new ->
                     val known = old.fields.map { it.key }.toSet()
                     old.copy(
                         fields = old.fields + new.fields.filter { it.key !in known },
                         evidence = (old.evidence + new.evidence).distinct().take(MAX_EVIDENCE),
                         trials = old.trials ?: new.trials,
+                        seenBy = old.seenBy + new.seenBy,
                     )
                 }
             }

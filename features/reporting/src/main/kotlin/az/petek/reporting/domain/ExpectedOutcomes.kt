@@ -46,6 +46,11 @@ class ExpectedOutcomes(
     private val completed: Set<CorrelationId> =
         whole.filter { it.status == StepStatus.PASSED }.mapTo(HashSet()) { it.correlationId }
 
+    private val failedChecks: Set<CorrelationId> =
+        whole
+            .filter { it.kind == StepKind.RUN && FailureKeys.isSiteCheckKey(FailureKeys.of(it)) }
+            .mapTo(HashSet()) { it.correlationId }
+
     /** [step] is one turn of an action whose own record, with its outcome, is in the run too. */
     fun isPartOfAction(step: StepRecord): Boolean = step.kind in ACTION_KINDS && !isWholeAction(step) && step.correlationId in recorded
 
@@ -54,6 +59,12 @@ class ExpectedOutcomes(
      * attempt of a run function. Not a failure of the step; the action's own PASSED record says what it did.
      */
     fun isRecovered(step: StepRecord): Boolean = step.kind in ACTION_KINDS && !isWholeAction(step) && step.correlationId in completed
+
+    /**
+     * [step] is one part of a check of the site whose own record says what the site failed. The part repeats it in the
+     * site's words, where a word like `blocked` is no failure key of the tester.
+     */
+    fun isToldByCheck(step: StepRecord): Boolean = step.kind == StepKind.RUN && !isWholeAction(step) && step.correlationId in failedChecks
 
     /** [step] records (part of) an action that lost a race. */
     fun isLostRace(step: StepRecord): Boolean = step.kind in ACTION_KINDS && step.correlationId in lostRaces
@@ -72,9 +83,12 @@ class ExpectedOutcomes(
     fun isFailure(step: StepRecord): Boolean =
         FailureKeys.isFailure(step) && !isLostRace(step) && !isExpectedRefusal(step) && !isRecovered(step)
 
-    /** Like [FailureKeys.of], but null for every part of a lost race, of an expected refusal or of a completed action. */
+    /**
+     * Like [FailureKeys.of], but null for every part of a lost race, of an expected refusal, of a completed action or of a
+     * failed check of the site ([isToldByCheck]).
+     */
     fun failureKey(step: StepRecord): String? =
-        if (isLostRace(step) || isExpectedRefusal(step) || isRecovered(step)) null else FailureKeys.of(step)
+        if (isLostRace(step) || isExpectedRefusal(step) || isRecovered(step) || isToldByCheck(step)) null else FailureKeys.of(step)
 
     /** The records a report row should show as a lost race: the orchestrator's own and the agent's failing ones. */
     fun showsLostRace(step: StepRecord): Boolean =

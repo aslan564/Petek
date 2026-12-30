@@ -57,6 +57,9 @@ private val logger = KotlinLogging.logger {}
  * - The queue is ordered by how well a link matches the owner's instructions, then by depth, then by discovery, so
  *   matching links are opened first and the rest level by level. The target is depth 0; well-known sign-in and
  *   sign-up paths are tried at depth 1 when they answer.
+ * - With a limit of the whole run ([az.petek.explorer.domain.ExplorationBudget.wholeRun]) the pass reads its share of new
+ *   pages ([run]) and later what the others left ([goOn]); a page somebody read already costs nothing. Until then it stays
+ *   in the part of the host the owner named, but for the ways to sign in, and leaves the rest of the site for the end.
  * - One page per URL pattern: `/tickets/t1` and `/tickets/t2` are one kind of page, visited once per viewpoint.
  * - Every address is checked with a GET first (no redirects followed): 401/403 mark the page as refused for this
  *   viewpoint, 404/410 are broken links, 5xx and other 4xx are HTTP errors; only then is the page opened.
@@ -79,6 +82,7 @@ internal class CrawlPass(
         val order: Long,
         val guessed: Boolean,
         val inside: Boolean = true,
+        val unseen: Boolean = true,
     )
 
     /** The part of the host the owner named (`/shop`); its pages come before those of the site around it. */
@@ -88,9 +92,25 @@ internal class CrawlPass(
             .trimEnd('/')
 
     private val frontier =
-        PriorityQueue(compareByDescending<QueuedLink> { it.inside }.thenByDescending { it.score }.thenBy { it.depth }.thenBy { it.order })
+        PriorityQueue(
+            compareByDescending<QueuedLink> { it.inside }
+                .thenByDescending { it.score }
+                .thenByDescending { it.unseen }
+                .thenBy { it.depth }
+                .thenBy { it.order },
+        )
+
+    /** Links this pass may not open yet, or at all when the limit is used up. */
+    private val later = mutableListOf<QueuedLink>()
+
+    /** Patterns that led to a page past the limit. */
+    private val cut = HashSet<String>()
+    private var goingOn = false
     private val queuedPatterns = HashSet<String>()
     private val visitedPatterns = HashSet<String>()
+
+    /** Patterns this pass was shown; the passes after it are told once it has run. */
+    private val offered = HashSet<String>()
     private val probes = HashMap<URI, HttpProbeResult?>()
     private val skipped = LinkedHashMap<SkipReason, Int>()
     private val shownPages = HashSet<Int>()
@@ -100,10 +120,13 @@ internal class CrawlPass(
     private var visited = 0
     private var order = 0L
     private val budget = context.request.budget
+    private var share = budget.maxPages
     private val openedForms = OpenedForms(context, session, role)
     private val viewer = if (anonymous) "an anonymous visitor (not logged in)" else "a logged-in user with the role '$role'"
 
-    suspend fun run() {
+    /** Crawls from the target; under a limit of the whole run it reads at most [pages] pages nobody read before. */
+    suspend fun run(pages: Int = budget.maxPages) {
+        share = pages
         context.accumulator.role(role, anonymous)
         checkRobots()
         val target = context.request.target
@@ -112,20 +135,57 @@ internal class CrawlPass(
         frontier.poll()?.let { visit(it) }
         // Sign-in and sign-up pages only matter to visitors; logged-in users are sent away from them anyway.
         if (anonymous) seedGuesses(target)
+        crawl()
+        context.offeredPages += offered
+        if (skipped.isNotEmpty()) {
+            context.notes += "$role: links not followed: " + skipped.entries.joinToString(", ") { "${it.value} ${it.key.name.lowercase()}" }
+        }
+    }
+
+    /** Reads up to [pages] more pages of those left for the end, now also outside the part of the site the owner named. */
+    suspend fun goOn(pages: Int) {
+        if (pages <= 0) return
+        share = visited + pages
+        goingOn = true
+        frontier += later
+        later.clear()
+        crawl()
+    }
+
+    /** Whether the limit of the whole run kept this pass from a page nobody read. */
+    fun leftUnread(): Boolean =
+        later.any { link ->
+            val pattern = UrlPatterns.of(link.url)
+            pattern in cut || (pattern !in context.readPages && pattern !in visitedPatterns)
+        }
+
+    private suspend fun crawl() {
         while (frontier.isNotEmpty()) {
             // Between pages: a cancelled exploration (e.g. stopped from the panel) ends here, not after the whole pass.
             currentCoroutineContext().ensureActive()
             if (context.deadlinePassed()) break
+            if (budget.wholeRun) {
+                val link = frontier.poll()
+                if (mayOpen(link)) visit(link) else later += link
+                continue
+            }
             if (visited >= budget.maxPages) {
                 context.pageBudgetReached = context.pageBudgetReached || frontier.any { UrlPatterns.of(it.url) !in visitedPatterns }
                 break
             }
             visit(frontier.poll())
         }
-        if (skipped.isNotEmpty()) {
-            context.notes += "$role: links not followed: " + skipped.entries.joinToString(", ") { "${it.value} ${it.key.name.lowercase()}" }
-        }
     }
+
+    private fun mayOpen(link: QueuedLink): Boolean {
+        val pattern = UrlPatterns.of(link.url)
+        if (read(pattern)) return true
+        val signsIn = anonymous && (link.guessed || looksLikeSignIn(pattern))
+        return visited < share && (goingOn || link.inside || signsIn)
+    }
+
+    /** Whether the page is known already, so looking at it again takes nothing from a limit of the whole run. */
+    private fun read(pattern: String): Boolean = pattern in context.readPages || context.accumulator.seeded(pattern)
 
     /**
      * Opens [urls] and learns them as this pass's role, without going on from their links: the pages of the objects a
@@ -138,7 +198,8 @@ internal class CrawlPass(
             currentCoroutineContext().ensureActive()
             if (context.deadlinePassed()) return
             if (context.policy.verdict(url) != LinkVerdict.Follow) continue
-            visit(QueuedLink(url, budget.maxDepth, 0, order++, guessed = false))
+            // What the exploration created itself is looked at whatever the limit.
+            visit(QueuedLink(url, budget.maxDepth, 0, order++, guessed = false), counted = false)
         }
     }
 
@@ -173,7 +234,9 @@ internal class CrawlPass(
         val pattern = UrlPatterns.of(url)
         if (pattern in visitedPatterns || !queuedPatterns.add(pattern)) return
         val score = Keywords.score(context.keywords, "$text ${url.rawPath.orEmpty()} ${url.rawFragment.orEmpty()}")
-        frontier += QueuedLink(url, depth, score, order++, guessed, isInside(url))
+        val unseen = !budget.wholeRun || pattern !in context.offeredPages
+        offered += pattern
+        frontier += QueuedLink(url, depth, score, order++, guessed, isInside(url), unseen)
     }
 
     private fun isInside(url: URI): Boolean {
@@ -181,7 +244,10 @@ internal class CrawlPass(
         return path == ownPath || path.startsWith("$ownPath/") || ownPath.isEmpty()
     }
 
-    private suspend fun visit(link: QueuedLink) {
+    private suspend fun visit(
+        link: QueuedLink,
+        counted: Boolean = true,
+    ) {
         val pattern = UrlPatterns.of(link.url)
         if (!visitedPatterns.add(pattern)) return
         val answer = probe(link.url)
@@ -223,7 +289,19 @@ internal class CrawlPass(
         if (link.guessed && showsNothingNew(load)) return
         // A page the seed brought (Faza 18) is opened for its links only; the page budget counts pages new to the model.
         val known = context.accumulator.seeded(finalPattern)
-        if (!known) visited++
+        if (!budget.wholeRun) {
+            if (!known) visited++
+        } else if (counted && !read(finalPattern)) {
+            if (visited >= share) {
+                // Another page than the link promised, past the limit: kept for the end.
+                visitedPatterns -= setOf(pattern, finalPattern)
+                cut += pattern
+                later += link
+                return
+            }
+            visited++
+            context.readPages += finalPattern
+        }
         context.pagesVisitedByRole.merge(role, 1, Int::plus)
         try {
             learn(finalUrl, finalPattern, link.depth, answer?.takeUnless { it.isBotCheck }?.status, load, known)
@@ -400,7 +478,7 @@ internal class CrawlPass(
         looked.onlyShow.forEach { context.accumulator.recordOnlyShows(pageId, it) }
         looked.opened.forEach {
             val asked = context.analyst.withTrials(it.page.snapshot, pattern, context.request.grounding, it.forms)
-            context.accumulator.recordForms(pageId, asked)
+            context.accumulator.recordForms(role, pageId, asked)
         }
     }
 
@@ -549,7 +627,8 @@ internal class CrawlPass(
 
     /**
      * What the browser itself saw go wrong since the page started loading (script errors, failed requests to the site)
-     * and whether the page fits a phone's screen. A session that cannot tell reports nothing, never a problem.
+     * and whether the page fits a phone's screen. A message other pages repeat is one finding with all of them.
+     * A session that cannot tell reports nothing, never a problem.
      */
     private suspend fun recordBrowserHealth(
         url: URI,
@@ -559,26 +638,14 @@ internal class CrawlPass(
         val page = UrlPatterns.display(url)
         val settings = context.settings
         val health = looked("the page's health") { session.health(since, settings.slowPageMs.milliseconds) }
-        if (health != null && health.consoleErrors.isNotEmpty()) {
-            context.findings.record(
-                FindingKind.CONSOLE_ERROR,
-                Severity.MEDIUM,
-                page,
-                "The page reported ${health.consoleErrors.size} script error(s): " + listed(health.consoleErrors),
-                role,
-                evidence,
-            )
+        health?.consoleErrors.orEmpty().forEach {
+            val detail = "The page reported a script error: $it"
+            context.findings.recordMessage(FindingKind.CONSOLE_ERROR, Severity.MEDIUM, page, it, detail, role, evidence)
         }
-        if (health != null && health.failedRequests.isNotEmpty()) {
-            val severity = if (health.failedRequests.any(::serverError)) Severity.HIGH else Severity.MEDIUM
-            context.findings.record(
-                FindingKind.FAILED_REQUEST,
-                severity,
-                page,
-                "${health.failedRequests.size} request(s) of the page to the site failed: " + listed(health.failedRequests),
-                role,
-                evidence,
-            )
+        health?.failedRequests.orEmpty().forEach {
+            val severity = if (serverError(it)) Severity.HIGH else Severity.MEDIUM
+            val detail = "A request of the page to the site failed: $it"
+            context.findings.recordMessage(FindingKind.FAILED_REQUEST, severity, page, it, detail, role, evidence)
         }
         val overflow = looked("the page at a phone's width") { session.horizontalOverflow(settings.phoneWidth, settings.phoneHeight) }
         if (overflow != null && overflow > settings.mobileTolerancePx) {
@@ -607,9 +674,6 @@ internal class CrawlPass(
             logger.debug { "Reading $what as $role failed: ${e.message}" }
             null
         }
-
-    private fun listed(items: List<String>): String =
-        items.take(MAX_LISTED).joinToString("; ") + if (items.size > MAX_LISTED) "; and ${items.size - MAX_LISTED} more" else ""
 
     /** `GET /api/x -> 500`: the site itself failed, not the request. */
     private fun serverError(request: String): Boolean =
@@ -765,9 +829,6 @@ internal class CrawlPass(
 
         val WEB_SCHEMES = setOf("http", "https")
         val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil")
-
-        /** How many script errors or failed requests one finding lists before it only counts the rest. */
-        const val MAX_LISTED = 5
 
         /** A clickable text longer than this is a card, not a button. */
         const val MAX_WORDS = 40

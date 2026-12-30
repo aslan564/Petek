@@ -47,6 +47,7 @@ class TestCommandTest {
             val result = cli.run("test", "--testers", "2", "--max-pages", "5")
 
             result.stdout shouldContain "Testing ${CliHarness.UNUSED_TARGET} with 2 tester(s)"
+            result.stdout shouldContain "at most 5 pages in all"
             result.stdout shouldContain "Exploration exp_"
             result.stdout shouldContain "drafted from what the explorer found"
             result.stdout shouldContain "Test bitdi"
