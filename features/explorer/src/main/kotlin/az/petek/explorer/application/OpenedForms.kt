@@ -75,7 +75,7 @@ internal class OpenedForms(
             page.snapshot.elements
                 .filter { it.enabled && it.name.isNotBlank() && mayOpen(it.name) }
                 // A text that only reacts to a click is pressed when it says what it opens.
-                .filter { it.role == "button" || (it.role == PageSnapshot.CLICKABLE && Keywords.containsStem(it.name, OPENING)) }
+                .filter { it.role == "button" || (it.role in PageSnapshot.OWN_ROLES && Keywords.containsStem(it.name, OPENING)) }
                 .distinctBy { it.name.trim().lowercase() }
                 .mapNotNull { button -> selectorOf(button, page)?.let { button.name to it } }
                 // A button called by a sign alone ("⇅") is pressed when it is known to change something.
@@ -168,7 +168,21 @@ internal class OpenedForms(
         /** A form's button may write nothing only because the form is still empty. */
         val SAVING =
             setOf("save", "submit", "apply", "confirm", "send", "update", "yadda", "saxla", "təsdiq", "göndər", "tətbiq") +
-                setOf("сохранить", "подтвердить", "отправить", "применить", "salvează", "confirmă", "trimite", "aplică", "kaydet", "onayla")
+                setOf(
+                    "сохранить",
+                    "подтвердить",
+                    "отправить",
+                    "применить",
+                    "salvează",
+                    "confirmă",
+                    "trimite",
+                    "aplică",
+                    "kaydet",
+                    "onayla",
+                    "gönder",
+                    "uygula",
+                    "güncelle",
+                )
         val LEFT_ALONE = setOf(ActionKind.LOGIN, ActionKind.REGISTER, ActionKind.DELETE)
         val OPENING =
             setOf(
@@ -203,6 +217,16 @@ internal class OpenedForms(
                 "изменить",
                 "оплатить",
                 "открыть",
+                "ekle",
+                "oluştur",
+                "düzenle",
+                "değiştir",
+                "gönder",
+                "öde",
+                "sipariş",
+                "написать",
+                "отправить",
+                "заказать",
                 "nou",
                 "adaug",
                 "plăti",

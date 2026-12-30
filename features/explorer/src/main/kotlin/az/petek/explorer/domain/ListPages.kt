@@ -23,7 +23,11 @@ object ListPages {
     /** The most pages of one draft: each takes a tester a few minutes. */
     const val MAX = 8
     private const val LISTED = '>'
-    private val CHOICES = Regex("sort|order|filter|status|category|sırala|süzgəc|kateqoriya|сортир|фильтр|категор", RegexOption.IGNORE_CASE)
+    private val CHOICES =
+        Regex(
+            "sort|order|filter|status|category|sırala|süzgəc|kateqoriya|filtre|kategori|durum(?!\\p{L})|сортир|фильтр|категор",
+            RegexOption.IGNORE_CASE,
+        )
 
     /**
      * One page per template, those with the most to work with first: a page that offers a choice or a search, then a table,

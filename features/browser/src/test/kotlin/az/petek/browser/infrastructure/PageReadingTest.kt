@@ -275,76 +275,111 @@ class PageReadingTest {
             user.names shouldContain "username"
         }
 
+    @Test
+    fun `fields are understood by their words in English, Azerbaijani, Russian and Turkish, capitals too`() =
+        opened("/languages") { session ->
+            val fields = session.formFields("#send")!!
+
+            fields.filter { it.optional }.map { it.label } shouldBe OPTIONAL
+            fields.filter { it.required }.map { it.label } shouldBe NAMED
+            fields.filter { it.type == "password" }.map { it.label } shouldBe SECRET
+        }
+
+    @Test
+    fun `a button that shows more of a list is known in every language`() {
+        for ((at, more) in MORE.withIndex()) opened("/more$at") { withClue(more) { it.rowsWith("milk")!!.partial shouldBe true } }
+        opened("/more${MORE.size}") { it.rowsWith("milk")!!.partial shouldBe false }
+    }
+
     private companion object {
+        val MORE =
+            listOf("Load more", "Next", "Daha çox yüklə", "Daha çox göstər", "İRƏLİ", "Загрузить ещё", "Показать больше", "Вперёд") +
+                listOf("Daha fazla yükle", "İLERİ", "Sonraki")
+        val OPTIONAL =
+            listOf("Comment", "Qeyd", "QEYDİNİZ", "Şərh", "İSTƏYƏ BAĞLI", "Комментарий", "ПРИМЕЧАНИЕ", "Необязательно") +
+                listOf("İsteğe bağlı", "Açıklama", "İNDİRİM KODU", "Sipariş notu", "Search", "Axtarış", "Поиск", "Arama", "Ara")
+        val NAMED =
+            listOf("Your name", "Ad", "ADINIZ", "Başlıq", "Имя", "ФИО", "НАЗВАНИЕ", "Тема", "Adınız", "İSİM", "Ad soyad", "Başlık", "Konu")
+        val SECRET = listOf("Password", "Parol", "ŞİFRƏ", "Пароль", "Şifre", "ŞİFRENİZ", "Parola")
+
+        /** Fields that say nothing special about themselves, though a word of theirs is close to one that does. */
+        val PLAIN = listOf("City", "Araç", "Karar", "Şəhər", "Город", "Not found")
+
         val PAGES =
-            mapOf(
-                "/capitals" to
-                    "<!doctype html><html lang=az><style>button, main, li { text-transform: uppercase }</style>" +
-                    "<button>Initialize</button><main>Initialize the qızıl printer</main><ul><li>Qızıl sikkə</li></ul></html>",
-                "/shop" to
-                    "<!doctype html><main><label>Find <input id=q name=q></label><div class=grid>" +
-                    "<div class=card><b>Tea</b><button>Add to cart</button></div>".repeat(3) + "</div></main>" +
-                    "<section><div class=bar><button>Save</button></div><label>Title <input name=title></label>" +
-                    "<div class=bar><button>Save</button></div></section>" +
-                    "<div style='display:none'><label>Hidden <input></label><button class=send disabled>Send</button></div>" +
-                    "<div><label>Shown <input></label><button class=send>Send</button></div>",
-                "/hover" to
-                    "<style>#read{display:none}#row:hover #read{display:inline}</style>" +
-                    "<div id=row>Message <button id=read onclick=\"document.body.append('Marked')\">Mark as read</button></div>",
-                "/settles" to
-                    "<div id=menu style='width:900px'>menu</div><script>addEventListener('resize', () => " +
-                    "setTimeout(() => { menu.style.width = innerWidth < 800 ? '100%' : '900px' }, 200))</script>",
-                "/wide" to "<div style='width:900px'>menu</div>",
-                "/plain-password" to
-                    "<form><input name=username placeholder='Your name'><input name=password placeholder=Password value=known>" +
-                    "<button id=send>Send</button></form>",
-                "/list" to "<a href=/>Home</a><ul><li><a href=/items/1>Tea</a><p>3 AZN</p></li></ul>",
-                "/covered" to "<button>Buy</button><div style='position:fixed;top:0;left:0;right:0;height:60%;background:red'></div>",
-                "/bar" to
-                    "<button>Buy</button><p style='height:3000px'></p><button style='margin-bottom:120px'>End</button>" +
-                    "<div style='position:fixed;bottom:0;left:0;right:0;height:90px;background:red'></div>",
-                "/overlap" to
-                    "$ROW$TWO<style>@media(min-width:600px){.b{left:300px}}</style><p style='height:2000px'></p>" +
-                    "<div class=row><input class=a aria-label=Code><button class=b>Send</button></div>",
-                "/dialog" to
-                    "<button>Buy</button><div role=dialog style='position:fixed;top:0;left:0;right:0;height:60%;background:red'>Hi</div>",
-                "/live" to
-                    "<h1>Live</h1><input id=amount value='100,00'><textarea id=note>sent</textarea><input id=total>" +
-                    "<select id=kind><option>Light<option selected>Wood</select><input id=secret type=password value=sent>" +
-                    "<input id=box type=checkbox><script>total.value = 'worked out'</script>",
-                "/numbers" to
-                    "<form><input aria-label=Suma value='1 000,00'><input aria-label=Rate placeholder='0,00'>" +
-                    "<input aria-label=Months inputmode=numeric><input aria-label=Pin pattern='[0-9]{4}'>" +
-                    "<input aria-label=Name placeholder='Your name'><input aria-label=Day value='12.05.2027'>" +
-                    "<input aria-label=Card inputmode=numeric autocomplete=cc-number>" +
-                    "<input aria-label=Mobile placeholder='050 123 45 67'>" +
-                    "<input aria-label=Loan type=number min=500 max=9000><button id=send>Send</button></form>",
-                "/long" to
-                    "<form><input aria-label=Short value=Oak><input aria-label=Long value='${"oak ".repeat(40)}'>" +
-                    "<textarea aria-label=Lines>Oak\nPine</textarea><input aria-label=Blanks value='Oak  tree'>" +
-                    "<input aria-label=Secret type=password value='a  b'><button id=send>Send</button></form>",
-                "/rows" to
-                    "<div><input aria-label=Search type=search><table><thead><tr><th><input aria-label=All type=checkbox><th>Name" +
-                    "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
-                    "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
-                    "</table><button id=send>Send</button></form>",
-                "/owned" to
-                    "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
-                    "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +
-                    "<form><p>Tea <input name=n type=number value=2><p>Pətək <input name=n type=number value=3><button id=all>Save</button></form>",
-                "/icons" to
-                    "<html lang=az><style>.u{text-transform:uppercase}.i:before{content:'\\e547'}</style>" +
-                    "<button class=u onclick=\"o.textContent='Taken'\"><i>\uE547</i> Add to cart</button>" +
-                    "<button class='u i'>Initialize</button><button>a/b (c)</button><button>Add to cart now</button><p id=o></p>",
-                "/unboxed" to
-                    "<label>Amount <input></label>" +
-                    "<button style='display:contents' onclick=\"o.textContent='Counted'\">Count</button><p id=o></p>" +
-                    "<div style='height:9000px'></div><div style='content-visibility:auto'><button>Count all</button></div>",
-                "/fields" to
-                    "<form><label>Kind <select name=k><option value=''>All" +
-                    "<option value=l>Light<option value=w selected>Wood</select></label>" +
-                    "<input name=n type=number value=2><input name=p type=password value=secret><button id=send>Send</button></form>",
-            )
+            (MORE + "More about milk").withIndex().associate { (at, more) ->
+                "/more$at" to "<ul><li>milk</li><li>tea</li></ul><button>$more</button>"
+            } +
+                mapOf(
+                    "/languages" to
+                        "<form>" + (OPTIONAL + NAMED + SECRET + PLAIN).joinToString("") { "<input aria-label='$it'>" } +
+                        "<button id=send>Send</button></form>",
+                    "/capitals" to
+                        "<!doctype html><html lang=az><style>button, main, li { text-transform: uppercase }</style>" +
+                        "<button>Initialize</button><main>Initialize the qızıl printer</main><ul><li>Qızıl sikkə</li></ul></html>",
+                    "/shop" to
+                        "<!doctype html><main><label>Find <input id=q name=q></label><div class=grid>" +
+                        "<div class=card><b>Tea</b><button>Add to cart</button></div>".repeat(3) + "</div></main>" +
+                        "<section><div class=bar><button>Save</button></div><label>Title <input name=title></label>" +
+                        "<div class=bar><button>Save</button></div></section>" +
+                        "<div style='display:none'><label>Hidden <input></label><button class=send disabled>Send</button></div>" +
+                        "<div><label>Shown <input></label><button class=send>Send</button></div>",
+                    "/hover" to
+                        "<style>#read{display:none}#row:hover #read{display:inline}</style>" +
+                        "<div id=row>Message <button id=read onclick=\"document.body.append('Marked')\">Mark as read</button></div>",
+                    "/settles" to
+                        "<div id=menu style='width:900px'>menu</div><script>addEventListener('resize', () => " +
+                        "setTimeout(() => { menu.style.width = innerWidth < 800 ? '100%' : '900px' }, 200))</script>",
+                    "/wide" to "<div style='width:900px'>menu</div>",
+                    "/plain-password" to
+                        "<form><input name=username placeholder='Your name'><input name=password placeholder=Password value=known>" +
+                        "<button id=send>Send</button></form>",
+                    "/list" to "<a href=/>Home</a><ul><li><a href=/items/1>Tea</a><p>3 AZN</p></li></ul>",
+                    "/covered" to "<button>Buy</button><div style='position:fixed;top:0;left:0;right:0;height:60%;background:red'></div>",
+                    "/bar" to
+                        "<button>Buy</button><p style='height:3000px'></p><button style='margin-bottom:120px'>End</button>" +
+                        "<div style='position:fixed;bottom:0;left:0;right:0;height:90px;background:red'></div>",
+                    "/overlap" to
+                        "$ROW$TWO<style>@media(min-width:600px){.b{left:300px}}</style><p style='height:2000px'></p>" +
+                        "<div class=row><input class=a aria-label=Code><button class=b>Send</button></div>",
+                    "/dialog" to
+                        "<button>Buy</button><div role=dialog style='position:fixed;top:0;left:0;right:0;height:60%;background:red'>Hi</div>",
+                    "/live" to
+                        "<h1>Live</h1><input id=amount value='100,00'><textarea id=note>sent</textarea><input id=total>" +
+                        "<select id=kind><option>Light<option selected>Wood</select><input id=secret type=password value=sent>" +
+                        "<input id=box type=checkbox><script>total.value = 'worked out'</script>",
+                    "/numbers" to
+                        "<form><input aria-label=Suma value='1 000,00'><input aria-label=Rate placeholder='0,00'>" +
+                        "<input aria-label=Months inputmode=numeric><input aria-label=Pin pattern='[0-9]{4}'>" +
+                        "<input aria-label=Name placeholder='Your name'><input aria-label=Day value='12.05.2027'>" +
+                        "<input aria-label=Card inputmode=numeric autocomplete=cc-number>" +
+                        "<input aria-label=Mobile placeholder='050 123 45 67'>" +
+                        "<input aria-label=Loan type=number min=500 max=9000><button id=send>Send</button></form>",
+                    "/long" to
+                        "<form><input aria-label=Short value=Oak><input aria-label=Long value='${"oak ".repeat(40)}'>" +
+                        "<textarea aria-label=Lines>Oak\nPine</textarea><input aria-label=Blanks value='Oak  tree'>" +
+                        "<input aria-label=Secret type=password value='a  b'><button id=send>Send</button></form>",
+                    "/rows" to
+                        "<div><input aria-label=Search type=search><table><thead><tr><th><input aria-label=All type=checkbox><th>Name" +
+                        "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
+                        "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
+                        "</table><button id=send>Send</button></form>",
+                    "/owned" to
+                        "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
+                        "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +
+                        "<form><p>Tea <input name=n type=number value=2><p>Pətək <input name=n type=number value=3><button id=all>Save</button></form>",
+                    "/icons" to
+                        "<html lang=az><style>.u{text-transform:uppercase}.i:before{content:'\\e547'}</style>" +
+                        "<button class=u onclick=\"o.textContent='Taken'\"><i>\uE547</i> Add to cart</button>" +
+                        "<button class='u i'>Initialize</button><button>a/b (c)</button><button>Add to cart now</button><p id=o></p>",
+                    "/unboxed" to
+                        "<label>Amount <input></label>" +
+                        "<button style='display:contents' onclick=\"o.textContent='Counted'\">Count</button><p id=o></p>" +
+                        "<div style='height:9000px'></div><div style='content-visibility:auto'><button>Count all</button></div>",
+                    "/fields" to
+                        "<form><label>Kind <select name=k><option value=''>All" +
+                        "<option value=l>Light<option value=w selected>Wood</select></label>" +
+                        "<input name=n type=number value=2><input name=p type=password value=secret><button id=send>Send</button></form>",
+                )
 
         /** Two buttons of one row: the second lies over the middle of the first, whose left end is still seen. */
         private const val ROW =

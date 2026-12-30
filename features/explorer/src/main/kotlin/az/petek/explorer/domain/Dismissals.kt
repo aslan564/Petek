@@ -19,17 +19,20 @@ package az.petek.explorer.domain
 object Dismissals {
     private val VERBS =
         setOf("close", "dismiss", "hide", "skip", "ok", "okay", "got", "x", "×", "✕", "bağla", "gizlət", "keç", "anladım") +
-            setOf("закрыть", "скрыть", "пропустить", "понятно", "kapat", "gizle", "geç")
+            setOf("закрыть", "скрыть", "пропустить", "понятно", "kapat", "gizle", "geç", "anladım", "tamam")
     private val AROUND =
         setOf("this", "the", "it", "a", "now", "for", "bu", "bunu", "это", "этот") +
             setOf("banner", "dialog", "popup", "pop", "up", "modal", "notification", "message", "menu", "alert", "window", "ad") +
             setOf("advertisement", "tip", "hint", "tour", "announcement", "notice", "cookie", "cookies", "panel", "sidebar", "toast") +
-            setOf("bildirişi", "mesajı", "pəncərəni", "reklamı", "menyunu", "баннер", "окно", "сообщение", "уведомление", "меню")
+            setOf("bildirişi", "mesajı", "pəncərəni", "reklamı", "menyunu", "баннер", "окно", "сообщение", "уведомление", "меню") +
+            setOf("bildirimi", "pencereyi", "uyarıyı", "çerez", "çerezləri", "duyuruyu", "menüyü")
 
     fun isOne(name: String): Boolean {
-        val words = name.lowercase().split(SEPARATORS).filter { it.isNotEmpty() }
-        return words.firstOrNull() in VERBS && words.drop(1).all { it in AROUND || it in VERBS }
+        val words = Keywords.fold(name).split(SEPARATORS).filter { it.isNotEmpty() }
+        return words.firstOrNull() in FOLDED_VERBS && words.drop(1).all { it in FOLDED_AROUND || it in FOLDED_VERBS }
     }
 
+    private val FOLDED_VERBS = VERBS.map(Keywords::fold).toSet()
+    private val FOLDED_AROUND = AROUND.map(Keywords::fold).toSet()
     private val SEPARATORS = Regex("[\\s.,!'’\"«»-]+")
 }

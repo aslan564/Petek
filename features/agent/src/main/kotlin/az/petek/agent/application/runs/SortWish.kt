@@ -101,13 +101,13 @@ internal data class SortWish(
         private val CHEAP_FIRST =
             Regex(
                 "(?<!least )cheap(?:est)?\\b(?! last)|(?:least|less) expensive\\b|ucuz\\p{L}*.{0,6}(?:baha|pahalı)|" +
-                    "(?:əvvəl\\p{L}*|önce|ən|en) ucuz|ucuzlar əvvəl|сначала (?:дешев|недорог)|самые дешев",
+                    "(?:əvvəl\\p{L}*|önce|ən|en) ucuz|ucuzlar əvvəl|сначала (?:дешев|недорог)|самые дешев|en düşük fiyat",
                 RegexOption.IGNORE_CASE,
             )
         private val DEAR_FIRST =
             Regex(
                 "(?<!least |less )expensive\\b(?! last)|(?:baha|pahalı)\\p{L}*.{0,6}ucuz|(?:əvvəl\\p{L}*|önce|ən|en) (?:baha|pahalı)|" +
-                    "сначала дорог|самые дорог",
+                    "сначала дорог|самые дорог|en yüksek fiyat",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -142,11 +142,17 @@ internal data class SortWish(
                 "\\b(?:rating|rated|review|discount|sale|drop|saving|per)|\\bunit|reytinq|endirim|рейтинг|отзыв|скидк|puan|indirim|yorum",
                 RegexOption.IGNORE_CASE,
             )
-        private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|başlıq|имя|название|наименование)", RegexOption.IGNORE_CASE)
+        private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|isim|başlıq|başlık|имя|название|наименование)", RegexOption.IGNORE_CASE)
         private val NEWEST =
-            Regex("\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|ən yeni|yenilər|əvvəlcə yeni|новые|недавн", RegexOption.IGNORE_CASE)
+            Regex(
+                "\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|(?<!\\p{L})ən yeni|yenilər|yenidən köhnəyə|əvvəlcə yeni|новые|недавн|(?<!\\p{L})en yeni|yeniden eskiye",
+                RegexOption.IGNORE_CASE,
+            )
         private val OLDEST =
-            Regex("\\b(?:oldest|least recent(?:ly)?|earliest)\\b|ən köhnə|köhnələr|əvvəlcə köhnə|старые", RegexOption.IGNORE_CASE)
+            Regex(
+                "\\b(?:oldest|least recent(?:ly)?|earliest)\\b|(?<!\\p{L})ən köhnə|köhnələr|köhnədən yeniyə|əvvəlcə köhnə|старые|(?<!\\p{L})en eski|eskiden yeniye",
+                RegexOption.IGNORE_CASE,
+            )
         private val A_TO_Z = Regex("(?<!\\p{L})[aа]\\s*(?:-|–|—|→|to|>)\\s*[zя](?!\\p{L})", RegexOption.IGNORE_CASE)
         private val Z_TO_A = Regex("(?<!\\p{L})[zя]\\s*(?:-|–|—|→|to|>)\\s*[aа](?!\\p{L})", RegexOption.IGNORE_CASE)
         private val RISING = Regex("low(?:est)? (?:to|-|–|→) high|\\basc(?:ending)?\\b|↑|\\bartan|по возраст", RegexOption.IGNORE_CASE)

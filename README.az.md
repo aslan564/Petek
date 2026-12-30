@@ -83,7 +83,7 @@ run olunur; özünüzün yazdığı kampaniya da eyni cür işləyir (`petek run
    axınlarını data kimi icra edir; `do` addımları AI-dan bir dəfəyə bir whitelist hərəkəti istəyir, səhifənin
    nömrələnmiş snapshot-u ilə. Hərəkətdən sonra tester saytın cavabını gözləyir (ən çoxu 2 s), ona görə AI
    saytın dediyinə baxıb qərar verir. `emits` harness saatında t0 qoyur; hər alanda `wait_for` DOM-da t1 ölçür.
-4. **Yoxlama.** Tipli assertlər (`visible_text`, `not_visible`, `count`, `saved_once`, `latency_max`,
+4. **Yoxlama.** Tipli assertlər (`visible_text`, `not_visible`, `count`, `saved_once`, `download`, `latency_max`,
    `http_status`, `only_one_succeeds`, `oracle`) kodla yoxlanır. Üç mənbəli hakim göndərənin etdiyini (A), alanın gördüyünü (B) və
    test API-nin dediyini (C) tutuşdurur; tapıntılar backend / çatdırılma-UI / araşdırılmalı kimi sinifləndirilir.
 5. **Hesabat və təmizlik.** Markdown + HTML hesabat: addımlar, screenshot-lar, gecikmə paylanması, A/B/C ilə
@@ -428,7 +428,8 @@ səhifə isə run-ı qırmayan məsləhətdir), `share.html` (screenshot-lar iç
 üçün), `junit.xml` (hər tester və addım bir test kimi) və `findings.sarif` (tapıntılar code scanning üçün). Hesabatın PDF-i
 (`report.pdf`) istədiyiniz anda testerlərin işlətdiyi eyni Chromium ilə çap olunur (əlavə kitabxana yoxdur): panelin
 Hesabatlar ekranında **PDF** və ya `index.html`-də **PDF yüklə** (panel onu həmin anda çap edir; diskdən açılan
-hesabatda isə `petek report <run|latest> --pdf` çap etdikdən sonra açılır). Versiyalar da müqayisə olunur: run
+hesabatda isə `petek report <run|latest> --pdf` çap etdikdən sonra açılır). İki sübut qovluğunun run-ları
+`petek report <run|latest> --with <qovluq>` ilə bir hesabatda toplanır. Versiyalar da müqayisə olunur: run
 başlayanda saytın versiyasını adlandırın (`petek run --release v1.4.2` və ya paneldə "Saytın versiyası"), sonra
 `petek compare <run|latest>` (və ya Hesabatlar ekranında **Müqayisə**) run-ı ssenarinin əvvəlki run-ı, adlı run və ya
 versiya (`--baseline`) ilə tutuşdurur və `compare-<baseline run>.html`, `.md` yazır: sayt nəyi sındırıb, nəyi düzəldib, nə hələ də

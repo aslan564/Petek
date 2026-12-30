@@ -392,8 +392,11 @@ class FakeSite(
         }
 
         /** A text without a role that a script made to react to a click. */
-        fun clickable(text: String) {
-            val ref = ref(PageSnapshot.CLICKABLE, text, "span", null)
+        fun clickable(
+            text: String,
+            role: String = PageSnapshot.CLICKABLE,
+        ) {
+            val ref = ref(role, text, "span", null)
             lines += text
             body.append("<span${attrs(ref, null)}>${escape(text)}</span>")
         }

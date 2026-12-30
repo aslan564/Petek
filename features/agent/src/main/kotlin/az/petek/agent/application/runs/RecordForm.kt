@@ -12,6 +12,8 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.FormField
+import java.net.URLDecoder
+import java.text.Normalizer
 import java.time.LocalDate
 
 /**
@@ -63,7 +65,7 @@ internal class RecordForm private constructor(
             Regex(
                 "^((your|full|first|last|item|product|project|task|issue|event|display) ?)?(name|title|subject|summary|headline)$|" +
                     "^(ad|adı|adınız|başlıq|başlığı|mövzu|məhsulun adı|məhsul adı)$|^(имя|название|заголовок|тема|наименование)$|" +
-                    "^(nume|titlu|denumire|titel|titre|nom|nombre|título|nome|nazwa|başlık|konu)$",
+                    "^(nume|titlu|denumire|titel|titre|nom|nombre|título|nome|nazwa|başlık|konu|(ürün|proje|görev) adı|isim)$",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -73,7 +75,8 @@ internal class RecordForm private constructor(
                 "slug|\\bcode\\b|\\bkey\\b|\\bsku\\b|barcode|colou?r|\\bzip\\b|post(al)? ?code|\\burl\\b|link|website|domain|\\bhost\\b|" +
                     "\\bip\\b|version|branch|\\bdate\\b|\\btime\\b|prefix|currency|country|locale|language|" +
                     "\\bkod\\b|rəng|poçt|tarix|vaxt|" +
-                    "\\bкод\\b|цвет|индекс|дата|время|tags?\\b|labels?\\b",
+                    "(?<!\\p{L})код(?!\\p{L})|renk|posta|(?<!\\p{L})saat(?!\\p{L})|bağlantı|цвет|индекс|дата|время|" +
+                    "tags?\\b|labels?\\b",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -82,18 +85,19 @@ internal class RecordForm private constructor(
             Regex(
                 "status|state|stage|visib|privacy|access|publish|archiv|active|role|permission|assign|owner|parent|template|" +
                     "currency|country|" +
-                    "vəziyyət|görün|icazə|məsul|valyuta|ölkə|статус|состояни|видим|доступ|ответствен|валют|стран",
+                    "vəziyyət|görün|icazə|məsul|valyuta|ölkə|статус|состояни|видим|доступ|ответствен|валют|стран|" +
+                    "(?<!\\p{L})durum|görünürlük|(?<!\\p{L})izin|sorumlu|para birimi|ülke",
                 RegexOption.IGNORE_CASE,
             )
         private val START =
             Regex(
-                "\\b(start|starts|begin|begins|from|check-?in|departure)\\b|start_|_start|_from|başla|\\bначал|\\bс даты",
+                "\\b(start|starts|begin|begins|from|check-?in|departure)\\b|start_|_start|_from|başla(?!ık)|(?<!\\p{L})(?:начал|с даты)",
                 RegexOption.IGNORE_CASE,
             )
         private val END =
             Regex(
                 "\\b(end|ends|finish|until|till|due|deadline|check-?out|return)\\b|end_|_end|due_|_until|bitmə|bitiş|son tarix|" +
-                    "\\bоконч|\\bконец|\\bсрок",
+                    "(?<!\\p{L})(?:оконч|конец|срок)",
                 RegexOption.IGNORE_CASE,
             )
         private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
@@ -102,7 +106,8 @@ internal class RecordForm private constructor(
         private val NOT_FOR_TRIALS =
             Regex(
                 "card ?(no|number|holder)|\\bcvv|\\bcvc|\\biban\\b|webhook|callback|\\bapi[ _-]?key|\\btoken\\b|permission|\\broles?\\b|" +
-                    "kart nömrəsi|icazələr|номер карты|права доступа|вебхук",
+                    "kart nömrəsi|icazələr|номер карты|права доступа|вебхук|" +
+                    "kart numarası|(?<!\\p{L})izinler",
                 RegexOption.IGNORE_CASE,
             )
         private val NOT_OUR_PAGES =
@@ -137,11 +142,26 @@ internal class RecordForm private constructor(
                 "unsubscribe",
                 "messages",
                 "emails",
-            )
+            ) +
+                setOf(
+                    "istifadeciler",
+                    "uzvler",
+                    "rollar",
+                    "icazeler",
+                    "devetler",
+                    "odenisler",
+                    "odenis",
+                    "kocurmeler",
+                    "mesajlar",
+                    "elaqe",
+                ) +
+                setOf("пользователи", "участники", "роли", "приглашения", "платежи", "оплата", "переводы", "сообщения", "контакты") +
+                setOf("kullanicilar", "uyeler", "roller", "izinler", "davetler", "odemeler", "odeme", "transferler", "iletisim", "abonelik")
         private val NOT_OUR_BUTTONS =
             Regex(
                 "delete|remove|destroy|\\bpay\\b|\\bbuy\\b|checkout|transfer|invite|\\bsend\\b|\\bsil\\b|" +
-                    "ödə|köçür|dəvət|göndər|удалить|оплат|перевести|пригласить|отправить",
+                    "ödə|köçür|dəvət|göndər|удалить|оплат|перевести|пригласить|отправить|" +
+                    "(?<!\\p{L})öde|davet|gönder|satın al|kaldır(?!aç)|купить",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -151,7 +171,7 @@ internal class RecordForm private constructor(
             submit: String,
             fields: List<FormField>,
         ): String? {
-            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?').lowercase()
+            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?').let(::plain)
             return when {
                 fields.any { it.type == "password" } -> "its form asks for a password"
                 fields.any { NOT_FOR_TRIALS.containsMatchIn(words(it)) } -> "its form asks for a card, a connection or permissions"
@@ -172,6 +192,15 @@ internal class RecordForm private constructor(
                     ?: return null
             return RecordForm(fields, name).takeIf { name.value.isBlank() }
         }
+
+        /** An address as people read it, without the marks of its letters: `/İstifadəçilər` and `/istifadeciler` are one page. */
+        private fun plain(path: String): String {
+            val read = runCatching { URLDecoder.decode(path.replace("+", "%2B"), Charsets.UTF_8) }.getOrDefault(path)
+            val lower = read.lowercase().replace('ı', 'i').replace('ə', 'e')
+            return Normalizer.normalize(lower, Normalizer.Form.NFD).replace(MARKS, "")
+        }
+
+        private val MARKS = Regex("\\p{M}+")
 
         private fun words(field: FormField): String = GLUED.replace("${field.label} ${field.names}", " ")
 

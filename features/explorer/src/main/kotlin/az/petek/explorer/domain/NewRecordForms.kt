@@ -43,7 +43,7 @@ object NewRecordForms {
                 MaySend.refusal(form, page.urlPattern, page.reachableBy) != null ||
                 FormClassifier.READING_FORMS.any { form.purpose.startsWith(it) } ||
                 form.fields.any { it.type == "password" || (it.type == "file" && it.required) } || form.fields.none(::names) ||
-                "${page.urlPattern}/${form.actionPath.orEmpty()}".lowercase().split('/').any { it in ABOUT_OTHERS }
+                Keywords.fold(Keywords.readable("${page.urlPattern}/${form.actionPath.orEmpty()}")).split('/').any { it in ABOUT_OTHERS }
         return if (leftAlone) null else NewRecordForm(page, form, submit, listing(model, page, form))
     }
 
@@ -70,10 +70,13 @@ object NewRecordForms {
     private val ABOUT_OTHERS =
         setOf("users", "members", "accounts", "roles", "permissions", "invitations", "invites", "invite", "webhooks", "hooks") +
             setOf("payments", "payment", "checkout", "transfers", "billing", "tokens", "api-keys", "messages", "emails", "contact") +
-            setOf("feedback", "subscribe", "newsletter")
+            setOf("feedback", "subscribe", "newsletter") +
+            setOf("istifadeciler", "uzvler", "rollar", "icazeler", "devetler", "odenisler", "odenis", "kocurmeler", "mesajlar", "elaqe") +
+            setOf("пользователи", "участники", "роли", "приглашения", "платежи", "оплата", "переводы", "сообщения", "контакты") +
+            setOf("kullanicilar", "uyeler", "roller", "izinler", "davetler", "odemeler", "odeme", "transferler", "iletisim", "abonelik")
     private val NOT_A_NAME =
         Regex(
-            "e-?mail|phone|telefon|address|ünvan|\\burl\\b|price|amount|quantity|qiymət|məbləğ|почта|телефон|цена",
+            "e-?mail|phone|telefon|address|ünvan|adres|адрес|\\burl\\b|price|amount|quantity|qiymət|məbləğ|say[ıi]?(?!\\p{L})|fiyat|tutar|miktar|adet|e-?poçt|e-?posta|количеств|сумма|почта|телефон|цена",
             RegexOption.IGNORE_CASE,
         )
 }

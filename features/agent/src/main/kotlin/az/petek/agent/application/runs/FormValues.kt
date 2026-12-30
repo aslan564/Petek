@@ -38,7 +38,7 @@ internal object FormValues {
     /** Says by itself that a number is asked for. `say` is Azerbaijani, and only the last word of a label is it. */
     private val HOW_MANY =
         startsWith(
-            "how many|number of|miqdar|miktar|neçə|ədəd|количеств|сколько|" +
+            "how many|number of|miqdar|miktar|neçə|ədəd|количеств|сколько|kişi say|" +
                 whole("qty|kaç|adet|say[ıi]|sayısı") + "|say(?=[\\s*:]*$)",
             anywhere = "quantity",
         )
@@ -47,7 +47,7 @@ internal object FormValues {
     private val COUNTED_THINGS = startsWith(whole("people|persons|guests|seats|tickets|nəfər|adam|человек"))
     private val COUNT =
         startsWith(
-            "məbləğ|qiymət|gəlir|maaş|tutar|fiyat|gelir|сумм|цен[аы]|возраст|доход|зарплат|venit|salari|" +
+            "məbləğ|qiymət|gəlir|maaş|tutar|fiyat|gelir|ücret|сумм|цен[аы]|возраст|доход|зарплат|venit|salari|" +
                 whole("age|suma?|yaş(?:ı|ın|ınız|ınızı)?"),
             anywhere = "amount|price|income|salary",
         )
@@ -57,7 +57,7 @@ internal object FormValues {
         startsWith(
             whole(
                 "names?|title|subject|address|notes?|comments?|description|about|ad|adı|adları|soyad|soyadı|başlıq|başlık|ünvan|ünvanı|" +
-                    "qeyd|təsvir|имя|имена|фио|название|адрес|описание|примечание",
+                    "qeyd|təsvir|имя|имена|фио|название|адрес|описание|примечание|isim|adres|açıklama",
             ),
         )
 
@@ -69,14 +69,15 @@ internal object FormValues {
     private val PERSONAL_NUMBER =
         startsWith(
             "national id|identity (?:number|card)|id number|personal (?:number|code)|social security|tax (?:id|number)|" +
-                "şəxsiyyət|fin ?kod|vöen|снилс|паспорт|passport|" + whole("ssn|cnp|fin|инн"),
+                "şəxsiyyət|fin ?kod|vöen|снилс|паспорт|passport|kimlik (?:no|num)|vergi (?:no|num)|pasaport|" + whole("ssn|cnp|fin|инн"),
         )
     private const val DIGITS = "1234567890"
     private const val USUAL_DIGITS = 10
     private const val OTHER_SECRET = "Petek-secret-7"
 
     private val MONEY = startsWith("məbləğ|tutar|сумм|" + whole("suma?"), anywhere = "amount")
-    private val ACCOUNT = Regex("user ?(name|id)|(?<!\\p{L})login(?!\\p{L})|nickname|istifadəçi|логин|пользовател", RegexOption.IGNORE_CASE)
+    private val ACCOUNT =
+        Regex("user ?(name|id)|(?<!\\p{L})login(?!\\p{L})|nickname|istifadəçi|логин|пользовател|kullanıcı", RegexOption.IGNORE_CASE)
 
     private fun asksHowMany(words: String): Boolean =
         HOW_MANY.containsMatchIn(words) || (COUNTED_THINGS.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))

@@ -682,6 +682,7 @@ class DefaultCampaignRunner(
                             "browser context lost ($reason); restored ($count) with the same identity, $state$back",
                         )
                     },
+                    clock = clock,
                 )
             run.sessions[agentId] = session
             val runtime =

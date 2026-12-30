@@ -24,7 +24,7 @@ internal object PageTotals {
     private val QUANTITY_AFTER = Regex("^\\s*[x×*]\\s*(\\d{1,3})(?![\\d.,])", RegexOption.IGNORE_CASE)
     private val TOTAL =
         Regex(
-            "^(?:grand total|order total|total|cəmi|yekun|ümumi məbləğ|итого|всего|toplam)(?!\\p{L})\\s*:?\\s*",
+            "^(?:grand total|order total|total|cəmi|yekun|ümumi məbləğ|итого|всего|toplam|genel toplam)(?!\\p{L})\\s*:?\\s*",
             RegexOption.IGNORE_CASE,
         )
 

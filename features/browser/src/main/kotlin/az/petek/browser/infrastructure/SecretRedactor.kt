@@ -11,6 +11,7 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 
 /**
@@ -56,19 +57,31 @@ internal object SecretRedactor {
         return snapshot.copy(
             url = redactText(snapshot.url, wanted),
             title = redactText(snapshot.title, wanted),
-            elements =
-                snapshot.elements.map { element ->
-                    element.copy(
-                        name = redactText(element.name, wanted),
-                        description = element.description?.let { redactText(it, wanted) },
-                        section = element.section?.let { redactText(it, wanted) },
-                        value = element.value?.let { value -> if (value in wanted) MASK else redactText(value, wanted) },
+            elements = snapshot.elements.map { redactElement(it, wanted) },
+            frames =
+                snapshot.frames.map { frame ->
+                    frame.copy(
+                        label = redactText(frame.label, wanted),
+                        elements = frame.elements.map { redactElement(it, wanted) },
+                        text = redactText(frame.text, wanted),
+                        address = redactText(frame.address, wanted),
                     )
                 },
             visibleText = redactText(snapshot.visibleText, wanted),
             dialogText = redactText(snapshot.dialogText, wanted),
         )
     }
+
+    private fun redactElement(
+        element: PageElement,
+        secrets: Set<String>,
+    ): PageElement =
+        element.copy(
+            name = redactText(element.name, secrets),
+            description = element.description?.let { redactText(it, secrets) },
+            section = element.section?.let { redactText(it, secrets) },
+            value = element.value?.let { value -> if (value in secrets) MASK else redactText(value, secrets) },
+        )
 
     fun redactText(
         text: String,

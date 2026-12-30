@@ -57,7 +57,7 @@ class SmokeCheck(
                     screenshot.toAbsolutePath().parent?.let(Files::createDirectories)
                     Files.write(screenshot, picture)
                 }
-                return SmokeResult(snapshot.url, snapshot.title, snapshot.elements.size, network, screenshot)
+                return SmokeResult(snapshot.url, snapshot.title, snapshot.reachable.size, network, screenshot)
             } finally {
                 session.close()
             }

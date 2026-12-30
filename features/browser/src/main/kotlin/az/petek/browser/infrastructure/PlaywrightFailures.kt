@@ -60,9 +60,15 @@ internal object PlaywrightFailures {
         val masked = (listOfNotNull(typedText) + secrets).filter { it.isNotEmpty() }.distinct().sortedByDescending { it.length }
         val reason = masked.fold(reasonOf(raw)) { text, secret -> mask(text, secret) }
         val cause = if (!keepCause || masked.any { raw.contains(it) }) null else failure
-        if (LOST_CONTEXT.any { raw.contains(it, ignoreCase = true) }) return BrowserContextLostException("$action failed: $reason", cause)
+        if (isLostContext(raw)) return BrowserContextLostException("$action failed: $reason", cause)
         return BrowserActionException("$action failed: $reason", cause)
     }
+
+    /** Whether [raw] says that the document went away under the question: the next one can be asked. */
+    fun isNavigation(raw: String): Boolean = raw.contains("Execution context was destroyed")
+
+    /** Whether [raw] says that the page, context or browser is gone, so nothing asked of it can be judged. */
+    fun isLostContext(raw: String): Boolean = LOST_CONTEXT.any { raw.contains(it, ignoreCase = true) }
 
     /** A short value ("5") is masked only where it stands alone: inside `15000ms` or `#field5` it is no value of anybody. */
     private fun mask(

@@ -1257,7 +1257,7 @@ internal class ScenarioComposer(
             Regex(
                 "amount|\\bsuma?\\b|price|quantity|\\bqty\\b|\\bage\\b|income|salary|\\bdate\\b|e-?mail|phone|\\biban\\b|" +
                     "card ?(no|number)|\\bcvv|\\bcvc|\\bzip\\b|postcode|\\bcnp\\b|\\bssn\\b|məbləğ|qiymət|miqdar|tarix|telefon|e-?poçt|" +
-                    "сумма|цена|количеств|дата|почта|телефон",
+                    "сумма|цена|количеств|дата|почта|телефон|возраст|tutar|fiyat|miktar|tarih|e-?posta|posta kodu",
                 RegexOption.IGNORE_CASE,
             )
 

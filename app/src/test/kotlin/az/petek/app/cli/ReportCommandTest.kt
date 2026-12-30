@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.sql.DriverManager
+import kotlin.io.path.name
 
 class ReportCommandTest {
     @TempDir
@@ -71,6 +73,70 @@ class ReportCommandTest {
             result.stdout shouldContain "PDF: $pdf"
             Files.readString(pdf) shouldBe "%PDF-fake share.html"
             cli.run("--json", "report", runId, "--pdf").stdout shouldContain "\"pdf\":\"${pdf.toAbsolutePath()}\""
+        }
+
+    @Test
+    fun `with --with the runs of two evidence folders are one report, and the other folder is left as it was`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(Files.createDirectories(dir.resolve("one")))
+            val other = CliHarness(Files.createDirectories(dir.resolve("two")))
+            val first = finishedRun(cli)
+            val second = finishedRun(other)
+            // As an older Pətək left it: without a column and in another journal mode.
+            DriverManager.getConnection("jdbc:sqlite:${other.dbPath}").use { connection ->
+                connection.createStatement().use {
+                    it.execute("ALTER TABLE run DROP COLUMN open_testing")
+                    it.execute("PRAGMA journal_mode = DELETE")
+                }
+            }
+            val untouched = Files.readAllBytes(other.dbPath)
+            val page =
+                cli.evidenceDir
+                    .resolve("joined")
+                    .resolve(first)
+                    .resolve("index.html")
+
+            val result = cli.run("report", first, "--with", other.evidenceDir.toString())
+
+            result.statusCode shouldBe 0
+            result.stdout shouldContain "Report of all 2 runs: $page"
+            val html = Files.readString(page)
+            html shouldContain "../../$first/report/index.html"
+            html shouldContain "../../../../two/evidence/$second/report/index.html"
+            Files.readString(page.resolveSibling("report.md")) shouldContain second
+            Files.readAllBytes(other.dbPath) contentEquals untouched shouldBe true
+            Files.list(other.dbPath.parent).use { files -> files.filter { it.name.startsWith("petek.db") }.count() } shouldBe 1
+            cli.run("--json", "report", "latest", "--with", "${other.dbPath}@$second").stdout shouldContain
+                "\"joined\":\"${page.toAbsolutePath()}\""
+        }
+
+    @Test
+    fun `a folder without evidence, a run that is not there and the same run twice are refused, and nothing is created`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(Files.createDirectories(dir.resolve("one")))
+            val run = finishedRun(cli)
+            val empty = Files.createDirectories(dir.resolve("empty"))
+            val refusals =
+                mapOf(
+                    empty.toString() to "No Pətək evidence in $empty",
+                    "${cli.evidenceDir}@run_unknown" to "Run 'run_unknown' is not in ${cli.evidenceDir}",
+                    cli.evidenceDir.toString() to "Run $run is named twice",
+                )
+            refusals.forEach { (with, message) ->
+                val result = cli.run("report", run, "--with", with)
+                result.statusCode shouldBe 1
+                result.stderr shouldContain message
+            }
+            Files.list(empty).use { it.count() } shouldBe 0
+            val strange = dir.resolve("strange.db")
+            DriverManager.getConnection("jdbc:sqlite:$strange").use { connection ->
+                connection.createStatement().use { it.execute("CREATE TABLE run (distance INTEGER)") }
+            }
+            cli.run("report", run, "--with", strange.toString()).let {
+                it.statusCode shouldBe 1
+                it.stderr shouldContain "cannot be read"
+            }
+            Files.exists(cli.evidenceDir.resolve("joined")) shouldBe false
         }
 
     @Test

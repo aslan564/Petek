@@ -639,6 +639,7 @@ internal class CampaignYamlMapper(
                 "http_status" -> httpStatus(body, path)
                 "count" -> count(body, path)
                 "saved_once" -> savedOnce(body, path)
+                "download" -> download(body, path)
                 "in_view" -> inView(body, path)
                 "latency_max" -> latencyMax(body, path)
                 "only_one_succeeds" -> onlyOneSucceeds(body, path)
@@ -728,6 +729,16 @@ internal class CampaignYamlMapper(
             val text = fields.text("text", required = true)
             val within = fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN
             return text?.let { AssertionSpec.SavedOnce(it, within) }
+        }
+
+        private fun download(
+            node: YamlNode?,
+            path: String,
+        ): AssertionSpec? {
+            val fields = body(node, path, DOWNLOAD_KEYS) ?: return null
+            val name = fields.text("name_matches")
+            val bytes = fields.int("min_bytes", required = false) ?: 1
+            return AssertionSpec.Download(name, bytes, fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN)
         }
 
         /** `in_view: "Pay"`, `in_view: "#pay"`, or the map `{text | selector, within_s}`. */
@@ -863,6 +874,7 @@ internal class CampaignYamlMapper(
                 "http_status",
                 "count",
                 "saved_once",
+                "download",
                 "in_view",
                 "latency_max",
                 "only_one_succeeds",
@@ -874,6 +886,7 @@ internal class CampaignYamlMapper(
         val ORACLE_KEYS = linkedSetOf("path", "field", "equals", "contains")
         val HTTP_STATUS_KEYS = linkedSetOf("path", "method", "equals")
         val SAVED_ONCE_KEYS = linkedSetOf("text", "within_s")
+        val DOWNLOAD_KEYS = linkedSetOf("name_matches", "min_bytes", "within_s")
         val IN_VIEW_KEYS = linkedSetOf("text", "selector", "within_s")
         val COUNT_KEYS = linkedSetOf("selector", "equals")
         val LATENCY_KEYS = linkedSetOf("ms")

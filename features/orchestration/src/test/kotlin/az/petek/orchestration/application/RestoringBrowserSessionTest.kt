@@ -14,22 +14,26 @@ package az.petek.orchestration.application
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
 import az.petek.browser.domain.Viewport
 import az.petek.browser.testing.EveryCall
 import az.petek.browser.testing.FakeBrowserSession
+import az.petek.core.testing.FakeHarnessClock
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.seconds
 
 /** A crashed browser context comes back with the same identity and its storage state (docs/PLAN.md Faza 3). */
 class RestoringBrowserSessionTest {
     private val first = FakeBrowserSession("a07").apply { failOn = { it.startsWith("clickSelector") } }
+    private val clock = FakeHarnessClock()
     private val opened = mutableListOf<FakeBrowserSession>()
     private val restored = mutableListOf<String>()
 
@@ -46,6 +50,7 @@ class RestoringBrowserSessionTest {
                 }
             },
             onRestored = { count, reason, url -> restored += "$count|$reason|$url" },
+            clock = clock,
             maxRestores = maxRestores,
         )
 
@@ -129,7 +134,7 @@ class RestoringBrowserSessionTest {
                         return true
                     }
                 }
-            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, maxRestores = 1)
+            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, clock, maxRestores = 1)
             session.navigate("/tickets")
             session.holdWrites(setOf("POST /search")) shouldBe true
 
@@ -150,6 +155,20 @@ class RestoringBrowserSessionTest {
             opened.single().actions shouldContainExactly listOf("navigate /tickets/7", "clickSelector #approve")
             restored shouldContainExactly listOf("1|Target crashed|/tickets/7")
             session.active shouldBe opened.single()
+        }
+
+    @Test
+    fun `what the lost browser had downloaded is not known, a file that came after it was opened again is`() =
+        runBlocking<Unit> {
+            val session = session()
+            val before = clock.now()
+            session.clickSelector("#export")
+            clock.advance(1.seconds)
+            val file = DownloadedFile("late.csv", 3, null, clock.now())
+            opened.single().downloaded = listOf(file)
+
+            shouldThrow<BrowserActionException> { session.downloads(before, 1.seconds) }
+            session.downloads(clock.now(), 1.seconds) shouldBe listOf(file)
         }
 
     @Test
@@ -175,7 +194,7 @@ class RestoringBrowserSessionTest {
 
     @Test
     fun `every call reaches the browser underneath`() {
-        val told = EveryCall.through { RestoringBrowserSession(it, { error("nothing was lost") }, { _, _, _ -> }) }
+        val told = EveryCall.through { RestoringBrowserSession(it, { error("nothing was lost") }, { _, _, _ -> }, clock) }
 
         told.filter { (name, call) -> name !in call.reached }.keys.shouldBeEmpty()
         told.mapNotNull { it.value.failure }.shouldBeEmpty()
@@ -196,7 +215,7 @@ class RestoringBrowserSessionTest {
                         fresh.keepOff(host, closed)
                     }
                 }
-            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, maxRestores = 1)
+            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, clock, maxRestores = 1)
             session.keepOff("site.test") { it.startsWith("/closed") }
             session.navigate("/tickets")
 

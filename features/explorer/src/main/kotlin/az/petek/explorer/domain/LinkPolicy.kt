@@ -47,8 +47,8 @@ sealed interface LinkVerdict {
 /**
  * Decides which links the explorer may request or open. Only same-origin page addresses are followed; anything that
  * looks like logging out, deleting, unsubscribing, approving or rejecting is never followed, judged by the path (as
- * written and percent-decoded, so `/%C3%A7%C4%B1x%C4%B1%C5%9F` is `/çıxış`) *and* the link text (in English and
- * Azerbaijani), because a GET link can have side effects on a badly built site and the crawl must not change anything.
+ * written and percent-decoded, so `/%C3%A7%C4%B1x%C4%B1%C5%9F` is `/çıxış`) *and* the link text (in English,
+ * Azerbaijani, Russian and Turkish), because a GET link can have side effects on a badly built site and the crawl must not change anything.
  */
 class LinkPolicy(
     private val origin: SiteOrigin,
@@ -101,12 +101,6 @@ class LinkPolicy(
                 "logout",
                 "logoff",
                 "signout",
-                "delete",
-                "deletion",
-                "remove",
-                "destroy",
-                "erase",
-                "purge",
                 "drop",
                 "unsubscribe",
                 "deactivate",
@@ -115,57 +109,43 @@ class LinkPolicy(
                 "wipe",
                 "truncate",
                 "çıxış",
-                "cixis",
-                "sil",
-                "silin",
-                "silmək",
-                "silmek",
-                "удалить",
-                "удален",
-                "выйти",
                 "ləğv",
-                "legv",
+                "выйти",
+                "отписаться",
+                "отменить",
+                "çıkış",
+                "çıxmaq",
+                "vyhod",
+                "аннулиров",
                 // A crawl never decides anything, even when a badly built site does it with a GET link.
                 "approve",
                 "reject",
                 "decline",
-            )
+                "одобрить",
+                "утвердить",
+                "отклонить",
+                "reddet",
+            ) + EndingWords.DELETES
 
         /**
          * Deciding verbs that must match as whole words: `Təsdiqlə` (approve) is unsafe, while `Təsdiqlər` (the list of
-         * approvals) is a page worth exploring.
+         * approvals) is a page worth exploring, and so are `Выходные` (the weekend) and `Kaldıraç` (leverage).
          */
-        val UNSAFE_WORDS: Set<String> = setOf("təsdiqlə", "rədd", "imtina")
+        val UNSAFE_WORDS: Set<String> =
+            setOf("təsdiqlə", "təsdiqləyin", "təsdiq et", "təsdiq edin", "rədd", "imtina", "çıx", "accept") +
+                setOf("выход", "принять", "onayla", "onaylayın", "kabul et", "kabul edin", "reddedin", "çık")
+
+        /** "İptal" alone cancels what the page is about; in "İptal ve iade koşulları" it is a page to read. */
+        private const val CANCEL = "iptal"
 
         /** Words of a button after which something is gone for good: no step of a draft may press it. */
         private val IRREVERSIBLE =
-            setOf(
-                "delete",
-                "deletion",
-                "remove",
-                "removal",
-                "destroy",
-                "erase",
-                "purge",
-                "wipe",
-                "terminate",
-                "deactivate",
-                "deactivation",
-                "sil",
-                "silin",
-                "silmək",
-                "silinmə",
-                "удалить",
-                "удален",
-            )
+            setOf("removal", "wipe", "terminate", "deactivate", "deactivation", "уничтож", "деактивир") + EndingWords.DELETES
         private val IRREVERSIBLE_PHRASES =
             listOf(
-                "close account",
-                "close my account",
-                "close the account",
                 "transfer ownership",
-                "hesabı bağla",
-                "закрыть аккаунт",
+                "передать права",
+                "sahipliği devret",
                 // The whole site's data or the site itself, for everybody who uses it.
                 "clean",
                 "clear all",
@@ -197,13 +177,27 @@ class LinkPolicy(
                 "закрыть период",
                 "закрыть год",
                 "dönemi kapat",
+                "hamısını təmizlə",
+                "очистить все",
+                "очистить базу",
+                "очистить данные",
+                "сбросить базу",
+                "сбросить все",
+                "сброс настроек",
+                "tümünü temizle",
+                "hepsini temizle",
+                "veritabanını temizle",
+                "veritabanını sıfırla",
+                "verileri sıfırla",
+                "fabrika ayarlarına",
             )
 
         /** Path segments (without an extension) of the part of a site where its owner runs it. */
         private val ADMIN_SEGMENTS = setOf("admin", "administrator", "administration", "wp-admin", "backoffice", "back-office")
 
         /** Two-word forms such as `log out`, `sign-out`, `log_off` (the words are split at any separator). */
-        private val UNSAFE_PAIRS = setOf("log out", "log off", "sign out", "sign off")
+        private val UNSAFE_PAIRS =
+            setOf("log out", "log off", "sign out", "sign off", "iptal et", "iptal edin", "iptal etmek")
 
         private val MACHINE_PREFIXES = listOf("/api/", "/test/", "/graphql")
 
@@ -254,13 +248,19 @@ class LinkPolicy(
             texts.any { text ->
                 Keywords.containsStem(text, UNSAFE_STEMS) ||
                     UNSAFE_WORDS.any { Keywords.containsPhrase(text, it) } ||
-                    UNSAFE_PAIRS.any { Keywords.containsPhrase(text, it) }
+                    UNSAFE_PAIRS.any { Keywords.containsPhrase(text, it) } ||
+                    EndingWords.cancels(text) || EndingWords.endsAccount(text) ||
+                    text.split('/', ' ').filter { it.isNotEmpty() }.let { parts ->
+                        // The whole text of a link, or a whole part of its address.
+                        ('/' in text || parts.size == 1) && parts.any { Keywords.fold(it) == CANCEL }
+                    }
             }
 
         /** True when one of [texts] (a button, its form, the address it sends to) says that it deletes or closes something. */
         fun looksIrreversible(vararg texts: String): Boolean =
             texts.any { text ->
-                Keywords.containsStem(text, IRREVERSIBLE) || IRREVERSIBLE_PHRASES.any { Keywords.containsPhrase(text, it) }
+                Keywords.containsStem(text, IRREVERSIBLE) || EndingWords.endsAccount(text) ||
+                    IRREVERSIBLE_PHRASES.any { Keywords.containsPhrase(text, it) }
             }
 
         /**

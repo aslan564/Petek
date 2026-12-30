@@ -29,11 +29,8 @@ object LooseForms {
     private val NOT_SENDING =
         setOf(
             "cancel",
-            "back",
             "close",
             "clear",
-            "delete",
-            "remove",
             "show",
             "hide",
             "toggle",
@@ -41,27 +38,36 @@ object LooseForms {
             "signout",
             "menu",
             "ləğv",
-            "geri",
-            "bağla",
             "təmizlə",
-            "sil",
             "göstər",
             "gizlət",
             "çıxış",
             "отмена",
-            "назад",
-            "закрыть",
+            "отменить",
             "очистить",
-            "удалить",
             "показать",
             "скрыть",
             "выйти",
-        )
+            "выход",
+            "меню",
+            "iptal",
+            "vazgeç",
+            "temizle",
+            "göster",
+            "gizle",
+            "çıkış",
+            "menü",
+        ) + EndingWords.DELETES + EndingWords.CLOSES
 
-    private val RESET = setOf("reset")
+    /** "Back" is no part of "Geri bildirim" (feedback) or "Geri arama" (a call back): it is the whole button or goes somewhere. */
+    private val BACK = setOf("back", "geri", "назад")
+    private val GOING_BACK = listOf("go back", "back to", "geri dön", "geri git", "geri qayıt", "вернуться назад")
+
+    private val RESET = setOf("reset", "sıfırla", "сбросить")
 
     /** What is asked for anew rather than cleared. */
-    private val RENEWED = setOf("password", "passcode", "token", "link", "email", "pin")
+    private val RENEWED =
+        setOf("password", "passcode", "token", "link", "email", "pin", "parol", "şifr", "пароль", "пароля", "şifre", "kod", "код")
 
     /** Buttons of the page around the form that change its language; each says its own name. */
     private val LANGUAGES =
@@ -77,13 +83,19 @@ object LooseForms {
             "türkçe",
             "azərbaycanca",
             "azərbaycan dili",
+            "azərbaycan",
             "русский",
+            "русский язык",
+            "rus dili",
+            "türk dili",
+            "ingilis dili",
+            "английский",
             "українська",
             "ქართული",
             "العربية",
             "中文",
             "日本語",
-        )
+        ).map(Keywords::fold).toSet()
 
     /** The kinds a lone button may have that decide about an object; such a button beside a comment box sends no comment. */
     private val DECIDING = setOf(ActionKind.DELETE, ActionKind.APPROVE, ActionKind.REJECT, ActionKind.ASSIGN)
@@ -96,7 +108,7 @@ object LooseForms {
         val senders = buttons.filter(::maySend)
         val groups =
             senders
-                .mapNotNull { button -> fieldsOf(button, fields, senders)?.let { it to button } }
+                .mapNotNull { button -> fieldsOf(button, fields, senders)?.takeIf { isOwn(button, it) }?.let { it to button } }
                 .distinctBy { it.first }
         val all = groups.map { it.first }
         return groups
@@ -124,15 +136,25 @@ object LooseForms {
     }
 
     /** Whether a button that says [text] shows the page in another language: it says the language's own name. */
-    fun namesLanguage(text: String): Boolean = text.trim().lowercase() in LANGUAGES
+    fun namesLanguage(text: String): Boolean = Keywords.fold(text.trim()) in LANGUAGES
 
     private fun maySend(button: ScannedButton): Boolean {
         val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
-        val says = button.text.trim().lowercase()
+        val says = Keywords.fold(button.text.trim())
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.
         return says.any(Char::isLetter) && !button.chooses && !namesLanguage(says) && button.type != "reset" &&
+            says !in BACK && GOING_BACK.none { Keywords.containsPhrase(button.text, it) } &&
             !Keywords.containsStem(words, NOT_SENDING) && (!Keywords.containsStem(words, RESET) || Keywords.containsStem(words, RENEWED)) &&
-            FormClassifier.buttonKind(words) !in DECIDING
+            FormClassifier.buttonKind(words).let { it !in DECIDING || it == ActionKind.APPROVE }
+    }
+
+    /** "Təsdiqlə" beside a comment approves a thing; what else it may mean is told by [Confirmations]. */
+    private fun isOwn(
+        button: ScannedButton,
+        fields: List<ScannedField>,
+    ): Boolean {
+        val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
+        return FormClassifier.buttonKind(words) != ActionKind.APPROVE || Confirmations.isOwn(button.text, fields)
     }
 
     /**

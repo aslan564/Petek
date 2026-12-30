@@ -639,7 +639,7 @@ internal class CrawlPass(
         val selector =
             element.testId?.let(Selectors::testId)
                 ?: domIdOf(document, ref)?.let(Selectors::id)
-                ?: element.name.takeIf { it.isNotBlank() && element.role != PageSnapshot.CLICKABLE }?.let {
+                ?: element.name.takeIf { it.isNotBlank() && element.role !in PageSnapshot.OWN_ROLES }?.let {
                     Selectors.role(
                         element.role,
                         it,
@@ -925,7 +925,7 @@ internal class CrawlPass(
         val GENERAL_KINDS = setOf(ActionKind.SUBMIT, ActionKind.NAVIGATE, ActionKind.OTHER)
 
         val WEB_SCHEMES = setOf("http", "https")
-        val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil")
+        val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil", "giriş", "войти", "вход", "vhod", "oturum")
 
         /** A clickable text longer than this is a card, not a button. */
         const val MAX_WORDS = 40

@@ -67,11 +67,16 @@ suspend fun BrowserSession.awaitDrawn(
 
 /** A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". */
 private val LOADING =
-    setOf("loading", "please wait", "yüklənir", "yüklənilir", "gözləyin", "zəhmət olmasa gözləyin", "yükleniyor", "загрузка", "подождите") +
-        setOf("lütfen bekleyin", "bekleyin", "пожалуйста, подождите", "cargando", "un momento", "espere", "por favor espere") +
+    setOf("loading", "please wait", "yüklənir", "yüklənilir", "gözləyin", "zəhmət olmasa gözləyin", "zəhmət olmasa, gözləyin") +
+        setOf("идет загрузка", "загружается", "подождите", "пожалуйста подождите", "пожалуйста, подождите") +
+        setOf("yükleniyor", "bekleyin", "bekleyiniz", "lütfen bekleyin", "lütfen bekleyiniz") +
+        setOf("cargando", "un momento", "espere", "por favor espere") +
         setOf("laden", "lädt", "wird geladen", "bitte warten", "chargement", "chargement en cours", "veuillez patienter")
 
 private const val LOADING_WORDS = 5
+
+/** "Загрузка" is also an upload in a menu, so it speaks of loading with its dots only. */
+private val LOADING_WITH_DOTS = setOf("загрузка..", "загрузка…")
 
 /** Whether the page itself says that a part of it is still loading. */
 val PageSnapshot.saysLoading: Boolean get() = visibleText.lineSequence().any(::saysLoading)
@@ -85,9 +90,22 @@ val PageSnapshot.showsOnlyLoading: Boolean
 /** "Loading…", and with dots after it also what is loaded: "Loading products…". */
 private fun saysLoading(line: String): Boolean {
     // In capitals of a page in Azerbaijani: "YÜKLƏNİR", whose "İ" gets a second dot in lower case.
-    val said = line.trim { !it.isLetterOrDigit() }.lowercase().replace("i\u0307", "i")
+    val text =
+        line
+            .trim()
+            .trimStart { !it.isLetterOrDigit() }
+            .lowercase()
+            .replace("i\u0307", "i")
+            .replace('ё', 'е')
+    val said = text.trimEnd { !it.isLetterOrDigit() }
     if (said in LOADING) return true
-    val goesOn = line.trim().let { it.endsWith("…") || it.endsWith("...") }
+    val dotted = text.replace(" ", "")
+    if (LOADING_WITH_DOTS.any(dotted::startsWith) && text.none(Char::isDigit) &&
+        text.count(Char::isLetter) == "загрузка".length
+    ) {
+        return true
+    }
+    val goesOn = text.endsWith("…") || text.endsWith("...")
     return goesOn && said.split(' ').size <= LOADING_WORDS && LOADING.any { said.startsWith("$it ") }
 }
 

@@ -141,7 +141,7 @@ internal class WrongLoginRunFunction(
         val since = now()
         click(submit)
         val (writes, lines) = settle(runtime.session, since, before)
-        val said = lines.firstOrNull { REFUSAL.containsMatchIn(it) }
+        val said = lines.firstOrNull { SiteWords.SIGN_IN_REFUSAL.containsMatchIn(it) }
         val words =
             listOfNotNull(
                 writes.joinToString { it.describe() }.ifEmpty { "nothing was sent" },
@@ -211,18 +211,5 @@ internal class WrongLoginRunFunction(
         val LOOK_AGAIN = 200.milliseconds
         const val REFUSED_FROM = 400
         const val MAX_LINE = 80
-
-        /** How sites in the languages under test turn a sign-in down; also what they ask for before they decide. */
-        val REFUSAL =
-            Regex(
-                "error|invalid|incorrect|wrong|required|unknown|denied|failed|" +
-                    "not (found|match|valid|recogni)|n't (match|exist|recogni|find)|" +
-                    "unable|no (such )?(user|account)|try again|attempts|locked|blocked|captcha|robot|verif|" +
-                    "please (enter|fill|provide|type)|" +
-                    "xəta|səhv|yanlış|düzgün deyil|tapılmadı|mövcud deyil|uyğun|yenidən cəhd|bloklan|daxil edin|doldur|vacib|mütləq|kod|" +
-                    "ошибк|неверн|неправильн|не найден|не существует|не совпада|попыт|заблок|введите|заполните|код|" +
-                    SiteWords.OTHER_REFUSALS,
-                RegexOption.IGNORE_CASE,
-            )
     }
 }

@@ -72,8 +72,27 @@ object Keywords {
             "yoxla",
         )
 
+    private val ESCAPED = Regex("(?:%[0-9A-Fa-f]{2})+")
+
+    /** [text] with the letters an address escapes (`/%D0%BD%D0%B0…`) as people read them; any other text stays as it is. */
+    fun readable(text: String): String =
+        if ('%' !in text) {
+            text
+        } else {
+            ESCAPED.replace(text) { match ->
+                val bytes =
+                    match.value
+                        .drop(1)
+                        .split('%')
+                        .map { it.toInt(16).toByte() }
+                        .toByteArray()
+                val letters = String(bytes, Charsets.UTF_8)
+                if (letters.any(Char::isLetter) && '\uFFFD' !in letters) letters else match.value
+            }
+        }
+
     /** Every word of [text], lower-cased, in order (duplicates kept). */
-    fun words(text: String): List<String> = text.lowercase(Locale.ROOT).split(SEPARATORS).filter { it.isNotEmpty() }
+    fun words(text: String): List<String> = readable(text).lowercase(Locale.ROOT).split(SEPARATORS).filter { it.isNotEmpty() }
 
     /** The meaningful words of owner instructions: at least [MIN_STEM] characters, no stop words, distinct. */
     fun of(text: String?): Set<String> =
@@ -108,14 +127,19 @@ object Keywords {
 
     /**
      * True when a word of [text] is one of [stems], or starts with a stem of at least [MIN_PREFIX_STEM] characters.
-     * Short stems must match whole words, so `sil` (delete) does not match `silver` and `drop` not `dropdown`.
+     * Short stems must match whole words, so `sil` (delete) does not match `silver` and `drop` not `dropdown`; so must
+     * a longer one that ends in [WHOLE_WORD], as `bağla!` (close) is no `bağlantı` (a link).
      */
     fun containsStem(
         text: String,
         stems: Collection<String>,
     ): Boolean {
         val folded = stems.map(::fold)
-        return words(text).map(::fold).any { word -> folded.any { word == it || (it.length >= MIN_PREFIX_STEM && word.startsWith(it)) } }
+        return words(text).map(::fold).any { word ->
+            folded.any { stem ->
+                word == stem.removeSuffix(WHOLE_WORD) || (stem.length >= MIN_PREFIX_STEM && word.startsWith(stem))
+            }
+        }
     }
 
     /** True when the words of [phrase] occur in [text] one right after the other (`log in`, `daxil ol`), folded. */
@@ -129,4 +153,7 @@ object Keywords {
     }
 
     const val MIN_PREFIX_STEM = 5
+
+    /** Ends a stem that no longer word may begin with, whatever its length. */
+    const val WHOLE_WORD = "!"
 }

@@ -11,9 +11,11 @@
 
 package az.petek.orchestration.application
 
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ListFacts
@@ -31,6 +33,7 @@ import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
 import az.petek.browser.domain.WindowPlace
+import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,8 +52,12 @@ internal class RestoringBrowserSession(
     initial: BrowserSession,
     private val reopen: suspend () -> BrowserSession,
     private val onRestored: suspend (restored: Int, reason: String, url: String?) -> Unit,
+    private val clock: HarnessClock,
     private val maxRestores: Int = DEFAULT_MAX_RESTORES,
 ) : BrowserSession {
+    @Volatile
+    private var restoredAt: HarnessTimestamp? = null
+
     @Volatile
     private var current: BrowserSession = initial
 
@@ -98,6 +105,7 @@ internal class RestoringBrowserSession(
             runCatching { lost.close() }
             val fresh = reopen()
             current = fresh
+            restoredAt = clock.now()
             screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
             val url = lastUrl
             // Before the page is opened: it may write, or lead to a closed one, as it opens.
@@ -123,6 +131,19 @@ internal class RestoringBrowserSession(
     ) = guarded { it.press(ref, key) }
 
     override fun takeDownloadNote(): String? = current.takeDownloadNote()
+
+    // What the lost browser had brought is gone with it, and "no file" would blame the site for that.
+    override suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+        named: Regex?,
+    ): List<DownloadedFile> {
+        val reopened = restoredAt
+        if (reopened != null && reopened.monotonicNanos >= since.monotonicNanos) {
+            throw BrowserActionException("the browser was opened again meanwhile, so the files it had brought are not known")
+        }
+        return current.downloads(since, patience, named)
+    }
 
     override suspend fun fill(
         ref: Int,

@@ -110,7 +110,7 @@ internal class EmptyFormRunFunction(
             (if (texts.size > 1) texts.filter { it.required }.take(MAX_ALONE).map { listOf(it) } else emptyList()) +
                 (if (form.signsUp) listOf(passwords) else emptyList())
         val repeated = passwords.takeIf { form.signsUp && it.size == 2 }?.last()
-        val mail = fields.firstOrNull { it.type == "email" || (it.type == "text" && ADDRESS.matches(it.label)) }
+        val mail = fields.firstOrNull { it.type == "email" || (it.type == "text" && SiteWords.ADDRESS.matches(it.label)) }
         val counted = FormValues.counted(fields)
         val limited = FormValues.limited(fields)
         if (empty.turnedDown && alone.isEmpty() && mail == null && counted == null && limited == null) {
@@ -250,7 +250,7 @@ internal class EmptyFormRunFunction(
         formOn(form.page, form.submit) ?: return null
         val text = visibleLines(runtime.session).joinToString("\n")
         val number =
-            BALANCE
+            SiteWords.BALANCE
                 .findAll(text)
                 .map { it.groupValues[1] }
                 .distinct()
@@ -280,7 +280,7 @@ internal class EmptyFormRunFunction(
         open(form.page)
         if (!waitFor(form.submit, FORM_WAIT)) return null
         return visibleLines(runtime.session)
-            .mapNotNull { line -> LEFT.find(line) }
+            .mapNotNull { line -> SiteWords.LEFT.find(line) }
             .map { match ->
                 Left(
                     match.groupValues
@@ -331,36 +331,10 @@ internal class EmptyFormRunFunction(
     }
 
     private companion object {
-        /** A label that asks for nothing but an address: "E-mail subject" takes any text. */
-        val ADDRESS =
-            Regex(
-                "((your|work|contact|sizin) )?(e-?mail|e-?poçt|(электронная )?почта)( address| ünvanı(nız)?)?[\\s*:]*",
-                RegexOption.IGNORE_CASE,
-            )
-
         /** What a tester types where an e-mail address belongs: no site can send anything to it. */
         const val NO_ADDRESS = "wrong-address"
 
         const val BELOW_ZERO = "-2"
-        private const val FEW = "(\\d{1,6})(?![\\d.,%])"
-        val LEFT =
-            Regex(
-                "(?:(?:free|available|remaining) (?:seats|places|spots|tickets|rooms)|" +
-                    "(?:seats|places|spots|tickets|items|rooms) (?:left|available|remaining)|in stock|" +
-                    "boş yer\\p{L}*|qalan yer\\p{L}*|qalan say|stokda|свободн\\p{L}* мест\\p{L}*|" +
-                    "осталось мест|в наличии)\\s*[:–-]?\\s*$FEW|" +
-                    "(?<![\\d.,])$FEW\\s*(?:(?:seats|places|spots|tickets|items|rooms|pcs|pieces)? ?" +
-                    "(?:left|available|remaining|in stock)\\b|" +
-                    "(?:boş yer|yer qalıb|yer var|ədəd qalıb)|(?:свободн\\p{L}* мест|мест осталось))",
-                RegexOption.IGNORE_CASE,
-            )
-
-        /** "Balance: 1 250.00", also with the amount on the next line. */
-        val BALANCE =
-            Regex(
-                "(?:balance|balans\\p{L}*|qalıq|баланс|остаток)[\\s:–-]{0,4}(?:[$€₼£₽]|AZN|USD|EUR)?\\s?(\\d{1,3}(?:[  ,.]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d%])",
-                RegexOption.IGNORE_CASE,
-            )
         val CENTS = Regex("[.,](\\d{1,2})$")
         const val MARK_RADIX = 36
         val TEXT_TYPES = setOf("text", "textarea", "email", "tel", "url")

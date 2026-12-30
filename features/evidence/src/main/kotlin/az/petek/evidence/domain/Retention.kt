@@ -121,7 +121,7 @@ interface EvidenceFolders {
     /** Free bytes on the disk the evidence directory is on. */
     fun freeBytes(): Long
 
-    /** Deletes [runId]'s folder (and the name link beside it); its records stay in the database. */
+    /** Deletes [runId]'s folder (and the name link beside it) and the joined report made for it ([JOINED]); its records stay in the database. */
     fun delete(runId: RunId)
 
     /** Marks [runId] as kept, or no longer kept: a kept run is never deleted by a limit. */
@@ -129,4 +129,9 @@ interface EvidenceFolders {
         runId: RunId,
         kept: Boolean,
     )
+
+    companion object {
+        /** `<evidence>/joined/<run>/`: the reports of runs of several evidence folders, by the run they were asked for. */
+        const val JOINED = "joined"
+    }
 }

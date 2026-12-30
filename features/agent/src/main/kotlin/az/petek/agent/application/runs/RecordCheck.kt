@@ -703,10 +703,11 @@ internal class RecordCheck(
         val GONE = setOf(400, 404, 410)
         val NOTHING_TYPED = setOf(null, 0)
         val BOXES = setOf("checkbox", "radio", "file", "password")
-        val NOT_THERE = Regex("\\b404\\b|not found|doesn't exist|does not exist|tapılmadı|не найден", RegexOption.IGNORE_CASE)
+        val NOT_THERE = Regex("\\b404\\b|not found|doesn't exist|does not exist|tapılmadı|не найден|bulunamadı", RegexOption.IGNORE_CASE)
         val UNIQUE =
             Regex(
-                "(name|title|\\bad(ı|lar)?\\b|başlıq|имя|название).{0,40}(\\bunique\\b|unikal|təkrarlan|уникальн)",
+                "(name|title|(?<!\\p{L})(?:ad(?:ı|lar)?|isim)(?!\\p{L})|başlı[qk]|имя|название)" +
+                    ".{0,40}((?<!\\p{L})unique(?!\\p{L})|unikal|təkrarlan|уникальн|benzersiz)",
                 RegexOption.IGNORE_CASE,
             )
         const val KEPT_TRIES = 3

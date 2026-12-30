@@ -26,16 +26,6 @@ private const val MIN_TYPED = 3
 private const val MAX_LINE = 80
 internal val FORM_WAIT = 10.seconds
 
-/** How sites in the languages under test turn a form down without a status that says so. */
-private val REFUSAL_WORDS =
-    Regex(
-        "error|invalid|required|must |cannot|can't|can not|not valid|missing|failed|please (enter|fill|provide|type|select)|" +
-            "xəta|səhv|düzgün deyil|yanlış|yazın|yazmalı|doldur|daxil edin|daxil olunmalı|vacib|mütləq|məcburi|boş ola|boş qal|" +
-            "ошибк|неверн|некоррект|обязат|заполните|введите|укажите|не может быть|" + SiteWords.OTHER_REFUSALS,
-        RegexOption.IGNORE_CASE,
-    )
-private val PENDING = Regex("pending|approv|confirm your|will be confirmed|təsdiq|gözləyir|ожида|подтвержд", RegexOption.IGNORE_CASE)
-
 /** What a visitor types into or chooses from, as the accessibility tree calls it. */
 private val FIELD_ROLES = setOf("textbox", "spinbutton", "combobox", "searchbox", "checkbox", "radio", "listbox")
 
@@ -80,7 +70,7 @@ internal class FormResult(
     val asksMore: Boolean = false,
 ) {
     /** What was sent is to be confirmed first, so nothing is taken yet. */
-    val waits get() = lines.any { PENDING.containsMatchIn(it.text) }
+    val waits get() = lines.any { SiteWords.PENDING.containsMatchIn(it.text) }
     val refused get() = invalid || writes.any { it.status >= REFUSED_FROM } || lines.any { it.refuses }
 
     /** A refusal, or nothing at all: the browser itself or the page kept the form back. */
@@ -131,7 +121,7 @@ internal data class FormLine(
     val text: String,
     val typed: Boolean,
 ) {
-    val refuses get() = REFUSAL_WORDS.containsMatchIn(text)
+    val refuses get() = SiteWords.REFUSAL.containsMatchIn(text)
 }
 
 /** Types [values] into [fields], presses [submit] and tells what the site did with it. */

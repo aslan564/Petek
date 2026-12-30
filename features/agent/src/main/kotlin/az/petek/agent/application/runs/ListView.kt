@@ -67,7 +67,7 @@ internal class ListView(
     companion object {
         private val AGE =
             Regex(
-                "\\b\\d+ ?(?:s|sec|m|min|h|d|seconds?|minutes?|hours?) ago\\b|just now|(?<!\\p{L})indicə(?!\\p{L})|только что",
+                "\\b\\d+ ?(?:s|sec|m|min|h|d|seconds?|minutes?|hours?) ago\\b|just now|(?<!\\p{L})(?:indicə|az önce|şimdi)(?!\\p{L})|только что",
                 RegexOption.IGNORE_CASE,
             )
         private const val NUMBER = "(\\d{1,3}(?:[., ]\\d{3})+|\\d+)"
