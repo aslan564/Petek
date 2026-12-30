@@ -190,6 +190,17 @@ internal class TestSite : AutoCloseable {
                 get("/csp.js") { call.respondText(CSP_SCRIPT, ContentType.Text.JavaScript) }
                 get("/frames") { call.respondText(FRAMES_PAGE, ContentType.Text.Html) }
                 get("/frames/pay") { call.respondText(PAY_FRAME, ContentType.Text.Html) }
+                get("/frames/foreign") {
+                    // The same server by its other name, so another origin to the browser.
+                    val port = call.request.local.localPort
+                    call.respondText("<iframe title='Sign in' src='http://localhost:$port/frames/secret'></iframe>", ContentType.Text.Html)
+                }
+                get("/frames/secret") {
+                    call.respondText(
+                        "<input type=password aria-label=Pass oninput=\"document.getElementById('said').textContent = this.value\"><p id=said></p>",
+                        ContentType.Text.Html,
+                    )
+                }
                 get("/frames/waiting") { call.respondText(WAITING_FRAMES_PAGE, ContentType.Text.Html) }
                 get("/frames/never") { awaitCancellation() }
                 get("/hard-to-see") { call.respondText(HARD_TO_SEE_PAGE, ContentType.Text.Html) }

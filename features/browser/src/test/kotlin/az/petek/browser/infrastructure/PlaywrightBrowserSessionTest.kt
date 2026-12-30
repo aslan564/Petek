@@ -69,6 +69,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.net.ServerSocket
+import java.net.URI
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import kotlin.io.path.exists
@@ -1544,6 +1545,21 @@ class PlaywrightBrowserSessionTest {
 
             session.waitForText("Ödənildi: Aysel", 5.seconds).found shouldBe true
             session.waitForText("Belə mətn yoxdur", 600.milliseconds).found shouldBe false
+        }
+
+    @Test
+    fun `a frame of another origin is read with its address, and a password typed into one is masked there too`() =
+        withSession { session ->
+            session.navigate("/frames/foreign")
+            val frame = session.snapshot().frames.single()
+            URI(frame.address).host shouldBe "localhost"
+
+            session.fill(frame.elements.single().ref, "Gizli-Sifre-42", submit = false)
+
+            val after = session.snapshot().frames.single()
+            after.elements.single().value shouldBe "******"
+            after.text shouldNotContain "Gizli-Sifre-42"
+            after.text shouldContain "***"
         }
 
     @Test
