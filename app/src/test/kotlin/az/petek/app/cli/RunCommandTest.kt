@@ -107,13 +107,15 @@ class RunCommandTest {
     }
 
     @Test
-    fun `a run this machine could not carry exits with 4, and a run aborted for another reason wins`() {
+    fun `a run this machine could not carry exits with 4, but never hides a failure or another abort`() {
         fun aborted(machineLimit: Boolean) =
             RunSummary(RunId("run_x"), RunOutcome.ABORTED, 0, 0, 0, 0, null, 10, abort = RunAbort("why", machineLimit))
         val failed = RunSummary(RunId("run_y"), RunOutcome.FAILED, 1, 1, 0, 0, null, 10)
 
         RunCommand.exitCodeOf(listOf(aborted(machineLimit = true))) shouldBe ExitCodes.MACHINE_LIMIT
-        RunCommand.exitCodeOf(listOf(failed, aborted(machineLimit = true))) shouldBe ExitCodes.MACHINE_LIMIT
+        RunCommand.exitCodeOf(listOf(failed, aborted(machineLimit = true))) shouldBe ExitCodes.FAILURE
+        RunCommand.exitCodeOf(listOf(failed), machineLimit = true) shouldBe ExitCodes.FAILURE
+        RunCommand.exitCodeOf(emptyList(), machineLimit = true) shouldBe ExitCodes.MACHINE_LIMIT
         RunCommand.exitCodeOf(listOf(aborted(machineLimit = true), aborted(machineLimit = false))) shouldBe
             ExitCodes.CONFIG_OR_ABORTED
         ExitCodes.MACHINE_LIMIT shouldBe 4
@@ -149,13 +151,31 @@ class RunCommandTest {
         }
 
     @Test
+    fun `the reason of an aborted run is printed without the secrets a command line carries`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir)
+            val command = "before_run: [[\"sh\", \"-c\", \"exit 3\", \"http://127.0.0.1/reset?token=abc123\"]]"
+            cli.write("tiny.yaml", tinyCampaign().replace("  seed: 7", "  seed: 7\n  $command"))
+
+            val asJson = cli.run("--json", "run", "tiny.yaml")
+            val asText = cli.run("run", "tiny.yaml")
+
+            asJson.statusCode shouldBe ExitCodes.CONFIG_OR_ABORTED
+            asJson.stdout shouldContain "reset?token=*** exited 3"
+            asJson.stdout shouldNotContain "abc123"
+            asText.stdout shouldContain "Stopped: before_run: sh -c exit 3"
+            asText.stdout shouldNotContain "abc123"
+        }
+
+    @Test
     fun `a run whose evidence does not fit on the disk exits as one the machine could not carry`() =
         runBlocking<Unit> {
             val cli = CliHarness(dir)
             cli.write("tiny.yaml", tinyCampaign())
 
-            // So many repeats of it that no disk has the room.
-            val result = cli.run("--json", "run", "tiny.yaml", "--repeat", Int.MAX_VALUE.toString())
+            // So many repeats of it that no disk has the room; the timeout only guards against a disk that claims it has.
+            val result =
+                withTimeout(60.seconds) { cli.run("--json", "run", "tiny.yaml", "--repeat", Int.MAX_VALUE.toString()) }
 
             result.statusCode shouldBe ExitCodes.MACHINE_LIMIT
             result.stdout shouldContain "free on this disk"

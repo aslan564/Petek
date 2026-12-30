@@ -80,7 +80,7 @@ kimi hər dəfə eyni olan iş kərpic olmalıdır: `target_profile.flows` altı
 | 1 | düşdü: addım və ya yoxlama keçmədi |
 | 2 | başlamadı və ya dayandırıldı: konfiqurasiya, rədd edilən hədəf, yarımçıq run |
 | 3 | qərarsız: heç nə düşməyib, amma bəzi yoxlamalar qərar verə bilməyib |
-| 4 | bu kompüter götürmədi: yaddaş və ya disk çatmır; heç nə test olunmayıb, ssenaridə səhv yoxdur |
+| 4 | bu kompüter götürmədi: yaddaş və ya disk çatmır; həmin run heç nə test etməyib, ssenaridə səhv yoxdur, başqa run da düşməyib |
 | 130 | Ctrl+C ilə kəsildi |
 
 Skriptdə kodu Pətəkdən dərhal sonra götürün. Əmri `grep`, `tee` və ya başqa əmrlə bitirsəniz, loqa o əmrin kodu düşür

@@ -68,7 +68,7 @@ import java.util.Locale
  * `petek run <campaign.yaml>`: one run (or `--repeat N` runs as one stability group) end to end, then the summary and
  * the report path. Exit code 0 when every run PASSED, 1 when one FAILED, 2 when one was ABORTED or nothing could
  * start (configuration, refused target, invalid campaign), 3 when a run did not pass only because some of its checks
- * could not be decided (nothing failed).
+ * could not be decided (nothing failed), 4 when this machine could not carry a run and no other run failed.
  */
 class RunCommand : PetekSubcommand("run") {
     private val file by argument("campaign", help = "campaign YAML file, e.g. docs/examples/company-portal.yaml").path()
@@ -211,7 +211,12 @@ class RunCommand : PetekSubcommand("run") {
             }
         }
         val summaries = ran.values.flatten()
-        val exitCode = error?.let { exitCodeFor(it) } ?: exitCodeOf(summaries)
+        val exitCode =
+            when (val stop = error) {
+                null -> exitCodeOf(summaries)
+                is MachineLimitException -> exitCodeOf(summaries, machineLimit = true)
+                else -> exitCodeFor(stop)
+            }
         val stopped =
             stoppedAt?.let {
                 suite.scenarios[it]
@@ -596,14 +601,18 @@ class RunCommand : PetekSubcommand("run") {
         private const val MANUAL_MAIL_TESTERS = 3
 
         /**
-         * The worst outcome decides: any ABORTED run is 2, or 4 when this machine could not carry it, any FAILED run
-         * with a failure of its own is 1, a run that did not pass only because checks could not be decided is 3, else 0.
+         * The worst outcome decides: any ABORTED run is 2, any FAILED run with a failure of its own is 1, a run this
+         * machine could not carry (or [machineLimit]: a scenario it had no room to start) is 4, a run that did not pass only
+         * because checks could not be decided is 3, else 0. A failure goes before the machine's limit, so it is never hidden.
          */
-        fun exitCodeOf(summaries: List<RunSummary>): Int =
+        fun exitCodeOf(
+            summaries: List<RunSummary>,
+            machineLimit: Boolean = false,
+        ): Int =
             when {
                 summaries.any { it.outcome == RunOutcome.ABORTED && it.abort?.machineLimit != true } -> ExitCodes.CONFIG_OR_ABORTED
-                summaries.any { it.outcome == RunOutcome.ABORTED } -> ExitCodes.MACHINE_LIMIT
                 summaries.any { it.outcome == RunOutcome.FAILED && !it.undecidedOnly } -> ExitCodes.FAILURE
+                machineLimit || summaries.any { it.outcome == RunOutcome.ABORTED } -> ExitCodes.MACHINE_LIMIT
                 summaries.any { it.outcome == RunOutcome.FAILED } -> ExitCodes.INCONCLUSIVE
                 else -> ExitCodes.OK
             }

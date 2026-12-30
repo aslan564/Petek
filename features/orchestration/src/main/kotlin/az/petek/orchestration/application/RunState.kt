@@ -22,6 +22,7 @@ import az.petek.campaign.domain.ScenarioStep
 import az.petek.core.ids.AgentId
 import az.petek.core.ids.RunId
 import az.petek.core.ids.RunTags
+import az.petek.core.security.SensitiveText
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.KnownIssueState
@@ -300,12 +301,13 @@ internal class RunState(
 
     /**
      * Marks the run ABORTED; the first reason wins. [machineLimit]: this machine could not carry the run
-     * ([RunAbort.machineLimit]). Returns true if this call aborted the run.
+     * ([RunAbort.machineLimit]). The reason is kept scrubbed: it may quote a command line or an exception, and it goes to
+     * the terminal and `--json` as well as into the evidence. Returns true if this call aborted the run.
      */
     fun abort(
         reason: String,
         machineLimit: Boolean = false,
-    ): Boolean = abortState.compareAndSet(null, RunAbort(reason, machineLimit))
+    ): Boolean = abortState.compareAndSet(null, RunAbort(SensitiveText.scrub(reason), machineLimit))
 
     fun status(agentId: AgentId): IdentityStatus = statuses[agentId] ?: IdentityStatus.PLANNED
 

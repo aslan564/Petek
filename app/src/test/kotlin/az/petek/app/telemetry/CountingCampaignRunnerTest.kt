@@ -42,8 +42,12 @@ class CountingCampaignRunnerTest {
         listOf(1, 2, 10, 11, 30, 31, 100, 101, 200, 100_000).forEach { testers ->
             shouldNotThrowAny { UsageSink.Tags.of("testers" to CountingCampaignRunner.bucket(testers)) }
         }
-        CountingCampaignRunner.bucket(100) shouldBe "31-100"
-        CountingCampaignRunner.bucket(101) shouldBe "101-up"
+    }
+
+    @Test
+    fun `tester counts are bucketed, never exact`() {
+        listOf(1 to "1", 2 to "2-10", 10 to "2-10", 11 to "11-30", 30 to "11-30", 31 to "31-100", 100 to "31-100", 101 to "101-up")
+            .forEach { (testers, bucket) -> CountingCampaignRunner.bucket(testers) shouldBe bucket }
     }
 
     @Test
