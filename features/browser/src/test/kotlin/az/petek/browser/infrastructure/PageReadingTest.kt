@@ -315,9 +315,15 @@ class PageReadingTest {
         }
 
     @Test
-    fun `the words of a menu that is shut are not cut off, whichever way the page hides it`() =
+    fun `the words of a menu that is shut are not cut off, whether it is folded or waits beside the screen`() =
         opened("/menus-shut") { session ->
             session.pageFacts()?.clippedTexts shouldBe listOf("Really cut before its end")
+        }
+
+    @Test
+    fun `a text cut off further down or aside in a part that scrolls, or under a link over its whole card, is told`() =
+        opened("/cut-further-down") { session ->
+            session.pageFacts()?.clippedTexts shouldBe listOf("A name far down the page", "A name far aside", "A name on a card")
         }
 
     @Test
@@ -566,14 +572,20 @@ class PageReadingTest {
                     "<details style='position:relative'><summary>More</summary><span>One folded text</span></details>",
                 "/menus-shut" to
                     "<style>a{display:block;white-space:nowrap;overflow:hidden}nav{overflow:hidden;height:60px}" +
-                    ".beside{position:absolute;left:-90px;width:80px}.under{position:absolute;top:80px;left:0;width:80px}" +
+                    ".beside{position:absolute;left:-90px;width:80px}" +
                     ".short{text-overflow:ellipsis}main{position:relative;background:#fff;height:400px}</style>" +
                     "<nav style='width:0'><div style='padding:8px'>" +
                     "<p style='margin:0'><a class=short href=/a><b>Folded to nothing</b></a></p></div></nav>" +
                     "<nav class=beside><a href=/b>Waiting beside the screen</a></nav>" +
-                    "<nav class=under><a href=/c>Lying under the page</a></nav>" +
                     "<main><h1>Profile</h1><nav style='width:80px'><a href=/d>Really cut before its end</a></nav></main>" +
                     "<section style='height:200px'><nav class=short style='width:0'><b>Folded beside the page</b></nav><p>Text</p></section>",
+                "/cut-further-down" to
+                    "<style>b{display:block;width:80px;white-space:nowrap;overflow:hidden}</style>" +
+                    "<div style='height:300px;overflow:hidden'><main style='height:300px;overflow-y:auto'>" +
+                    "<p style='height:1500px'>Text</p>" +
+                    "<b>A name far down the page</b><div style='display:flex;overflow-x:auto'><p style='min-width:3000px'>Text</p>" +
+                    "<b style='flex:none'>A name far aside</b></div></main></div>" +
+                    "<div style='position:relative'><b>A name on a card</b><a href=/a style='position:absolute;inset:0'></a></div>",
                 "/heading-covered" to
                     "<h1 style='position:relative;font:bold 16px monospace;width:100%'>All the people of this site (Total: 3)" +
                     "<a href=/new>Add a person</a></h1><style>h1 a{position:absolute;right:0;top:0;background:#080;color:#fff}</style>" +

@@ -47,9 +47,9 @@ baskets, forms in several parts, lists and its own records much further.
 - **A rule kept in the settings is a record too.** Where you give the address of a part of the settings that keeps a list of
   its own (`/settings/tags`), its empty form is filled in and followed like any other. A form that shows what is set already,
   and the parts about access, keys and people, are left alone as before.
-- **A phone and a tablet show more.** `site_health` tells texts that lie over each other or are cut off without a sign, and
-  menus and dialogs that open outside the screen; the words of a menu that is shut are left out. A button painted over the end of a heading is told as well. The same
-  problem in every row of a list is told once.
+- **A phone and a tablet show more.** `site_health` tells texts that lie over each other or are cut off without a sign,
+  and menus and dialogs that open outside the screen; the words of a menu that is shut are left out. A button painted
+  over the end of a heading is told as well. The same problem in every row of a list is told once.
 - **More lists are read:** one with a single row, a table without headings that holds one link in every row, and a grid drawn
   on a canvas that keeps its rows as a table for screen readers.
 - **A list is worked once it has something in it.** Where a drafted scenario fills in the form of a list, the list is worked
