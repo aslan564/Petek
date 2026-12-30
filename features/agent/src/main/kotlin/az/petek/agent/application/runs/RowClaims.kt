@@ -54,11 +54,7 @@ internal object RowClaims {
     private val CURRENCY = Regex("[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|tl|manat|руб)(?!\\p{L})\\.?", RegexOption.IGNORE_CASE)
     private val TOTAL = "total sum cəmi yekun məcmu toplam итого всего сумма".split(' ')
     private val BESIDE_TOTAL = "of the all grand overall in for ümumi общая общий genel".split(' ')
-    private val AMOUNT =
-        (
-            "qty quantity amount units pcs hours hrs days nights stock count rate ədəd say sayı miqdar saat gün " +
-                "количество кол шт часы adet miktar"
-        ).split(' ')
+    private val AMOUNT = "qty quantity amount units pcs ədəd say sayı miqdar количество кол шт adet miktar".split(' ')
 
     /** Things that are the same ones from row to row: a total of them may count each once. */
     private val UNIQUE =
@@ -67,12 +63,16 @@ internal object RowClaims {
                 "пользователи клиенты уникальные ziyaretçi kullanıcı"
         ).split(' ')
 
-    /** Columns whose values stand one above another: "Warning" may be chosen for all that is a warning or worse. */
-    private val SCALES =
+    /**
+     * Columns of which a row has one value that stands for nothing else. "Warning" may be chosen for all that is worse too, "4" for
+     * four rooms or more, "In stock" for what is low on stock, a type or a category for its parts; nobody can list all such columns,
+     * so only a choice in one of these is known to leave the other values out.
+     */
+    private val FLAT =
         (
-            "level severity priority importance urgency impact risk rating score stars grade size capacity seats guests rooms " +
-                "bedrooms bathrooms səviyyə prioritet reytinq qiymətləndirmə vaciblik ölçü tutum otaq уровень приоритет важность рейтинг " +
-                "оценка размер комнат seviye öncelik önem puan derece boyut kapasite oda"
+            "status state country city currency language owner assignee assigned author creator customer client vendor supplier project " +
+                "branch vəziyyət ölkə şəhər valyuta dil sahib müəllif müştəri layihə статус состояние страна город валюта язык владелец " +
+                "исполнитель автор клиент поставщик проект durum ülke şehir dil sahip yazar müşteri proje"
         ).split(' ')
 
     /** "- child" under its parent, in a list that marks its branches in no other way. */
@@ -135,6 +135,10 @@ internal object RowClaims {
         if (comparison == Comparison.IS && choosing.typed && !ClaimWords.saysEqual(said)) {
             return Answer.Untold("a part of \"${claim.column}\" may be enough for what was typed")
         }
+        // A search may know other forms, spellings and names of a thing: "tv" finds televisions. Only "contains" takes it as it is typed.
+        if (comparison == Comparison.CONTAINS && choosing.typed && !ClaimWords.saysPart(said)) {
+            return Answer.Untold("a search of \"${claim.column}\" may find more than what holds the very text")
+        }
         if (choosing.otherEnd.any { crosses(comparison, claim.value, it) }) {
             return Answer.Untold("the range is typed backwards, and the page may turn it round")
         }
@@ -155,8 +159,8 @@ internal object RowClaims {
         if (comparison in SAYS_IT && wrong.any { mayMean(cells[it], claim.value, choosing) }) {
             return Answer.Untold("what else stands in \"${claim.column}\" may belong to \"${claim.value}\"")
         }
-        if (comparison in SAYS_IT && !choosing.typed && mayStandForMore(wrong.map(cells::get), claim, choosing)) {
-            return Answer.Untold("\"${claim.value}\" may be chosen for all that is above or below it")
+        if (comparison in SAYS_IT && !choosing.typed && !says(claim.column, FLAT)) {
+            return Answer.Untold("a choice of \"${claim.column}\" may take in others that can be chosen too")
         }
         val shown = wrong.take(MAX_SHOWN).joinToString { "\"${cells[it].oneLine()}\"" }
         return Answer.Wrong(
@@ -209,26 +213,7 @@ internal object RowClaims {
         val digits = value.filter(Char::isDigit)
         if (digits.isNotEmpty() && digits in cell.filter(Char::isDigit)) return true
         val said = ClaimWords.folded(cell).split(' ')
-        return ClaimWords.folded(value).split(' ').any { word -> said.any { word in it || ClaimWords.alike(word, it) } } ||
-            ClaimWords.inOtherLetters(cell, value)
-    }
-
-    /** Whether all the [wrong] cells stand on one side of what was chosen: "4" for four rooms or more. */
-    private fun mayStandForMore(
-        wrong: List<String>,
-        claim: Claim,
-        choosing: Choosing,
-    ): Boolean {
-        val sides =
-            compared(wrong, ClaimWords.withoutCount(claim.value)) ?: run {
-                if (!says(claim.column, SCALES)) return false
-                val offered = choosing.offered.map(ClaimWords::withoutCount)
-
-                fun placeOf(text: String) = offered.indexOfFirst { ClaimWords.same(it, text) }
-                val chosen = placeOf(ClaimWords.withoutCount(claim.value))
-                wrong.map { cell -> placeOf(cell).takeIf { it >= 0 && chosen >= 0 }?.compareTo(chosen) }
-            }
-        return sides.any { it == null } || sides.distinct().size == 1
+        return ClaimWords.folded(value).split(' ').any { word -> said.any { word in it || ClaimWords.alike(word, it) } }
     }
 
     /** Whether [other], the end of the range on the other side of [value], stands on the wrong side of it, or may. */
@@ -459,6 +444,8 @@ internal object RowClaims {
         val named = headings.filter { ClaimWords.isAbout(field, it) }
         val own = row.cells.indices.filter { row.cells[it].says() }
         val names = own.mapNotNull(headings::getOrNull).any { it in named }
+        val besides = headings.filterIndexed { i, _ -> i !in own }
+        if (!names && ClaimWords.mayLookAt(field, besides)) return "the search says that it looks at something else"
         if (!names && (named.isNotEmpty() || ClaimWords.saysWhereItLooks(field))) return "the search says that it looks at something else"
         val texts = row.cells.map { it.text }.ifEmpty { row.leaves }
         val others = texts.filterNot { text -> text.lines().any { it.plain() == sought.plain() } }
@@ -502,6 +489,10 @@ internal object RowClaims {
     ): Answer {
         val said = ListView(after.facts.copy(lines = listOf(line)), after.address)
         val stated = said.stated ?: return Answer.Untold("\"$line\" does not clearly count the rows of the list")
+        // "7 items" of two orders.
+        if (numbersOf(after).any { readings -> readings.any { it.added().compareTo((stated.total ?: 0).toBigDecimal()) == 0 } }) {
+            return Answer.Untold("\"$line\" may add up a column of the list")
+        }
         // "7 results" over people and documents, beside "People 2" and "Documents 5".
         if (addsUpWithOthers(stated.total, line, after, page)) {
             return Answer.Untold("\"$line\" may count what is found of other kinds too")
@@ -548,7 +539,7 @@ internal object RowClaims {
         if (answers.any { it != Added.OTHER }) return Answer.Untold("the total may be rounded, or leave out some of the rows")
         val whole = readings.any { read -> read.last() >= read.dropLast(1).max() && read.last() < read.dropLast(1).reduce(BigDecimal::add) }
         if (whole && (says(column, UNIQUE) || says(line, UNIQUE))) return Answer.Untold("the total may count each of \"$column\" once")
-        if (multiplies(after, total)) return Answer.Untold("\"$line\" is the sum of two columns multiplied")
+        if (isOfSeveral(after, total)) return Answer.Untold("\"$line\" may be made of several columns")
         val others =
             after.facts.columns.indices
                 .filter { it != index }
@@ -584,23 +575,40 @@ internal object RowClaims {
         return ListValues.numbers(parts + total).any { read -> added(read.dropLast(1), read.last()) != Added.OTHER }
     }
 
-    /** Whether [total] is what two columns make, multiplied row by row: hours and a rate. */
-    private fun multiplies(
+    /** The numbers of each column of [view] that has nothing else, as they can be read. */
+    private fun numbersOf(view: ListView): List<List<List<BigDecimal>>> =
+        view.facts.columns.indices.mapNotNull { at ->
+            val parts = view.textsOf(at).orEmpty().map { parted(it)?.first ?: return@mapNotNull null }
+            ListValues.numbers(parts).ifEmpty { null }
+        }
+
+    /** Whether [total] is made of several columns: hours at a rate, what came in without what went out, the days of a week. */
+    private fun isOfSeveral(
         view: ListView,
         total: String,
     ): Boolean {
-        val columns =
-            view.facts.columns.indices.flatMap { at ->
-                val parts = view.textsOf(at).orEmpty().map { parted(it)?.first ?: return@flatMap emptyList() }
-                ListValues.numbers(parts).map { at to it }
+        val columns = numbersOf(view)
+        if (columns.size > MOST_COLUMNS) return true
+        val asked = ListValues.numbers(listOf(total)).map { it.single().stripTrailingZeros() }
+        val products =
+            columns.indices.flatMap { i ->
+                columns.drop(i + 1).flatMap { other ->
+                    columns[i].flatMap { left -> other.map { left.zip(it, BigDecimal::times).added() } }
+                }
             }
-        val totals = ListValues.numbers(listOf(total)).map { it.single() }
-        return columns.any { (one, left) ->
-            columns.any { (other, right) ->
-                one < other && totals.any { sum -> added(left.zip(right) { a, b -> a * b }, sum) == Added.EQUAL }
+        val sums =
+            columns.fold(setOf(BigDecimal.ZERO)) { all, readings ->
+                all +
+                    readings
+                        .map { it.added() }
+                        .flatMap { sum ->
+                            all.flatMap { listOf(it + sum, it - sum) }
+                        }.map { it.stripTrailingZeros() }
             }
-        }
+        return (products + sums).any { made -> asked.any { it.compareTo(made) == 0 } }
     }
+
+    private fun List<BigDecimal>.added(): BigDecimal = fold(BigDecimal.ZERO, BigDecimal::add).stripTrailingZeros()
 
     /** Whether [total] is the rows of [view] and some of the other numbers the page names something by. */
     private fun addsUpWithOthers(
@@ -688,5 +696,6 @@ internal object RowClaims {
     private const val MAX_CHARS = 80
     private const val MOST_ADDED = 12
     private const val MAX_LABEL = 40
+    private const val MOST_COLUMNS = 6
     private const val NEAR = 4
 }

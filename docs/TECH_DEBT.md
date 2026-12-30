@@ -74,8 +74,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   olunmadığı bilinmir; «Category», «Folder», «Department» sütunları alt bölmələrə görə mühakimə olunmur; süzgəcdən sonra dəyişməyən
   cəm və «3 records» kimi say bütün siyahınınkı sayılır; süzgəcin seçimləri arasında olmayan dəyər (süzgəc «Open», sətir «In
   progress») həmin seçimə aid ola bilər deyə xəta sayılmır.
-  Səviyyə, prioritet, reytinq kimi sıralı sütunlarda süzgəc yalnız bir tərəfdən artıq sətir buraxırsa, bu da deyilmir: "Warning" "ən azı
-  Warning" ola bilər. Çərçivənin (`target=<iframe>`) saxlanılan ünvanı heç yerdə qeyd olunmur, ona görə `breaks` "sayt hər şeyə cavab
+  Seçimlə işləyən süzgəc yalnız dəyərləri bir-birini istisna edən sütunlarda (status, ölkə, şəhər, sahib və s., `RowClaims.FLAT`)
+  mühakimə olunur: "Warning" "və daha pis", "In stock" "az qalıb" da ola bilər. Axtarış yalnız səhifə "contains" deyəndə mətnə görə
+  yoxlanır. Süzgəc bir sətir saxlayanda yeniləmədən sonra itən seçim deyilməyə bilər (cədvəl siyahı kimi oxunmur). Çərçivənin (`target=<iframe>`) saxlanılan ünvanı heç yerdə qeyd olunmur, ona görə `breaks` "sayt hər şeyə cavab
   verdi" deyə bilər. `ClosedPathsBrowserSession.snapshot()` qəribə yazılmış ünvanlı bağlı çərçivəni yenə də oxuyur.
 - **«Toxunma» cümlələrinin xırdaları (`Instructions`):** söz siyahısı bitmir: «Closed: /x», «Protected/Internal/Hidden pages: /x»,
   «Şəxsi səhifələr: /x», «/x только для чтения» hələ qadağan sayılmır; əksinə «Проверь закрытие заявки на /x», «Test the restricted

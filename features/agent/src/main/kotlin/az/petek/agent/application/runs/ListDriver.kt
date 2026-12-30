@@ -41,8 +41,8 @@ internal class ListDriver(
     /** The sockets the page wants by only being opened. */
     private var usual: Set<String> = emptySet()
 
-    /** The page has no list to tell by that it does without its open connection. */
-    val livesByConnection: Boolean get() = base == null && usual.isNotEmpty()
+    /** Whether the page asks for an open connection whenever it is opened. */
+    val connects: Boolean get() = usual.isNotEmpty()
 
     /** What was stopped and not asked for yet. */
     private val pending = mutableListOf<String>()

@@ -901,30 +901,30 @@ class SuspicionsRunFunctionTest {
     fun `a search may take words apart, and a number may be a part of another`() {
         val belongs = "may belong to"
         healthy(
-            "<label>Name <input id=m></label>",
+            "<label>Name contains <input id=m></label>",
             "Name, City",
             "John Smith, x; John A. Smith, y; Fox, z",
             without("Fox"),
             belongs,
-            type("Name", "John Smith"),
+            type("Name contains", "John Smith"),
             obeyed("Name", "contains", "John Smith"),
         )
         healthy(
-            "<label>Search by name <input id=m></label>",
+            "<label>Search by name contains <input id=m></label>",
             "Name, City",
             "Anna Petrova, x; Petrova Anna, y; Fox, z",
             without("Fox"),
             belongs,
-            type("Search by name", "Anna Petrova"),
+            type("Search by name contains", "Anna Petrova"),
             obeyed("Name", "contains", "Anna Petrova"),
         )
         healthy(
-            "<label>Name <input id=m></label>",
+            "<label>Name contains <input id=m></label>",
             "Name, City",
             "Aliyev, x; Əliyev, y; Fox, z",
             without("Fox"),
             belongs,
-            type("Name", "Aliyev"),
+            type("Name contains", "Aliyev"),
             obeyed("Name", "contains", "Aliyev"),
         )
         healthy(
@@ -1094,19 +1094,18 @@ class SuspicionsRunFunctionTest {
     @Test
     fun `a choice may stand for all that is above it, or for a group`() {
         for ((name, options, rows) in listOf(
-            Triple("Level", listOf("Warning", "Debug", "Info", "Error"), "a, Warning; b, Error; c, Debug"),
-            Triple("Capacity", listOf("4", "2", "8", "12"), "a, 4; b, 8; d, 12; c, 2"),
-            Triple("Rating", listOf("4 stars", "3 stars", "5 stars"), "a, 4 stars; b, 5 stars; c, 3 stars"),
+            Triple("Level", listOf("Warning", "Debug", "Error"), "a, Warning; b, Error; c, Debug"),
+            Triple("Capacity", listOf("4", "2", "8"), "a, 4; b, 8; c, 2"),
+            Triple("Experience", listOf("Middle", "Junior", "Senior"), "a, Middle; b, Senior; c, Junior"),
+            Triple("Availability", listOf("In stock", "Low stock", "Out of stock"), "a, In stock; b, Low stock; c, Out of stock"),
             Triple("Type", listOf("Vehicle", "Car", "House"), "a, Vehicle; b, Car; c, House"),
         )) {
-            // The order they are offered in is the page's own.
-            val offered = if (name == "Level") listOf("Debug", "Info", "Warning", "Error") else options
             healthy(
-                choosing(name, *offered.toTypedArray()),
+                choosing(name, *options.toTypedArray()),
                 "Name, $name",
                 rows,
                 without("c"),
-                if (name == "Type") "may be a part" else "above or below",
+                "may take in others",
                 pick(name, options.first()),
                 obeyed(name, "is", options.first()),
             )
@@ -1174,13 +1173,14 @@ class SuspicionsRunFunctionTest {
             "Ali" to "Əli Kerimov",
             "Jon" to "John Fox",
             "Petrov" to "Петров",
+            "tv" to "Television 40",
         )) {
             healthy(
                 "<label>Name <input id=m></label>",
                 "Name, City",
                 "$sought, x; $found, y; Zeta, z",
                 without("Zeta"),
-                "may belong to",
+                "may find more",
                 type("Name", sought),
                 obeyed("Name", "contains", sought),
             )
@@ -1200,10 +1200,11 @@ class SuspicionsRunFunctionTest {
         )
 
     @Test
-    fun `a total of hours at a rate, or of visitors who came twice, is no sum of the column`() {
+    fun `a total of hours at a rate, of several columns, or of visitors who came twice, is no sum of the column`() {
         for ((heads, line, why) in listOf(
-            Triple("Task, Hours, Rate", "Total: 9000", "a quantity of their own"),
-            Triple("Task, Width, Height", "Total: 9000", "multiplied"),
+            Triple("Task, Hours, Rate", "Total: 9000", "several columns"),
+            Triple("Month, Expense, Income", "Total: 10", "several columns"),
+            Triple("Week, Monday, Tuesday", "Total: 290", "several columns"),
             Triple("Day, Visitors, Orders", "Total: 120", "once"),
         )) {
             healthy(
@@ -1232,6 +1233,27 @@ class SuspicionsRunFunctionTest {
             click("Load more"),
             suspect("reload", "Failed"),
         )
+
+    @Test
+    fun `items of all orders are no count of the orders`() =
+        healthy(
+            choosing("Status", "Failed") + "<p id=t></p>",
+            "Order, Items",
+            "a, 3; b, 4; c, 9",
+            "at('m').onchange = () => { show(row => cell(row, 0) !== 'c'); at('t').textContent = '7 items'; };",
+            "add up a column",
+            pick("Status", "Failed"),
+            suspect("count", "7 items"),
+        )
+
+    @Test
+    fun `a search over the text of a column by its operator is held to it`() =
+        filtered(
+            "<label>Status contains <input id=m></label>",
+            listOf("Name", "Status"),
+            states,
+            without("c1"),
+        ).tried { on(it.baseUrl, type("Status contains", "Failed"), obeyed("Status", "contains", "Failed")).saysWrong("\"Done\"") }
 
     @Test
     fun `an option that may empty something is not chosen`() =

@@ -55,6 +55,12 @@ internal object ClaimWords {
     private val CLEAR = "clear reset remove təmizlə sıfırla очистить сбросить убрать temizle sıfırla kaldır".split(' ')
     private val JOINS = "or and və ya или и veya ve".split(' ')
     private val BY = "by üzrə görə по göre".split(' ')
+    private val PART = "contain contains containing includes ehtiva içində содержит содержат içerir içeren".split(' ')
+
+    /** What people are found by besides their name. */
+    private val CONTACTS =
+        "email emails mail phone telephone mobile id code number username login sku poçt telefon kod nömrə почта телефон код номер логин posta numara"
+            .split(' ')
     private val SEARCH = "search find axtar axtarış поиск найти искать ara arama".split(' ')
     private val FOUND =
         (
@@ -63,8 +69,7 @@ internal object ClaimWords {
         ).split(' ')
     private val TREES =
         (
-            "category categories folder group parent section department location region area type " +
-                "kind team növ tip komanda тип вид команда tür takım kateqoriya qovluq qrup bölmə категория папка " +
+            "category categories folder group parent section department location region kateqoriya qovluq qrup bölmə категория папка " +
                 "группа раздел отдел kategori klasör grup bölüm"
         ).split(' ')
     private val UNIT = Regex("\\([^)]*\\)")
@@ -189,6 +194,20 @@ internal object ClaimWords {
         return said.has(EQUAL + EXACT) || Regex("(?<![<>!])=").containsMatchIn(said)
     }
 
+    /** Whether the controls, which say [used], ask for the typed text as it is, anywhere. */
+    fun saysPart(used: List<String>): Boolean = used.any { it.has(PART) }
+
+    /** Whether a search called [field] names a thing people go by, or, loosely, one of [headings]: "Search email or phone". */
+    fun mayLookAt(
+        field: String,
+        headings: List<String>,
+    ): Boolean =
+        field.has(CONTACTS) ||
+            headings.any { heading ->
+                val words = WordMatching.words(heading.replace(UNIT, " "))
+                words.isNotEmpty() && words.all { WordMatching.containsStem(field, listOf(it)) }
+            }
+
     /** Whether a control called [name] is about the column [heading] and nothing narrower: "Payment status" is not "Status". */
     fun isAbout(
         name: String,
@@ -226,12 +245,11 @@ internal object ClaimWords {
     /** The words of [text], folded, one blank between them. */
     fun folded(text: String): String = WordMatching.words(text).joinToString(" ", transform = WordMatching::fold)
 
-    /** Whether [one] and [other] may be one word written in two ways, or two forms of one: "Aliyev" and "Əliyev", "companies" and "company". */
+    /** Whether [one] and [other] may be one word written in two ways: "Aliyev" and "Əliyev". */
     fun alike(
         one: String,
         other: String,
     ): Boolean {
-        if (one.commonPrefixWith(other).length >= MIN_STEM) return true
         if (minOf(one.length, other.length) < MIN_ALIKE) return one == other
         var row = IntArray(other.length + 1) { it }
         for (i in one.indices) {
@@ -242,25 +260,10 @@ internal object ClaimWords {
             }
             row = next
         }
-        return row.last() <= if (minOf(one.length, other.length) < MIN_LONG) 1 else MAX_APART
+        return row.last() <= MAX_APART
     }
 
-    /** Whether [one] and [other] are written in two alphabets: "Petrov" finds "Петров" where the search spells names over. */
-    fun inOtherLetters(
-        one: String,
-        other: String,
-    ): Boolean {
-        fun scripts(text: String) =
-            text
-                .filter(Char::isLetter)
-                .map { Character.UnicodeScript.of(it.code) }
-                .toSet()
-        return (scripts(one) - scripts(other)).isNotEmpty()
-    }
-
-    private const val MIN_STEM = 3
-    private const val MIN_ALIKE = 3
-    private const val MIN_LONG = 5
+    private const val MIN_ALIKE = 5
     private const val MAX_APART = 2
 
     private fun String.has(words: List<String>): Boolean {

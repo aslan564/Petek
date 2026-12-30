@@ -60,10 +60,11 @@ class RowClaimsTest {
         value: String,
         rows: List<List<String>> = all,
         used: List<String> = listOf("$column ${WORDS[comparison].orEmpty()}"),
+        typed: Boolean = false,
     ) = RowClaims.rowsObey(
         Claim(Relation.ROWS_OBEY, "n", column = column, comparison = comparison, value = value),
         view(rows, "/jobs?x=1"),
-        RowClaims.Choosing(used.first(), offered = cells(rows)),
+        RowClaims.Choosing(used.first(), offered = cells(rows), typed = typed),
     )
 
     /** One column "Cost" with [cells]. */
@@ -81,7 +82,7 @@ class RowClaimsTest {
         obey("Created", Comparison.LESS, "2024-12-01").shouldBeInstanceOf<Answer.Wrong>()
         obey("Created", Comparison.AT_MOST, "2025-01-07").shouldBeInstanceOf<Answer.Right>()
         cost(Comparison.AT_LEAST, "1,000", "$1,200.00", "$80.00").shouldBeInstanceOf<Answer.Wrong>()
-        cost(Comparison.IS, "Failed", "Failed", "Done").shouldBeInstanceOf<Answer.Wrong>()
+        cost(Comparison.IS, "Failed", "Failed", "Done").shouldBeInstanceOf<Answer.Untold>()
         cost(Comparison.IS_NOT, "Failed", "Failed", "Done").shouldBeInstanceOf<Answer.Wrong>()
     }
 
@@ -204,6 +205,9 @@ class RowClaimsTest {
         (other("Maya Chen", 0, "Search by e-mail") == null) shouldBe false
         (other("Boris Petrov", 1) == null) shouldBe false
         (other("Boris Petrov", 1, "Search by name") == null) shouldBe false
+        for (field in listOf("Search emails", "Search email or phone", "Search created")) {
+            withClue(field) { (other("Maya Chen", 0, field) == null) shouldBe false }
+        }
         // Its last word may be about a column that is called otherwise.
         (other("Maya Chen", 0, "Search by name e-mail") == null) shouldBe false
     }
@@ -213,7 +217,8 @@ class RowClaimsTest {
         val rows = listOf(listOf("A long na…", "1", "x"), listOf("name", "1", "x"))
 
         obey("Name", Comparison.CONTAINS, "name", rows).shouldBeInstanceOf<Answer.Untold>()
-        obey("Name", Comparison.CONTAINS, "Anna").shouldBeInstanceOf<Answer.Wrong>()
+        obey("Name", Comparison.CONTAINS, "Anna", used = listOf("Name contains"), typed = true).shouldBeInstanceOf<Answer.Wrong>()
+        obey("Name", Comparison.CONTAINS, "Anna", used = listOf("Name"), typed = true).shouldBeInstanceOf<Answer.Untold>()
     }
 
     @Test

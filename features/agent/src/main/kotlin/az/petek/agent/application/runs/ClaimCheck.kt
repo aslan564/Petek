@@ -247,6 +247,9 @@ internal class ClaimCheck(
         }
     }
 
+    /** Whether what a page without a list shows may come by the connection it always opens. */
+    private suspend fun livesByConnection(): Boolean = driver.connects && session.listFacts(null)?.rows.isNullOrEmpty()
+
     private suspend fun back(text: String): Answer {
         if (chosenAt(text) < 0) return notChosen(text)
         made.dropLast(1).forEach { again(it) }
@@ -261,7 +264,7 @@ internal class ClaimCheck(
         val returned = still(after)
         if (returned.url != before.url) return Answer.Untold("going back did not lead to the address before it")
         if (returned.standing(text) <= before.standing(text)) return Answer.Right("going back takes \"$text\" away")
-        if (driver.livesByConnection) return LIVES_ELSEWHERE
+        if (livesByConnection()) return LIVES_ELSEWHERE
         return Answer.Wrong(
             "back ${text.plain()}",
             "after going back to ${ShownList.pathOf(returned.url)} the page still shows \"$text\" as chosen, as if nobody had gone back",
@@ -296,7 +299,7 @@ internal class ClaimCheck(
         val now = list(rows?.facts?.mark)
         val lost = if (rows == null || now == null) !ClaimWords.isIn(after.visibleText, text) else !rows.ids.containsAll(now.ids)
         if (!lost) return Answer.Untold("the page may still go by \"$text\" after a reload")
-        if (driver.livesByConnection) return LIVES_ELSEWHERE
+        if (livesByConnection()) return LIVES_ELSEWHERE
         return Answer.Wrong("reload ${text.plain()}", "${ShownList.pathOf(after.url)} opened again does not show \"$text\" any more")
     }
 
