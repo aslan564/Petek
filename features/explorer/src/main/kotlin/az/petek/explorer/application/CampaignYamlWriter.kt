@@ -16,6 +16,7 @@ import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.IdSource
 import az.petek.campaign.domain.ScenarioStep
 import az.petek.campaign.domain.StepAction
+import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.Tenant
 import az.petek.core.model.KnownIssue
 import kotlin.time.Duration
@@ -89,9 +90,22 @@ internal object CampaignYamlWriter {
         campaign: Campaign,
     ) {
         val profile = campaign.target
-        if (profile.paths.isEmpty() && profile.selectors.isEmpty() && profile.idSources.isEmpty()) return
+        val flows = profile.flows.filter { (name, flow) -> flow != TargetProfile.DEFAULT_FLOWS[name] }
+        val own = profile.copy(flows = TargetProfile.DEFAULT_FLOWS)
+        if (own == TargetProfile.DEFAULT && flows.isEmpty()) return
         out.add("")
         out.add("target_profile:")
+        if (!profile.namesUser) {
+            out.add("  # No element with just the signed-in user's name was seen: signed in means the sign-in form is gone.")
+            out.add("  names_user: false")
+        }
+        if (profile.apiPrefix != TargetProfile.DEFAULT_API_PREFIX) out.add("  api_prefix: ${quote(profile.apiPrefix)}")
+        if (profile.dismiss.isNotEmpty()) out.add("  dismiss: ${list(profile.dismiss)}")
+        if (profile.localStorage.isNotEmpty()) {
+            out.add("  local_storage:")
+            profile.localStorage.forEach { (key, value) -> out.add("    ${quote(key)}: ${quote(value)}") }
+        }
+        if (profile.visual.mask.isNotEmpty()) out.add("  visual: {mask: ${list(profile.visual.mask)}}")
         if (profile.paths.isNotEmpty()) {
             out.add("  paths:")
             profile.paths.forEach { (key, value) -> out.add("    $key: ${quote(value)}") }
@@ -103,6 +117,18 @@ internal object CampaignYamlWriter {
         if (profile.idSources.isNotEmpty()) {
             out.add("  id_sources:")
             profile.idSources.forEach { (event, source) -> out.add("    $event: ${idSource(source)}") }
+        }
+        if (flows.isNotEmpty()) {
+            out.add("  flows:")
+            flows.forEach { (name, flow) ->
+                out.add("    $name:")
+                val indent = if (flow.params.isEmpty()) "      " else "        "
+                if (flow.params.isNotEmpty()) {
+                    out.add("      params: ${list(flow.params)}")
+                    out.add("      steps:")
+                }
+                flow.steps.forEach { out.add("$indent- ${FlowYaml.step(it)}") }
+            }
         }
     }
 

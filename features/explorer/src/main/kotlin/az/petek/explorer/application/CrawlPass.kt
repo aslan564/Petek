@@ -14,6 +14,7 @@ package az.petek.explorer.application
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.ids.ArtifactId
@@ -22,6 +23,7 @@ import az.petek.explorer.domain.ActionCandidate
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.FindingKind
+import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.LinkVerdict
@@ -74,10 +76,17 @@ internal class CrawlPass(
         val score: Int,
         val order: Long,
         val guessed: Boolean,
+        val inside: Boolean = true,
     )
 
+    /** The part of the host the owner named (`/shop`); its pages come before those of the site around it. */
+    private val ownPath =
+        context.request.target.path
+            .orEmpty()
+            .trimEnd('/')
+
     private val frontier =
-        PriorityQueue(compareByDescending<QueuedLink> { it.score }.thenBy { it.depth }.thenBy { it.order })
+        PriorityQueue(compareByDescending<QueuedLink> { it.inside }.thenByDescending { it.score }.thenBy { it.depth }.thenBy { it.order })
     private val queuedPatterns = HashSet<String>()
     private val visitedPatterns = HashSet<String>()
     private val probes = HashMap<URI, HttpProbeResult?>()
@@ -89,6 +98,7 @@ internal class CrawlPass(
     private var visited = 0
     private var order = 0L
     private val budget = context.request.budget
+    private val openedForms = OpenedForms(context, session, role)
     private val viewer = if (anonymous) "an anonymous visitor (not logged in)" else "a logged-in user with the role '$role'"
 
     suspend fun run() {
@@ -136,7 +146,7 @@ internal class CrawlPass(
         val answer = probe(context.request.target.resolve("/robots.txt")) ?: return
         if (answer.status != 200) return
         val rules = RobotsRules.parse(answer.body)
-        context.policy = LinkPolicy(context.origin, rules)
+        context.policy = LinkPolicy(context.origin, rules, context.request.closed)
         if (rules.disallowCount > 0) {
             context.notes += "robots.txt keeps ${rules.disallowCount} path rule(s) out of the exploration"
         }
@@ -160,8 +170,13 @@ internal class CrawlPass(
     ) {
         val pattern = UrlPatterns.of(url)
         if (pattern in visitedPatterns || !queuedPatterns.add(pattern)) return
-        val score = Keywords.score(context.keywords, "$text ${url.rawPath.orEmpty()}")
-        frontier += QueuedLink(url, depth, score, order++, guessed)
+        val score = Keywords.score(context.keywords, "$text ${url.rawPath.orEmpty()} ${url.rawFragment.orEmpty()}")
+        frontier += QueuedLink(url, depth, score, order++, guessed, isInside(url))
+    }
+
+    private fun isInside(url: URI): Boolean {
+        val path = url.path.orEmpty()
+        return path == ownPath || path.startsWith("$ownPath/") || ownPath.isEmpty()
     }
 
     private suspend fun visit(link: QueuedLink) {
@@ -298,6 +313,8 @@ internal class CrawlPass(
         val facts = PageHeuristics.inspect(snapshot, captured.document, url)
         // A known page is not asked about again: what the AI said of it is in the seed.
         val analysis = if (known) null else context.analyst.analyse(snapshot, pattern, viewer, context.request.grounding, facts.forms)
+        val asks = context.request.askAboutForms && !known && !LinkPolicy.isAdminPage(pattern)
+        val forms = if (asks) context.analyst.withTrials(snapshot, pattern, context.request.grounding, facts.forms) else facts.forms
         val evidence = captured.evidence
         val pageId = context.accumulator.pageIdOf(pattern)
         context.accumulator.recordPage(
@@ -307,7 +324,7 @@ internal class CrawlPass(
                 url = url,
                 title = snapshot.title,
                 purpose = analysis?.purpose,
-                forms = facts.forms.map { it.copy(evidence = evidence) },
+                forms = forms.map { it.copy(evidence = evidence) },
                 testIds = facts.testIds,
                 linkCount = facts.links.size,
                 loadMs = load.millis,
@@ -330,11 +347,46 @@ internal class CrawlPass(
         recordActions(pageId, facts, analysis, snapshot, captured.document, evidence)
         analysis?.unknowns?.forEach { context.raiseUnknown(it.question, it.context, pageId, Provenance.INFERRED, evidence) }
         recordFindings(url, facts, load, evidence)
+        // The same mistake in a menu is on every page: it is told once.
+        analysis?.problems?.forEach {
+            context.findings.record(
+                FindingKind.AI_NOTICED,
+                Severity.LOW,
+                UrlPatterns.display(url),
+                "'${it.quote}': ${it.problem}",
+                role,
+                evidence,
+                key = "${FindingKind.AI_NOTICED}|${it.quote.lowercase()}",
+            )
+        }
         recordBrowserHealth(url, since, evidence)
         observeRealtime(pageId, evidence)
         followLinks(url, pattern, depth, facts, evidence)
+        if (asks) lookBehindButtons(url, pattern, pageId, captured, facts.forms)
         context.modelUpdated()
     }
+
+    /** Learns the forms that show up only behind a button of the page; the page itself is left for it. */
+    private suspend fun lookBehindButtons(
+        url: URI,
+        pattern: String,
+        pageId: String,
+        page: CapturedPage,
+        known: List<FormModel>,
+    ) {
+        val opened =
+            openedForms.of(url, page, known) { button, on ->
+                candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
+            }
+        opened.forEach {
+            val asked = context.analyst.withTrials(it.page.snapshot, pattern, context.request.grounding, it.forms)
+            context.accumulator.recordForms(pageId, asked)
+        }
+    }
+
+    /** A clickable text without a role, an id or a test id is only told by its words. */
+    private fun byText(element: PageElement): String? =
+        element.name.takeIf { it.length <= MAX_WORDS && it.none { char -> char in "\"\\\n" } }?.let { ":text-is(\"$it\")" }
 
     private suspend fun recordActions(
         pageId: String,
@@ -580,7 +632,7 @@ internal class CrawlPass(
         facts.links
             .mapNotNull { UrlPatterns.resolve(page, it.href) }
             .filter { context.origin.contains(it) }
-            .map { UrlPatterns.of(it) to it.rawPath.orEmpty().trimEnd('/') }
+            .map { UrlPatterns.of(it) to UrlPatterns.display(it).trimEnd('/') }
             .filter { (pattern, _) -> pattern.endsWith("/${UrlPatterns.ID}") && pattern.split('/').count { it == UrlPatterns.ID } == 1 }
             .groupBy({ it.first }, { it.second })
             .mapValues { (_, paths) -> paths.distinct().size }
@@ -655,9 +707,10 @@ internal class CrawlPass(
      */
     private suspend fun probe(url: URI): HttpProbeResult? {
         if (url in probes) return probes[url]
+        val address = url.toString().substringBefore('#')
         val answer =
             try {
-                session.request("GET", url.toString())
+                session.request("GET", address)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: BrowserActionException) {
@@ -691,6 +744,9 @@ internal class CrawlPass(
 
         /** How many script errors or failed requests one finding lists before it only counts the rest. */
         const val MAX_LISTED = 5
+
+        /** A clickable text longer than this is a card, not a button. */
+        const val MAX_WORDS = 40
 
         /** The fewest objects a page shows for them to count as a list ([PageModel.lists]). */
         const val MIN_LIST = 2

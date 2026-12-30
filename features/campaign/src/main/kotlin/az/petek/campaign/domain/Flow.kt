@@ -120,6 +120,18 @@ sealed interface FlowStep {
         override val key: String get() = "click"
     }
 
+    /** Puts the pointer on [selector]: some buttons are shown only while it is there. */
+    data class Hover(
+        val selector: String,
+    ) : FlowStep {
+        override val key: String get() = "hover"
+    }
+
+    /** The browser's back button; fails when there is no page to go back to. */
+    data object Back : FlowStep {
+        override val key: String get() = "back"
+    }
+
     /** Presses [chord] (for example `Enter` or `Control+A`) on [selector]. */
     data class Press(
         val selector: String,

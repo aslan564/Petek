@@ -19,6 +19,7 @@ import az.petek.core.ids.CorrelationId
 import az.petek.core.ids.RunId
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
+import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.identity.domain.Identity
 import java.nio.file.Path
 import java.time.Instant
@@ -190,11 +191,20 @@ enum class FailureReason(
     /** A brick (a flow a `run: <name>` step executes) stopped: a step's element or text did not show up. */
     FLOW_FAILED("flow_failed"),
 
+    /** A brick read a text of the page and it is not what the scenario says it must be. */
+    WRONG_TEXT("wrong_text"),
+
     /**
      * `site_health` found broken links, console or network errors, slow requests, a bad back button or layout, or the
      * site broke (a server error) where a sign-in was to be refused.
      */
     UNHEALTHY_PAGE("unhealthy_page"),
+
+    /**
+     * The action stopped on a page the site itself answered with an error: a server error, or a link or form that led to an
+     * empty page with a status of 400 or more. Decided by code from the browser's requests, whatever the agent said.
+     */
+    ERROR_PAGE("error_page"),
 
     /**
      * The site answered `429 Too Many Requests` during the action: every tester came from one IP address. A gap of the
@@ -213,6 +223,36 @@ enum class FailureReason(
 
     /** `search_form`: the page showed the same list whatever was searched for. */
     SEARCH_IGNORED("search_ignored"),
+
+    /** `empty_form`: the site took a number that makes no sense (below zero, more than is left) just like a real one. */
+    WRONG_NUMBER_ACCEPTED("wrong_number_accepted"),
+
+    /** `empty_form`: the number of places or things the page says are left stayed the same after one was taken. */
+    LEFT_UNCHANGED("left_unchanged"),
+
+    /** `wrong_login`: the site signed somebody in with nothing typed or with a wrong password. */
+    WRONG_LOGIN_ACCEPTED("wrong_login_accepted"),
+
+    /** `empty_form`: the site opened an account although the repeated password was another one. */
+    PASSWORD_MISMATCH_ACCEPTED("password_mismatch_accepted"),
+
+    /** `search_form`: the page showed the same list whichever filter was chosen. */
+    FILTER_IGNORED("filter_ignored"),
+
+    /** `search_form`: a list sorted by price is not in the order of its prices. */
+    WRONG_SORTING("wrong_sorting"),
+
+    /** `form_trials`: the site took what its own page says it must not take, or turned down what the page allows. */
+    RULE_BROKEN("rule_broken"),
+
+    /** `form_trials`: a number, a text or an answer is not what the trial expected; a person should look. */
+    UNEXPECTED_RESULT("unexpected_result"),
+
+    /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
+    EDIT_LOST("edit_lost"),
+
+    /** `double_click`: one double click on a form's button left the same thing in the list more than once. */
+    SAVED_TWICE("saved_twice"),
 
     /**
      * A forbidden-action step: the tester's own page sent the very request the step expects the site to refuse, and
@@ -241,6 +281,16 @@ enum class FailureReason(
                 EMPTY_FORM_ACCEPTED,
                 WRONG_EMAIL_ACCEPTED,
                 SEARCH_IGNORED,
+                WRONG_NUMBER_ACCEPTED,
+                LEFT_UNCHANGED,
+                WRONG_LOGIN_ACCEPTED,
+                RULE_BROKEN,
+                UNEXPECTED_RESULT,
+                PASSWORD_MISMATCH_ACCEPTED,
+                FILTER_IGNORED,
+                WRONG_SORTING,
+                EDIT_LOST,
+                SAVED_TWICE,
             ).map { it.key }.toSet()
     }
 }
@@ -253,8 +303,11 @@ data class ActionOutcome(
     val failureReason: FailureReason? = null,
     /** Number of LLM decisions (do) or sub-actions (run) performed. */
     val stepsTaken: Int = 0,
-    /** Error texts the page showed beside a success the action waited for ([PageErrors.shown]); they fail nothing. */
+    /** What the page itself showed to be wrong during the action ([PageErrors.shown], a page left blank); it fails nothing. */
     val pageErrors: List<String> = emptyList(),
 ) {
     val succeeded: Boolean get() = status == ActionStatus.SUCCEEDED
+
+    /** False for a check that did its work but could not tell what the site did with it ([NOT_JUDGED]). */
+    val judged: Boolean get() = !succeeded || !summary.startsWith(NOT_JUDGED)
 }

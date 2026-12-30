@@ -25,7 +25,8 @@ import kotlin.time.Duration
 
 /**
  * The only view of a browser session the crawl passes get: it can look (navigate, snapshot, screenshot, GET) but
- * never act. Clicking, typing, selecting, non-GET requests, saving storage and closing throw
+ * never act. The one press it may make, [BrowserSession.lookBehind], is made while the browser lets nothing out that could
+ * change the site. Clicking, typing, selecting, non-GET requests, saving storage and closing throw
  * [IllegalStateException], and navigation or requests outside [origin] are refused the same way. This makes
  * "the explorer never submits anything outside TRIAL_TOUCH and never leaves the target" a property of the code, not
  * of the crawler's good behaviour.
@@ -80,6 +81,8 @@ internal class ReadOnlyBrowserSession(
     ) = refuse("selecting")
 
     override suspend fun clickSelector(selector: String) = refuse("click")
+
+    override suspend fun doubleClickSelector(selector: String) = refuse("double-click")
 
     override suspend fun upload(
         ref: Int,

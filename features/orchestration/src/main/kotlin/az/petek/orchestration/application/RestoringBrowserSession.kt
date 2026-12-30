@@ -119,6 +119,10 @@ internal class RestoringBrowserSession(
 
     override suspend fun clickSelector(selector: String) = guarded { it.clickSelector(selector) }
 
+    override suspend fun hoverSelector(selector: String) = guarded { it.hoverSelector(selector) }
+
+    override suspend fun doubleClickSelector(selector: String) = guarded { it.doubleClickSelector(selector) }
+
     override suspend fun upload(
         ref: Int,
         file: Path,
@@ -145,6 +149,8 @@ internal class RestoringBrowserSession(
     ) = guarded { it.selectSelector(selector, option) }
 
     override suspend fun readText(selector: String): String? = guarded { it.readText(selector) }
+
+    override suspend fun fieldValue(selector: String): String? = guarded { it.fieldValue(selector) }
 
     override suspend fun readAttribute(
         selector: String,
@@ -214,6 +220,8 @@ internal class RestoringBrowserSession(
     override suspend fun goBack(): Boolean = guarded { it.goBack() }
 
     override suspend fun clearCookies() = guarded { it.clearCookies() }
+
+    override suspend fun forgetSignIn() = guarded { it.forgetSignIn() }
 
     override suspend fun horizontalOverflow(
         width: Int,

@@ -20,21 +20,31 @@ import az.petek.agent.application.withNote
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.AgentRuntime
+import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.awaitDrawn
 import az.petek.core.ids.StepId
+import az.petek.core.model.PathSegments
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.LOOK_ACTION
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+private val logger = KotlinLogging.logger {}
 
 /**
  * One execution of a run function: the browser primitives it may use, each recorded as a RUN step
@@ -51,7 +61,9 @@ internal class RunTrace(
     val runtime: AgentRuntime,
     private val step: StepContext,
     private val function: String,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
+    private var lastSend: TimeMark? = null
     private val startedAt = evidence.now()
 
     /** `site_health` opens pages for its checks (other screens, a reload, no cookies) and times them itself (`perf`). */
@@ -78,6 +90,20 @@ internal class RunTrace(
         detail: (T) -> String?,
         block: suspend () -> T,
     ): T = probeDescribed(block, { description }, detail) { true }
+
+    /**
+     * [act] for what may send a request: it keeps the scenario's pause between two actions of one tester
+     * (`pacing.action_gap_ms`), as the AI's own actions do. The pause stands before the sub-action, so it is not timed.
+     */
+    suspend fun <T> paced(
+        description: String,
+        detail: (T) -> String? = { null },
+        block: suspend () -> T,
+    ): T {
+        val left = step.actionGap - (lastSend?.elapsedNow() ?: step.actionGap)
+        if (left > Duration.ZERO) delay(left)
+        return act(description, detail) { block() }.also { lastSend = timeSource.markNow() }
+    }
 
     /** Like [act], but the step is FAILED when the returned value does not satisfy [passed]. */
     suspend fun <T> probe(
@@ -148,13 +174,62 @@ internal class RunTrace(
         return kept
     }
 
-    /** Opens a page by path key (`login`) or path (`/login`). */
+    /**
+     * Opens a page by path key (`login`), by path (`/login`), or as the first object a list links to: `/>/events/` and an
+     * asterisk is the page of the first event listed on `/`, for a page whose address no draft can know. `/bills press #pay`
+     * presses a button once the page is open, for a form that shows only then.
+     */
     suspend fun open(pathRef: String) {
-        val path = target.resolvePath(pathRef)
-        act("open $path") { session.navigate(path) }
+        if (PRESSED in pathRef) {
+            open(pathRef.substringBefore(PRESSED))
+            val button = pathRef.substringAfter(PRESSED).trim()
+            if (!waitFor(button, OPENER_WAIT)) {
+                throw RunFailure(FailureReason.MISSING_PREREQUISITE, "${addressOf(pathRef)} has no button ${describe(button)} now")
+            }
+            click(button)
+            return
+        }
+        if (LISTED !in pathRef) return openUrl(target.resolvePath(pathRef))
+        val list = pathRef.substringBefore(LISTED).trim()
+        val objects = PathSegments.generalize(pathRef.substringAfter(LISTED).trim(), "*")
+        openUrl(target.resolvePath(list))
+        val links = act("read the list of $list") { session.pageFacts() }?.links.orEmpty()
+        val path =
+            links.map { ShownList.pathOf(it.url) }.firstOrNull { PathSegments.generalize(it, "*") == objects }
+                ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$list links to no $objects")
+        openUrl(path)
     }
 
-    suspend fun openUrl(url: String) = act("open $url") { session.navigate(url) }
+    /** [open] for a check of many pages: false, with a note, when the list has no such object now or the page is closed to testers. */
+    suspend fun opens(pathRef: String): Boolean =
+        try {
+            open(pathRef)
+            true
+        } catch (e: RunFailure) {
+            note("open $pathRef", StepStatus.SKIPPED, e.message)
+            false
+        } catch (e: ClosedPageException) {
+            note("open $pathRef", StepStatus.SKIPPED, e.message)
+            false
+        }
+
+    /** The address [pathRef] stands for, as findings name it: of an object reached through its list, the object's. */
+    fun addressOf(pathRef: String): String = target.resolvePath(pathRef.substringBefore(PRESSED).substringAfter(LISTED).trim())
+
+    /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
+    suspend fun openUrl(url: String) {
+        paced("open $url") { session.navigate(url) }
+        waitUntilDrawn(url)
+    }
+
+    private suspend fun waitUntilDrawn(what: String) {
+        try {
+            session.awaitDrawn()
+        } catch (e: BrowserActionException) {
+            // The page can not be read now; what is done with it next says so in its own words.
+            logger.debug { "Could not wait for $what: ${e.message}" }
+        }
+    }
 
     suspend fun fill(
         ref: String,
@@ -169,17 +244,33 @@ internal class RunTrace(
         value: String,
     ) = act("fill ${describe(ref)} \"***\"") { session.fillSelector(selector(ref), value) }
 
-    suspend fun click(ref: String) = act("click ${describe(ref)}", { session.takeDownloadNote() }) { session.clickSelector(selector(ref)) }
+    suspend fun click(ref: String) =
+        paced("click ${describe(ref)}", { session.takeDownloadNote() }) { session.clickSelector(selector(ref)) }
+
+    suspend fun hover(ref: String) = act("hover ${describe(ref)}") { session.hoverSelector(selector(ref)) }
+
+    /** The browser's back button; the page it leads to is waited for like any other. */
+    suspend fun back() {
+        if (!paced("go back") { session.goBack() }) throw RunFailure(FailureReason.BROWSER_ERROR, "there is no page to go back to")
+        waitUntilDrawn("the page before")
+    }
+
+    /** Whether the page holds the button [ref] back: many forms do until they are filled in, or changed. */
+    suspend fun isHeldBack(ref: String): Boolean = session.readAttribute(selector(ref), "disabled") != null
 
     suspend fun press(
         ref: String,
         key: String,
-    ) = act("press ${describe(ref)} ${quote(key)}") { session.pressSelector(selector(ref), key) }
+    ) = paced("press ${describe(ref)} ${quote(key)}") { session.pressSelector(selector(ref), key) }
 
     suspend fun select(
         ref: String,
         option: String,
-    ) = act("select ${describe(ref)} ${quote(option)}") { session.selectSelector(selector(ref), option) }
+    ) {
+        act("select ${describe(ref)} ${quote(option)}", { chosen -> "chose ${quote(chosen)}".takeIf { chosen != option } }) {
+            session.selectSelector(selector(ref), option)
+        }
+    }
 
     suspend fun waitFor(
         ref: String,
@@ -278,9 +369,13 @@ internal class RunTrace(
         val result = outcome.copy(summary = runtime.redact(outcome.summary), stepsTaken = subActions)
         val status =
             when (result.status) {
-                ActionStatus.SUCCEEDED -> StepStatus.PASSED
+                // Nothing was checked, so the step is no pass either; what it says is told under what was not covered.
+                ActionStatus.SUCCEEDED -> if (result.judged) StepStatus.PASSED else StepStatus.SKIPPED
+
                 ActionStatus.FAILED -> StepStatus.FAILED
+
                 ActionStatus.BLOCKED -> StepStatus.BLOCKED
+
                 ActionStatus.ERROR -> StepStatus.ERROR
             }
         val detail = withNote((result.failureReason?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
@@ -317,6 +412,13 @@ internal class RunTrace(
     )
 
     companion object {
+        /** Between a list and the kind of object to open from it ([open]). */
+        const val LISTED = '>'
+
+        /** Between a page and the button that shows a form on it ([open]). */
+        const val PRESSED = " press "
+        private val OPENER_WAIT = 10.seconds
+
         /** Why the session gave no look: it cannot take one, or the page went elsewhere or answered otherwise meanwhile. */
         const val NO_LOOK =
             "this session cannot take looks, or the page did not stay the same during the look (another address or answer)"

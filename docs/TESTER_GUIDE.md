@@ -40,7 +40,8 @@ steps:
 - Split steps only where one really needs the other: an employee asks before a manager approves.
 - `parallel: true` is not for speed. It starts the actors at the same instant, which only a race test
   (`only_one_succeeds`) needs.
-- For a site with request limits set `campaign.pacing` (`start_stagger_ms`, `max_parallel_actors`, `action_gap_ms`);
+- For a site with request limits set `campaign.pacing` (`start_stagger_ms`, `max_parallel_actors`, `action_gap_ms`, which
+  keeps one tester's requests apart in `do` and `run` steps alike);
   for a machine with too little memory, `campaign.wave_size`. `petek capacity` says how many testers it can carry.
 
 ## 2. `run` for what repeats, `do` only for judgement
@@ -126,8 +127,21 @@ petek run suite.yaml
 - After a step that creates something, end its checks with `saved_once: {text: "... {pass}", within_s: 10}`: it fails when
   the thing was saved twice, or shown and gone after a reload. For each form add
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}`: it fails when the site takes the form empty
-  or with a wrong e-mail address. For a search add `run: {function: search_form, args: {page: /orders, submit: "#find"}}`:
-  it fails when the list stays the same whatever is searched for.
+  or with a wrong e-mail address or number, or a sign-up with two different passwords (it opens a few test accounts).
+  For a sign-in add `run: {function: wrong_login, args: {page: /login, submit: "#in"}}`: it fails when somebody gets in
+  with nothing typed or with a wrong password. For a button that saves a change add
+  `run: {function: edit_form, args: {page: /orders, submit: "#save"}}`: it fails when the change is gone after a reload.
+  The old value is put back afterwards; with `fields: numbers` only a number is ever changed, never a text.
+  For a search, a filter or a sorting add `run: {function: search_form, args: {page: /orders, submit: "#find"}}`:
+  it fails when the list stays the same whatever is asked, or prices are in the wrong order. For a form that creates something add
+  `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two.
+  For a page with rules of its own (limits, fees, totals) write what must happen:
+  `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
+  For a form that shows only after a button is pressed write `page: "/bills press #pay"`.
+  A draft never sends a form that would write over somebody's text, the settings of the whole site or your testers' own
+  sign-in data; if such a form is to be tested, write its step yourself on a site you can restore.
+  When a step like this cannot tell what the site did, it is skipped, and the report names it among what was not checked.
+- `page: "/>/events/*"` opens the first event `/` links to, when you do not know its address.
 - A step about an object (`{event.order_created.id}`) is skipped as `creator_failed` when the step that creates the object
   failed: that one failure is the defect to look at.
 - A defect of the site you already know about does not have to keep the run red. Write a note beside the one check that

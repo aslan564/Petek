@@ -15,6 +15,7 @@ import az.petek.core.testing.FakeHarnessClock
 import az.petek.ownership.domain.OwnershipMethod
 import az.petek.ownership.domain.OwnershipRequiredException
 import az.petek.ownership.domain.OwnershipStatus
+import az.petek.ownership.testing.FixedOpenTesting
 import az.petek.ownership.testing.InMemoryOwnershipLedger
 import az.petek.ownership.testing.OwnershipTestKit
 import az.petek.ownership.testing.ScriptedOwnershipProbe
@@ -106,5 +107,48 @@ class SiteOwnershipTest {
             ownership.check(stage).allowsWrites shouldBe true
             probe.found = null
             ownership.check(URI("https://other.example.com/")).allowsWrites shouldBe false
+        }
+
+    @Test
+    fun `a site open for testing allows writes without being the caller's, and is asked about every time`() =
+        runTest {
+            val open = FixedOpenTesting(setOf("practice.example"))
+            val ownership = OwnershipTestKit.siteOwnership(clock, probe, ledger = ledger, openTesting = open)
+            probe.found = null
+
+            repeat(2) {
+                val status = ownership.check(URI("https://practice.example/shop")).shouldBeInstanceOf<OwnershipStatus.OpenForTesting>()
+                status.host shouldBe "practice.example"
+                status.allowsWrites shouldBe true
+            }
+            ownership.verify(URI("https://practice.example/")).shouldBeInstanceOf<OwnershipStatus.OpenForTesting>()
+            ownership.inspect(URI("https://practice.example/")).shouldBeInstanceOf<OwnershipStatus.OpenForTesting>()
+
+            open.looks shouldHaveSize 4
+            ledger.all().shouldBeEmpty()
+        }
+
+    @Test
+    fun `any other site without the proof stays closed and says where the permission was looked for`() =
+        runTest {
+            val open = FixedOpenTesting(setOf("practice.example"))
+            val ownership = OwnershipTestKit.siteOwnership(clock, probe, openTesting = open)
+            probe.found = null
+
+            val status = ownership.check(stage).shouldBeInstanceOf<OwnershipStatus.Unverified>()
+
+            status.allowsWrites shouldBe false
+            status.looked.last() shouldBe "the list of sites open for testing: stage.example.com is not on it"
+        }
+
+    @Test
+    fun `the caller's own proof wins, and a local site is not asked about at all`() =
+        runTest {
+            val open = FixedOpenTesting(setOf("stage.example.com", "portal.test"))
+            val ownership = OwnershipTestKit.siteOwnership(clock, probe, setOf("portal.test"), openTesting = open)
+
+            ownership.check(stage).shouldBeInstanceOf<OwnershipStatus.Verified>()
+            ownership.check(URI("http://portal.test/")).shouldBeInstanceOf<OwnershipStatus.Exempt>()
+            open.looks.shouldBeEmpty()
         }
 }

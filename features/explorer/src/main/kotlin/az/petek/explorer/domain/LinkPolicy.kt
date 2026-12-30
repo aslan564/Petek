@@ -26,6 +26,9 @@ enum class SkipReason {
     /** Disallowed by the site's `robots.txt`. */
     ROBOTS,
 
+    /** Closed to testers by whoever opened the site for testing: no step could use the page, so it is not learned. */
+    CLOSED,
+
     /** A machine endpoint (`/api/…`, `/graphql`, the `/test/…` oracle API), not a page. */
     NOT_A_PAGE,
 
@@ -50,6 +53,8 @@ sealed interface LinkVerdict {
 class LinkPolicy(
     private val origin: SiteOrigin,
     private val robots: RobotsRules = RobotsRules.NONE,
+    /** Tells of a raw path, with its query if any, whether testers must keep off it. */
+    private val closed: (String) -> Boolean = { false },
 ) {
     fun verdict(
         url: URI,
@@ -58,17 +63,32 @@ class LinkPolicy(
         val scheme = url.scheme?.lowercase()
         return when {
             scheme != "http" && scheme != "https" -> LinkVerdict.Skip(SkipReason.NOT_WEB)
+
             !origin.contains(url) -> LinkVerdict.Skip(SkipReason.OTHER_ORIGIN)
-            looksUnsafe(url.rawPath.orEmpty() + " " + url.rawQuery.orEmpty(), decoded(url), text) -> LinkVerdict.Skip(SkipReason.UNSAFE)
+
+            looksUnsafe(
+                listOfNotNull(url.rawPath, url.rawQuery, url.rawFragment).joinToString(" "),
+                decoded(url),
+                text,
+            ) -> LinkVerdict.Skip(SkipReason.UNSAFE)
+
             isMachineEndpoint(url.rawPath.orEmpty()) -> LinkVerdict.Skip(SkipReason.NOT_A_PAGE)
+
             isDownload(url.rawPath.orEmpty()) -> LinkVerdict.Skip(SkipReason.DOWNLOAD)
-            !robots.allows(url.rawPath.orEmpty() + (url.rawQuery?.let { "?$it" } ?: "")) -> LinkVerdict.Skip(SkipReason.ROBOTS)
+
+            !robots.allows(asked(url)) -> LinkVerdict.Skip(SkipReason.ROBOTS)
+
+            closed(asked(url)) -> LinkVerdict.Skip(SkipReason.CLOSED)
+
             else -> LinkVerdict.Follow
         }
     }
 
-    /** Path and query with percent-escapes decoded; empty when the escapes are not valid UTF-8. */
-    private fun decoded(url: URI): String = runCatching { url.path.orEmpty() + " " + url.query.orEmpty() }.getOrDefault("")
+    private fun asked(url: URI): String = url.rawPath.orEmpty().ifEmpty { "/" } + (url.rawQuery?.let { "?$it" } ?: "")
+
+    /** Path, query and fragment with percent-escapes decoded; empty when the escapes are not valid UTF-8. */
+    private fun decoded(url: URI): String =
+        runCatching { listOfNotNull(url.path, url.query, url.fragment).joinToString(" ") }.getOrDefault("")
 
     companion object {
         /**
@@ -82,6 +102,7 @@ class LinkPolicy(
                 "logoff",
                 "signout",
                 "delete",
+                "deletion",
                 "remove",
                 "destroy",
                 "erase",
@@ -99,6 +120,9 @@ class LinkPolicy(
                 "silin",
                 "silmək",
                 "silmek",
+                "удалить",
+                "удален",
+                "выйти",
                 "ləğv",
                 "legv",
                 // A crawl never decides anything, even when a badly built site does it with a GET link.
@@ -112,6 +136,61 @@ class LinkPolicy(
          * approvals) is a page worth exploring.
          */
         val UNSAFE_WORDS: Set<String> = setOf("təsdiqlə", "rədd", "imtina")
+
+        /** Words of a button after which something is gone for good: no step of a draft may press it. */
+        private val IRREVERSIBLE =
+            setOf(
+                "delete",
+                "deletion",
+                "remove",
+                "removal",
+                "destroy",
+                "erase",
+                "purge",
+                "wipe",
+                "terminate",
+                "deactivate",
+                "deactivation",
+                "sil",
+                "silin",
+                "silmək",
+                "silinmə",
+                "удалить",
+                "удален",
+            )
+        private val IRREVERSIBLE_PHRASES =
+            listOf(
+                "close account",
+                "close my account",
+                "close the account",
+                "transfer ownership",
+                "hesabı bağla",
+                "закрыть аккаунт",
+                // The whole site's data or the site itself, for everybody who uses it.
+                "clean",
+                "clear all",
+                "clear data",
+                "clear database",
+                "clean up",
+                "drop database",
+                "empty database",
+                "reset all",
+                "reset data",
+                "reset database",
+                "restore database",
+                "factory reset",
+                "initialize",
+                "initialise",
+                "reinitialize",
+                "shutdown",
+                "shut down",
+                "bazanı təmizlə",
+                "bazanı sıfırla",
+                "hamısını sil",
+            )
+
+        /** Path segments (without an extension) of the part of a site where its owner runs it. */
+        private val ADMIN_SEGMENTS = setOf("admin", "administrator", "administration", "wp-admin", "backoffice", "back-office")
 
         /** Two-word forms such as `log out`, `sign-out`, `log_off` (the words are split at any separator). */
         private val UNSAFE_PAIRS = setOf("log out", "log off", "sign out", "sign off")
@@ -167,6 +246,19 @@ class LinkPolicy(
                     UNSAFE_WORDS.any { Keywords.containsPhrase(text, it) } ||
                     UNSAFE_PAIRS.any { Keywords.containsPhrase(text, it) }
             }
+
+        /** True when one of [texts] (a button, its form, the address it sends to) says that it deletes or closes something. */
+        fun looksIrreversible(vararg texts: String): Boolean =
+            texts.any { text ->
+                Keywords.containsStem(text, IRREVERSIBLE) || IRREVERSIBLE_PHRASES.any { Keywords.containsPhrase(text, it) }
+            }
+
+        /**
+         * True when [urlPattern] is of the part of a site where its owner runs it (`/admin.htm`, `/shop/admin/settings`).
+         * Seen by anybody without signing in, its forms change the site for everyone, so they are only looked at.
+         */
+        fun isAdminPage(urlPattern: String): Boolean =
+            urlPattern.split('/', '#').any { it.substringBefore('.').lowercase() in ADMIN_SEGMENTS }
 
         private fun isMachineEndpoint(path: String): Boolean {
             val lower = path.lowercase()

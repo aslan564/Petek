@@ -1,0 +1,223 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.browser.infrastructure
+
+import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.browser.domain.BrowserTopology
+import az.petek.browser.domain.SessionOptions
+import az.petek.core.time.SystemHarnessClock
+import com.sun.net.httpserver.HttpServer
+import io.kotest.matchers.comparables.shouldBeLessThan
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import java.net.InetSocketAddress
+import java.net.URI
+import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.seconds
+
+/** What a list entry says, buttons nobody can press and the names of choices, in real Chromium. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class PageReadingTest {
+    private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
+    private lateinit var sessions: BrowserSessionFactory
+
+    private val site =
+        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+            createContext("/") { exchange ->
+                val body = PAGES.getValue(exchange.requestURI.path).toByteArray()
+                exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.write(body)
+                exchange.close()
+            }
+            start()
+        }
+
+    @BeforeAll
+    fun startEngine() =
+        runBlocking<Unit> {
+            sessions = engine.start(BrowserEngineConfig(topology = BrowserTopology.SHARED_SERVER))
+        }
+
+    @AfterAll
+    fun stopEngine() {
+        runBlocking { engine.stop() }
+        site.stop(0)
+    }
+
+    private fun opened(
+        path: String,
+        check: suspend (BrowserSession) -> Unit,
+    ) = runBlocking<Unit> {
+        val url = URI("http://127.0.0.1:${site.address.port}")
+        val session = sessions.open(SessionOptions("tester", url, defaultTimeout = 5.seconds))
+        try {
+            session.navigate(path)
+            check(session)
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun `a link carries what its list entry says`() =
+        opened("/list") { session ->
+            session.pageFacts()!!.links.map { it.text to it.row.lines().filter(String::isNotEmpty) } shouldBe
+                listOf("Home" to emptyList(), "Tea" to listOf("Tea", "3 AZN"))
+        }
+
+    @Test
+    fun `a button under something fixed to the screen is told, and one that can be scrolled free is not`() =
+        opened("/covered") { session ->
+            session.pageFacts()!!.coveredButtons shouldBe listOf("Buy")
+
+            session.navigate("/bar")
+            session.pageFacts()!!.coveredButtons shouldBe emptyList()
+            session.navigate("/dialog")
+            session.pageFacts()!!.coveredButtons shouldBe emptyList()
+        }
+
+    @Test
+    fun `a field tells what stands in it, and a choice how the page names it`() =
+        opened("/fields") { session ->
+            val (kind, count, secret) = session.formFields("#send")!!
+
+            kind.label shouldBe "Kind"
+            kind.options shouldBe listOf("l", "w")
+            kind.optionLabels shouldBe listOf("Light", "Wood")
+            kind.value shouldBe "w"
+            count.value shouldBe "2"
+            secret.value shouldBe ""
+        }
+
+    @Test
+    fun `a field is read as it stands now, not as the page was sent`() =
+        opened("/live") { session ->
+            session.fillSelector("#amount", "250,00")
+            session.fillSelector("#note", "typed")
+            session.fillSelector("#secret", "hidden-pass")
+
+            session.fieldValue("#amount") shouldBe "250,00"
+            session.fieldValue("#note") shouldBe "typed"
+            session.fieldValue("#total") shouldBe "worked out"
+            session.fieldValue("#kind") shouldBe "Wood"
+            session.fieldValue("#secret") shouldBe null
+            session.fieldValue("h1") shouldBe null
+            session.fieldValue("#none") shouldBe null
+
+            session.readAttribute("#box", "checked") shouldBe null
+            session.clickSelector("#box")
+            session.readAttribute("#box", "checked") shouldBe ""
+            session.clickSelector("#box")
+            session.readAttribute("#box", "checked") shouldBe null
+        }
+
+    @Test
+    fun `a text field that means a number is told apart from a name, a date and a card number`() =
+        opened("/numbers") { session ->
+            val fields = session.formFields("#send")!!
+
+            fields.filter { it.numeric }.map { it.label } shouldBe listOf("Suma", "Rate", "Months", "Pin")
+            fields.single { it.label == "Loan" }.let { it.min to it.max } shouldBe ("500" to "9000")
+        }
+
+    @Test
+    fun `the boxes that pick the rows of a list are no fields of a form`() =
+        opened("/rows") { session ->
+            session.formFields("#go")!!.map { it.label } shouldBe listOf("Search")
+            session.formFields("#send")!!.map { it.label } shouldBe listOf("Terms", "City")
+        }
+
+    @Test
+    fun `a button shown only under the pointer can be pressed after a hover`() =
+        opened("/hover") { session ->
+            session.isSelectorVisible("#read") shouldBe false
+
+            session.hoverSelector("#row")
+            session.clickSelector("#read")
+
+            session.waitForText("Marked", 2.seconds).found shouldBe true
+        }
+
+    @Test
+    fun `a page that takes the phone's width by script a moment later is not told as too wide`() =
+        opened("/settles") { session ->
+            session.horizontalOverflow(375, 812) shouldBe 0
+
+            session.navigate("/wide")
+            (session.horizontalOverflow(375, 812) ?: 0) shouldBeGreaterThan 0
+        }
+
+    @Test
+    fun `a field called a password is one whatever its type, and tells its names and example`() =
+        opened("/plain-password") { session ->
+            val (user, password) = session.formFields("#send")!!
+
+            user.type shouldBe "text"
+            password.type shouldBe "password"
+            password.value shouldBe ""
+            user.example shouldBe "Your name"
+            user.names shouldContain "username"
+        }
+
+    private companion object {
+        val PAGES =
+            mapOf(
+                "/hover" to
+                    "<style>#read{display:none}#row:hover #read{display:inline}</style>" +
+                    "<div id=row>Message <button id=read onclick=\"document.body.append('Marked')\">Mark as read</button></div>",
+                "/settles" to
+                    "<div id=menu style='width:900px'>menu</div><script>addEventListener('resize', () => " +
+                    "setTimeout(() => { menu.style.width = innerWidth < 800 ? '100%' : '900px' }, 200))</script>",
+                "/wide" to "<div style='width:900px'>menu</div>",
+                "/plain-password" to
+                    "<form><input name=username placeholder='Your name'><input name=password placeholder=Password value=known>" +
+                    "<button id=send>Send</button></form>",
+                "/list" to "<a href=/>Home</a><ul><li><a href=/items/1>Tea</a><p>3 AZN</p></li></ul>",
+                "/covered" to "<button>Buy</button><div style='position:fixed;top:0;left:0;right:0;height:60%;background:red'></div>",
+                "/bar" to
+                    "<button>Buy</button><p style='height:3000px'></p><button style='margin-bottom:120px'>End</button>" +
+                    "<div style='position:fixed;bottom:0;left:0;right:0;height:90px;background:red'></div>",
+                "/dialog" to
+                    "<button>Buy</button><div role=dialog style='position:fixed;top:0;left:0;right:0;height:60%;background:red'>Hi</div>",
+                "/live" to
+                    "<h1>Live</h1><input id=amount value='100,00'><textarea id=note>sent</textarea><input id=total>" +
+                    "<select id=kind><option>Light<option selected>Wood</select><input id=secret type=password value=sent>" +
+                    "<input id=box type=checkbox><script>total.value = 'worked out'</script>",
+                "/numbers" to
+                    "<form><input aria-label=Suma value='1 000,00'><input aria-label=Rate placeholder='0,00'>" +
+                    "<input aria-label=Months inputmode=numeric><input aria-label=Pin pattern='[0-9]{4}'>" +
+                    "<input aria-label=Name placeholder='Your name'><input aria-label=Day value='12.05.2027'>" +
+                    "<input aria-label=Card inputmode=numeric autocomplete=cc-number>" +
+                    "<input aria-label=Mobile placeholder='050 123 45 67'>" +
+                    "<input aria-label=Loan type=number min=500 max=9000><button id=send>Send</button></form>",
+                "/rows" to
+                    "<div><input aria-label=Search type=search><table><thead><tr><th><input aria-label=All type=checkbox><th>Name" +
+                    "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
+                    "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
+                    "</table><button id=send>Send</button></form>",
+                "/fields" to
+                    "<form><label>Kind <select name=k><option value=''>All" +
+                    "<option value=l>Light<option value=w selected>Wood</select></label>" +
+                    "<input name=n type=number value=2><input name=p type=password value=secret><button id=send>Send</button></form>",
+            )
+    }
+}

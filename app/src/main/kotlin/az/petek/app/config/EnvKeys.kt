@@ -26,6 +26,7 @@ internal object EnvKeys {
             "PETEK_ALLOW_PRODUCTION",
             "PETEK_BROWSER_HEADLESS",
             "PETEK_BUNDLE_SHA256",
+            "PETEK_BROWSER_LOCALE",
             "PETEK_BROWSER_IGNORE_TLS_ERRORS",
             "PETEK_BROWSER_TOPOLOGY",
             "PETEK_CORRELATION_HEADER",

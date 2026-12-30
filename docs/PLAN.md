@@ -364,13 +364,13 @@ adlı axını yazanda default əvəz olunur. Axın addımları (bir addım = bir
 | Addım | Nə edir |
 |---|---|
 | `goto: <path>` | səhifəni açır (path açarı, `/path` və ya `{vars.link}` kimi şablon) |
-| `fill: {selector, value}`, `select: {selector, option}`, `check`, `click`, `click_if_visible`, `press: {selector, key}` | forma əməliyyatları; `press` düyməni basır (`Enter`, `Control+A`) |
+| `fill: {selector, value}`, `select: {selector, option}`, `check`, `click`, `click_if_visible`, `press: {selector, key}`, `hover`, `back` | forma əməliyyatları; `press` düyməni basır (`Enter`, `Control+A`) |
 | `flow: <ad>` | eyni profilin başqa axınını çağırır; artıq işləyən axın özünü çağıra bilməz |
 | `wait_for: <selector>` / `{selector \| any: [...] \| text, timeout_s, fail}` | element və ya mətn görünənə qədər gözləyir |
 | `expect_url: {regex, timeout_s, fail}` | URL uyğun gələnə qədər gözləyir |
 | `email_link: {purpose: verify\|invite\|any, pattern, open, into}` | test poçtundan linki götürür (dəvət üçün əvvəl `seed_company`-nin paylaşdığı link), saxlayır, açır |
 | `email_code: {selector, submit}`, `phone_code: {selector, submit}` | kodu yazır; rədd edilən e-poçt kodu bir dəfə yenisi ilə təkrarlanır, sonra `otp_rejected` |
-| `read: {selector, into, regex}`, `set_shared: {key, value}` | dəyər oxuyur/paylaşır (`vars.<k>` və ya `shared.<k>`) |
+| `read: {selector, into, regex}`, `set_shared: {key, value}` | dəyər oxuyur/paylaşır (`vars.<k>` və ya `shared.<k>`); sahədə indi yazılanı, seçimdə seçilənin sözünü oxuyur |
 | `if_visible: {selector, then, timeout_s}` | şərti addımlar |
 | `journey: {label, until, pages, start, max_visits}` | saytın vəziyyətindən asılı səhifələr (kod, telefon, login...) `until` görünənə qədər |
 | `save_session`, `account_created`, `assert_identity: <selector>` | sessiyanı saxlayır; hesabın yarandığını qeyd edir; kimliyi yoxlayır |
@@ -1315,6 +1315,51 @@ etmir, yanlış parol mesajda görünmür.
   göndərir (`wrong_email_accepted`), yeni `search_form` axtarışı yoxlayır (`search_ignored`); `BOUNDARY` naxışı axtarış
   formasına onu yazır. Obyekti yaradan addım yıxılanda onun obyektindən asılı addım ikinci dəfə yıxılmır, buraxılır
   (`creator_failed`). `LeakedTextTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `RunnerEventsTest`.
+- [x] Müqayisə sınağında qalan xətalar kodla (2026-12-29): `page_checks`-in `counts` (səhifənin dediyi say siyahıdakı
+  saydan fərqlidir), `order` ("ən yenisi yuxarıda" deyilir, köhnəsi yuxarıdadır) və `objects` (sətir başqa obyektin
+  səhifəsini açır) yoxlamaları, yeni `double_click` (düyməyə iki dəfə basanda iki obyekt yaranır, `saved_twice`);
+  `IDEMPOTENCY` naxışı siyahı elementinin test id-si olmayanda onu yazır. Eyni addımın keçməyən yoxlaması və testerin öz
+  xəbəri bir tapıntıdır. `ShownListTest`, `PageChecksRunFunctionTest`, `DoubleClickRunFunctionTest`, `DoubleClickTest`,
+  `ThreeSourceJudgeTest`.
+- [x] Əvvəlcədən seçilmiş 16 təzə xəta ilə sınaq (2026-12-29): brauzerdə qurulan saytda ssenarisiz run heç birini
+  tapmırdı, sağlam saytda isə səhifəni çəkilməmiş oxuyub yalan xəbər verirdi. İndi hər səhifə çəkiləndən sonra oxunur
+  (`awaitDrawn`); draft ziyarətçinin siyahıda gördüyü obyektin formasını da yoxlayır (`/>/events/*`); `empty_form` mənfi
+  və qalan saydan böyük ədəd göndərir (`wrong_number_accepted`, `left_unchanged`), `search_form` süzgəc və qiymətə görə
+  sıralamanı yoxlayır (`filter_ignored`, `wrong_sorting`), yeni `edit_form` düzəlişin saxlandığını (`edit_lost`),
+  `page_checks` növbəti səhifəni, siyahı ilə obyekt səhifəsinin qiymət və tarixini, `site_health` telefonda örtülmüş
+  düyməni. Ləğv etmə (silmə) xətaları qalır: draftlar heç vaxt silmir. `PageDrawnTest`, `PageReadingTest`,
+  `EditFormRunFunctionTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
+- [x] Giriş, qeydiyyat və ödəniş formaları ssenarisiz (2026-12-29): `<form>` olmayan səhifədə hər düymə öz hissəsinin
+  sahələrini göndərir (`LooseForms`); yeni `wrong_login` boş giriş və səhv şifrəni (`wrong_login_accepted`), `empty_form`
+  fərqli təkrar şifrəni (`password_mismatch_accepted`), sahənin `max`-ından və balansdan böyük ədədi yoxlayır. Kodun
+  göndərdiyi formalar AI ideyalarının on yerini tutmur; sahibliyi sübut olunmayan saytda draft yalnız oxuyur.
+  `LooseFormsTest`, `WrongLoginRunFunctionTest`, `EmptyFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
+- [x] Görünməmiş saytlarda tapılan nasazlıqlar (2026-12-29): draft sahibin giriş axınını özü ilə aparır, adı göstərməyən
+  sayt üçün `names_user: false`; yolu olan hədəf və `?…` linkləri düzgün açılır (`WebAddresses`); telefon eni səhifə
+  sakitləşəndən sonra ölçülür; geri qaytarılmayan düymələrə draft toxunmur (`LinkPolicy.looksIrreversible`); qərar verə
+  bilməyən addım `SKIPPED` olur; sahələr adına və nümunəsinə görə doldurulur; `saved_once` yaddaşı olmayan səhifədən
+  saxlamağı tələb etmir; kəşfiyyatçının gördükləri hesabatda ayrıca bölmədir (`ExplorerNotes`); `PETEK_BROWSER_LOCALE`;
+  `action_gap_ms` kod addımlarında da. Axınlarda
+  `back` və `hover` addımları; sahibin hesabları daxil ola bilməyəndə nəticə bunu birinci deyir; `double_click` mətnsiz
+  formanı yazılan ünvan və ya nömrə ilə tanıyır. Qalır: siyahı sətrindəki düymə ilə açılan forma, söndürülmüş "Saxla"
+  düyməsi üçün yazılan addım, rədd edilməli addımda adı çəkilməyən xəta mətni.
+- [x] Səhifənin öz qaydaları ssenarisiz sınanır (2026-12-29): kəşfiyyatçı forması olan səhifə üçün AI-dən qaydaları və sınaq
+  qiymətlərini soruşur (`FormTrialsProtocol`, kod sahəni, seçimi və qaydanın sitatını yoxlayır), draft hər forma üçün bir
+  `form_trials` addımı yazır, nəticəni kod tutuşdurur (`rule_broken`, `unexpected_result`). Bağlı səhifələr öyrənilmir
+  (`SkipReason.CLOSED`). `FormTrialsProtocolTest`, `FormTrialsRunFunctionTest`, `GenerateScenarioUseCaseTest`, `LinkPolicyTest`.
+  Düymədən sonra açılan forma da öyrənilir (`OpenedForms`): brauzer yazan sorğuları saxlaya-saxlaya (`HeldWrites`) düyməyə
+  basılır, run funksiyaları `page: "/bills press #pay"` götürür. `LookBehindTest`, `ExploreSiteUseCaseTest`.
+- [x] Canlı məşq saytlarında tapılanlar (2026-12-29): hamıya açıq idarəetmə səhifəsinin formalarına nə draft, nə sınaq
+  toxunuşu toxunur (`LinkPolicy.isAdminPage`), sayt bazasını boşaldan düymələr heç yerdə basılmır; `/#/yol` ayrıca səhifədir
+  (`UrlPatterns.routeOf`); sahibin hesabları qeydiyyatı olan saytda da işlədilir; AI-nin səhifədə gördüyü səhv sitatı kodla
+  yoxlanıb qeydlərə düşür (`AI_NOTICED`); xəta cavablı səhifə adı ilə deyilir; `read` uyğunsuzluğu `wrong_text`; statistika
+  sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. Qalır: `site_health`-in eyni problemi iki sinifdə yazması,
+  siyahıdakı eyni adlı düymələrə `double_click`, `--max-pages`-in iki gedişin hər birinə ayrıca tətbiqi.
+- [x] Testerlərin P20–P26 problemləri (2026-12-29): boş səhifə `blank_page` yazılır və AI-ya deyilir; xəta cavablı səhifə
+  saytın uğursuzluğudur (`error_page`, `PageHealth.lastPage`); uğursuz addımın səbəbində kəsilən sorğular, keçən addımda
+  `5xx` ayrıca qeyd; `select` yalnız istənilən variantı seçir; `find_element` böyük dialoqda da tapdığını göstərir;
+  `junit.xml` və "Səbəb" sətri addımı öz nəticəsinə görə sayır; məşğul sübut qovluğunun mesajı ikinci run-ın yolunu deyir.
+  Qalır: iki sübut bazasını bir hesabatda birləşdirən əmr.
 - [x] Ümumi kataloq (`LINK_ONLY_SWARM.md` bölmə 6) Faza 13 kor naxışlarının üstünə, hər kart sübut səviyyəsi ilə.
   **Vəziyyət:** kataloq kodda bir cədvəldir (`SmallBugCard`, `SmallBugCatalog`): hər kart ya onu yoxlayan naxışlara
   bağlıdır və onların sübut səviyyəsini alır, ya da "hələ kodla yox" deyir və nə lazım olduğunu yazır; heç bir kartı
@@ -1621,7 +1666,7 @@ dərəcədə aiddir (Faza 25).
 
 - [x] **24.13 Flaky-nin səbəbi.** `StabilityAnalyzer` dəyişkənliyi sayt, agent (LLM) və mühit üzrə ayırır; yalnız
   agent xətaları ilə dəyişən addım "saytda flaky" sayılmır.
-  - *Vəziyyət:* `FailureKeys.causeOf`: sayt (`unhealthy_page`, `access_not_refused`, `forbidden_accepted`,
+  - *Vəziyyət:* `FailureKeys.causeOf`: sayt (`error_page`, `unhealthy_page`, `access_not_refused`, `forbidden_accepted`,
     `mail_timeout`, `request_failed` və uğursuz yoxlama), mühit (`mail_unavailable`, `rate_limited`, `llm_unavailable`,
     `browser_error`, `not_covered`), qalan hər şey agent. Hər run-da hər aktorun səbəbi ayrıca, addımın səbəbi ən
     ağırıdır (sayt > mühit > agent); öz action-ı agent/mühit səbəbindən pozulan aktorun uğursuz yoxlaması mənasızdır.

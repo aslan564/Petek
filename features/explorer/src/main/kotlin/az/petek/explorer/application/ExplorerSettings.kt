@@ -48,12 +48,19 @@ data class ExplorerSettings(
     val promptMaxElements: Int = 120,
     val promptMaxTextChars: Int = 3_000,
     val llmMaxOutputTokens: Int = 1_500,
+    /** How many pages with a form are asked about their rules (one more LLM call each); 0 turns the question off. */
+    val maxFormQuestions: Int = 10,
+    /** How many buttons of a page, and of the whole site, are pressed to see whether they show a form ([OpenedForms]). */
+    val maxLooksPerPage: Int = 4,
+    val maxLooks: Int = 16,
+    val formQuestionMaxTextChars: Int = 6_000,
+    val formQuestionMaxOutputTokens: Int = 5_000,
     val liveEffectTimeout: Duration = 3.seconds,
     val respectRobotsTxt: Boolean = true,
     val sessionLabel: String = "explorer",
     val maxRoles: Int = 20,
     /**
-     * How long a page that loaded empty is given to render before it is captured: single-page applications answer
+     * How long a page that loaded empty, or whose own calls are still open, is given to render before it is captured: single-page applications answer
      * `load` with an empty shell and draw the page afterwards (seen on a real single-page application, 2026-09-26). Polled every [pageSettlePoll].
      */
     val pageSettleTimeout: Duration = 4.seconds,

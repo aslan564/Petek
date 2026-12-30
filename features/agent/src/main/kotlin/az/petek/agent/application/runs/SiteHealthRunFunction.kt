@@ -32,7 +32,8 @@ import kotlin.time.Duration.Companion.milliseconds
  * - `console`: no `console.error` or uncaught exception, and no request to the site failed (4xx/5xx or no answer);
  * - `slow`: no request to the site took `slow_ms` (default 3000) or more;
  * - `back`: after following the page's first link, the back button returns to the page;
- * - `mobile`: at `width` (default 375) × 812 the page is not wider than the screen;
+ * - `mobile`: at `width` (default 375) × 812 the page is not wider than the screen, and no button on it lies under
+ *   something fixed to the screen wherever the page is scrolled;
  * - `session`: with the cookies gone (an expired session) the page no longer shows the signed-in user; the tester then
  *   signs in again with the `login` flow. Visitors and signed-out testers skip it;
  * - `perf`: how fast the page became usable, as the browser timed it (first byte, DOM ready, load, largest contentful
@@ -97,11 +98,11 @@ internal class SiteHealthRunFunction(
                 for (job in jobs) {
                     screens.show(job.device)
                     val ref = job.page
-                    val path = runtime.target.resolvePath(ref)
+                    val path = addressOf(ref)
                     val where = job.where(path)
                     val since = now()
                     val before = problems.size
-                    open(ref)
+                    if (!opens(ref)) continue
                     // Read before the other checks: following a link and coming back would time that return instead.
                     if ("perf" in checks) timing(path, job.device?.key)
                     // After the timing (a reload would time itself) and before any link is followed: the page as it opened.
@@ -188,6 +189,15 @@ internal class SiteHealthRunFunction(
         val screen = device?.width ?: width
         val overflow = act("measure $path at ${screen}px") { runtime.session.horizontalOverflow(screen, device?.height ?: PHONE_HEIGHT) }
         if (overflow != null && overflow > TOLERANCE_PX) problems += "$where is $overflow px wider than a ${screen}px screen"
+        // A job of a device is on its screen already; without one the page is looked at on a phone and put back.
+        val own = if (device == null) runtime.session.resizeViewport(screen, PHONE_HEIGHT) else null
+        try {
+            act("look for covered buttons on $path") { runtime.session.pageFacts() }?.coveredButtons.orEmpty().forEach {
+                problems += "$where: the button '$it' lies under something else on a ${screen}px screen and cannot be pressed"
+            }
+        } finally {
+            own?.let { runtime.session.resizeViewport(it.width, it.height) }
+        }
     }
 
     private suspend fun RunTrace.checkBack(

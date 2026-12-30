@@ -29,6 +29,7 @@ import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.OpenedPage
+import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
@@ -56,6 +57,7 @@ import az.petek.oracle.testing.FakeTargetOracle
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -1042,6 +1044,96 @@ class DefaultAgentLoopTest {
             (testScheduler.currentTime - before).milliseconds shouldBe DefaultAgentLoop.PAGE_SETTLE_TIMEOUT
             llm.userTurn(0) shouldContain "Elements:"
             llm.userTurn(0) shouldNotContain "Xoş gəlmisiniz"
+        }
+
+    @Test
+    fun `a page that opened and stayed blank is recorded with the request that failed, and told to the AI`() =
+        runTest {
+            val full = browser.snapshotProvider
+            var blank = false
+            browser.onAction = {
+                blank = it == "navigate /settings"
+                val failed =
+                    if (blank) {
+                        listOf(
+                            "GET /assets/app.js -> net::ERR_NETWORK_CHANGED",
+                            "GET /old -> net::ERR_ABORTED",
+                        )
+                    } else {
+                        emptyList()
+                    }
+                browser.pageHealth = PageHealth(emptyList(), failed, emptyList())
+            }
+            browser.snapshotProvider = { if (blank) PageSnapshot("https://staging.example.test/settings", "", emptyList(), "") else full() }
+            val llm =
+                scripted(
+                    decision("navigate", """"url": "/settings""""),
+                    decision("navigate", """"url": "/login""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            val outcome = execute(llm)
+
+            val told =
+                "the page /settings is blank: no text and no element to use; failed: GET /assets/app.js -> net::ERR_NETWORK_CHANGED"
+            outcome.pageErrors shouldBe listOf(told)
+            evidence.stepList.single { it.action == DefaultAgentLoop.BLANK_PAGE_ACTION }.let { it.status to it.detail } shouldBe
+                (StepStatus.SKIPPED to told)
+            llm.userTurn(1) shouldContain "OK: opened /settings."
+            llm.userTurn(1) shouldContain "But $told."
+        }
+
+    @Test
+    fun `a request the site broke on after an action is told to the AI once, a page it turned down too`() =
+        runTest {
+            browser.onAction = {
+                browser.pageHealth =
+                    PageHealth(
+                        emptyList(),
+                        listOf("POST /password -> 403", "GET /api/menu -> 500", "GET /icon.png -> 404"),
+                        emptyList(),
+                        lastPage = PageAnswer("POST", "/password", 403, byAddress = false),
+                    )
+            }
+            val llm =
+                scripted(decision("click", """"ref": 3"""), decision("click", """"ref": 2"""), decision("done", """"summary": "ok""""))
+
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            val told = "The site did not serve this as it should: POST /password answered 403 | GET /api/menu -> 500."
+            llm.userTurn(1) shouldContain told
+            llm.userTurn(2).split(told).size shouldBe 2
+        }
+
+    @Test
+    fun `the option a list really chose is named, not only the one asked for`() =
+        runTest {
+            browser.chosenOption = { if (it == "auditor") "Auditor (observer)" else it }
+            val llm =
+                scripted(
+                    decision("select", """"ref": 4, "option": "auditor""""),
+                    decision("select", """"ref": 4, "option": "IT""""),
+                    decision("done", """"summary": "ok""""),
+                )
+
+            execute(llm)
+
+            llm.userTurn(1) shouldContain "OK: selected \"Auditor (observer)\", the option that fits \"auditor\"."
+            llm.userTurn(2) shouldContain "OK: selected \"IT\"."
+        }
+
+    @Test
+    fun `a page that says it is loading is given time, but only once when it always says so`() =
+        runTest {
+            val full = browser.snapshotProvider
+            browser.snapshotProvider = { full().copy(visibleText = "Loading…\nMenyu") }
+            val llm = scripted(decision("read_text", """"selector": "#status""""), decision("done", """"summary": "ok""""))
+
+            val before = testScheduler.currentTime
+            execute(llm).status shouldBe ActionStatus.SUCCEEDED
+
+            (testScheduler.currentTime - before).milliseconds shouldBeLessThan DefaultAgentLoop.PAGE_SETTLE_TIMEOUT * 2
+            llm.userTurn(0) shouldContain "Menyu"
         }
 
     @Test

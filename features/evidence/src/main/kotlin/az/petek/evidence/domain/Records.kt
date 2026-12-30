@@ -50,6 +50,11 @@ data class RunRecord(
      * compared by it (the regression baseline, Faza 14). Null: not named.
      */
     val release: String? = null,
+    /**
+     * Set when the run wrote to a site that is not the caller's but open for testing: the address of the page
+     * that shows it. The report shows it. Null for every other run.
+     */
+    val openTesting: String? = null,
 )
 
 /** External objects a run created on the target (e.g. the test company) so teardown can remove them. */
@@ -68,6 +73,20 @@ enum class StepKind { DO, RUN, WAIT, EMIT, ASSERT, SYSTEM }
  * that is the runner's record of which receivers of a wave could wait for an event.
  */
 const val COVERAGE_ACTION = "scenario_coverage"
+
+/**
+ * The action of the harness step (agent id null, SKIPPED: neutral, it fails nothing) that keeps what the explorer noticed
+ * on the pages while it learned the site for this run, one line per kind of thing. The report shows it apart from the
+ * findings: nobody checked it a second time.
+ */
+const val EXPLORER_NOTES_ACTION = "explorer_notes"
+
+/**
+ * How the summary of a `run` step begins that sent a form but could not tell what the site did with it. Its record is
+ * SKIPPED, neither passed nor failed: the site did nothing wrong, but nothing was checked, so the report names it beside
+ * what the scenario left out.
+ */
+const val NOT_JUDGED = "could not judge"
 
 /**
  * The leading key (`not_covered: ...`) of a check no tester of the run could make: the FAILED [WAVE_COVERAGE_ACTION]

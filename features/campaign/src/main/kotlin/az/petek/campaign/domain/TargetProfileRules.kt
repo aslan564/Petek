@@ -211,6 +211,7 @@ internal class TargetProfileRules(
             is FlowStep.Check -> checkSelector(step.selector, at)
             is FlowStep.Click -> checkSelector(step.selector, at)
             is FlowStep.Press -> checkPress(step, at)
+            is FlowStep.Hover -> checkSelector(step.selector, at)
             is FlowStep.Call -> checkCall(step, at)
             is FlowStep.ClickIfVisible -> checkSelector(step.selector, at)
             is FlowStep.WaitFor -> checkWaitFor(step, at)
@@ -225,7 +226,7 @@ internal class TargetProfileRules(
             is FlowStep.Journey -> checkJourney(step, at)
             is FlowStep.Pause -> checkPause(step, at)
             is FlowStep.Upload -> checkUpload(step, at)
-            FlowStep.SaveSession, FlowStep.AccountCreated -> Unit
+            FlowStep.SaveSession, FlowStep.AccountCreated, FlowStep.Back -> Unit
         }
     }
 

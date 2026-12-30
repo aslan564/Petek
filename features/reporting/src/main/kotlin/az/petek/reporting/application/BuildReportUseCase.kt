@@ -22,8 +22,10 @@ import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.CAPACITY_ACTION
 import az.petek.evidence.domain.COVERAGE_ACTION
 import az.petek.evidence.domain.CapacityDetail
+import az.petek.evidence.domain.EXPLORER_NOTES_ACTION
 import az.petek.evidence.domain.EvidenceQuery
 import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.NotReached
 import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
@@ -98,16 +100,33 @@ class BuildReportUseCase(
             stability = stability(run),
             artifactLinks = artifactLinks(runId, artifactRecords),
             usage = usage,
-            coverage =
-                steps
-                    .filter { it.kind == StepKind.SYSTEM && it.action == COVERAGE_ACTION }
-                    .flatMap { it.detail.orEmpty().lines() }
-                    .filter { it.isNotBlank() },
+            coverage = coverage(steps),
+            explorerNotes = harnessLines(steps, EXPLORER_NOTES_ACTION),
             pageSpeed = PageSpeedRow.of(timings),
             screenChanges = ScreenChangeRow.of(timings),
             rollCall = rollCall(run, steps, assertions, usage, names),
         )
     }
+
+    /** What the scenario left out, and the steps that ran without being able to tell anything ([NOT_JUDGED]). */
+    private fun coverage(steps: List<StepRecord>): List<String> {
+        val leftOut = harnessLines(steps, COVERAGE_ACTION)
+        val notJudged =
+            steps
+                .filter { it.kind == StepKind.RUN && it.detail.orEmpty().startsWith(NOT_JUDGED) }
+                .distinctBy { it.scenarioStep }
+                .map { "${it.scenarioStep}: ${it.detail}" }
+        return leftOut + notJudged
+    }
+
+    private fun harnessLines(
+        steps: List<StepRecord>,
+        action: String,
+    ): List<String> =
+        steps
+            .filter { it.kind == StepKind.SYSTEM && it.action == action }
+            .flatMap { it.detail.orEmpty().lines() }
+            .filter { it.isNotBlank() }
 
     private fun rollCall(
         run: RunRecord,
@@ -223,6 +242,7 @@ class BuildReportUseCase(
                 screenshot = screenshots.lastFor(step)?.artifactId?.value,
                 lostRace = expected.showsLostRace(step),
                 refused = expected.showsRefusal(step),
+                partOfAction = expected.isPartOfAction(step),
             )
         }
     }

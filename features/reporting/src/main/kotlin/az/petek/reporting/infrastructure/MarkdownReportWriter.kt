@@ -37,6 +37,7 @@ class MarkdownReportWriter : ReportWriter {
             header(model)
             summary(model)
             findings(model)
+            explorerNotes(model)
             knownIssues(model)
             steps(model)
             dbChecks(model)
@@ -57,6 +58,7 @@ class MarkdownReportWriter : ReportWriter {
             listOfNotNull(
                 listOf("Run", md(run.runId.value)),
                 listOf("Hədəf", md(run.target)),
+                run.openTesting?.let { listOf("Sayt", md(ReportFormat.openTesting(it))) },
                 listOf("Başladı", ReportFormat.instant(run.startedAt)),
                 listOf("Bitdi", ReportFormat.instant(run.endedAt)),
                 listOf("Nəticə", ReportFormat.runResult(model)),
@@ -82,7 +84,10 @@ class MarkdownReportWriter : ReportWriter {
                         (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else "") +
                         (if (s.assertionsKnown > 0) " · ${s.assertionsKnown} ${ReportFormat.KNOWN}" else ""),
                 ),
-                listOf("Tapıntılar", model.findings.size.toString()),
+                listOf(
+                    "Tapıntılar",
+                    model.findings.size.toString() + ReportFormat.findingsByShelf(model.findings)?.let { " ($it)" }.orEmpty(),
+                ),
                 listOf("Testerlər", ReportFormat.rollCallLine(model)),
                 listOf("Müddət", ReportFormat.duration(s.durationMs)),
                 listOf(
@@ -111,6 +116,14 @@ class MarkdownReportWriter : ReportWriter {
         section("Tapıntılar (${model.findings.size})")
         if (model.findings.isEmpty()) return paragraph("Tapıntı yoxdur: bütün mənbələr uyğun gəlir.")
         model.findings.forEachIndexed { i, finding -> finding(model, i + 1, finding) }
+    }
+
+    private fun StringBuilder.explorerNotes(model: ReportModel) {
+        if (model.explorerNotes.isEmpty()) return
+        section("${ReportFormat.EXPLORER_NOTES_TITLE} (${model.explorerNotes.size})")
+        paragraph(ReportFormat.EXPLORER_NOTES_NOTE)
+        model.explorerNotes.forEach { line("- ${md(it)}") }
+        line()
     }
 
     private fun StringBuilder.finding(

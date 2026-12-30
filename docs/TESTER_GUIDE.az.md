@@ -45,7 +45,7 @@ steps:
 - `parallel: true` sürət üçün deyil. O, aktorları eyni saniyədə başladır və yalnız yarış testlərinə
   (`only_one_succeeds`) lazımdır.
 - Sayt sorğu limiti qoyursa `campaign.pacing` ilə tənzimləyin (`start_stagger_ms`, `max_parallel_actors`,
-  `action_gap_ms`). Maşın bu qədər brauzeri daşımırsa `campaign.wave_size` testerləri dalğalara bölür.
+  `action_gap_ms`; sonuncu həm `do`, həm `run` addımlarında bir testerin sorğularını aralı saxlayır). Maşın bu qədər brauzeri daşımırsa `campaign.wave_size` testerləri dalğalara bölür.
   `petek capacity` bu maşının həddini deyir.
 
 ## 2. Təkrarlanan işi `run` ilə, yalnız mühakiməni `do` ilə yazın
@@ -152,8 +152,21 @@ sonrakıların hamısını sındırır.
 - Nəsə yaradan addımın yoxlamalarını `saved_once: {text: "... {pass}", within_s: 10}` ilə bitirin: şey iki dəfə
   saxlanıbsa və ya görünüb səhifə yenilənəndə itirsə, addım keçmir. Hər forma üçün
   `run: {function: empty_form, args: {page: /order, submit: "#send"}}` yazın: sayt boş formanı və ya
-  səhv e-poçt ünvanını qəbul edəndə keçmir. Axtarış üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
-  yazın: nə axtarılsa da siyahı eyni qalanda keçmir.
+  səhv e-poçt ünvanını və ya səhv ədədi, qeydiyyat isə iki fərqli şifrəni qəbul edəndə keçmir (bir neçə sınaq hesabı
+  açır). Giriş üçün `run: {function: wrong_login, args: {page: /login, submit: "#in"}}` yazın: heç nə yazmadan və ya səhv
+  şifrə ilə girmək olanda keçmir. Dəyişikliyi saxlayan düymə üçün
+  `run: {function: edit_form, args: {page: /orders, submit: "#save"}}` yazın: səhifə yeniləndikdən sonra dəyişiklik
+  itirsə, keçmir. Köhnə qiymət sonra geri yazılır; `fields: numbers` ilə yalnız rəqəm dəyişdirilir, mətnə toxunulmur.
+  Axtarış, süzgəc və ya sıralama üçün `run: {function: search_form, args: {page: /orders, submit: "#find"}}`
+  yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir. Nəsə yaradan forma üçün
+  `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
+  şey saxlanırsa, keçmir. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
+  (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
+  Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
+  göndərmir; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
+  yoxlanmayanların arasında adı ilə göstərir.
+- Ünvanını bilmədiyiniz obyekt üçün `page: "/>/events/*"` yazın: `/` səhifəsindəki siyahının birinci tədbiri açılır.
 - Bir obyekt haqqında addım (`{event.order_created.id}`), həmin obyekti yaradan addım keçməyibsə, `creator_failed` səbəbi
   ilə buraxılır: baxmalı olduğunuz xəta yaradan addımdakı tək xətadır.
 

@@ -27,6 +27,7 @@ import az.petek.campaign.domain.FlowStep
 import az.petek.campaign.domain.JourneyPage
 import az.petek.campaign.domain.LinkPurpose
 import az.petek.campaign.domain.ValueTarget
+import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.StepStatus
 import az.petek.mail.application.AwaitVerificationUseCase
 import az.petek.mail.domain.MailPurpose
@@ -96,7 +97,7 @@ internal class FlowRunner(
         loginFirst: Boolean = false,
         company: String = RegisterOwnerRunFunction.DEFAULT_COMPANY,
     ) {
-        val signedIn = progress.identityShown != null || trace.isVisible(TargetFlows.USER_NAME)
+        val signedIn = progress.identityShown != null || flows.signedInShown(trace)
         if (loginFirst || !signedIn) run(trace, FlowNames.LOGIN, progress, FailureReason.LOGIN_FAILED, company)
         if (progress.identityShown == null) run(trace, FlowNames.VERIFY_IDENTITY, progress, FailureReason.LOGIN_FAILED, company)
         if (!progress.sessionSaved) {
@@ -187,6 +188,8 @@ internal class FlowRunner(
                 is FlowStep.Select -> trace.select(ref(step.selector), templates.render(step.option))
                 is FlowStep.Check -> check(ref(step.selector))
                 is FlowStep.Click -> trace.click(ref(step.selector))
+                is FlowStep.Hover -> trace.hover(ref(step.selector))
+                FlowStep.Back -> trace.back()
                 is FlowStep.Press -> trace.press(ref(step.selector), templates.render(step.chord))
                 is FlowStep.Call -> callFlow(step, calling)
                 is FlowStep.ClickIfVisible -> clickIfVisible(ref(step.selector))
@@ -276,12 +279,34 @@ internal class FlowRunner(
         private suspend fun goto(step: FlowStep.Goto) {
             val rendered = templates.render(step.path).trim()
             val path = runtime.target.resolvePath(rendered)
-            if (path.startsWith("/") && !path.startsWith("//")) return trace.open(path)
-            if (WEB_ADDRESS.containsMatchIn(path)) return trace.openUrl(path)
-            throw RunFailure(
-                defaultReason,
-                "Flow '$flowName' cannot open '$rendered': it is neither a path on the target nor a web address.",
-            )
+            val since = trace.now()
+            when {
+                path.startsWith("/") && !path.startsWith("//") -> trace.open(path)
+
+                WEB_ADDRESS.containsMatchIn(path) -> trace.openUrl(path)
+
+                else -> throw RunFailure(
+                    defaultReason,
+                    "Flow '$flowName' cannot open '$rendered': it is neither a path on the target nor a web address.",
+                )
+            }
+            noteRefusedPage(since)
+        }
+
+        /** A page that answered with an error (`/contact` is 404) fails no step by itself, but what fails after it is told with it. */
+        private suspend fun noteRefusedPage(since: HarnessTimestamp) {
+            val noted = progress.pageErrors ?: return
+            val page = ShownList.pathOf(trace.currentUrl())
+            val refused =
+                try {
+                    runtime.session
+                        .health(since, NEVER_SLOW)
+                        .failedRequests
+                        .firstOrNull { it.startsWith("GET $page -> ") }
+                } catch (_: BrowserActionException) {
+                    null
+                }
+            progress.refusedPage = refused?.let { "$page answered ${it.substringAfterLast("-> ")}" }?.also { noted += "the page $it" }
         }
 
         private suspend fun fill(step: FlowStep.Fill) {
@@ -312,19 +337,29 @@ internal class FlowRunner(
             val text = step.text?.let { templates.render(it) }
             val selectors = step.selectors.map { ref(it) }
             val error = step.failure?.error
+            // A site whose user name nobody knows shows the end of a sign-in by its form being gone.
+            val orSignedIn = TargetFlows.USER_NAME in selectors && !runtime.target.namesUser
+
+            suspend fun shown() = selectors.any { trace.isVisible(it) } || (orSignedIn && flows.signedInShown(trace))
             val found =
                 when {
                     error != null -> {
                         val what = text?.let { "text ${quoted(it)}" } ?: selectors.joinToString(" | ") { trace.describe(it) }
                         trace.probe("wait for $what", {
                             reachedBeforeError(error, timeout) {
-                                if (text != null) runtime.session.isTextVisible(text) else selectors.any { trace.isVisible(it) }
+                                if (text != null) runtime.session.isTextVisible(text) else shown()
                             }
                         }) { it }
                     }
 
                     text != null -> {
                         trace.probe("wait for text ${quoted(text)}", { runtime.session.waitForText(text, timeout).found }) { it }
+                    }
+
+                    orSignedIn -> {
+                        val description =
+                            "wait for " + selectors.joinToString(" | ") { trace.describe(it) } + " or for the sign-in form to go"
+                        trace.probe(description, { withTimeoutOrNull(timeout) { pollUntil { shown() } } ?: false }) { it }
                     }
 
                     selectors.size == 1 -> {
@@ -463,21 +498,20 @@ internal class FlowRunner(
             val element = trace.selector(selector)
             val text =
                 trace.lookup("read ${trace.describe(selector)}") {
-                    runtime.session
-                        .readText(element)
-                        ?.trim()
-                        ?.takeIf { it.isNotEmpty() }
-                        ?: runtime.session
-                            .readAttribute(element, "value")
-                            ?.trim()
-                            ?.takeIf { it.isNotEmpty() }
+                    // A field first: its text is what the page was sent with, not what was typed or worked out since.
+                    val shown =
+                        runtime.session.fieldValue(element)
+                            ?: runtime.session.readText(element)?.takeIf { it.isNotBlank() }
+                            ?: runtime.session.readAttribute(element, "value")
+                    shown?.trim()?.takeIf { it.isNotEmpty() }
                 } ?: throw RunFailure(defaultReason, "${trace.describe(selector)} shows nothing to read (${trace.currentUrl()}).")
             val value =
                 step.regex?.let { regex ->
                     val match =
                         Regex(regex).find(text)
                             ?: throw RunFailure(
-                                defaultReason,
+                                // The page is there and says something else: a question about the site, not about the tester.
+                                if (defaultReason == FailureReason.FLOW_FAILED) FailureReason.WRONG_TEXT else defaultReason,
                                 "${trace.describe(selector)} shows '$text', which does not match ${quoted(regex)}.",
                             )
                     if (match.groupValues.size > 1) match.groupValues[1] else match.value
@@ -669,7 +703,9 @@ internal class FlowRunner(
             /** [until] first, then the pages in their order; nothing known is [State.Unknown]. */
             private suspend fun detect(): State {
                 if (trace.isVisible(ref(until))) return State.Done
-                return journey.pages.firstOrNull { trace.isVisible(ref(it.selector)) }?.let(State::On) ?: State.Unknown
+                val page = journey.pages.firstOrNull { trace.isVisible(ref(it.selector)) }
+                if (page != null) return State.On(page)
+                return if (until == TargetFlows.USER_NAME && flows.signedInShown(trace)) State.Done else State.Unknown
             }
         }
     }
@@ -686,6 +722,7 @@ internal class FlowRunner(
 
     private companion object {
         val WEB_ADDRESS = Regex("^https?://", RegexOption.IGNORE_CASE)
+        val NEVER_SLOW = Duration.INFINITE
 
         /** How the e-mail of each link purpose reads in evidence and messages. */
         val MAIL_KIND: Map<LinkPurpose, String> =
@@ -701,6 +738,8 @@ internal class FlowRunner(
 internal class FlowProgress(
     /** Collects the error texts shown beside an awaited sign; null when the caller does not report them. */
     val pageErrors: MutableSet<String>? = null,
+    /** The page the flow opened last, when the site answered it with an error: `/contact answered 404`. */
+    var refusedPage: String? = null,
 ) {
     /** The site accepted a registration (`account_created`): a retry signs in instead of registering again. */
     var accountCreated: Boolean = false

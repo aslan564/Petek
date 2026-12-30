@@ -117,6 +117,26 @@ class SavedOnceTest {
         }
 
     @Test
+    fun `a page with no place to keep anything is a demo, one that sent the thing off lost it`() =
+        runTest {
+            shown()
+            page.rows[TEXT] = TextRows(1, 1, "orders", keeps = false)
+            goneAfterReload()
+            check().let {
+                it.verdict shouldBe Verdict.PASSED
+                it.note!! shouldContain "no place to keep"
+            }
+
+            shown()
+            page.rows[TEXT] = TextRows(1, 1, "orders", keeps = false)
+            goneAfterReload()
+            val start = clock.now()
+            page.observedMutations += ObservedMutation("POST", "/orders", 303, clock.now())
+            val input = assertionInput(session).copy(actionStartedAt = start)
+            evaluator.evaluate(listOf(spec), input).single().verdict shouldBe Verdict.FAILED
+        }
+
+    @Test
     fun `what a reload cannot decide is said, not failed`() =
         runTest {
             shown(rows = 0, alike = 0)

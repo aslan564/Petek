@@ -14,6 +14,7 @@ package az.petek.explorer.application
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.PageSnapshot
+import az.petek.browser.domain.awaitDrawn
 import az.petek.core.ids.ArtifactId
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
@@ -26,8 +27,6 @@ import az.petek.explorer.domain.HtmlScanner
 import az.petek.explorer.domain.ScannedDocument
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import kotlin.time.Duration
 
@@ -77,33 +76,22 @@ internal class PageCapture(
         val start = clock.now()
         session.navigate(url.toString())
         val loaded = clock.now()
-        val shown = settle(session)
-        return PageLoad(start.elapsedUntil(if (shown) clock.now() else loaded).inWholeMilliseconds, shown)
+        var drawn = loaded
+        val shown = settle(session) { drawn = clock.now() }
+        return PageLoad(start.elapsedUntil(if (shown) drawn else loaded).inWholeMilliseconds, shown)
     }
 
     /**
-     * Single-page applications answer `load` with an empty shell and render afterwards; a snapshot taken then has no
-     * elements and no text, and the analyst asks whether the page is broken (seen on a real single-page application, 2026-09-26). Polls
-     * the snapshot every [settlePoll] until it shows an element or visible text, for at most [settleTimeout]. A page
-     * that stays empty is captured as it is: that is a finding, not a reason to wait longer. Returns whether it showed
-     * anything.
+     * Single-page applications answer `load` with an empty shell, or with a menu and nothing else, and draw the rest once
+     * their API has answered; a snapshot taken then shows the analyst a page that is not there yet (seen on a real
+     * single-page application, 2026-09-26, and on a page with a menu, 2026-12-29). Waits as [awaitDrawn] does, for at most
+     * [settleTimeout]. A page that stays empty is captured as it is: that is a finding, not a reason to wait longer.
+     * Returns whether it showed anything; also true when the page could not be read (nothing to wait for then).
      */
-    private suspend fun settle(session: BrowserSession): Boolean {
-        if (hasContent(session)) return true
-        if (settleTimeout <= Duration.ZERO) return false
-        return withTimeoutOrNull(settleTimeout) {
-            do {
-                delay(settlePoll)
-            } while (!hasContent(session))
-            true
-        } ?: false
-    }
-
-    /** True when the page shows an element or text; also when the snapshot itself fails (nothing to wait for then). */
-    private suspend fun hasContent(session: BrowserSession): Boolean {
-        val snapshot = optional("snapshot") { session.snapshot() } ?: return true
-        return snapshot.elements.isNotEmpty() || snapshot.visibleText.isNotBlank()
-    }
+    private suspend fun settle(
+        session: BrowserSession,
+        changed: () -> Unit,
+    ): Boolean = optional("snapshot") { session.awaitDrawn(settleTimeout, settlePoll, empty = settleTimeout, changed = changed) } ?: true
 
     suspend fun capture(
         session: BrowserSession,

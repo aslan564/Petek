@@ -37,4 +37,11 @@ class LeakedTextTest {
             )
         for (text in fine) LeakedText.problem(text).shouldBeNull()
     }
+
+    @Test
+    fun `a sign shown as its code is told, and the sign itself is not`() {
+        LeakedText.problem("Orders\nTea &amp; sugar")!! shouldContain "the code of a sign instead of the sign: \"Tea &amp; sugar\""
+        LeakedText.problem("Orders\nTea & sugar; R&D").shouldBeNull()
+        LeakedText.problem("How to write HTML in JavaScript\nWrite &amp; for an ampersand").shouldBeNull()
+    }
 }

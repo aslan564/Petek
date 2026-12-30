@@ -117,6 +117,98 @@ class SearchFormRunFunctionTest {
             }
         }
 
+    private val prices = mapOf("Lamp" to 100, "Door" to 15, "Desk" to 8, "Mat" to 20)
+    private val kinds = mapOf("Lamp" to "Light", "Door" to "Wood", "Desk" to "Wood", "Mat" to "Cloth")
+
+    /** A shop whose form has nothing but choices: [answer] gets the chosen values and says what is listed. */
+    private suspend fun choices(answer: (kind: String, sort: String) -> List<String>): ActionOutcome {
+        browser.forms[FIND] =
+            listOf(
+                FormField(
+                    "#kind",
+                    "select",
+                    "Kind",
+                    optional = false,
+                    options = listOf("light", "wood"),
+                    optionLabels = listOf("Light", "Wood"),
+                ),
+                FormField(
+                    "#sort",
+                    "select",
+                    "Sort",
+                    optional = false,
+                    options = listOf("new", "price"),
+                    optionLabels = listOf("Newest", "Price: low to high"),
+                    value = "new",
+                ),
+            )
+        var kind = ""
+        var sort = "new"
+
+        fun show(names: List<String>) {
+            val links =
+                names.map {
+                    LinkFact(it, "https://site.test/things/${prices.keys.indexOf(it) + 1}", "$it\n${kinds[it]}\n${prices[it]} AZN")
+                }
+            browser.facts = FACTS.copy(links = links)
+        }
+        browser.onAction = { action ->
+            when {
+                action.startsWith("navigate") -> {
+                    kind = ""
+                    sort = "new"
+                    show(prices.keys.toList())
+                }
+
+                action.startsWith("selectSelector #kind=") -> {
+                    kind = action.substringAfter('=')
+                }
+
+                action.startsWith("selectSelector #sort=") -> {
+                    sort = action.substringAfter('=')
+                }
+
+                action == "clickSelector $FIND" -> {
+                    browser.url = "/requests?kind=$kind&sort=$sort"
+                    show(answer(kind, sort))
+                }
+            }
+        }
+        return run()
+    }
+
+    @Test
+    fun `a filter that leaves the list as it was and prices in the wrong order are defects of the site`() =
+        runTest {
+            val names = prices.keys.toList()
+            choices { _, _ -> names }.let {
+                it.failureReason shouldBe FailureReason.FILTER_IGNORED
+                it.summary shouldContain "the same 4 objects after choosing 'Light' in 'Kind'"
+            }
+            choices { kind, sort ->
+                names.filter { kind.isEmpty() || kinds[it].equals(kind, ignoreCase = true) }.let { shown ->
+                    if (sort == "price") shown.sortedBy { prices[it].toString() } else shown
+                }
+            }.let {
+                it.failureReason shouldBe FailureReason.WRONG_SORTING
+                it.summary shouldContain "shows the prices in the order 100, 15, 20, 8"
+            }
+        }
+
+    @Test
+    fun `a filter and a sorting that work pass, each named`() =
+        runTest {
+            val outcome =
+                choices { kind, sort ->
+                    prices.keys.filter { kind.isEmpty() || kinds[it].equals(kind, ignoreCase = true) }.let { shown ->
+                        if (sort == "price") shown.sortedBy { prices[it] } else shown
+                    }
+                }
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "follows 'Light', 'Price: low to high'"
+        }
+
     private companion object {
         const val FIND = "#find"
         val FACTS =

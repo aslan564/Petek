@@ -12,12 +12,20 @@
 package az.petek.reporting.infrastructure
 
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.StepStatus
+import az.petek.evidence.testing.InMemoryArtifactStore
+import az.petek.evidence.testing.InMemoryEvidence
 import az.petek.reporting.ReportTestData
+import az.petek.reporting.ReportTestData.step
+import az.petek.reporting.application.BuildReportUseCase
+import az.petek.reporting.domain.AgentDirectory
 import az.petek.reporting.domain.Shelf
 import az.petek.reporting.domain.StepRow
+import az.petek.reporting.domain.causeTally
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonArray
@@ -73,6 +81,53 @@ class CiReportWritersTest {
         xml.split("name=\"join · Vəli Həsənov (a07)\"").size shouldBe 2
         xml shouldContain "classname=\"${base.run.campaignName}.join\" name=\"join · Vəli Həsənov (a07)\" time=\"61.0\""
     }
+
+    @Test
+    fun `an action that passed is a passed case although a call inside it failed, and a failed one is one failure`() =
+        runTest {
+            val evidence = InMemoryEvidence()
+            evidence.create(ReportTestData.run())
+            val task = "do: Assign the ticket"
+            listOf(
+                step(
+                    "assign",
+                    "a02",
+                    StepStatus.ERROR,
+                    detail = "ERROR: option \"HR\" not found",
+                    action = "select",
+                    stepId = "s1",
+                    correlation = "c2",
+                ),
+                step("assign", "a02", StepStatus.PASSED, detail = "assigned", action = task, stepId = "s2", correlation = "c2"),
+                step("assign", "a03", StepStatus.ERROR, detail = "ERROR: gone", action = "click [3]", stepId = "s3", correlation = "c3"),
+                step(
+                    "assign",
+                    "a03",
+                    StepStatus.FAILED,
+                    detail = "problem_reported: no button",
+                    action = task,
+                    stepId = "s4",
+                    correlation = "c3",
+                ),
+            ).forEach { evidence.step(it) }
+            val model =
+                BuildReportUseCase(evidence, evidence, InMemoryArtifactStore(Path.of("/evidence")), AgentDirectory { emptyMap() })
+                    .build(ReportTestData.RUN_ID)
+
+            val xml = JUnitReportWriter().render(model)
+
+            val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+            val suite = document.getElementsByTagName("testsuite").item(0)
+            suite.attributes.getNamedItem("tests").nodeValue shouldBe "2"
+            suite.attributes.getNamedItem("failures").nodeValue shouldBe "1"
+            document.getElementsByTagName("system-out").item(0).textContent shouldBe
+                "Went wrong inside, and the step went on: ERROR: option \"HR\" not found"
+            val failure = document.getElementsByTagName("failure").item(0)
+            failure.attributes.getNamedItem("message").nodeValue shouldBe "problem_reported: no button"
+            failure.textContent shouldBe "problem_reported: no button\nERROR: gone"
+            // One failed action is one failure, however many of its calls failed with it.
+            causeTally(model.steps).line() shouldBe "sayt 0 · agent 1 · mühit 0"
+        }
 
     @Test
     fun `each db check is its own JUnit case, failed with its difference`() {

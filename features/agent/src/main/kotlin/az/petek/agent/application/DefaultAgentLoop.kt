@@ -11,6 +11,7 @@
 
 package az.petek.agent.application
 
+import az.petek.agent.application.runs.ShownList
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.AgentAction
@@ -21,13 +22,16 @@ import az.petek.agent.domain.ContactPolicy
 import az.petek.agent.domain.DecisionParse
 import az.petek.agent.domain.DecisionProtocol
 import az.petek.agent.domain.EvidenceLevel
+import az.petek.agent.domain.FailedRequests
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.LoopDetector
 import az.petek.agent.domain.ProblemKind
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.agent.domain.StepContext
 import az.petek.agent.domain.UploadFiles
+import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
+import az.petek.browser.domain.saysLoading
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
@@ -204,6 +208,18 @@ class DefaultAgentLoop(
         /** The page's own script errors the model was already told about in this step. */
         private val toldScriptErrors = mutableSetOf<String>()
 
+        /** The site's requests that failed and that the model was already told about in this step. */
+        private val toldRequests = mutableSetOf<String>()
+
+        /** What this step met on its pages that fails nothing by itself: a page left blank by a request that failed. */
+        private val metOnPages = linkedSetOf<String>()
+
+        /** The blank pages already recorded in this step, by address. */
+        private val toldBlank = mutableSetOf<String>()
+
+        /** When the step's first turn started: what failed since then may be why a page stayed blank. */
+        private var stepStartedAt: HarnessTimestamp? = null
+
         /** How many looks in a row must find the actions answered; 0 when there is nothing to wait for. */
         private var quietChecks = 0
 
@@ -240,10 +256,11 @@ class DefaultAgentLoop(
             while (decisions < step.maxSteps) {
                 overBudget()?.let { return finishWithoutTurn("cost limit", it) }
                 turnStartedAt = evidence.now()
+                if (stepStartedAt == null) stepStartedAt = turnStartedAt
                 val turn = nextTurn()
                 awaitAnswers()
-                noteScriptErrors(turn)
-                conclude(turn, turnStartedAt)?.let { return it }
+                noteWhatFailed(turn)
+                conclude(turn, turnStartedAt)?.let { return it.copy(pageErrors = metOnPages.toList()) }
             }
             return finishWithoutTurn("step limit", failed(FailureReason.STEP_LIMIT, "Task not finished within ${step.maxSteps} decisions."))
         }
@@ -262,20 +279,24 @@ class DefaultAgentLoop(
          * The page as the model sees it. A single-page application answers `load` with an empty shell and draws the
          * page afterwards (seen on a real single-page application, 2026-09-26): an empty snapshot is retried every [PAGE_SETTLE_POLL] for at most
          * [PAGE_SETTLE_TIMEOUT], so the model's first decision and the step's first screenshot show the page, not the
-         * shell. A page that stays empty is shown as it is; the model then reports what it sees. A blank tab
+         * shell. One that says "Loading…" is waited for the same way, until one turn waited in vain. A page that stays empty is shown as it is; the model then reports what it sees. A blank tab
          * (`about:blank`, where a tester's browser starts) never draws anything, so it is shown at once.
          */
         private suspend fun settledSnapshot(): PageSnapshot {
             var snapshot = runtime.session.snapshot()
-            if (snapshot.hasContent || snapshot.url == BLANK_PAGE) return snapshot
+            if (snapshot.url == BLANK_PAGE || (snapshot.hasContent && (alwaysLoading || !snapshot.saysLoading))) return snapshot
             withTimeoutOrNull(PAGE_SETTLE_TIMEOUT) {
                 do {
                     delay(PAGE_SETTLE_POLL)
                     snapshot = runtime.session.snapshot()
-                } while (!snapshot.hasContent)
+                } while (!snapshot.hasContent || snapshot.saysLoading)
             }
+            if (snapshot.saysLoading) alwaysLoading = true
             return snapshot
         }
+
+        /** The page still said "Loading…" after a whole wait: it is part of the page, and no turn waits for it again. */
+        private var alwaysLoading = false
 
         private val PageSnapshot.hasContent: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
 
@@ -319,19 +340,36 @@ class DefaultAgentLoop(
          * An uncaught error of the page's own code after an action is invisible on the page: a button that does nothing
          * looks like one that was not pressed. It joins the action's observation, so the step's evidence and the model's
          * next question both have it. The same error is told once a step; what it means for the task stays the model's
-         * decision, since many pages throw errors nobody notices.
+         * decision, since many pages throw errors nobody notices. So do the requests the site broke on or never answered
+         * and an error the page itself was answered with, which a page often shows as nothing at all.
          */
-        private suspend fun noteScriptErrors(turn: Turn) {
+        private suspend fun noteWhatFailed(turn: Turn) {
             val since = actedAt ?: return
             actedAt = null
-            val errors =
-                try {
-                    runtime.session.health(since, Duration.INFINITE).consoleErrors
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    return
-                }
+            val health = healthSince(since) ?: return
+            noteScriptErrors(turn, health.consoleErrors)
+            val page = health.lastPage?.takeIf { it.failed }
+            val requests =
+                FailedRequests
+                    .brokenOff(health.failedRequests)
+                    .filter { request -> page == null || !request.startsWith("${page.method} ${page.address} -> ") }
+            val news = (listOfNotNull(page?.describe()) + requests).filter(toldRequests::add)
+            if (news.isNotEmpty()) turn.observation += " The site did not serve this as it should: ${news.joinToString(" | ")}."
+        }
+
+        private suspend fun healthSince(since: HarnessTimestamp): PageHealth? =
+            try {
+                runtime.session.health(since, Duration.INFINITE)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+
+        private fun noteScriptErrors(
+            turn: Turn,
+            errors: List<String>,
+        ) {
             val news =
                 errors
                     .filter { it.startsWith(UNCAUGHT) }
@@ -379,6 +417,27 @@ class DefaultAgentLoop(
             history += last.copy(observation = "${last.observation} ${runtime.redact(sentence)}")
         }
 
+        /**
+         * A page that shows nothing after [settledSnapshot]'s whole wait opened as far as the browser is concerned
+         * ("OK: opened /settings"), so it is recorded on its own, once an address, with the requests that failed; the model
+         * reads it with its last action. Only a request that failed makes it a problem of the page: one that is all
+         * picture (a canvas) has no text and no element either.
+         */
+        private suspend fun noteBlank(snapshot: PageSnapshot) {
+            if (snapshot.hasContent || snapshot.url == BLANK_PAGE || !toldBlank.add(snapshot.address)) return
+            val health = healthSince(stepStartedAt ?: turnStartedAt)
+            val failed =
+                listOfNotNull(health?.lastPage?.takeIf { it.failed }?.describe()) +
+                    FailedRequests.brokenOff(health?.failedRequests.orEmpty())
+            val what = "the page ${ShownList.pathOf(snapshot.url)} is blank: no text and no element to use"
+            val told = if (failed.isEmpty()) what else "$what; failed: ${failed.distinct().joinToString(" | ")}"
+            if (failed.isNotEmpty()) metOnPages += told
+            val record = evidence.record(runtime, step, StepKind.SYSTEM, BLANK_PAGE_ACTION, null, turnStartedAt, StepStatus.SKIPPED, told)
+            evidence.capture(runtime, record, screenshot = true, accessibility = false)
+            val last = history.removeLastOrNull() ?: return
+            history += last.copy(observation = "${last.observation} But ${runtime.redact(told)}.")
+        }
+
         private suspend fun nextTurn(): Turn {
             val snapshot =
                 try {
@@ -390,6 +449,7 @@ class DefaultAgentLoop(
                     return Turn("snapshot", StepStatus.ERROR, "ERROR: could not read the page: ${describe(e)}", actionFailed = true)
                 }
             noteChange(snapshot)
+            noteBlank(snapshot)
             offSite(snapshot.url)?.let { return it }
             val request = request(snapshot)
             val output =
@@ -882,8 +942,14 @@ class DefaultAgentLoop(
 
                 is AgentAction.Select -> {
                     // A select of a form is chosen with its resolved text; one of its own has none.
-                    session.select(action.ref, typedText ?: action.option)
-                    StepStatus.PASSED to "OK: selected ${quote(action.option)}."
+                    val wanted = typedText ?: action.option
+                    val chosen = session.select(action.ref, wanted)
+                    StepStatus.PASSED to
+                        if (chosen == wanted) {
+                            "OK: selected ${quote(action.option)}."
+                        } else {
+                            "OK: selected ${quote(chosen)}, the option that fits ${quote(action.option)}."
+                        }
                 }
 
                 is AgentAction.UploadFile -> {
@@ -1256,7 +1322,7 @@ class DefaultAgentLoop(
     private class Turn(
         val action: String,
         val status: StepStatus,
-        /** What the model reads and the step records; [noteScriptErrors] may add to it before either. */
+        /** What the model reads and the step records; [noteWhatFailed] may add to it before either. */
         var observation: String,
         val reason: String? = null,
         /** true: a valid decision; false: an invalid one; null: no decision was made. */
@@ -1347,6 +1413,9 @@ class DefaultAgentLoop(
 
         /** The page of a tab nothing was opened in yet: it never draws, so it is not waited for. */
         const val BLANK_PAGE = "about:blank"
+
+        /** The record of a page that opened and showed nothing. */
+        const val BLANK_PAGE_ACTION = "blank_page"
 
         /** Pause between two `get_phone_code` lookups: the site may publish the code a moment after asking for it. */
         val PHONE_CODE_RETRY_DELAY: Duration = 1.seconds

@@ -65,6 +65,24 @@ class PageHeuristicsTest {
     }
 
     @Test
+    fun `boxes that share a name are told apart by their labels, and a field with words in it is marked`() {
+        val fields =
+            inspect("https://site.test/tools") {
+                form("/tools") {
+                    field("Hammer", "kind", type = "checkbox")
+                    field("Saw", "kind", type = "checkbox")
+                    field("Title", "title", value = "Handbook")
+                    field("Price", "price", value = "12")
+                    submit("Save")
+                }
+            }.forms.single().fields
+
+        fields.map { it.selector }.distinct() shouldHaveSize 4
+        fields[1].selector shouldBe "role=checkbox[name=\"Saw\"]"
+        fields.filter { it.prefilled }.map { it.name } shouldContainExactly listOf("title")
+    }
+
+    @Test
     fun `sign-up forms with a password are registrations`() {
         val register =
             inspect("https://site.test/register") {
@@ -297,6 +315,53 @@ class PageHeuristicsTest {
         form.fields.map { it.selector } shouldContainExactly listOf("[data-testid=\"email\"]", "role=textbox[name=\"Parol\"]")
         form.submitSelector shouldBe "role=button[name=\"Daxil ol\"]"
         facts.actions.single().name shouldBe "Daxil ol"
+    }
+
+    @Test
+    fun `a list whose next button has no name gives no action, as any button of the page could be pressed for it`() {
+        val elements =
+            listOf(
+                PageElement(1, "textbox", "Search", "input", null, "", true),
+                PageElement(2, "checkbox", "", "input", null, null, true),
+                PageElement(3, "button", "", "button", null, null, true),
+            )
+        val facts =
+            PageHeuristics.inspect(
+                PageSnapshot("https://site.test/", "App", elements, ""),
+                ScannedDocument.EMPTY,
+                URI("https://site.test/"),
+            )
+
+        facts.forms.forEach { it.submitSelector shouldBe null }
+        facts.actions shouldBe emptyList()
+    }
+
+    @Test
+    fun `a form without a form element is found beside a real one, with the page's own selectors`() {
+        val html =
+            """<form action="/find" method="get"><input name="q" data-petek-ref="1"><button data-petek-ref="2">Axtar</button></form>
+            <div><input id="to" data-petek-ref="3"><input id="sum" type="number" data-petek-ref="4"><input id="hidden-one">
+            <button id="pay" data-petek-ref="5">Ödə</button></div>"""
+        val elements =
+            listOf(
+                PageElement(1, "textbox", "Axtarış", "input", null, "", true),
+                PageElement(2, "button", "Axtar", "button", null, null, true),
+                PageElement(3, "textbox", "Kimə", "input", null, "", true),
+                PageElement(4, "spinbutton", "Məbləğ", "input", null, "", true),
+                PageElement(5, "button", "Ödə", "button", null, null, true),
+            )
+        val facts =
+            PageHeuristics.inspect(
+                PageSnapshot("https://site.test/", "App", elements, ""),
+                HtmlScanner.scan(html),
+                URI("https://site.test/"),
+            )
+
+        facts.forms shouldHaveSize 2
+        val payment = facts.forms.last()
+        payment.kind shouldBe ActionKind.SUBMIT
+        payment.fields.map { it.selector } shouldContainExactly listOf("[id=\"to\"]", "[id=\"sum\"]")
+        payment.submitSelector shouldBe "[id=\"pay\"]"
     }
 
     @Test

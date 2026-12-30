@@ -21,6 +21,7 @@ import az.petek.app.runs.EvidenceCleanup
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.CampaignValidationException
 import az.petek.campaign.domain.DefaultCampaignValidator
+import az.petek.campaign.domain.OpenSiteRun
 import az.petek.campaign.domain.Suite
 import az.petek.campaign.domain.SuiteScenario
 import az.petek.campaign.domain.ValidationIssue
@@ -31,12 +32,14 @@ import az.petek.capacity.application.RecommendCapacityUseCase
 import az.petek.core.error.PetekException
 import az.petek.evidence.domain.ReleaseNames
 import az.petek.identity.domain.Identity
+import az.petek.orchestration.domain.ClosedPaths
 import az.petek.orchestration.domain.DefaultActorResolver
 import az.petek.orchestration.domain.NotedIssue
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunOutcome
 import az.petek.orchestration.domain.RunSummary
 import az.petek.orchestration.domain.Waves
+import az.petek.ownership.domain.OpenTestingPermission
 import az.petek.ownership.domain.OwnershipRequiredException
 import az.petek.ownership.domain.OwnershipStatus
 import com.github.ajalt.clikt.core.Context
@@ -300,14 +303,16 @@ class RunCommand : PetekSubcommand("run") {
         scenario: SuiteScenario,
     ): List<RunSummary> {
         TargetGuard.requireAllowed(config.targetPolicy, config.target)
-        val campaign = ScenarioLoader(container, agents).load(scenario)
-        TargetGuard.requireAllowed(config.targetPolicy, campaign.settings.target)
+        val asked = ScenarioLoader(container, agents).load(scenario)
+        TargetGuard.requireAllowed(config.targetPolicy, asked.settings.target)
         // The site that was given must answer before a single tester starts (rule 12): a site that is down or
         // blocked is reported as such, never tested against something else.
-        container.reachability.require(campaign.settings.target)
+        container.reachability.require(asked.settings.target)
         // A run signs up and writes: only on a site whose owner proved it is theirs (ADR-0012), or a local one. A
         // visitor run only looks, with as many visitors as the owner chose, and needs no proof.
-        val ownership = container.ownership.check(campaign.settings.target)
+        val ownership = container.ownership.check(asked.settings.target)
+        val open = (ownership as? OwnershipStatus.OpenForTesting)?.permission
+        val campaign = if (open == null) asked else onOpenSite(container, scenario, asked, open)
         if (ownership is OwnershipStatus.Unverified) {
             val problems = VisitorRun.problems(campaign)
             if (problems.isNotEmpty()) throw OwnershipRequiredException(ownership, notAVisitorRun(problems))
@@ -367,7 +372,9 @@ class RunCommand : PetekSubcommand("run") {
             RunOptions(
                 keepData = keepsData,
                 swapAccounts = swapAccounts,
-                ownSite = ownership !is OwnershipStatus.Unverified,
+                ownSite = ownership is OwnershipStatus.Exempt || ownership is OwnershipStatus.Verified,
+                openTesting = open?.statement?.toString(),
+                closedPaths = open?.let { container.closedPaths(campaign.settings.target, it) } ?: ClosedPaths.NONE,
                 release = release?.trim()?.takeIf { it.isNotEmpty() },
                 overCapacity = allowsOverCapacity(config),
                 campaignDirectory = scenario.file.parent,
@@ -377,6 +384,34 @@ class RunCommand : PetekSubcommand("run") {
         } else {
             container.repeatRunner(runner).repeat(campaign, repeat, options)
         }
+    }
+
+    /** [asked] as it may run on somebody else's site that is open for testing ([OpenSiteRun]), with the owner told so. */
+    private suspend fun onOpenSite(
+        container: AppContainer,
+        scenario: SuiteScenario,
+        asked: Campaign,
+        permission: OpenTestingPermission,
+    ): Campaign {
+        val fitting =
+            if (OpenSiteRun.hasTooManyTesters(asked)) {
+                try {
+                    ScenarioLoader(container, OpenSiteRun.MAX_TESTERS).load(scenario)
+                } catch (e: CampaignValidationException) {
+                    val why =
+                        "${permission.host} is not yours, only open for testing, so at most ${OpenSiteRun.MAX_TESTERS} testers may be there at once"
+                    throw CampaignValidationException(e.issues + ValidationIssue(null, why))
+                }
+            } else {
+                asked
+            }
+        echo(
+            "Warning: ${permission.host} is not proved to be yours; it is there for anyone to test (${permission.statement}). " +
+                "The full test runs with ${fitting.settings.testers} tester(s) (at most ${OpenSiteRun.MAX_TESTERS} at once there), " +
+                "without proxies and without the pages its robots.txt closes.",
+            err = true,
+        )
+        return fitting
     }
 
     /** What could have started without the proof, and why this campaign did not qualify. */

@@ -16,6 +16,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.SharedRunState
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.AgentTestData.sel
+import az.petek.agent.testing.OPENED_EMPTY_MS
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.agent.testing.SimulatedPortal
 import az.petek.evidence.domain.StepStatus
@@ -117,7 +118,7 @@ class RegisterAndLoginRunFunctionTest {
             outcome.status shouldBe ActionStatus.FAILED
             outcome.failureReason shouldBe FailureReason.MISSING_PREREQUISITE
             outcome.summary shouldContain "No company code was published within 5m"
-            currentTime shouldBe 300_000
+            currentTime shouldBe 300_000L + OPENED_EMPTY_MS
             fixture.attempts() shouldHaveSize 1
             fixture.steps.single { it.action == "register_and_login: wait for the company code" }.status shouldBe StepStatus.FAILED
         }
@@ -295,7 +296,7 @@ class RegisterAndLoginRunFunctionTest {
             outcome.summary shouldBe "Test inbox unreachable: Mailpit at http://127.0.0.1:8025: search answered HTTP 503"
             fixture.attempts() shouldHaveSize 1
             fixture.verification.calls shouldContainExactly listOf(invited.email to MailPurpose.CODE)
-            currentTime shouldBe 60_000
+            currentTime shouldBe 60_000L + OPENED_EMPTY_MS
             fixture.storageStateSaved() shouldBe false
             val await = fixture.steps.single { it.action == "register_and_login: await e-mail code for ${invited.email}" }
             await.status shouldBe StepStatus.ERROR

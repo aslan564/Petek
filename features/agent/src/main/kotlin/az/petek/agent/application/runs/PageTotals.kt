@@ -16,7 +16,7 @@ import java.math.BigDecimal
 /**
  * Whether a total a page shows is the sum of the lines above it: `Tea 2 x 3 AZN`, `Sugar 1 x 4 AZN`, `Total: 10 AZN`.
  * It only speaks when the whole sum can be read. One amount that is no such line (delivery, a discount, a tax, a price
- * without its quantity), a second total, or an unreadable number leaves the page unjudged: a wrong alarm about money is
+ * without its quantity), two totals without a line between them, or an unreadable number leaves the page unjudged: a wrong alarm about money is
  * worse than none.
  */
 internal object PageTotals {
@@ -32,17 +32,46 @@ internal object PageTotals {
     /** What is wrong with the total [visibleText] shows; null when it is right or cannot be judged. */
     fun problem(visibleText: String): String? {
         val lines = visibleText.lines().map { it.trim() }.filter(AMOUNT::containsMatchIn)
-        val total = lines.singleOrNull(TOTAL::matches) ?: return null
-        val items = lines - total
-        if (items.isEmpty()) return null
+        // Several orders on one page: each has its own lines and its own total below them.
+        val orders = mutableListOf<Pair<List<String>, String>>()
+        var items = emptyList<String>()
+        for (line in lines) {
+            if (TOTAL.matches(line)) {
+                if (items.isEmpty()) return null
+                orders += items to line
+                items = emptyList()
+            } else {
+                items = items + line
+            }
+        }
+        if (orders.isEmpty()) return null
+        // Lines below the only total belong to it too; below the last of several nobody can say.
+        if (items.isNotEmpty()) {
+            val (first, total) = orders.singleOrNull() ?: return null
+            orders[0] = first + items to total
+        }
+        val judged = orders.map { (own, total) -> wrong(own, total) ?: return null }
+        return judged.firstOrNull { it.isNotEmpty() }
+    }
+
+    /** What is wrong with [total] of [items]; empty when it is right, null when it cannot be judged. */
+    private fun wrong(
+        items: List<String>,
+        total: String,
+    ): String? {
         val sums = items.map { sumOf(it) ?: return null }
         val shown = AMOUNT.find(total)?.let(::money) ?: return null
         val sum = sums.fold(BigDecimal.ZERO, BigDecimal::add)
-        if (sum.compareTo(shown) == 0) return null
-        return "shows \"$total\", but its ${items.size} line(s) add up to ${sum.stripTrailingZeros().toPlainString()} (${items.joinToString(
-            "; ",
-        )})"
+        if (sum.compareTo(shown) == 0) return ""
+        val lines = items.joinToString("; ")
+        return "shows \"$total\", but its ${items.size} line(s) add up to ${plain(sum)} ($lines)"
     }
+
+    /** An amount as people write it: `15`, `3.5`. */
+    fun plain(amount: BigDecimal): String = amount.stripTrailingZeros().toPlainString()
+
+    /** Every amount of money [text] names, in order. */
+    fun amounts(text: String): List<BigDecimal> = AMOUNT.findAll(text).mapNotNull(::money).toList()
 
     /** Quantity times price of a line that says both and no other amount. */
     private fun sumOf(line: String): BigDecimal? {

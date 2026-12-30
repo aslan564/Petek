@@ -16,9 +16,11 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.SharedRunState
 import az.petek.agent.domain.UploadFiles
 import az.petek.agent.testing.AgentTestData
+import az.petek.agent.testing.OPENED_EMPTY_MS
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.agent.testing.ScriptedSite
 import az.petek.browser.domain.NetworkObservation
+import az.petek.browser.domain.PageHealth
 import az.petek.campaign.domain.Flow
 import az.petek.campaign.domain.FlowFailure
 import az.petek.campaign.domain.FlowFailureReason
@@ -56,6 +58,7 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -238,7 +241,7 @@ class FlowRunnerTest {
             fixture.run("login").summary shouldBe
                 "Login as ${employee.email} failed: session.user_name did not appear within 20s (/login)"
 
-            currentTime shouldBe 20_000L
+            currentTime shouldBe 20_000L + OPENED_EMPTY_MS
         }
 
     @Test
@@ -300,7 +303,7 @@ class FlowRunnerTest {
 
             outcome.failureReason shouldBe FailureReason.REGISTRATION_FAILED
             outcome.summary shouldBe "Stuck on /login as Cəmil"
-            currentTime shouldBe 3_000
+            currentTime shouldBe 3_000L + OPENED_EMPTY_MS
         }
 
     @Test
@@ -594,6 +597,23 @@ class FlowRunnerTest {
         }
 
     @Test
+    fun `a read of a field takes what stands in it now, not what the page was sent with`() =
+        runTest {
+            val (fixture, site) =
+                fixture(employee, FlowNames.LOGIN to Flow(listOf(Goto("/login"), Read("#sum", ValueTarget.vars("sum")))))
+            site.page("/login", "#sum")
+            fixture.browser.attributes["#sum" to "value"] = "100"
+            fixture.browser.fieldValues["#sum"] = "250"
+
+            fixture.run("login").status shouldBe ActionStatus.SUCCEEDED
+
+            fixture.runtime.variables["sum"] shouldBe "250"
+
+            fixture.browser.fieldValues["#sum"] = ""
+            fixture.run("login").summary shouldBe "#sum shows nothing to read (/login)."
+        }
+
+    @Test
     fun `a read that shows nothing or does not match fails the flow`() =
         runTest {
             val (empty, emptySite) =
@@ -802,7 +822,7 @@ class FlowRunnerTest {
             outcome.summary shouldBe "Ran create_ticket."
             fixture.browser.actions shouldContain "fillSelector $TICKET_TITLE=Printer (${FlowTemplates.firstName(employee.displayName)})"
             fixture.actions("create_ticket") shouldContain "create_ticket: pause 3s"
-            currentTime shouldBe 3_000L
+            currentTime shouldBe 3_000L + OPENED_EMPTY_MS
         }
 
     @Test
@@ -822,6 +842,36 @@ class FlowRunnerTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.pageErrors shouldBe listOf("the page shows \"Error: payment failed\"")
+        }
+
+    @Test
+    fun `a brick that reads another text than the scenario says fails on the site, not on the tester`() =
+        runTest {
+            val brick = Flow(listOf(Goto("/sum"), Read("#t", ValueTarget.vars("x"), "^17$")))
+            val (fixture, site) = fixture(employee, "sum" to brick)
+            site.page("/sum", "#t", texts = mapOf("#t" to "125"))
+
+            val outcome = fixture.run("sum")
+
+            outcome.failureReason shouldBe FailureReason.WRONG_TEXT
+            outcome.summary shouldBe "#t shows '125', which does not match \"^17$\"."
+        }
+
+    @Test
+    fun `what fails on a page the site answered with an error is told with that answer`() =
+        runTest {
+            val stuck = Flow(listOf(Goto("/contact"), WaitFor(listOf("#name"), null, 2.seconds)))
+            val (fixture, site) = fixture(employee, "contact" to stuck, "look" to Flow(listOf(Goto("/contact"))))
+            site.page("/contact", "#none")
+            fixture.browser.pageHealth = PageHealth(emptyList(), listOf("GET /contact -> 404"), emptyList())
+
+            val outcome = fixture.run("contact")
+            outcome.failureReason shouldBe FailureReason.FLOW_FAILED
+            outcome.summary shouldStartWith "The page /contact answered 404. "
+
+            val opened = fixture.run("look")
+            opened.status shouldBe ActionStatus.SUCCEEDED
+            opened.pageErrors shouldBe listOf("the page /contact answered 404")
         }
 
     @Test

@@ -79,6 +79,45 @@ object FailureKeys {
     /** `search_form` found the same list whatever was searched for. */
     const val SEARCH_IGNORED = "search_ignored"
 
+    /** `empty_form`: the site took a number that makes no sense (below zero, more than is left) just like a real one. */
+    const val WRONG_NUMBER_ACCEPTED = "wrong_number_accepted"
+
+    /** `empty_form`: the number of places or things the page says are left stayed the same after one was taken. */
+    const val LEFT_UNCHANGED = "left_unchanged"
+
+    /** `wrong_login`: the site signed somebody in with nothing typed or with a wrong password. */
+    const val WRONG_LOGIN_ACCEPTED = "wrong_login_accepted"
+
+    /** `empty_form`: the site opened an account although the repeated password was another one. */
+    const val PASSWORD_MISMATCH_ACCEPTED = "password_mismatch_accepted"
+
+    /** `search_form`: the page showed the same list whichever filter was chosen. */
+    const val FILTER_IGNORED = "filter_ignored"
+
+    /** `search_form`: a list sorted by price is not in the order of its prices. */
+    const val WRONG_SORTING = "wrong_sorting"
+
+    /** `form_trials`: the site took what its own page says it must not take, or turned down what the page allows. */
+    const val RULE_BROKEN = "rule_broken"
+
+    /** `form_trials`: a number, a text or an answer is not what the trial expected; a person should look. */
+    const val UNEXPECTED_RESULT = "unexpected_result"
+
+    /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
+    const val EDIT_LOST = "edit_lost"
+
+    /** The action stopped on a page the site answered with an error: a server error, or an empty page after a link or a form. */
+    const val ERROR_PAGE = "error_page"
+
+    /** A brick read a text of the page that is not what the scenario says it must be. */
+    const val WRONG_TEXT = "wrong_text"
+
+    /** The browser could not do what was asked: a button that is gone or covered, a page that crashed. */
+    const val BROWSER_ERROR = "browser_error"
+
+    /** `double_click` left the same thing in the list more than once. */
+    const val SAVED_TWICE = "saved_twice"
+
     /**
      * In a step whose `http_status` expects the site to refuse (401/403), the tester's own page sent the forbidden
      * request during the action and the site accepted it (status < 400), whatever the agent said (Faza 24.2): the
@@ -119,6 +158,18 @@ object FailureKeys {
             EMPTY_FORM_ACCEPTED,
             WRONG_EMAIL_ACCEPTED,
             SEARCH_IGNORED,
+            WRONG_NUMBER_ACCEPTED,
+            LEFT_UNCHANGED,
+            WRONG_LOGIN_ACCEPTED,
+            RULE_BROKEN,
+            UNEXPECTED_RESULT,
+            PASSWORD_MISMATCH_ACCEPTED,
+            FILTER_IGNORED,
+            WRONG_SORTING,
+            EDIT_LOST,
+            SAVED_TWICE,
+            WRONG_TEXT,
+            ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
             "off_site",
             NOT_COVERED,
@@ -136,6 +187,18 @@ object FailureKeys {
             EMPTY_FORM_ACCEPTED,
             WRONG_EMAIL_ACCEPTED,
             SEARCH_IGNORED,
+            WRONG_NUMBER_ACCEPTED,
+            LEFT_UNCHANGED,
+            WRONG_LOGIN_ACCEPTED,
+            RULE_BROKEN,
+            UNEXPECTED_RESULT,
+            PASSWORD_MISMATCH_ACCEPTED,
+            FILTER_IGNORED,
+            WRONG_SORTING,
+            EDIT_LOST,
+            SAVED_TWICE,
+            WRONG_TEXT,
+            ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
             MAIL_TIMEOUT,
             REQUEST_FAILED,
@@ -152,7 +215,7 @@ object FailureKeys {
             MAIL_UNAVAILABLE,
             RATE_LIMITED,
             "llm_unavailable",
-            "browser_error",
+            BROWSER_ERROR,
             NOT_COVERED,
             "emitter_absent",
             // A tester the run went on without: a gap of Pətək itself, never of the site or the tester's agent.
@@ -162,7 +225,24 @@ object FailureKeys {
 
     /** Keys of a check that code made on the site and the site failed, while the tester did all of its own work. */
     private val SITE_CHECK_KEYS: Set<String> =
-        setOf(UNHEALTHY_PAGE, ACCESS_NOT_REFUSED, EMPTY_FORM_ACCEPTED, WRONG_EMAIL_ACCEPTED, SEARCH_IGNORED, FORBIDDEN_ACCEPTED)
+        setOf(
+            UNHEALTHY_PAGE,
+            ACCESS_NOT_REFUSED,
+            EMPTY_FORM_ACCEPTED,
+            WRONG_EMAIL_ACCEPTED,
+            SEARCH_IGNORED,
+            WRONG_NUMBER_ACCEPTED,
+            LEFT_UNCHANGED,
+            WRONG_LOGIN_ACCEPTED,
+            RULE_BROKEN,
+            UNEXPECTED_RESULT,
+            PASSWORD_MISMATCH_ACCEPTED,
+            FILTER_IGNORED,
+            WRONG_SORTING,
+            EDIT_LOST,
+            SAVED_TWICE,
+            FORBIDDEN_ACCEPTED,
+        )
 
     /**
      * Whether [key] is a failed check of the site itself (a page check, an access that was not refused), as opposed to
@@ -262,14 +342,15 @@ data class CauseTally(
 
 /**
  * Counts a single run's failed steps by [FailureCause]. A lost race and an expected refusal are not failures.
- * A blocked step with no key of its own counts as [FailureKeys.BLOCKED].
+ * A blocked step with no key of its own counts as [FailureKeys.BLOCKED]. An action counts once: the calls the agent made
+ * inside it ([StepRow.partOfAction]) failed with it, or it went on without them.
  */
 fun causeTally(steps: List<StepRow>): CauseTally {
     var site = 0
     var agent = 0
     var environment = 0
     steps.forEach { row ->
-        if (row.lostRace || row.refused) return@forEach
+        if (row.lostRace || row.refused || row.partOfAction) return@forEach
         if (row.status !in FAILING) return@forEach
         val key = FailureKeys.find(row.detail) ?: FailureKeys.BLOCKED.takeIf { row.status == "BLOCKED" }
         when (FailureKeys.causeOf(key)) {

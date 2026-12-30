@@ -28,8 +28,53 @@
       // An image still loading (lazy, below the fold) is not broken; one that finished without pixels is.
       loaded: !img.complete || img.naturalWidth > 0,
     }));
+  const rowOf = (a) => {
+    const row = a.closest('li, tr, article, [role="listitem"], [role="row"]');
+    return row ? (row.innerText || '').trim().slice(0, 500) : '';
+  };
   const links = Array.from(document.querySelectorAll('a[href]')).filter(visible).slice(0, 500)
-    .map((a) => ({ text: text(a) || a.getAttribute('aria-label') || a.getAttribute('title') || '', url: a.href }));
+    .map((a) => ({ text: text(a) || a.getAttribute('aria-label') || a.getAttribute('title') || '', url: a.href, row: rowOf(a) }));
+  // What lies over the middle of a button, when it is fixed to the screen and not the button's own; null when it can be
+  // pressed or stands outside the screen (undefined).
+  const fixedOf = (el) => {
+    for (let at = el; at && at !== document.body; at = at.parentElement) {
+      if (getComputedStyle(at).position === 'fixed') return at;
+    }
+    return null;
+  };
+  const cover = (el) => {
+    const box = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!hit) return undefined;
+    if (el.contains(hit) || hit.contains(el)) return null;
+    const over = fixedOf(hit);
+    return over && !over.contains(el) ? over : null;
+  };
+  const closable = (over) => {
+    const box = over.getBoundingClientRect();
+    const wall = box.width >= innerWidth * 0.95 && box.height >= innerHeight * 0.95;
+    return wall || over.matches('dialog, [role*="dialog"], [aria-modal="true"]') ||
+      over.querySelector('dialog, [role*="dialog"], [aria-modal="true"]') !== null ||
+      /cookie|consent|kuki/i.test(`${over.id} ${over.className} ${over.innerText || ''}`);
+  };
+  const coveredButtons = () => {
+    const from = [scrollX, scrollY];
+    const found = [];
+    const buttons = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]'))
+      .filter((el) => visible(el) && !el.disabled && !fixedOf(el)).slice(0, 100);
+    for (const el of buttons) {
+      let over = cover(el);
+      if (over === null || (over && closable(over))) continue;
+      for (const block of ['center', 'start', 'end']) {
+        el.scrollIntoView({ block, behavior: 'instant' });
+        over = cover(el);
+        if (!over) break;
+      }
+      if (over && !closable(over)) found.push(text(el) || el.getAttribute('aria-label') || el.value || 'button');
+    }
+    scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
+    return found.slice(0, 10);
+  };
   const missing = new Set();
   for (const a of document.querySelectorAll('a[href^="#"]')) {
     let id = a.getAttribute('href').slice(1);
@@ -40,6 +85,7 @@
     if (!document.getElementById(id) && document.getElementsByName(id).length === 0) missing.add('#' + id);
   }
   return {
+    coveredButtons: coveredButtons(),
     title: document.title || '',
     headings: Array.from(document.querySelectorAll('h1')).filter(visible).map(text).filter((t) => t.length > 0),
     description: meta ? (meta.getAttribute('content') || '') : null,

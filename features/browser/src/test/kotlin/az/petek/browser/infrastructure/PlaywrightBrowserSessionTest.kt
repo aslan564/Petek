@@ -23,11 +23,13 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookSelector
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.PageAnchor
+import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.browser.domain.RunText
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
+import az.petek.core.time.HarnessTimestamp
 import az.petek.core.time.SystemHarnessClock
 import com.microsoft.playwright.options.ScreenshotScale
 import com.microsoft.playwright.options.ScreenshotType
@@ -370,7 +372,7 @@ class PlaywrightBrowserSessionTest {
                 "müşahidəçi" to "Auditor (müşahidəçi)",
             ).forEach { (wanted, chosen) ->
                 withClue(wanted) {
-                    session.select(7, wanted)
+                    session.select(7, wanted) shouldBe chosen
                     session.snapshot().elements[6].value shouldBe chosen
                 }
             }
@@ -445,6 +447,23 @@ class PlaywrightBrowserSessionTest {
 
             failure.message shouldContain "option \"insan resursları\" not found"
             failure.message shouldContain "those containing it first: \"İnsan Resursları Analitiki\", \"İnsan Resursları Bölməsi\""
+        }
+
+    @Test
+    fun `another option that only holds the wanted words is not chosen in its place`() =
+        withSession { session ->
+            session.navigate("/names")
+            session.snapshot()
+
+            mapOf("Menecer" to "Ofis Meneceri", "Sınaq arxiv" to "Sınaq arxiv alt", "ofis" to "Ofis Meneceri").forEach { (wanted, near) ->
+                withClue(wanted) {
+                    val failure = shouldThrow<BrowserActionException> { session.select(7, wanted) }
+
+                    failure.message shouldContain "option \"$wanted\" not found"
+                    failure.message shouldContain "those containing it first: \"$near\""
+                    session.snapshot().elements[6].value shouldBe "—"
+                }
+            }
         }
 
     @Test
@@ -775,6 +794,27 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `the answer to the page itself is told from its requests, and a link or a form from an address the session opened`() =
+        withSession { session ->
+            suspend fun lastPage(since: HarnessTimestamp) = session.health(since, Duration.INFINITE).lastPage
+            val start = clock.now()
+            lastPage(start) shouldBe null
+
+            session.navigate("/password")
+            lastPage(start) shouldBe PageAnswer("GET", "/password", 200, byAddress = true)
+
+            session.clickSelector("button")
+            lastPage(start) shouldBe PageAnswer("POST", "/password", 403, byAddress = false)
+            session.snapshot().let { it.elements.size to it.visibleText } shouldBe (0 to "")
+
+            session.navigate("/password")
+            session.clickSelector("a")
+            lastPage(start) shouldBe PageAnswer("GET", "/api/broken", 500, byAddress = false)
+            session.navigate("/missing")
+            lastPage(start) shouldBe PageAnswer("GET", "/missing", 404, byAddress = true)
+        }
+
+    @Test
     fun `a thing saved twice is two rows of one list that say the same but for their numbers`() =
         withSession { session ->
             suspend fun rows(query: String) = checkNotNull(session.also { it.navigate("/saved?$query") }.rowsWith("Leyla-7"))
@@ -871,6 +911,20 @@ class PlaywrightBrowserSessionTest {
             session.clearCookies()
 
             session.request("GET", "/api/me").status shouldBe 401
+        }
+
+    @Test
+    fun `forgetting the sign-in clears the cookies and what the site stored in the browser`() =
+        withSession { session ->
+            login(session, "leyla")
+            session.navigate("/me")
+            session.readText("#local") shouldBe "local=leyla"
+
+            session.forgetSignIn()
+
+            session.request("GET", "/api/me").status shouldBe 401
+            session.navigate("/me")
+            session.readText("#local") shouldBe "local=-"
         }
 
     @Test
@@ -1633,6 +1687,18 @@ class PlaywrightBrowserSessionTest {
                     "PUT /api/tickets/api-race -> 200",
                     "DELETE /api/tickets/api-race -> 403",
                 )
+        }
+
+    @Test
+    fun `a double click presses the button twice`() =
+        withSession { session ->
+            session.navigate("/ticket?id=double")
+            val start = clock.now()
+
+            session.doubleClickSelector("#api")
+
+            session.waitForText("call 2: POST 409", 3.seconds).found shouldBe true
+            session.mutations(start).size shouldBe 2
         }
 
     @Test

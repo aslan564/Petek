@@ -30,6 +30,7 @@ import az.petek.app.config.PetekConfig
 import az.petek.app.diagnostics.CliVersion
 import az.petek.app.diagnostics.HttpProbe
 import az.petek.app.diagnostics.HttpTargetReachability
+import az.petek.app.diagnostics.RobotsFile
 import az.petek.app.diagnostics.TargetReachability
 import az.petek.app.logging.MdcDiagnosticContext
 import az.petek.app.runs.EvidenceCleanup
@@ -75,6 +76,7 @@ import az.petek.explorer.application.CompareExplorationsUseCase
 import az.petek.explorer.application.GenerateScenarioUseCase
 import az.petek.explorer.application.ScenarioSettings
 import az.petek.explorer.domain.ExplorationRepository
+import az.petek.explorer.domain.RobotsRules
 import az.petek.explorer.infrastructure.SqliteExplorationRepository
 import az.petek.identity.application.PlanIdentitiesUseCase
 import az.petek.identity.domain.AzerbaijaniNameCatalog
@@ -116,15 +118,20 @@ import az.petek.orchestration.application.RepeatRunner
 import az.petek.orchestration.application.RunFinalizer
 import az.petek.orchestration.application.RunnerSettings
 import az.petek.orchestration.application.TeardownUseCase
+import az.petek.orchestration.domain.ClosedPaths
 import az.petek.orchestration.domain.DefaultActorResolver
 import az.petek.orchestration.domain.MonitorView
 import az.petek.orchestration.infrastructure.CompositeMonitorView
 import az.petek.orchestration.infrastructure.LoggingMonitorView
 import az.petek.orchestration.infrastructure.MordantMonitorView
+import az.petek.ownership.application.FirstFoundOpenTesting
 import az.petek.ownership.application.FirstFoundOwnershipProbe
 import az.petek.ownership.application.SiteOwnership
 import az.petek.ownership.domain.HmacOwnershipTokens
+import az.petek.ownership.domain.OpenTestingPermission
 import az.petek.ownership.infrastructure.DnsProofRecord
+import az.petek.ownership.infrastructure.HttpOpenTestingFile
+import az.petek.ownership.infrastructure.HttpOpenTestingList
 import az.petek.ownership.infrastructure.HttpProofFile
 import az.petek.ownership.infrastructure.InetHostLocality
 import az.petek.ownership.infrastructure.SqliteOwnershipLedger
@@ -382,7 +389,12 @@ class AppContainer(
     val browserEngine: BrowserEngine by lazy { overrides.browser ?: PlaywrightBrowserEngine(clock).also { ownsBrowserEngine.set(true) } }
 
     fun browserConfig(headless: Boolean = config.browserHeadless): BrowserEngineConfig =
-        BrowserEngineConfig(headless = headless, topology = config.browserTopology, ignoreTlsErrors = config.browserIgnoreTlsErrors)
+        BrowserEngineConfig(
+            headless = headless,
+            topology = config.browserTopology,
+            ignoreTlsErrors = config.browserIgnoreTlsErrors,
+            locale = config.browserLocale,
+        )
 
     /** This machine's memory and cores: every run records its size next to the capacity they advise (`capacity`). */
     private val hostResources: HostResourceProbe by lazy { overrides.hostResources ?: SystemHostResourceProbe() }
@@ -414,7 +426,24 @@ class AppContainer(
             probe = FirstFoundOwnershipProbe(resources.track(HttpProofFile()), DnsProofRecord()),
             locality = InetHostLocality(),
             clock = clock,
+            openTesting = FirstFoundOpenTesting(resources.track(HttpOpenTestingFile()), resources.track(HttpOpenTestingList())),
         )
+    }
+
+    private val robots: suspend (URI) -> RobotsRules by lazy {
+        overrides.robots ?: RobotsFile(resources.track(HttpProbe(bodyBytes = RobotsFile.MAX_BYTES)))::rules
+    }
+
+    /**
+     * What is closed to testers on [target], a site open for testing ([RunOptions.closedPaths]): what its `robots.txt`
+     * closes, and what lies outside the part [permission] opens.
+     */
+    suspend fun closedPaths(
+        target: URI,
+        permission: OpenTestingPermission,
+    ): ClosedPaths {
+        val rules = robots(target)
+        return ClosedPaths { path -> !permission.covers(path) || !rules.allows(path) }
     }
 
     // --- agents, verification, orchestration, reporting ---------------------------------------------------------

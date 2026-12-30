@@ -13,6 +13,7 @@ package az.petek.explorer.application
 
 import az.petek.campaign.domain.Budget
 import az.petek.campaign.domain.RoleQuota
+import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.Tenant
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
@@ -35,6 +36,12 @@ data class SetupFunctions(
     /** A form sent with its text fields empty, compared with the filled one (2026-12-29). */
     val emptyForm: String = "empty_form",
     val searchForm: String = "search_form",
+    val doubleClick: String = "double_click",
+    val editForm: String = "edit_form",
+    /** The sign-in form with nothing and with a wrong password (2026-12-29). */
+    val wrongLogin: String = "wrong_login",
+    /** A form filled in as the page's own rules suggest, each time with what must follow (2026-12-29). */
+    val formTrials: String = "form_trials",
 )
 
 /**
@@ -74,6 +81,12 @@ data class ScenarioSettings(
         }
     }
 
+    /** The time a run may take grows with its [steps], so a big site's draft is not cut off in the middle; never less than [budget]. */
+    fun forSteps(steps: Int): ScenarioSettings {
+        val needed = minOf(steps * MINUTES_PER_STEP, MOST_MINUTES)
+        return if (needed <= budget.maxMinutes) this else copy(budget = budget.copy(maxMinutes = needed))
+    }
+
     /**
      * On a site with companies, the team made of the roles the explorer saw signed in (Faza 25.2) unless the owner gave
      * one: the admin who owns the company, two managers when a manager was seen (so a race has its pair), a few
@@ -99,6 +112,8 @@ data class ScenarioSettings(
      * The frame for a site without companies (Faza 13), with [testers] testers when the owner chose a count:
      *
      * - a site seen only anonymously: every tester is a visitor ([perRole] without a count);
+     * - a site the owner gave accounts for ([accounts], how many of each role): the testers sign in with those, whether or
+     *   not the site has a sign-up; each account serves one tester, and the rest of the count are visitors;
      * - a site with a sign-up: every tester signs up ([signUp]), the testers shared evenly among the roles the explorer
      *   saw signed in ([perRole] each without a count, two so a race has its pair);
      * - a site with a sign-in but no sign-up: [perRole] testers of each such role sign in with the owner's accounts
@@ -111,6 +126,7 @@ data class ScenarioSettings(
         perRole: Int = PER_ROLE,
         signUp: Boolean = true,
         testers: Int? = null,
+        accounts: Map<String, Int> = emptyMap(),
     ): ScenarioSettings {
         require(testers == null || testers >= 1) { "a draft needs at least one tester, was $testers" }
         val signedIn =
@@ -119,12 +135,21 @@ data class ScenarioSettings(
                 .mapNotNull(Role::fromKey)
                 .distinct()
                 .sortedBy { it.key }
+        val given = signedIn.associateWith { accounts[it.key] ?: 0 }.filterValues { it > 0 }
         val counts: Map<Role, Int>
         val gates: Map<Role, RegistrationMode>
         when {
             signedIn.isEmpty() -> {
                 counts = mapOf(VISITOR to (testers ?: perRole))
                 gates = mapOf(VISITOR to RegistrationMode.GUEST)
+            }
+
+            given.isNotEmpty() -> {
+                val wanted = testers ?: (perRole * given.size)
+                val signing = dealt(wanted, given)
+                val visitors = if (testers == null) 0 else wanted - signing.values.sum()
+                counts = signing + (if (visitors > 0) mapOf(VISITOR to visitors) else emptyMap())
+                gates = given.mapValues { RegistrationMode.LOGIN } + (VISITOR to RegistrationMode.GUEST)
             }
 
             signUp -> {
@@ -163,8 +188,25 @@ data class ScenarioSettings(
             .filter { it.second > 0 }
             .toMap()
 
+    /** [total] testers dealt round the roles, none getting more than it has accounts in [most]. */
+    private fun dealt(
+        total: Int,
+        most: Map<Role, Int>,
+    ): Map<Role, Int> {
+        val counts = LinkedHashMap<Role, Int>()
+        repeat(minOf(total, most.values.sum())) {
+            val role = most.keys.filter { (counts[it] ?: 0) < most.getValue(it) }.minBy { counts[it] ?: 0 }
+            counts.merge(role, 1, Int::plus)
+        }
+        return counts
+    }
+
     companion object {
         const val PER_ROLE = 2
+
+        /** What [forSteps] gives a step, and the most it gives a run. */
+        private const val MINUTES_PER_STEP = 2
+        private const val MOST_MINUTES = 60
 
         /** Employees of a company draft by default: enough for a message to reach several at once. */
         const val FAN_OUT = 3
@@ -197,6 +239,15 @@ data class ScenarioRequest(
     val tenant: Tenant = Tenant.COMPANY,
     /** How many testers the draft has (the owner's choice); null keeps the frame's own team. */
     val testers: Int? = null,
+    /**
+     * The site's owner has not proved it is theirs (ADR-0012), so only a visitor run may start there: the draft does not
+     * send the site's sign-in and sign-up forms, which would make a draft that only reads one that writes.
+     */
+    val readOnly: Boolean = false,
+    /** What the owner wrote about the site's paths, selectors and flows; null when they wrote nothing. */
+    val profile: TargetProfile? = null,
+    /** How many accounts of each role the owner gave for the site; its testers sign in with them instead of signing up. */
+    val accounts: Map<String, Int> = emptyMap(),
 ) {
     init {
         require(maxIdeas in 1..MAX_IDEAS) { "maxIdeas must be in 1..$MAX_IDEAS, was $maxIdeas" }

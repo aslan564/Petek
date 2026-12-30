@@ -136,4 +136,57 @@ class HtmlScannerTest {
         second.methodOverride shouldBe null
         second.buttons.single().formAction shouldBe null
     }
+
+    @Test
+    fun `a password asked for in a plain text field is a password field`() {
+        fun type(html: String) =
+            HtmlScanner
+                .scan("<form>$html<button>Go</button></form>")
+                .forms
+                .single()
+                .fields
+                .single()
+                .type
+
+        type("<input name='userPassword'>") shouldBe "password"
+        type("<label for='p'>Parolun təkrarı</label><input id='p' type='text'>") shouldBe "password"
+        type("<input name='passport'>") shouldBe "text"
+        type("<input name='compass'>") shouldBe "text"
+    }
+
+    @Test
+    fun `a form with a secret among its fields is what its button says, not a sign-up`() {
+        fun kind(
+            button: String,
+            vararg fields: String,
+        ): ActionKind {
+            val html = fields.joinToString("") { (name, type) -> "<input name='$name' type='$type'>" }
+            val form =
+                HtmlScanner
+                    .scan(
+                        "<form method='post' action='/things'>$html<button type='submit'>$button</button></form>",
+                    ).forms
+                    .single()
+            return FormClassifier.classify(form, "/things").kind
+        }
+
+        kind("Add webhook", "url", "secret:password", "events") shouldBe ActionKind.CREATE
+        kind("Create account", "name", "email", "secret:password") shouldBe ActionKind.REGISTER
+        kind("Submit", "name", "email", "secret:password") shouldBe ActionKind.REGISTER
+        kind("Add user", "name", "email", "secret:password") shouldBe ActionKind.REGISTER
+        kind("Update password", "old:password", "new:password", "again:password") shouldBe ActionKind.OTHER
+        kind("Confirm Deletion", "secret:password") shouldBe ActionKind.DELETE
+        kind("Go on", "email", "secret:password") shouldBe ActionKind.LOGIN
+    }
+
+    private operator fun String.component1() = substringBefore(':')
+
+    private operator fun String.component2() = substringAfter(':', "text")
+
+    @Test
+    fun `a tag of any length is read`() {
+        val html = "<a href=\"/x\"${" ".repeat(50_000)}${"data-a ".repeat(5_000)}>Next</a>"
+
+        HtmlScanner.scan(html).links.map { it.href } shouldBe listOf("/x")
+    }
 }

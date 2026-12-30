@@ -25,6 +25,7 @@ import az.petek.app.runs.RunLockBusyException
 import az.petek.app.runs.SlowerLines
 import az.petek.campaign.domain.Campaign
 import az.petek.campaign.domain.DefaultCampaignValidator
+import az.petek.campaign.domain.OpenSiteRun
 import az.petek.campaign.domain.VisitorRun
 import az.petek.campaign.infrastructure.YamlCampaignSource
 import az.petek.core.error.PetekException
@@ -59,10 +60,13 @@ import az.petek.evidence.domain.RunResult
 import az.petek.evidence.domain.Verdict
 import az.petek.identity.domain.Identity
 import az.petek.llm.domain.LlmProviderKey
+import az.petek.orchestration.domain.ClosedPaths
 import az.petek.orchestration.domain.DefaultActorResolver
 import az.petek.orchestration.domain.MonitorView
 import az.petek.orchestration.domain.RunOptions
 import az.petek.orchestration.domain.RunSummary
+import az.petek.ownership.domain.OpenTestingPermission
+import az.petek.ownership.domain.OwnershipStatus
 import az.petek.reporting.application.CompareRunsUseCase
 import az.petek.reporting.domain.ComparisonRefusedException
 import az.petek.reporting.domain.RepeatRunEvidence
@@ -192,30 +196,45 @@ internal class PanelRunsAdapter(
         val lease = targets.lease(target)
         val cleared =
             try {
-                load(version, lease, request.testers).let {
-                    PanelTargets.allowed(it.settings.target.toString(), lease.container.config.targetPolicy, PanelInstructions.TARGET)
-                    requireOwnSettings(it)
-                    PanelTargets.reachable(it.settings.target, lease.container.reachability, PanelInstructions.TARGET)
-                    PanelTargets.runnable(it, lease.container.ownership, PanelInstructions.TARGET).also { cleared ->
-                        PanelTargets.apiHost(
-                            cleared.campaign,
-                            lease.container.config.targetPolicy,
-                            lease.container.ownership,
-                            PanelInstructions.TARGET,
-                        )
+                load(version, lease, request.testers)
+                    .let {
+                        PanelTargets.allowed(it.settings.target.toString(), lease.container.config.targetPolicy, PanelInstructions.TARGET)
+                        requireOwnSettings(it)
+                        PanelTargets.reachable(it.settings.target, lease.container.reachability, PanelInstructions.TARGET)
+                        PanelTargets.runnable(it, lease.container.ownership, PanelInstructions.TARGET).also { cleared ->
+                            PanelTargets.apiHost(
+                                cleared.campaign,
+                                lease.container.config.targetPolicy,
+                                lease.container.ownership,
+                                PanelInstructions.TARGET,
+                            )
+                        }
+                    }.let { cleared ->
+                        if (cleared.openTesting == null || !OpenSiteRun.hasTooManyTesters(cleared.campaign)) {
+                            cleared
+                        } else {
+                            cleared.copy(campaign = load(version, lease, OpenSiteRun.MAX_TESTERS))
+                        }
                     }
-                }
             } catch (e: Exception) {
                 lease.close()
                 throw e
             }
         val campaign = cleared.campaign
+        val closed = closedPaths(cleared.openTesting, campaign, lease)
         // Told before the run starts: the caller (the page, a host AI over MCP) gets them with the run's id.
-        val warnings = warningsFor(campaign, lease.container)
+        val warnings = listOfNotNull(cleared.openTesting?.let(PanelTargets::openSiteRun)) + warningsFor(campaign, lease.container)
         val release = request.release?.trim()?.takeIf { it.isNotEmpty() }
         val config = lease.container.config
         val options =
-            RunOptions(keepData = config.keepData, ownSite = cleared.ownSite, release = release, overCapacity = config.overCapacity)
+            RunOptions(
+                keepData = config.keepData,
+                ownSite = cleared.ownSite,
+                openTesting = cleared.openTesting?.statement?.toString(),
+                closedPaths = closed,
+                release = release,
+                overCapacity = config.overCapacity,
+            )
         val (started, job) = begin(campaign, lease, options, request.headful)
         // A closed browser tab cancels this request, never the run: it goes on and the board shows it.
         val runId = awaitStart(started, job)
@@ -474,9 +493,18 @@ internal class PanelRunsAdapter(
 
     override suspend fun runKeepingData(campaign: Campaign): SetupRun? {
         val lease = targets.lease(null)
+        val open =
+            try {
+                (lease.container.ownership.check(campaign.settings.target) as? OwnershipStatus.OpenForTesting)?.permission
+            } catch (e: Exception) {
+                lease.close()
+                throw e
+            }
+        val options =
+            RunOptions(keepData = true, openTesting = open?.statement?.toString(), closedPaths = closedPaths(open, campaign, lease))
         val (started, job) =
             try {
-                begin(campaign, lease, RunOptions(keepData = true), headful = false)
+                begin(campaign, lease, options, headful = false)
             } catch (_: PanelConflictException) {
                 return null
             }
@@ -497,6 +525,24 @@ internal class PanelRunsAdapter(
                         .onFailure { logger.warn(it) { "Teardown of run $created failed" } }
                 }
             }
+            throw e
+        }
+    }
+
+    /** What is closed to a run on a site open for testing (robots.txt, another part of the host); [lease] is let go when that cannot be read. */
+    private suspend fun closedPaths(
+        permission: OpenTestingPermission?,
+        campaign: Campaign,
+        lease: RunTarget,
+    ): ClosedPaths {
+        if (permission == null) return ClosedPaths.NONE
+        return try {
+            lease.container.closedPaths(campaign.settings.target, permission)
+        } catch (e: PetekException) {
+            lease.close()
+            throw PanelRequestException(listOf(FieldProblem(PanelInstructions.TARGET, "Run başlamadı: ${e.message}")))
+        } catch (e: CancellationException) {
+            lease.close()
             throw e
         }
     }

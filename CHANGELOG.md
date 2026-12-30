@@ -3,6 +3,176 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.12.0 (2026-12-29)
+
+Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list
+really do, and defects of a list and a double click are found.
+
+### Changes you will notice
+
+- **A site made for testing is tested in full without an ownership proof.** Pətək used to only read practice and demo
+  sites, since nobody but their owner can publish the proof. It now runs everything there when the site carries
+  `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or is on Pətək's reviewed list. At most 10
+  testers are there at once, `PETEK_PROXIES` is not used, and pages the site's `robots.txt` or the list closes are
+  not used. The report names the site as not yours. Every other site needs the proof as before.
+- **The report shows what the explorer saw.** `petek test` and the panel's one-button test add the section
+  "Kəşfiyyatçının gördükləri": dead links, pages too wide for a phone and the like, one line per thing with its first
+  pages. Nobody checked them a second time, so they count nowhere. The number of findings now also says how many are the
+  site's, how many a person should look at, and how many are Pətək's own (a tester that could not go on).
+- **Your own sign-in flow is used by a run without a scenario.** When the site's target profile names a file with your
+  `login` flow, the draft kept waiting for the sign-in of Pətək's own contract and no signed-in step ran. The draft now
+  carries your flows and selectors. A file that cannot be loaded stops the test with the reason; it used to go on with
+  guessed forms. A site that never shows who is signed in is fine too: write `target_profile: {names_user: false}`.
+- **A site address with a path works.** With a target like `https://site.example/shop` the sign-in page `/login` was
+  looked for under `/shop`. A link that is only a question (`?page=2`) opened the folder instead of the page and was
+  reported as dead.
+- **A page that arranges itself for the phone by script is not "too wide" any more.** It was measured at the moment the
+  screen became small. A page that sticks out is now measured again for up to 0.8 s.
+- **A page that says "Loading…" is waited for.** It used to be read as it stood when it asked nothing of the site at that
+  moment, so the explorer learned empty pages and the AI needed one more decision after each opened page. The wait is at
+  most 4 s, and a tester does it once on a page that always says so.
+- **The part of the site you name comes first.** With a target like `/shop` the explorer spent most of its pages on the
+  rest of the site. On a page without `<form>`, buttons such as "↑", "+" or another language's name are not taken for the
+  button that sends the fields.
+- **A draft leaves alone what cannot be undone.** Forms and buttons that delete or close an account, a place or a
+  project ("Confirm Deletion") are not pressed by a drafted scenario.
+- **Forms are filled in as a person would.** Phone, personal number and income fields, and a password in a plain text
+  field, get a value of their kind; the field's name and example are read when it has no label. A message that appears
+  after sending and names no error counts as accepted. An empty sign-in form is tried without an account too. A settings
+  or webhook form with a secret field is no longer taken for a sign-up.
+- **`saved_once` does not ask a page to keep what it has no place for.** A calculator that shows its answer and keeps
+  nothing failed with "gone after a reload". Forms without a free text field get no such check in a draft.
+- **A run without a scenario tries the page's own rules.** The AI is now asked once more about each page with a form (at most
+  ten pages): what does the page say must hold, and which values would show a mistake? "Minimum 10", "fee 2 %" or "balance: 1000"
+  become the arguments of the new run function `form_trials`: a step that sends 9 and expects a refusal, sends 10 and expects it to
+  be taken, or types 300 and looks for 306. The AI never sees the result: code types, sends and compares. A form that
+  breaks words found on the page is the site's defect (`rule_broken`); a number the AI calculated, or a rule only it
+  thought of, is something a person should look at (`unexpected_result`). You can write such steps by hand too. It
+  costs one more AI call per page with a form; nothing is asked where only reading is allowed.
+- **Forms behind a button are found.** "Pay" in a row of bills or "New ticket" opens a form no test had seen. The explorer presses
+  such buttons (at most four a page, sixteen a site) while the browser lets nothing out that could change the site, learns the form
+  and tries it through its button; the run functions take `page: "/bills press #pay"`. Buttons that delete, decide or sign out are
+  never pressed, nor is any on a page with a WebSocket or a service worker, where writing could not be stopped.
+  A page that sends very long GraphQL queries, or has a tag of thousands of characters, is read like any other.
+- **A draft writes over nothing that was there before the run.** The normal use of an edit form renamed a page somebody had
+  written and saved the settings of a whole site. Forms that open with somebody's text in them, forms of a site-wide settings page
+  and forms that change the password, user name or e-mail address of the account in use are sent by no step of a draft now; the
+  draft says which and why, and the owner may write such a step by hand. Nor does a draft delete, approve, reject or assign
+  something it did not create: whether a role may do so is told from the page, where the button must not be shown. Boxes that
+  pick the rows of a list are no fields of a form, and a button with no name at all is pressed by no step.
+- **A late answer is waited for.** A form that answers after a second or two, silently or with "Processing…", was read too early.
+- **A page closed to testers does not stop the test.** On a site open for testing the explorer learned closed pages as well,
+  and the first step that went there stopped its tester. They are left out now, and a check of many pages goes on
+  with the next one.
+- **A drafted run gets time by its size.** Every draft had 20 minutes, so a big site's run was cut off in the middle; now it is
+  two minutes a step, from 20 up to 60.
+- **A request the browser called off is no failure.** Opening another page cancels what the last one was still asking for
+  (`net::ERR_ABORTED`); it was reported as a failed request of the site.
+- **Every problem the AI notices is kept.** Only the first one of a page was; the same mistake in a menu is told once.
+- **An administration page open to everybody is only looked at.** On a shared site the draft had listed the forms of
+  `/admin` ("Initialize", the site's settings) for testing. When a page of that kind opens without signing in, no step and
+  no trial touch sends its forms, and buttons such as "Clean", "Shutdown" or "Reset database" are pressed nowhere.
+- **A site that keeps its pages after the `#` is learned page by page.** `/#/contact` and `/#/product/17` used to be one page
+  with `/`, so their forms were never tried.
+- **Accounts you gave are used by a draft although the site has a sign-up.** Its testers opened accounts of their own
+  before; now each of your accounts serves one tester and the rest are visitors.
+- **The explorer passes on what the AI sees wrong on a page.** A misspelled word or an active button under "Out of stock"
+  is a line of "Kəşfiyyatçının gördükləri", marked as something a person must look at. Code checks that the quoted text is
+  really on the page. The AI's answer about a page has the new field `problems`.
+- **A page that answered with an error is named.** When a brick stops on such a page, its message starts with
+  "The page /contact answered 404"; when it goes on, the answer is noted beside the step.
+- **`read` with a pattern the page's text does not match is about the site.** It fails with `wrong_text` ("a person should
+  look") instead of a tester that got lost.
+- **Fewer false alarms.** A visit counter the site serves itself (`/trackevents`, `/analytics`) is no proof that a form was
+  accepted, and a slow image is looked at a second time before it counts as broken. A short value typed into a field is not
+  starred out inside other words any more (`1***000ms`).
+- **A page of the site that answers with an error is the site's failure.** A form answered with an empty `403` was reported as
+  a tester that got lost. A step that ends on a server error, or on an empty page a click or a sent form was refused with,
+  now fails with the new key `error_page` ("The page POST /password answered 403") and counts as the site's.
+- **A failed step says which requests failed meanwhile.** "Meanwhile: POST /api/save -> 500" stands behind its reason. A step
+  that passed although the site answered `5xx` leaves a line under "a person should look".
+- **A blank page is said to be blank.** Opening a page whose script never arrived used to read "OK: opened". The AI now hears
+  which requests failed, and the evidence has the record `blank_page`.
+- **`select` takes only the option that was asked for.** "Menecer" used to choose "Ofis meneceri" and say OK. Now the same
+  text (letter case and accents aside), the option's value, or a name before a bracket ("auditor" for "Auditor (observer)")
+  is chosen, and the answer names the option when it differs. Anything else fails and lists the nearest options. A scenario
+  that relied on a partial name must write the full one.
+- **`find_element` shows what it found in a big dialog too.** A dialog with more than 150 elements left no room for the match.
+- **`junit.xml` judges a step by its own result.** A step that went on after an inner action failed was a failed test there and
+  a passed one in the report. What went wrong inside is in its `system-out`. The report's "Səbəb" line counts a failed step
+  once, not once more for each action inside it.
+- **The message about a busy evidence folder says how to run beside it.** Set `PETEK_EVIDENCE_DIR` and `PETEK_DB` to other
+  places for the second run.
+- **A flow can go back and point.** Two new flow steps: `back` is the browser's back button, `hover: "#row"` puts the pointer
+  on an element, for buttons shown only then.
+- **An account that cannot sign in is said first.** When none of the accounts you gave got in, `petek test` used to end like a
+  whole test of a small site. Its result and the report now start with that fact.
+- **`double_click` judges forms without a free text field.** They are told by the address, phone number or name typed into them.
+  A button the page keeps disabled until the form is right counts as a refusal and is not waited for.
+- **Addresses your own proxy blocks are not the site's errors.** `ERR_TUNNEL_CONNECTION_FAILED` is left out of the console
+  errors.
+- **New setting `PETEK_BROWSER_LOCALE`.** The testers' browsers ask the site for this language (`en-US`); the default stays
+  `az-AZ`.
+- **`pacing.action_gap_ms` holds for `run` steps too.** It only kept the AI's actions apart, so a site with request limits
+  still answered `429` to the steps done by code.
+- **A page built in the browser is read when it has drawn itself.** Checks used to read some of these pages while they
+  were still empty and reported "no main heading" or a shared title on a healthy site, and the explorer missed what the
+  page would show. Pətək now waits until the page's own calls are answered and it shows something, for at most 4 s; a
+  page that is ready at once costs no more than a fifth of a second. False alarms of this kind disappear from your report.
+- **A run without a scenario tries forms on objects your site lists.** Signing up for an event or commenting on a post was
+  skipped, because no step could create the event. The draft now opens the first one of the list, written as the page
+  `/>/events/*` ("on `/`, the first link to `/events/...`"); your own `run:` steps can use it too. Up to three such pages are
+  also looked at by `site_health` and `page_checks`.
+- **A run without a scenario tries the sign-in, sign-up and payment forms.** On a site that is yours (or local) the draft
+  sends the sign-in form empty and with a wrong password (`wrong_login`), and the sign-up form empty, with a wrong address
+  and with two different passwords (`empty_form`). It opens about ten test accounts with addresses of the test mail domain
+  and types one wrong password for a given account. A site whose owner has not proved it is theirs still gets a run that
+  only reads. Forms sent wrongly by code no longer take places among the draft's ten ideas, and a form with a text of the
+  user's own is pressed twice whatever its button says ("Pay").
+- **Several forms on one page without `<form>` are told apart.** A payment and a card limit on one page used to be read as
+  one form with the last button. Each button now sends the fields of the part of the page it stands in.
+- **New run function `wrong_login`.** `run: {function: wrong_login, args: {page: /login, submit: "#in"}}` fails with
+  `wrong_login_accepted` when the site lets somebody in with nothing typed or with a wrong password.
+- **`empty_form` knows more forms.** Another password in "repeat the password" is `password_mismatch_accepted`. One more
+  than a number field takes, and more money than the balance the page shows, are `wrong_number_accepted`. A form of numbers
+  alone and a page that answers without a server are judged too.
+- **`empty_form` sends wrong numbers.** In a field that counts something it sends `-2`, and one more than the page says is
+  left ("Free seats: 30"); a site that takes either fails with `wrong_number_accepted`. When what is left stays the same
+  after the form took one, it is `left_unchanged`. It leaves up to four more test objects on the site per such form.
+- **`search_form` tries filters and sorting by price.** `filter_ignored`: the same list after choosing a filter that some
+  entries do not fit. `wrong_sorting`: "cheapest first" over prices in another order. Both speak only when every entry of
+  the list says enough to tell.
+- **New run function `edit_form`.** `run: {function: edit_form, args: {page: /orders, submit: "#save"}}` changes one field,
+  saves, opens the page again and fails with `edit_lost` when the change is gone; otherwise it changes the field back, reads
+  it again and says so when the old value could not be put back. Drafts write it for every button that saves a change, and
+  with `fields: numbers` where the object is not their own: a text that was there before the run is never typed over.
+- **`page_checks` reads more.** `next`: the next page of a list shows the same entries again. `objects` also compares the
+  entry's price and date with the object's own page. `totals` judges each of several orders on one page. `leaks` finds
+  `&amp;` where a visitor should read `&`. A run that was green can turn red here.
+- **`site_health` finds a button nobody can press.** The check `mobile` now also reports a button that lies under
+  something fixed to the phone's screen wherever the page is scrolled. Dialogs and consent bars are not told.
+- **A step that could not judge is skipped, not passed.** `double_click`, `empty_form`, `edit_form`, `search_form` and
+  `wrong_login` used to count as passed when they could not tell what the site did with the form. They now count as
+  skipped, and the report lists them, with the reason, among what the run did not check. A run stays green with them.
+- **Forms with amounts are filled in properly.** Fields the page means for a number (its keyboard, its pattern, or a number
+  that stands in it) got a text and the site refused the form. They now keep the number that stands there, or get the
+  least the field takes. A slider is left alone; it used to end `empty_form` with "Malformed value".
+- **A flow's `read` takes what stands in a field now.** It used to read the value the page was sent with, so a typed or
+  worked-out amount was missed. For a choice it reads the words of what is chosen. `check` also sees a box the page itself
+  ticked.
+- **`page_checks` compares a list with what the page says about it.** Three new checks, on unless you name your own
+  `checks`, and only on the desktop. `counts`: "6 requests in total" above a list of five. `order`: "newest first" above a
+  list that starts with the oldest. `objects`: an entry whose link opens another entry's page. Each speaks only when the
+  page itself makes the claim and the whole list is shown; a list in pages or shown in part is not judged. A run that was
+  green can turn red here.
+- **Drafted scenarios double-click the button that creates something.** The new run function
+  `run: {function: double_click, args: {page: /orders, submit: "#send"}}` fills the form in, presses its button twice as an
+  impatient visitor does while the answer is on its way, and reports `saved_twice` when the list then has the same thing
+  twice. A button that is disabled by the first press passes. The explorer writes it where it had no way to count the
+  objects before. It leaves another test object on the site per form.
+- **One defect is one line in the report.** When a check of a step failed and the tester reported the failure of the same
+  step too, the report had two findings. Now the check's finding carries the tester's words in its note.
+
 ## 0.11.0 (2026-12-29)
 
 Defects that no check found so far: one click that saves two orders, an order that is shown but not kept, a form that is

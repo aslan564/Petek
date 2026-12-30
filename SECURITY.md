@@ -51,7 +51,10 @@ trusted.
   proof older than 30 days is checked again. Loopback, `*.localhost`, private and link-local addresses are exempt. An
   unproved site is only read anonymously: the explorer, and a visitor run (`VisitorRun`: visiting testers only, as many
   as the owner chooses, only read-only `run` steps, no AI step, no check that writes or needs the test API); `petek run`, the panel and MCP
-  refuse every other campaign there. Use it only on a
+  refuse every other campaign there. The one exception is a site that exists to be tested by anyone: its own file
+  `/.well-known/petek-open-testing.txt`, or Pətək's reviewed list. The list's address is fixed in the code, so no setting
+  or scenario can declare somebody else's site open; hosts match exactly and an unreadable list opens nothing. There at
+  most 10 testers are live at once, without proxies and without the pages `robots.txt` closes. Otherwise use it only on a
   pre-production or staging site you own, with test accounts only — never a real user's account.
 - `TargetPolicy` refuses hosts in `PETEK_PRODUCTION_HOSTS` unless `PETEK_ALLOW_PRODUCTION=true`; the refusal names
   both variables. `petek doctor` and the panel apply the same policy to every URL the operator enters.

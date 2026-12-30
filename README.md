@@ -136,11 +136,11 @@ have an AI, any one: an AI command-line tool you are logged in to, or an API key
 (see `.env.example`). Chromium is downloaded by Playwright on first use.
 
 ```bash
-tar xzf petek-0.11.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
-cp ../petek-0.11.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
-../petek-0.11.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
-../petek-0.11.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
-../petek-0.11.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.12.0-linux-x64.tar.gz && cd my-site     # any directory: Pətək runs next to the site, never inside its build
+cp ../petek-0.12.0-linux-x64/.env.example .env          # fill PETEK_TARGET (+ PETEK_TEST_TOKEN and PETEK_IDENTITY_SECRET for full runs)
+../petek-0.12.0-linux-x64/bin/petek --version           # the installed version (with npx also the bundle's checksum)
+../petek-0.12.0-linux-x64/bin/petek doctor              # target policy, target, Chromium, inbox, test API, AI provider
+../petek-0.12.0-linux-x64/bin/petek panel               # opens the web panel through the link it prints: http://127.0.0.1:7070/?token=…
 ```
 
 On Windows the launcher is `bin\petek.cmd`. Extra JVM options go in `PETEK_OPTS`. Extract the archive with
@@ -163,9 +163,9 @@ and `evidence/` is written back). The panel binds loopback only, so it needs `--
 commands and `--json`. A ready workflow for the project under test is in `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.11.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.11.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.11.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.12.0 panel --no-open
 ```
 
 **From source.** Prerequisites: JDK 21+ to run Gradle (the build downloads its own JDK 25 toolchain) and the same AI;
@@ -246,6 +246,11 @@ visiting testers as you choose, all at once, whose steps only read (the explorer
 sign-in); `petek run` refuses any other campaign there with exit code 2, the instructions and what keeps it from being a visitor run. Point Pətək at a pre-production or staging copy you own, use test accounts only, and never hand it a real
 user's account (ADR-0012). The code is made for the host exactly (lower case): `www.example.com` and `example.com`
 are two hosts, each with its own proof; the file must be served from that origin without a redirect to another host.
+**A site made for testing needs no proof.** Practice and demo sites exist to be tested by anyone. Pətək tests one in full
+when the site carries the file `/.well-known/petek-open-testing.txt` with the line `petek-open-testing=yes`, or when it is
+on Pətək's own reviewed list, which no setting replaces. At most 10 testers are there at once, without your proxies, and
+pages the site's `robots.txt` closes are not used; the report says the site is not yours and why it was tested.
+
 A proof is remembered for 30 days; `petek verify` checks it again. `petek verify` exits with 1 while the proof is
 missing, `petek run` with 2 when it refuses an unproved site.
 
@@ -293,6 +298,7 @@ question writes and whose `evidence/`, `scenarios/` and `targets/` then live nex
 | `PETEK_LANGUAGE` | `auto` | What the AI writes for you in (explorer questions and ideas, tester summaries, triage): `auto` follows the language of your own instructions and scenarios, or a name such as `English` |
 | `PETEK_BROWSER_HEADLESS` | `true` | `--headful` on `run` overrides it |
 | `PETEK_BROWSER_TOPOLOGY` | `shared-server` | or `per-session` |
+| `PETEK_BROWSER_LOCALE` | `az-AZ` | the language the testers' browsers ask the site for, e.g. `en-US`; a site in several languages answers in it |
 | `PETEK_BROWSER_IGNORE_TLS_ERRORS` | `false` | accept untrusted certificates (self-signed staging, re-signing proxy); `doctor` shows when it is on |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | - | the machine's own proxy (a company network); the browser and its direct link checks both use it, a tester's `PETEK_PROXIES` address wins over it |
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testers send `X-Petek-Correlation-Id` (CORS must allow it); the site's log lines with a finding's id join its bundle (`petek findings`, MCP `get_finding_bundle`) |
@@ -503,7 +509,7 @@ Requirement-by-requirement architecture: [docs/requirements](docs/requirements).
 - Secrets (`PETEK_TEST_TOKEN`, API keys, test passwords) are `Secret` values: never logged, never sent to the AI; the
   agent types `{self.password}` and the harness substitutes it.
 - Writes need proved site ownership (`petek verify`: a `/.well-known` file or a DNS TXT record); an unproved site is
-  only read. Use a pre-production or staging site you own and test accounts only, never a real user's account.
+  only read, unless it is a site made for testing by anyone. Use a pre-production or staging site you own and test accounts only, never a real user's account.
 - Production hosts are refused unless explicitly allowed; oracle writes and teardown only touch `is_test` companies.
 - The AI runs with no tools, no MCP servers, no settings and no session persistence; processes are started without a
   shell; the environment is scrubbed.

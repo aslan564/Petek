@@ -157,4 +157,16 @@ class PanelReadinessTest {
             body["target"].shouldNotBeNull().jsonPrimitive.content shouldBe "http://127.0.0.1:9"
             answer.body() shouldContain "\"ai\""
         }
+
+    @Test
+    fun `a site open for testing is shown as such with the page that shows it`() =
+        runBlocking<Unit> {
+            val shown =
+                harness(ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "127.0.0.1"))
+                    .backend
+                    .checkOwnership(fresh = true)
+
+            shown.state shouldBe "OPEN"
+            shown.fileUrl shouldBe "https://127.0.0.1/about"
+        }
 }

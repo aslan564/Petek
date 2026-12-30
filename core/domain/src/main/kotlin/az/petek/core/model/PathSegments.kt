@@ -14,7 +14,8 @@ package az.petek.core.model
 /**
  * Which segment of a web address names one object, the rule the explorer's page patterns (`/tickets/{id}`) and the
  * testers' checks of them share: a number, a UUID, a long hex string, a short prefixed counter such as `t17`/`a3`
- * (never an API version like `v2`), a date (`2026-09-25`, `2026-09`), a numbered slug (`123-noutbuk-islemir`) or a long
+ * (never an API version like `v2`), a prefixed key with a digit in it
+ * (`cus_Nffr2Hib`, never words such as `forgot_password`), a date (`2026-09-25`, `2026-09`), a numbered slug (`123-noutbuk-islemir`) or a long
  * random token (letters and digits mixed).
  */
 object PathSegments {
@@ -31,11 +32,20 @@ object PathSegments {
     fun isId(segment: String): Boolean =
         when {
             segment.isEmpty() -> false
+
             NUMBER.matches(segment) || UUID.matches(segment) || HEX.matches(segment) -> true
+
             DATE.matches(segment) || NUMBERED_SLUG.matches(segment) -> true
+
             API_VERSION.matches(segment) -> false
-            PREFIXED_COUNTER.matches(segment) || PREFIXED_ID.matches(segment) -> true
+
+            PREFIXED_COUNTER.matches(segment) -> true
+
+            // `cus_NffrFeUfNV2Hib` is one object, `forgot_password` is a page: without a digit it is words.
+            PREFIXED_ID.matches(segment) -> segment.any(Char::isDigit)
+
             TOKEN.matches(segment) -> segment.any(Char::isDigit) && segment.any(Char::isLetter)
+
             else -> false
         }
 

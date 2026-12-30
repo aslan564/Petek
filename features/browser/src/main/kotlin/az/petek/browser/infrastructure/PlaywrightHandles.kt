@@ -61,8 +61,7 @@ internal class PlaywrightHandles private constructor(
     }
 
     companion object {
-        /** Every context speaks the target's language and time zone, whatever the machine running Pətək uses. */
-        const val LOCALE = "az-AZ"
+        /** Every context lives in the target's time zone, whatever the machine running Pətək uses. */
         const val TIMEZONE = "Asia/Baku"
 
         private const val EVENT_STREAM = "text/event-stream"
@@ -88,7 +87,7 @@ internal class PlaywrightHandles private constructor(
             val playwright = Playwright.create()
             try {
                 val browser = connector.connect(playwright)
-                val context = browser.newContext(contextOptions(options, connector.ignoreTlsErrors))
+                val context = browser.newContext(contextOptions(options, connector.ignoreTlsErrors, connector.locale))
                 context.setDefaultTimeout(options.defaultTimeout.toPlaywrightTimeout())
                 if (options.blockedHosts.isNotEmpty()) blockHosts(context, options.blockedHosts)
                 LocalStorageSeed.script(options)?.let(context::addInitScript)
@@ -178,12 +177,13 @@ internal class PlaywrightHandles private constructor(
         private fun contextOptions(
             options: SessionOptions,
             ignoreTlsErrors: Boolean,
+            locale: String,
         ): Browser.NewContextOptions =
             Browser
                 .NewContextOptions()
                 .setBaseURL(options.baseUrl.toString())
                 .setViewportSize(options.viewport.width, options.viewport.height)
-                .setLocale(LOCALE)
+                .setLocale(locale)
                 .setTimezoneId(TIMEZONE)
                 .setIgnoreHTTPSErrors(ignoreTlsErrors)
                 .apply { options.storageState?.let { setStorageStatePath(it) } }
@@ -215,7 +215,13 @@ internal class PlaywrightHandles private constructor(
                 }
             }
             page.onPageError { error -> health.consoleError("uncaught: $error", clock.now()) }
-            page.onResponse { response -> health.answered(response.request().method(), response.url(), response.status(), clock.now()) }
+            page.onResponse { response ->
+                val request = response.request()
+                health.answered(request.method(), response.url(), response.status(), clock.now())
+                if (request.isNavigationRequest && isTabItself(page, response)) {
+                    health.pageAnswered(request.method(), response.url(), response.status(), clock.now())
+                }
+            }
             page.onRequestFailed { request ->
                 val answered = request.existingResponse()?.status()
                 health.failed(request.method(), request.url(), request.failure(), clock.now(), answered)
@@ -225,6 +231,12 @@ internal class PlaywrightHandles private constructor(
                 health.finished(request.method(), request.url(), if (end >= 0) end.toLong() else -1, clock.now())
             }
         }
+
+        /** Whether [response] is the page in the tab, not one in a frame of it. */
+        private fun isTabItself(
+            page: Page,
+            response: Response,
+        ): Boolean = runCatching { response.frame() == page.mainFrame() }.getOrDefault(false)
 
         /** The page's own calls to origins that are not the site's; the handlers run on the session thread. */
         private fun observeOtherOrigins(

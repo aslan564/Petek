@@ -16,6 +16,7 @@ import az.petek.app.config.WebUrls
 import az.petek.app.diagnostics.TargetAnswer
 import az.petek.app.diagnostics.TargetReachability
 import az.petek.campaign.domain.Campaign
+import az.petek.campaign.domain.OpenSiteRun
 import az.petek.campaign.domain.VisitorRun
 import az.petek.campaign.domain.apiOriginInUse
 import az.petek.core.security.TargetPolicy
@@ -23,6 +24,7 @@ import az.petek.core.security.TargetVerdict
 import az.petek.dashboard.domain.FieldProblem
 import az.petek.dashboard.domain.PanelRequestException
 import az.petek.ownership.application.SiteOwnership
+import az.petek.ownership.domain.OpenTestingPermission
 import az.petek.ownership.domain.OwnershipStatus
 import java.net.URI
 import java.net.URISyntaxException
@@ -73,11 +75,14 @@ internal object PanelTargets {
         val campaign: Campaign,
         /** Only then may its testers go out through the owner's proxies (Faza 21). */
         val ownSite: Boolean,
+        /** Set on a site that is not the owner's but open for testing: the caller keeps the run within [OpenSiteRun]. */
+        val openTesting: OpenTestingPermission? = null,
     )
 
     /**
      * The run of [campaign] as it may start: on a site whose owner proved it is theirs (ADR-0012) or a local one any
      * campaign, on any other site a visitor run ([VisitorRun]: visitors that only read, as many as the owner chose).
+     * On a site open for testing by anyone any campaign may start; the caller keeps it within [OpenSiteRun].
      * Any other campaign is refused with a [PanelRequestException] for [field], in Azerbaijani, with the proof to
      * publish and why the campaign is not a visitor run. Nothing is written before.
      */
@@ -87,6 +92,9 @@ internal object PanelTargets {
         field: String,
     ): Cleared {
         val status = ownership.check(campaign.settings.target)
+        if (status is OwnershipStatus.OpenForTesting) {
+            return Cleared(campaign, ownSite = false, openTesting = status.permission)
+        }
         if (status !is OwnershipStatus.Unverified) return Cleared(campaign, ownSite = true)
         val problems = VisitorRun.findProblems(campaign)
         if (problems.isEmpty()) return Cleared(campaign, ownSite = false)
@@ -165,6 +173,13 @@ internal object PanelTargets {
                 "'${problem.step}' addımı yaradılmış obyekti saytın test API-si ilə oxuyur"
             }
         }
+
+    /** What a run on a site open for testing is held to, said to the owner before it starts. */
+    fun openSiteRun(permission: OpenTestingPermission): String =
+        "${permission.host} sizin saytınız deyil, amma test üçün qurulmuş açıq saytdır (${permission.statement}). " +
+            "Tam sınaq işləyir, amma " +
+            "eyni anda ən çoxu ${OpenSiteRun.MAX_TESTERS} testerlə. " +
+            "Saytın robots.txt faylının bağladığı səhifələrə girilmir."
 
     /** Why an exploration of an unproved site only reads, and how to change that; shown under "Sessiyalar". */
     fun readOnlyExploration(status: OwnershipStatus.Unverified): String =

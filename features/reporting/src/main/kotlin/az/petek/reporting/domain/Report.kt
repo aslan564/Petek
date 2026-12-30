@@ -84,6 +84,8 @@ data class StepRow(
     val lostRace: Boolean = false,
     /** The row belongs to an action the target refused as the step expected (see [ExpectedOutcomes.showsRefusal]). */
     val refused: Boolean = false,
+    /** One call the agent made inside an action that has a row of its own (see [ExpectedOutcomes.isPartOfAction]). */
+    val partOfAction: Boolean = false,
 )
 
 data class LatencyStats(
@@ -286,6 +288,8 @@ data class ReportModel(
     val usage: List<UsageRecord> = emptyList(),
     /** What the run's scenario left unchecked (its `coverage:` lines), which the summary names (2026-09-30). */
     val coverage: List<String> = emptyList(),
+    /** What the explorer noticed on the pages while it learned the site for this run; it counts nowhere. */
+    val explorerNotes: List<String> = emptyList(),
     /** How fast each page became usable, per screen, as the testers' browsers timed it (`site_health`'s `perf`). */
     val pageSpeed: List<PageSpeedRow> = emptyList(),
     val screenChanges: List<ScreenChangeRow> = emptyList(),

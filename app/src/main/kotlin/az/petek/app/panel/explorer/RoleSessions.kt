@@ -73,13 +73,24 @@ internal class RoleSessions(
     val note: String?,
     /** The e-mail each role's session is signed in with, when known: the test API is asked about what it creates. */
     val accounts: Map<String, String> = emptyMap(),
+    /** Why none of the accounts the owner gave could sign in; null when one could, or none was given. */
+    val refusedAccounts: String? = null,
     private val release: suspend () -> Unit = {},
 ) {
     /** Closes the sessions and removes whatever was created for them. Call it once, also after a failure. */
     suspend fun close() = release()
 
     companion object {
-        fun none(note: String): RoleSessions = RoleSessions(emptyMap(), { TestTargetVerdict.Refused("daxil olmuş sessiya yoxdur") }, note)
+        fun none(
+            note: String,
+            refusedAccounts: String? = null,
+        ): RoleSessions =
+            RoleSessions(
+                emptyMap(),
+                { TestTargetVerdict.Refused("daxil olmuş sessiya yoxdur") },
+                note,
+                refusedAccounts = refusedAccounts,
+            )
     }
 }
 

@@ -90,6 +90,7 @@ class HtmlReportWriter : ReportWriter {
                         main {
                             summary(model)
                             findings(model)
+                            explorerNotes(model)
                             knownIssues(model)
                             steps(model)
                             dbChecks(model)
@@ -132,6 +133,7 @@ class HtmlReportWriter : ReportWriter {
             ul("meta") {
                 li { +"Run: ${run.runId.value}" }
                 li { +"Hədəf: ${run.target}" }
+                run.openTesting?.let { li { +ReportFormat.openTesting(it) } }
                 li { +"Başladı: ${ReportFormat.instant(run.startedAt)}" }
                 li { +"Bitdi: ${ReportFormat.instant(run.endedAt)}" }
                 li { +"Seed: ${run.seed}" }
@@ -163,7 +165,12 @@ class HtmlReportWriter : ReportWriter {
                         (if (s.assertionsInconclusive > 0) " · ${s.assertionsInconclusive} ${ReportFormat.INCONCLUSIVE}" else "") +
                         (if (s.assertionsKnown > 0) " · ${s.assertionsKnown} ${ReportFormat.KNOWN}" else ""),
                 )
-                tile("Tapıntılar", model.findings.size.toString(), if (model.findings.isNotEmpty()) "bad" else "ok")
+                tile(
+                    "Tapıntılar",
+                    model.findings.size.toString(),
+                    if (model.findings.isNotEmpty()) "bad" else "ok",
+                    ReportFormat.findingsByShelf(model.findings),
+                )
                 tile(
                     "Testerlər",
                     testers(model),
@@ -255,6 +262,15 @@ class HtmlReportWriter : ReportWriter {
             h2 { +"Tapıntılar (${model.findings.size})" }
             if (model.findings.isEmpty()) return@section empty("Tapıntı yoxdur: bütün mənbələr uyğun gəlir.")
             model.findings.forEachIndexed { i, finding -> finding(model, i + 1, finding) }
+        }
+    }
+
+    private fun FlowContent.explorerNotes(model: ReportModel) {
+        if (model.explorerNotes.isEmpty()) return
+        section {
+            h2 { +"${ReportFormat.EXPLORER_NOTES_TITLE} (${model.explorerNotes.size})" }
+            p { +ReportFormat.EXPLORER_NOTES_NOTE }
+            ul { model.explorerNotes.forEach { li { +it } } }
         }
     }
 

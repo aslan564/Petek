@@ -1,0 +1,128 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.application.RunFunction
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.AgentRuntime
+import az.petek.agent.domain.FailureReason
+import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.TextRows
+import az.petek.evidence.domain.NOT_JUDGED
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * `double_click`: fills in the form of the button `submit` on `page` and double-clicks the button, as impatient people do;
+ * the thing must be saved once (2026-12-29). Fails with `saved_twice` when the list then has two rows that say the same
+ * but for their numbers and had none of them before. The list is looked for where the form leads, then on `list` (default
+ * `page`). A form without a free text field is told by the address, the phone number or the name typed into it, and the rows
+ * that showed it before are taken off. A form that shows its text in no list is not judged, and the summary says so. It writes to the site, so it
+ * never runs in a visitor run.
+ */
+internal class DoubleClickRunFunction(
+    private val engine: RunEngine,
+) : RunFunction {
+    override val name: String = RunFunctions.DOUBLE_CLICK
+
+    override suspend fun execute(
+        runtime: AgentRuntime,
+        args: Map<String, String>,
+        step: StepContext,
+    ): ActionOutcome =
+        engine.execute(name, runtime, step) {
+            val page =
+                args["page"]?.trim()?.takeIf { it.startsWith("/") }
+                    ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "double_click needs a page argument starting with '/'")
+            val submit =
+                args["submit"]?.trim()?.ifEmpty { null }
+                    ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "double_click needs a submit argument, the form's button")
+            val list = args["list"]?.trim()?.ifEmpty { null } ?: page
+            if (!list.startsWith("/")) {
+                throw RunFailure(FailureReason.MISSING_PREREQUISITE, "double_click: the list argument must start with '/'")
+            }
+            val mark = "Pətək iki klik ${step.templates.pass ?: step.scenarioStep}"
+
+            open(page)
+            if (!waitFor(submit, FORM_WAIT)) return@execute notJudged("$submit was not shown on ${addressOf(page)}")
+            val fields = act("read the fields of the form") { runtime.session.formFields(submit) }.orEmpty()
+            val values = FormValues.of(fields, runtime.identity, now(), mark)
+            // The text of its own a form without a free text field has: the address, the number or the name typed into it.
+            val text =
+                mark.takeIf { fields.any { it.type in TEXT_TYPES && FormValues.kindOf(it) == it.type } }
+                    ?: fields
+                        .filter { it.type in TYPED && FormValues.kindOf(it) != "password" }
+                        .mapNotNull { values[it.selector] }
+                        .filter { it.length >= MIN_TOLD }
+                        .maxByOrNull { it.length }
+                    ?: return@execute notJudged("the form of $submit on ${addressOf(page)} has no text field to tell its objects by")
+            val had = seen(list, page, text)
+            if (text == mark && had > 0) return@execute notJudged("${addressOf(list)} shows '$text' already")
+            if (list != page) {
+                open(page)
+                if (!waitFor(submit, FORM_WAIT)) return@execute notJudged("$submit was not shown on ${addressOf(page)}")
+            }
+            FormValues.fill(this, fields, values)
+            if (isHeldBack(submit)) return@execute notJudged("$submit on ${addressOf(page)} stays disabled after the form is filled in")
+            val before = visibleLines(runtime.session)
+            runtime.session.mutations(now())
+            val since = now()
+            paced("double-click $submit") { runtime.session.doubleClickSelector(submit) }
+            val (writes, _) = settle(runtime.session, since, before)
+
+            var saved = rows(text)
+            if (saved == null || saved.rows == 0) {
+                open(list)
+                settle(runtime.session, now(), emptySet())
+                saved = rows(text)
+            }
+            val added = (saved?.rows ?: 0) - had
+            val sent = writes.joinToString { it.describe() }.ifEmpty { "no request was seen" }
+            when {
+                saved == null || added <= 0 -> {
+                    notJudged("no list shows what was sent ($sent)")
+                }
+
+                saved.alike > 1 && added > 1 -> {
+                    captureScreenshot()
+                    failed(
+                        FailureReason.SAVED_TWICE,
+                        "a double click on $submit on ${addressOf(page)} saved the same thing $added times: '$text' ($sent).",
+                    )
+                }
+
+                else -> {
+                    succeeded("A double click on $submit on ${addressOf(page)} saved one thing ($sent).")
+                }
+            }
+        }
+
+    /** How many rows of [list] show [text] before anything is sent; the browser stands on [page] now. */
+    private suspend fun RunTrace.seen(
+        list: String,
+        page: String,
+        text: String,
+    ): Int {
+        if (list != page) open(list)
+        return rows(text)?.rows ?: 0
+    }
+
+    private suspend fun RunTrace.rows(text: String): TextRows? = act("look for '$text' in the lists") { runtime.session.rowsWith(text) }
+
+    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the double click: $why.")
+
+    private companion object {
+        val TEXT_TYPES = setOf("text", "textarea")
+        val TYPED = TEXT_TYPES + setOf("email", "tel")
+        const val MIN_TOLD = 5
+        val FORM_WAIT = 10.seconds
+    }
+}

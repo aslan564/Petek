@@ -17,6 +17,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.AlternateFact
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
@@ -48,6 +49,44 @@ class PageChecksRunFunctionTest {
     )
 
     private fun visited(): List<String> = browser.actions.filter { it.startsWith("navigate ") }.map { it.removePrefix("navigate ") }
+
+    @Test
+    fun `a page that draws its heading a moment later has one, and lists may live after the hash`() =
+        runTest {
+            val listed = clean(links = listOf(LinkFact("Hammer", "https://portal.test/#/product/11")))
+            browser.factsInTurn += listOf(listed.copy(headings = emptyList()), listed)
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta,lists", "pages" to "/", "lists" to "/>/#/product/*>2"))
+
+            outcome.summary shouldContain "nothing wrong"
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a page closed to testers is passed over, the others are looked at`() =
+        runTest {
+            browser.factsInTurn += listOf(clean(), clean())
+            browser.onAction =
+                { if (it.startsWith("navigate") && "/closed" in it) throw ClosedPageException("/closed is closed to testers") }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "meta", "pages" to "/closed,/"))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "nothing wrong"
+        }
+
+    @Test
+    fun `an image that was only slow is looked at once more before it counts as broken`() =
+        runTest {
+            fun shows(loaded: Boolean) = clean().copy(images = listOf(ImageFact("/slow.png", "Slow", loaded)))
+            browser.httpResponses["GET /slow.png"] = HttpProbeResult(200, "")
+
+            browser.factsInTurn += listOf(shows(false), shows(true))
+            fixture.run("page_checks", mapOf("checks" to "images")).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.factsInTurn += listOf(shows(false), shows(false))
+            fixture.run("page_checks", mapOf("checks" to "images")).summary shouldContain "the image /slow.png does not load"
+        }
 
     @Test
     fun `a clean page passes every check`() =
@@ -238,6 +277,27 @@ class PageChecksRunFunctionTest {
         }
 
     @Test
+    fun `what a page says about its list is compared with the list, and its entries are opened`() =
+        runTest {
+            val links = listOf("Lamp", "Door", "Desk").mapIndexed { at, name -> LinkFact(name, "https://site.test/requests/${at + 1}") }
+            browser.pageFactsByUrl["/requests"] = clean(title = "Requests", links = links).copy(headings = listOf("Requests"))
+            browser.pageFactsByUrl["/requests/1"] = clean(title = "One").copy(headings = listOf("Lamp"))
+            browser.pageFactsByUrl["/requests/2"] = clean(title = "Two").copy(headings = listOf("Lamp"))
+            val snapshot = browser.snapshotProvider
+            browser.snapshotProvider = {
+                val text = if (browser.url.endsWith("/requests")) "Total 4 requests, newest first" else "Lamp"
+                snapshot().copy(visibleText = text)
+            }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "counts,order,objects", "pages" to "/requests"))
+
+            outcome.status shouldBe ActionStatus.FAILED
+            outcome.summary shouldContain "3 problem(s): /requests says \"Total 4 requests\", but its list has 3"
+            outcome.summary shouldContain "/requests says \"newest first\", but its list starts with the oldest"
+            outcome.summary shouldContain "/requests 'Door' in its list opens 'Lamp' (/requests/2)"
+        }
+
+    @Test
     fun `two pages with the same title are named`() =
         runTest {
             browser.pageFactsByUrl["/"] = clean(title = "Home")
@@ -333,5 +393,36 @@ class PageChecksRunFunctionTest {
 
             outcome.failureReason shouldBe FailureReason.MISSING_PREREQUISITE
             visited() shouldBe emptyList()
+        }
+
+    @Test
+    fun `a next page that shows the same entries again is told, and one that goes on is not`() =
+        runTest {
+            fun links(vararg ids: Int) =
+                ids.map { LinkFact("Request $it", "https://site.test/requests/$it") } +
+                    LinkFact("Next", "https://site.test/requests?page=2")
+            browser.pageFactsByUrl["/requests"] = clean(title = "Requests", links = links(1, 2, 3))
+            browser.pageFactsByUrl["https://site.test/requests?page=2"] = clean(title = "Requests", links = links(4, 5, 6))
+            val args = mapOf("checks" to "next", "pages" to "/requests")
+
+            fixture.run("page_checks", args).status shouldBe ActionStatus.SUCCEEDED
+
+            browser.pageFactsByUrl["https://site.test/requests?page=2"] = clean(title = "Requests", links = links(1, 2, 3))
+            fixture.run("page_checks", args).summary shouldContain "/requests has a next page (?page=2) that shows the same 3 entries"
+        }
+
+    @Test
+    fun `an object's own page is opened through the list that shows it, and a covered button on it is told`() =
+        runTest {
+            val events = listOf(1, 2).map { LinkFact("Event $it", "https://site.test/events/$it") }
+            browser.pageFactsByUrl["/"] = clean(title = "Events", links = events)
+            browser.pageFactsByUrl["/events/1"] = clean(title = "Event 1").copy(coveredButtons = listOf("Sign up"))
+            val args = mapOf("checks" to "mobile", "pages" to "/,/>/events/*,/>/news/*")
+
+            val outcome = fixture.run("site_health", args)
+
+            outcome.summary shouldBe
+                "1 problem(s): /events/*: the button 'Sign up' lies under something else on a 375px screen and cannot be pressed"
+            visited() shouldContainExactly listOf("/", "/", "/events/1", "/", "/", "/events/1")
         }
 }

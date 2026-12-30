@@ -437,6 +437,8 @@ class FakeNotesServer(
             }
             button {
                 attributes["data-testid"] = "note-submit"
+                // A healthy site: an impatient double click writes one note.
+                attributes["onclick"] = "setTimeout(() => this.disabled = true)"
                 +"Yadda saxla"
             }
         }

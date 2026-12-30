@@ -31,7 +31,7 @@ sealed interface HttpCheck {
         val location: String?,
         /** Response headers, lower-case names, first value each (for recognising a CDN's error page). */
         val headers: Map<String, String> = emptyMap(),
-        /** The first [HttpProbe.BODY_BYTES] of the body as text. */
+        /** The start of the body ([HttpProbe.BODY_BYTES] unless asked otherwise) as text. */
         val bodyStart: String = "",
     ) : HttpCheck {
         val isRedirect: Boolean get() = status / 100 == 3
@@ -54,6 +54,7 @@ sealed interface HttpCheck {
  */
 class HttpProbe(
     private val timeout: Duration = 10.seconds,
+    private val bodyBytes: Int = BODY_BYTES,
 ) : AutoCloseable {
     private val client: HttpClient =
         HttpClient
@@ -80,7 +81,7 @@ class HttpProbe(
             }
         return try {
             val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).await()
-            val body = withContext(Dispatchers.IO) { response.body().use { it.readNBytes(BODY_BYTES) } }
+            val body = withContext(Dispatchers.IO) { response.body().use { it.readNBytes(bodyBytes) } }
             HttpCheck.Answered(
                 status = response.statusCode(),
                 location = response.headers().firstValue("Location").orElse(null),

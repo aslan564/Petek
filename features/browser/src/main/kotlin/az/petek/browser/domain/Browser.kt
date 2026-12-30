@@ -135,8 +135,9 @@ data class PageSnapshot(
             upTo: Int = max,
         ) = wanted.forEach { if (chosen.size < upTo) chosen += it.ref }
         val end = max / END_SHARE
-        add(elements.filter { it.inDialog })
+        // What was asked for by name comes first: a dialog of more elements than fit must not push it off.
         sought?.let { add(matching(it)) }
+        add(elements.filter { it.inDialog })
         // A long table of clickable rows must not push the page's own buttons and fields off the list.
         val (rows, controls) = elements.partition { it.role == CLICKABLE }
         add(controls.filter { it.inView }, upTo = max - end)
@@ -400,11 +401,36 @@ data class PageHealth(
      * a site whose API was not declared refused somebody or broke.
      */
     val errorsElsewhere: List<ErrorElsewhere> = emptyList(),
+    /** What the site answered the last page load with (an address, a link, a form); null when no page was loaded. */
+    val lastPage: PageAnswer? = null,
 ) {
     val isHealthy: Boolean get() = consoleErrors.isEmpty() && failedRequests.isEmpty() && slowResponses.isEmpty()
 
     companion object {
         val NONE: PageHealth = PageHealth(emptyList(), emptyList(), emptyList())
+    }
+}
+
+/** The site's answer to a page the browser loaded: `POST /password` with [status]; redirects on the way are left out. */
+data class PageAnswer(
+    val method: String,
+    /** The path, or the API's full address; no query string. */
+    val address: String,
+    val status: Int,
+    /** The session opened the address itself ([BrowserSession.navigate]), so a 404 may be the address, not the site. */
+    val byAddress: Boolean,
+) {
+    val failed: Boolean get() = status >= FIRST_ERROR
+
+    /** The site itself broke (status 500 or more). */
+    val broken: Boolean get() = status >= FIRST_SERVER_ERROR
+
+    /** `POST /password answered 403`. */
+    fun describe(): String = "$method $address answered $status"
+
+    private companion object {
+        const val FIRST_ERROR = 400
+        const val FIRST_SERVER_ERROR = 500
     }
 }
 
@@ -475,6 +501,11 @@ data class PageFacts(
     val missingAnchors: List<String>,
     /** The page's language versions (`<link rel="alternate" hreflang>`), as the page names them. */
     val alternates: List<AlternateFact> = emptyList(),
+    /**
+     * Buttons nobody can press: wherever the page is scrolled, something fixed to the screen lies over them. A dialog, a
+     * consent bar and a wall over the whole screen are not told, since a visitor closes those first.
+     */
+    val coveredButtons: List<String> = emptyList(),
 )
 
 /** A language version of a page: its `hreflang` (`az`, `en-GB`, `x-default`) and its absolute address. */
@@ -494,6 +525,8 @@ data class ImageFact(
 data class LinkFact(
     val text: String,
     val url: String,
+    /** The text of the list entry (`li`, `tr`, `article`) the link stands in; empty when it stands in none. */
+    val row: String = "",
 )
 
 /**
@@ -511,12 +544,14 @@ data class TextRows(
     val partial: Boolean = false,
     /** The addresses the rows, or the text itself, link to, in page order. */
     val links: List<String> = emptyList(),
+    /** False when the page asked no server for anything by script and keeps nothing in the browser: it shows, but stores nothing. */
+    val keeps: Boolean = true,
 )
 
 /** A field a visitor can fill beside a button ([BrowserSession.formFields]). [selector] addresses it in the current page. */
 data class FormField(
     val selector: String,
-    /** `text`, `email`, `number`, `select`, `textarea`, …: the input's type, or the tag. */
+    /** `text`, `email`, `number`, `select`, `textarea`, …: the input's type, or the tag; `password` for a text field called one. */
     val type: String,
     val label: String,
     /** The page says it may stay empty, or it is a coupon or a remark beside other fields. */
@@ -525,6 +560,21 @@ data class FormField(
     val required: Boolean = false,
     /** What a `<select>` offers, by value; empty for any other field. */
     val options: List<String> = emptyList(),
+    /** How the page names each of [options], in the same order. */
+    val optionLabels: List<String> = emptyList(),
+    /** What stands in the field now; empty for a password. */
+    val value: String = "",
+    /** A text field the page itself means for a number: its keyboard, its pattern, or the number that stands in it. */
+    val numeric: Boolean = false,
+    /** The least and the most the field says it takes; empty when it does not say. */
+    val min: String = "",
+    val max: String = "",
+    /** What else the page calls the field: its name, its id and its placeholder, for a field whose label says little. */
+    val names: String = "",
+    /** What the page shows in the empty field as an example (its placeholder). */
+    val example: String = "",
+    /** The most characters the field takes; 0 when it does not say. */
+    val length: Int = 0,
 )
 
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */
@@ -570,13 +620,32 @@ interface BrowserSession {
         submit: Boolean = false,
     )
 
+    /** Chooses [option] in the list [ref] and answers the name of the option chosen, which may be longer than what was asked. */
     suspend fun select(
         ref: Int,
         option: String,
-    )
+    ): String
 
     // Deterministic `run` functions address elements by selector.
     suspend fun clickSelector(selector: String)
+
+    /** Puts the pointer on [selector], so what the page shows only then can be used next. Adapters that cannot keep the default. */
+    suspend fun hoverSelector(selector: String): Unit = throw BrowserActionException("hover is not implemented for this session")
+
+    /** Two clicks on [selector] at once, as an impatient visitor makes them. Adapters that cannot keep the default. */
+    suspend fun doubleClickSelector(selector: String): Unit =
+        throw BrowserActionException("a double click is not implemented for this session")
+
+    /**
+     * Presses [selector] to see what it opens while nothing the page writes leaves the browser: until [endLookBehind] every
+     * request that could change something is stopped. Refused on a page that could write past that (a WebSocket, a service
+     * worker). Adapters that cannot keep the default.
+     */
+    suspend fun lookBehind(selector: String): Unit =
+        throw BrowserActionException("looking behind a button is not implemented for this session")
+
+    /** Leaves the page [lookBehind] was used on for an empty one, lets requests through again and tells which were stopped. */
+    suspend fun endLookBehind(): List<String> = emptyList()
 
     /** Presses [key] on the element [selector] names. Adapters that cannot press keep the default. */
     suspend fun pressSelector(
@@ -589,10 +658,11 @@ interface BrowserSession {
         text: String,
     )
 
+    /** [select] by selector. */
     suspend fun selectSelector(
         selector: String,
         option: String,
-    )
+    ): String
 
     /**
      * Attaches [file] to the file field [ref], or to the button [ref] that opens the file chooser. Sessions that
@@ -611,6 +681,13 @@ interface BrowserSession {
 
     suspend fun readText(selector: String): String?
 
+    /**
+     * What stands in the field [selector] names at this moment, typed or set by the page; for a choice, the words of
+     * what is chosen. Null when it is no field, or a password, which is never read back.
+     */
+    suspend fun fieldValue(selector: String): String? = null
+
+    /** The attribute as the page wrote it; `checked` tells whether the box is ticked at this moment. */
     suspend fun readAttribute(
         selector: String,
         attribute: String,
@@ -732,6 +809,9 @@ interface BrowserSession {
     /** Forgets the session's cookies, as an expired session would; sessions that cannot keep the default no-op. */
     suspend fun clearCookies() = Unit
 
+    /** Signs the browser out without the site's help: forgets its cookies and what the open page's site stored in it. */
+    suspend fun forgetSignIn() = clearCookies()
+
     /**
      * Shows the current page at [width] × [height] (a phone), measures how many pixels it is wider than the screen
      * and restores the session's own viewport; null when the session cannot measure.
@@ -816,6 +896,8 @@ data class BrowserEngineConfig(
      * the owner says otherwise.
      */
     val ignoreTlsErrors: Boolean = false,
+    /** The language the testers' browsers ask the site for (`Accept-Language`, `navigator.language`), such as `en-US`. */
+    val locale: String = DEFAULT_LOCALE,
 ) {
     init {
         require(contextsPerBrowser >= 1) { "contextsPerBrowser must be at least 1, was $contextsPerBrowser" }
@@ -824,6 +906,7 @@ data class BrowserEngineConfig(
     companion object {
         /** Twenty contexts keep one Chromium responsive; 100 agents then use five browser servers. */
         const val DEFAULT_CONTEXTS_PER_BROWSER = 20
+        const val DEFAULT_LOCALE = "az-AZ"
     }
 }
 
@@ -849,6 +932,11 @@ open class BrowserActionException(
     message: String,
     cause: Throwable? = null,
 ) : PetekException(message, cause)
+
+/** The page is closed to testers (by the site's `robots.txt` or by who opened it for testing): nothing was done there. */
+class ClosedPageException(
+    message: String,
+) : BrowserActionException(message)
 
 /**
  * The browser context itself is gone (the page or browser crashed, or was closed under the session): no call on this

@@ -107,7 +107,8 @@ data class SiteCheckView(
 )
 
 /**
- * [state] is `EXEMPT` (a local address, no proof needed), `VERIFIED` (the proof was found, by [method]) or
+ * [state] is `EXEMPT` (a local address, no proof needed), `VERIFIED` (the proof was found, by [method]), `OPEN` (not
+ * proved, but there for anyone to test, as [fileUrl] shows: full tests, bounded testers) or
  * `UNVERIFIED` (publish [proofLine] at [fileUrl] or as the DNS TXT record [dnsName]; [looked] says where it was looked for).
  */
 data class OwnershipView(

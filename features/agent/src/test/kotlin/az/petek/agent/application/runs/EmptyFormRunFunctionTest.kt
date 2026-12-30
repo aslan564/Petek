@@ -18,11 +18,13 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
+import az.petek.evidence.domain.StepStatus
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
 /** `empty_form`: a form taken without its texts just like the filled one, which no other check found (2026-12-29). */
@@ -61,6 +63,29 @@ class EmptyFormRunFunctionTest {
     private suspend fun run(): ActionOutcome = fixture.run("empty_form", mapOf("page" to "/order", "submit" to SEND))
 
     @Test
+    fun `a button held back until the name is there refuses the empty form`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", 201)
+                shown = "Order\nSaved #${++orders}\n$orders $name"
+            }
+            val sends = browser.onAction
+            browser.onAction = { action ->
+                sends(action)
+                if (action.startsWith("navigate")) browser.attributes[SEND to "disabled"] = ""
+                if (action.startsWith("fillSelector #name=") && action.length > "fillSelector #name=".length) {
+                    browser.attributes.remove(SEND to "disabled")
+                }
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "did not"
+            browser.actions.count { it == "clickSelector $SEND" } shouldBe 0
+        }
+
+    @Test
     fun `a site that saves an order without a name is a defect of the site`() =
         runTest {
             site { name ->
@@ -79,7 +104,6 @@ class EmptyFormRunFunctionTest {
     @Test
     fun `a site that checks the e-mail but forgets the name is told by leaving the name empty alone`() =
         runTest {
-            val mail = FormField("#mail", "email", "E-mail", optional = false)
             browser.forms[SEND] = listOf(name.copy(required = true), mail)
             var address = ""
             browser.onAction = { action ->
@@ -230,6 +254,252 @@ class EmptyFormRunFunctionTest {
             browser.visibleSelectors.clear()
             run().summary shouldContain "was not shown"
             fixture.actions("empty_form") shouldContain "empty_form: open /order"
+        }
+
+    /** A page that says how many places are left and takes a number of people. */
+    private class Places(
+        var left: Int = 10,
+        val takesBelowZero: Boolean = false,
+        val takesTooMany: Boolean = false,
+        val counts: Boolean = true,
+    )
+
+    private suspend fun signUp(places: Places): ActionOutcome {
+        val people = FormField("#people", "number", "How many people", optional = false)
+        browser.forms[SEND] = listOf(name, people)
+        browser.onAction = { action ->
+            when {
+                action.startsWith("navigate") -> {
+                    opened()
+                    shown = "Order\nFree seats: ${places.left}"
+                }
+
+                action.startsWith("fillSelector ") -> {
+                    typed[action.substringAfter('#').substringBefore('=')] = action.substringAfter('=')
+                }
+
+                action == "clickSelector $SEND" -> {
+                    val asked = typed.getValue("people").toInt()
+                    val fine = (asked > 0 || places.takesBelowZero) && (asked <= places.left || places.takesTooMany)
+                    if (typed["name"].isNullOrEmpty() || !fine) {
+                        browser.mutated("POST", "/orders", 422)
+                    } else {
+                        browser.mutated("POST", "/orders", 201)
+                        if (places.counts) places.left -= asked
+                        shown = "Order\nFree seats: ${places.left}\nSigned up: ${typed["name"]}"
+                    }
+                }
+            }
+        }
+        return run()
+    }
+
+    @Test
+    fun `a number below zero or above what is left, taken like a real one, is a defect of the site`() =
+        runTest {
+            signUp(Places(takesBelowZero = true)).let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "/order accepted -2 in 'How many people'"
+            }
+            signUp(Places(takesTooMany = true)).let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "/order accepted 9 in 'How many people' although it said 'Free seats: 8'"
+            }
+        }
+
+    @Test
+    fun `places that stay the same after one was taken are told, and a site that counts passes`() =
+        runTest {
+            signUp(Places(counts = false)).let {
+                it.failureReason shouldBe FailureReason.LEFT_UNCHANGED
+                it.summary shouldContain "/order still says 'Free seats: 10' after its form took 1"
+            }
+            signUp(Places()).let {
+                it.status shouldBe ActionStatus.SUCCEEDED
+                it.summary shouldContain "nor with a wrong number in 'How many people'"
+            }
+        }
+
+    /** Fields typed so far by name, a page that starts as [start] says, and what the site does when the form is sent. */
+    private suspend fun page(
+        vararg fields: FormField,
+        start: () -> String = { "Order" },
+        answer: (Map<String, String>) -> Unit,
+    ): ActionOutcome {
+        browser.forms[SEND] = fields.toList()
+        typed.clear()
+        browser.onAction = { action ->
+            when {
+                action.startsWith("navigate") -> {
+                    opened()
+                    shown = start()
+                }
+
+                action.startsWith("fillSelector ") -> {
+                    typed[action.substringAfter('#').substringBefore('=')] = action.substringAfter('=')
+                }
+
+                action == "clickSelector $SEND" -> {
+                    answer(typed)
+                }
+            }
+        }
+        return run()
+    }
+
+    private val mail = FormField("#mail", "email", "E-mail", optional = false)
+    private val password = FormField("#password", "password", "Password", optional = false)
+    private val repeated = FormField("#repeated", "password", "Repeat the password", optional = false)
+
+    /** A sign-up that takes each address once; [checks] says what else it asks of the form. */
+    private suspend fun account(checks: (Map<String, String>) -> Boolean): ActionOutcome {
+        val taken = mutableSetOf<String>()
+        return page(mail, password, repeated) { typed ->
+            if (checks(typed) && taken.add(typed.getValue("mail"))) {
+                browser.mutated("POST", "/register", 201)
+                shown = "Your account is open"
+            } else {
+                browser.mutated("POST", "/register", 422)
+            }
+        }
+    }
+
+    private fun Map<String, String>.addressed() = "@" in getValue("mail")
+
+    private fun Map<String, String>.repeats() = getValue("password") == getValue("repeated")
+
+    @Test
+    fun `an account opened with two different passwords is a defect, each try with a new address and signed out`() =
+        runTest {
+            val outcome = account { it.addressed() && it.getValue("password").isNotEmpty() }
+
+            outcome.failureReason shouldBe FailureReason.PASSWORD_MISMATCH_ACCEPTED
+            outcome.summary shouldContain "although 'Repeat the password' was another password"
+            val addresses = browser.actions.filter { it.startsWith("fillSelector #mail=") && "@" in it }
+            addresses.toSet().size shouldBe addresses.size
+            browser.actions.count { it == "forgetSignIn" } shouldBe browser.actions.count { it.startsWith("navigate") }
+            fixture.assertPasswordNotRecorded()
+        }
+
+    @Test
+    fun `an account without a password or with a wrong address is a defect, and a site that asks for all of it passes`() =
+        runTest {
+            account { it.addressed() && it.repeats() }.summary shouldContain "without 'Password', 'Repeat the password'"
+            account { it.getValue("mail").isNotEmpty() && it.repeats() && it.getValue("password").isNotEmpty() }
+                .failureReason shouldBe FailureReason.WRONG_EMAIL_ACCEPTED
+            account { it.addressed() && it.repeats() && it.getValue("password").isNotEmpty() }.let {
+                it.status shouldBe ActionStatus.SUCCEEDED
+                it.summary shouldContain "nor with another password in 'Repeat the password'"
+            }
+        }
+
+    private suspend fun pay(allows: (Int, Int) -> Boolean): ActionOutcome {
+        var money = 1250
+        return page(
+            FormField("#to", "text", "Pay to", optional = false),
+            FormField("#amount", "text", "Amount", optional = false),
+            start = { "Balance\n${"%,d".format(Locale.ROOT, money)}.50 AZN" },
+        ) { typed ->
+            val amount = typed.getValue("amount").toIntOrNull() ?: 0
+            if (typed["to"].isNullOrEmpty() || amount <= 0 || !allows(amount, money)) {
+                shown += "\nPlease enter another amount"
+            } else {
+                money -= amount
+                browser.mutated("POST", "/bills", 201)
+                shown = "Paid to ${typed["to"]}"
+            }
+        }
+    }
+
+    @Test
+    fun `a payment above the balance is a defect when the balance falls by what is paid`() =
+        runTest {
+            pay { _, _ -> true }.let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "in 'Amount' although the balance was"
+            }
+            pay { amount, money -> amount <= money }.status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `more than the field itself takes is a defect, also in a form of numbers alone that no server answers`() =
+        runTest {
+            val limit = FormField("#limit", "number", "Daily limit", optional = false, max = "5000")
+
+            page(limit) { typed -> shown = if (typed["limit"].isNullOrEmpty()) "Order\nLimit is required" else "Order\nNew limit: 100" }
+                .summary shouldContain "not clearly accepted"
+            val named = FormField("#card", "text", "Card", optional = false)
+            page(named, limit) { typed ->
+                shown =
+                    if (typed["card"].isNullOrEmpty()) "Order\nCard is required" else "Order\nLimit of ${typed["card"]}: ${typed["limit"]}"
+            }.let {
+                it.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+                it.summary shouldContain "accepted 5001 in 'Daily limit' although the field takes 5000 at most"
+            }
+        }
+
+    @Test
+    fun `a site without a server that shows the typed text took the form, and an empty one shown alike is a defect`() =
+        runTest {
+            page(name) { typed -> shown = "Order\nHello ${typed["name"].orEmpty()}" }
+                .failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+        }
+
+    @Test
+    fun `what could not be judged is recorded as skipped, not as passed`() =
+        runTest {
+            site {
+                browser.mutated("POST", "/orders", 303)
+                shown = "Order\nPhone looks odd"
+            }
+
+            run().judged shouldBe false
+
+            fixture.steps.last().status shouldBe StepStatus.SKIPPED
+        }
+
+    @Test
+    fun `a page without a server that says it is done accepted the form`() =
+        runTest {
+            val income = FormField("#income", "text", "Monthly income", optional = false)
+            browser.forms[SEND] = listOf(name, income)
+            var earned = ""
+            browser.onAction = { action ->
+                when {
+                    action.startsWith("navigate") -> {
+                        opened()
+                    }
+
+                    action.startsWith("fillSelector #income=") -> {
+                        earned = action.substringAfter('=')
+                    }
+
+                    action == "clickSelector $SEND" -> {
+                        shown =
+                            if (earned.isEmpty()) "Order\nWrite a number" else "Order\nSimulation completed"
+                    }
+                }
+            }
+
+            val outcome = run()
+
+            outcome.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
+            browser.actions shouldContain "fillSelector #income=3000"
+        }
+
+    @Test
+    fun `whoever is signed in keeps the sign-in, and a secret of the site never gets the tester's password`() =
+        runTest {
+            val login = FormField("#login", "text", "User name", optional = false)
+            val secret = FormField("#secret", "password", "Secret", optional = false)
+            browser.forms[SEND] = listOf(login, secret)
+            browser.visibleSelectors += fixture.runtime.target.resolveSelector("session.user_name")
+            site { browser.mutated("POST", "/hooks", 422) }
+
+            run()
+
+            browser.actions.none { it == "forgetSignIn" } shouldBe true
+            browser.actions.none { fixture.identity.password.reveal() in it } shouldBe true
         }
 
     private companion object {

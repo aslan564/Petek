@@ -13,6 +13,8 @@ package az.petek.ownership.application
 
 import az.petek.core.time.HarnessClock
 import az.petek.ownership.domain.HostLocality
+import az.petek.ownership.domain.OpenTestingLook
+import az.petek.ownership.domain.OpenTestingProbe
 import az.petek.ownership.domain.OwnershipChallenge
 import az.petek.ownership.domain.OwnershipLedger
 import az.petek.ownership.domain.OwnershipProbe
@@ -36,6 +38,9 @@ private val logger = KotlinLogging.logger {}
  * there.
  *
  * - A host that is `localhost` or whose every address is loopback, private or link-local is [OwnershipStatus.Exempt].
+ * - A site without the proof may still be [OwnershipStatus.OpenForTesting] when it is there for anyone to test
+ *   ([openTesting], the owner's decision of 2026-12-29). It is asked for every time, never remembered, and comes last: a
+ *   site of the caller's own keeps its full test.
  * - A proof found is remembered in the [ledger] and trusted for [maxAge]; after that the next [check] looks again, so a
  *   proof that was taken down stops counting within that period. Looking needs no command of its own: the owner
  *   publishes the proof and simply starts again.
@@ -47,6 +52,7 @@ class SiteOwnership(
     private val locality: HostLocality,
     private val clock: HarnessClock,
     private val maxAge: Duration = DEFAULT_MAX_AGE,
+    private val openTesting: OpenTestingProbe = OpenTestingProbe.NONE,
 ) {
     /** What the owner of [target]'s host publishes. */
     fun challenge(target: URI): OwnershipChallenge = OwnershipChallenge.of(target, tokens.tokenFor(SiteHosts.of(target)))
@@ -75,7 +81,7 @@ class SiteOwnership(
         val challenge = challenge(target)
         return when (val found = probe.look(target, challenge)) {
             is ProofLook.Found -> OwnershipStatus.Verified(OwnershipRecord(host, found.method, clock.now().wall))
-            is ProofLook.Missing -> OwnershipStatus.Unverified(challenge, found.looked)
+            is ProofLook.Missing -> withoutProof(target, challenge, found)
         }
     }
 
@@ -97,10 +103,20 @@ class SiteOwnership(
             }
 
             is ProofLook.Missing -> {
-                OwnershipStatus.Unverified(challenge, found.looked)
+                withoutProof(target, challenge, found)
             }
         }
     }
+
+    private suspend fun withoutProof(
+        target: URI,
+        challenge: OwnershipChallenge,
+        missing: ProofLook.Missing,
+    ): OwnershipStatus =
+        when (val open = openTesting.look(target)) {
+            is OpenTestingLook.Open -> OwnershipStatus.OpenForTesting(open.permission)
+            is OpenTestingLook.NotOpen -> OwnershipStatus.Unverified(challenge, missing.looked + open.looked)
+        }
 
     companion object {
         /** How long a proof found is trusted before it is looked for again. */

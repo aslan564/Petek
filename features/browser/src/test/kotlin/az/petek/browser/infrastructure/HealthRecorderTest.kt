@@ -13,6 +13,7 @@ package az.petek.browser.infrastructure
 
 import az.petek.core.time.HarnessTimestamp
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.time.Instant
@@ -29,6 +30,8 @@ class HealthRecorderTest {
             at,
             "https://ads.example:8443/pixel.gif?uid=secret",
         )
+        // Refused by the tester's own proxy: not the site's to mend.
+        recorder.consoleError("Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED", at, "https://stats.example/x.js")
         recorder.consoleError("TypeError: x is undefined", at, "https://shop.test/app.js")
         recorder.consoleError("Failed to load resource: the server responded with a status of 404 ()", at, null)
 
@@ -53,6 +56,18 @@ class HealthRecorderTest {
         recorder.answeredHidden(method, url, 429, at)
 
         failures() shouldContainExactly listOf("POST https://api.shop.test/pay -> 500", "POST https://api.shop.test/pay -> 429")
+    }
+
+    @Test
+    fun `a request the browser called off as the page changed is no failure of the site, an error status before it is`() {
+        val (method, url) = hiddenAnswer
+        recorder.failed(method, url, "net::ERR_ABORTED", at)
+        recorder.failed(method, url, "net::ERR_ABORTED", at, answered = 200)
+        failures() shouldBe emptyList()
+
+        recorder.answered(method, url, 500, at)
+        recorder.failed(method, url, "net::ERR_ABORTED", at, answered = 500)
+        failures() shouldContainExactly listOf("POST https://api.shop.test/pay -> 500")
     }
 
     @Test

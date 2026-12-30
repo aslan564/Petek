@@ -19,7 +19,12 @@
     const style = getComputedStyle(el);
     return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
   };
-  const usable = (el) => !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
+  // The boxes that pick rows of a list, known by the one in its heading that picks all: they are no part of any form.
+  const picksRows = (el) => {
+    const list = el.type === 'checkbox' && el.closest('table, [role="grid"], [role="table"]');
+    return !!list && !!list.querySelector('th input[type="checkbox"], thead input[type="checkbox"], [role="columnheader"] input[type="checkbox"]');
+  };
+  const usable = (el) => !picksRows(el) && !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
   let fields = button.form ? Array.from(button.form.elements).filter((el) => el.matches(FIELDS) && usable(el)) : [];
   for (let part = button.parentElement; fields.length === 0 && part && part !== document.body; part = part.parentElement) {
     fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
@@ -46,7 +51,11 @@
   };
   const text = (value) => (value || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   const labelOf = (el) => {
-    const label = el.labels && el.labels[0] ? text(el.labels[0].innerText) : '';
+    const named = el.labels && el.labels[0];
+    // A list inside its label would add everything it offers to the name.
+    const own = named && el.tagName === 'SELECT' && named.contains(el)
+      ? named.innerText.replace(el.innerText, ' ') : named && named.innerText;
+    const label = text(own);
     // Old pages put the label in the cell before the field.
     const cell = el.closest('td');
     const before = cell && cell.previousElementSibling ? text(cell.previousElementSibling.innerText) : '';
@@ -62,6 +71,17 @@
     '^(имя|фио|название|заголовок|тема)$', 'i');
   // An empty search is a search for everything, also in a form of its own.
   const SEARCH = /search|axtar|поиск|filter|süzgəc|фильтр/i;
+  // "0,00", "1 000", "250": a number stands in the field, or shows how to write one. A date or a phone number does not match.
+  const NUMBER = /^(\d{1,3}([ .,]\d{3})+|\d+)([.,]\d{1,2})?$/;
+  const numeric = (el) => el.type === 'text' && !/^(cc-|one-time-code|tel)/.test(el.autocomplete || '') &&
+    (/^(numeric|decimal)$/.test(el.inputMode || '') || /^\^?(\\d|\[0-9\])/.test(el.pattern || '') ||
+      NUMBER.test((el.value || el.placeholder || '').trim()));
+  // A password some pages ask for in a plain text field (HtmlScanner in the explorer says the same).
+  const PASSWORD = /password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])/i;
+  const typeOf = (el, says) => {
+    if (el.tagName !== 'INPUT') return el.tagName.toLowerCase();
+    return el.type === 'text' && PASSWORD.test(says) ? 'password' : el.type;
+  };
   const chosen = new Set();
   return fields.filter((el) => {
     if (el.type !== 'radio') return true;
@@ -75,14 +95,23 @@
     const alone = fields.filter((other) => !['checkbox', 'radio'].includes(other.type)).length === 1;
     const optional = el.type === 'search' || SEARCH.test(says) || (!el.required && !alone && OPTIONAL.test(says));
     const starred = /\*/.test(label) || el.getAttribute('aria-required') === 'true';
+    const options = el.tagName === 'SELECT' ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '') : [];
+    const type = typeOf(el, says);
     return {
       selector: selectorOf(el),
-      type: el.tagName === 'INPUT' ? el.type : el.tagName.toLowerCase(),
+      type,
       label,
+      names: text([el.name, el.id, el.placeholder].join(' ')),
+      example: text(el.placeholder),
       optional,
       required: !optional && (el.required || starred || CALLED.test(label.replace(/[*:]/g, '').trim())),
-      options: el.tagName === 'SELECT'
-        ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '').map((o) => o.value) : [],
+      options: options.map((o) => o.value),
+      optionLabels: options.map((o) => text(o.text)),
+      value: type === 'password' ? '' : text(el.value),
+      numeric: numeric(el),
+      min: el.min || '',
+      max: el.max || '',
+      length: el.maxLength > 0 ? el.maxLength : 0,
     };
   });
 }

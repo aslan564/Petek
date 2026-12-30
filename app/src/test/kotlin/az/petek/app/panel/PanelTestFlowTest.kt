@@ -24,9 +24,11 @@ import az.petek.dashboard.domain.ScenarioStatus
 import az.petek.dashboard.domain.TestFlowView
 import az.petek.dashboard.domain.TestStage
 import az.petek.evidence.domain.RunResult
+import az.petek.explorer.domain.ExplorationId
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldBeOneOf
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -39,6 +41,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -78,6 +81,11 @@ class PanelTestFlowTest {
     fun `the site is explored, the draft of that exploration approved and run, and the test ends with the run's result`() =
         runBlocking<Unit> {
             val panel = harness()
+            panel.site.page("/", "Portal") {
+                link("Daxil ol", "/login")
+                link("Qoşul", "/join")
+                link("Arxiv", "/gone")
+            }
 
             val started = panel.backend.startTest(panel.form(testers = 2))
 
@@ -103,7 +111,16 @@ class PanelTestFlowTest {
             run.scenarioId shouldBe version.id
             run.result shouldBe ended.result
             run.testers shouldBe 2
-            panel.backend.reportDirectory(run.runId).shouldNotBeNull()
+            val report = panel.backend.reportDirectory(run.runId).shouldNotBeNull()
+            // What the explorer noticed stands in the report of the run it was made for.
+            val noticed =
+                ExplorerNotes.lines(
+                    panel.panel.container.explorations
+                        .findings(ExplorationId(explored)),
+                )
+            val markdown = Files.readString(report.resolve("report.md"))
+            noticed.shouldNotBeEmpty()
+            markdown shouldContain "Kəşfiyyatçının gördükləri (${noticed.size})"
         }
 
     @Test
@@ -161,6 +178,7 @@ class PanelTestFlowTest {
             // Only the pages it had not seen were asked about while it went on.
             panel.llm.explorerPrompts.count { "/help/faq" in it } shouldBe 1
             panel.llm.explorerPrompts.count { "URL: /join" in it } shouldBe 1
+            panel.llm.formPrompts.count { "URL: /join" in it } shouldBe 1
         }
 
     @Test

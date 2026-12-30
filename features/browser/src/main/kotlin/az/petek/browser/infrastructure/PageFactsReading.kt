@@ -35,7 +35,7 @@ internal object PageFactsReading {
             links =
                 (raw["links"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { link ->
                     val url = link["url"] as? String ?: return@mapNotNull null
-                    LinkFact(redact(link["text"] as? String ?: ""), url)
+                    LinkFact(redact(link["text"] as? String ?: ""), url, redact(link["row"] as? String ?: ""))
                 },
             missingAnchors = (raw["missingAnchors"] as? List<*>).orEmpty().filterIsInstance<String>(),
             alternates =
@@ -44,5 +44,6 @@ internal object PageFactsReading {
                     val url = alternate["url"] as? String ?: return@mapNotNull null
                     AlternateFact(language, url)
                 },
+            coveredButtons = (raw["coveredButtons"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
         )
 }

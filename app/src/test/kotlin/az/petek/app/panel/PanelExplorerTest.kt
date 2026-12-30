@@ -35,6 +35,7 @@ import az.petek.ownership.application.SiteOwnership
 import az.petek.ownership.testing.OwnershipTestKit
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -291,6 +292,47 @@ class PanelExplorerTest {
                 .single { it.view == "admin" }
                 .recorder.actions
                 .any { it.startsWith("clickSelector [data-testid=\"announcement-submit\"]") } shouldBe true
+        }
+
+    @Test
+    fun `on a site open for testing the logged-in explorer does nothing on a page the list closes`() =
+        runBlocking<Unit> {
+            lateinit var panel: PanelHarness
+            val sessions =
+                RoleSessionSource { _, factory, _ ->
+                    RoleSessions(
+                        sessions = mapOf("admin" to factory.open(SessionOptions("admin", panel.site.base))),
+                        testCheck = { TestTargetVerdict.Confirmed("own account") },
+                        note = null,
+                    )
+                }
+            panel =
+                harness(
+                    roleSessions = sessions,
+                    ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "practice.example", closed = listOf("/database")),
+                    site = URI("https://practice.example"),
+                )
+            panel.site.page("/", "Portal", view = "admin") {
+                link("Elanlar", "/announcements")
+                link("Baza", "/database")
+            }
+            listOf("/announcements", "/database").forEach { path ->
+                panel.site.page(path, path, view = "admin") {
+                    form(path) {
+                        field("Başlıq", "title", testId = "title-of-$path")
+                        submit("Dərc et", "submit-of-$path")
+                    }
+                }
+            }
+
+            panel.ended(PanelHarness.instructions(panel.site.base.toString(), allowWrites = true))
+
+            val done =
+                panel.site.sessions
+                    .single { it.view == "admin" }
+                    .recorder.actions
+            done.any { "submit-of-/announcements" in it } shouldBe true
+            done.filter { "/database" in it }.shouldBeEmpty()
         }
 
     @Test

@@ -27,6 +27,7 @@ import az.petek.core.testing.FakeHarnessClock
 import az.petek.evidence.domain.CAPACITY_ACTION
 import az.petek.evidence.domain.RunResult
 import az.petek.evidence.domain.StepStatus
+import az.petek.explorer.domain.RobotsRules
 import az.petek.orchestration.domain.RunOutcome
 import az.petek.orchestration.domain.RunSummary
 import az.petek.ownership.domain.OwnershipMethod
@@ -748,6 +749,70 @@ class RunCommandTest {
     private fun storedFiles(cli: CliHarness): String =
         Files.walk(cli.evidenceDir).use { files ->
             files.filter(Files::isRegularFile).toList().joinToString("\n") { String(Files.readAllBytes(it), Charsets.ISO_8859_1) }
+        }
+
+    @Test
+    fun `a site that is there for anyone to test gets the full campaign, without proxies, and the report says why`() =
+        runBlocking<Unit> {
+            val cli =
+                CliHarness(
+                    dir,
+                    mapOf("PETEK_TARGET" to "https://practice.example", "PETEK_PROXIES" to "http://10.0.0.1:3128,http://10.0.0.2:3128"),
+                    ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "practice.example"),
+                )
+            cli.write("tiny.yaml", tinyCampaign())
+
+            val result = cli.run("run", "tiny.yaml")
+
+            result.statusCode shouldBe 0
+            result.stderr shouldContain
+                "practice.example is not proved to be yours; it is there for anyone to test (https://practice.example/about)"
+            cli.browser.options.map { it.proxy } shouldBe listOf(null, null)
+            val run = cli.evidence { it.evidence.latest() }.shouldNotBeNull()
+            run.openTesting shouldBe "https://practice.example/about"
+            cli.evidenceDir
+                .toFile()
+                .walk()
+                .filter { it.extension == "html" }
+                .joinToString { it.readText() } shouldContain "sahibliyi təsdiqlənməyib (əsas: https://practice.example/about)"
+        }
+
+    @Test
+    fun `more testers than a site open for testing may get at once are brought down to the limit`() =
+        runBlocking<Unit> {
+            val cli =
+                CliHarness(
+                    dir,
+                    mapOf("PETEK_TARGET" to "https://practice.example"),
+                    ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "practice.example"),
+                )
+            cli.write("visit.yaml", VISITOR_CAMPAIGN)
+
+            val result = cli.run("run", "visit.yaml", "--testers", "12")
+
+            result.statusCode shouldBe 0
+            result.stderr shouldContain "The full test runs with 10 tester(s) (at most 10 at once there)"
+            cli.browser.options shouldHaveSize 10
+        }
+
+    @Test
+    fun `a page the robots txt of a site open for testing closes is not opened`() =
+        runBlocking<Unit> {
+            val cli =
+                CliHarness(
+                    dir,
+                    mapOf("PETEK_TARGET" to "https://practice.example"),
+                    ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "practice.example"),
+                )
+            cli.robots = { RobotsRules.parse("User-agent: *\nDisallow: /") }
+            cli.write("visit.yaml", VISITOR_CAMPAIGN)
+
+            cli.run("run", "visit.yaml")
+
+            cli.browser.sessions
+                .flatMap { it.actions }
+                .filter { it.startsWith("navigate") }
+                .shouldBeEmpty()
         }
 
     private companion object {

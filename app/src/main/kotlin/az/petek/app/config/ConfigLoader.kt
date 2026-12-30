@@ -14,6 +14,7 @@ package az.petek.app.config
 import az.petek.agent.domain.EvidenceLevel
 import az.petek.agent.domain.ScreenshotPolicy
 import az.petek.app.di.LlmProviders
+import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserProxy
 import az.petek.browser.domain.BrowserTopology
 import az.petek.campaign.domain.AssertionSpec
@@ -151,6 +152,7 @@ class ConfigLoader(
             val language = WorkingLanguage.of(text(Keys.LANGUAGE))
             val headless = flag(Keys.BROWSER_HEADLESS, default = true)
             val ignoreTlsErrors = flag(Keys.BROWSER_IGNORE_TLS_ERRORS, default = false)
+            val locale = locale()
             val topology = topology()
             val evidenceDir = path(Keys.EVIDENCE_DIR, PetekConfig.DEFAULT_EVIDENCE_DIR)
             val dbPath = if (text(Keys.DB) != null) path(Keys.DB, default = null) else evidenceDir?.resolve(PetekConfig.DEFAULT_DB_FILE)
@@ -200,6 +202,7 @@ class ConfigLoader(
                     browserHeadless = headless,
                     browserTopology = checkNotNull(topology),
                     browserIgnoreTlsErrors = ignoreTlsErrors,
+                    browserLocale = locale,
                     evidenceDir = checkNotNull(evidenceDir),
                     dbPath = checkNotNull(dbPath),
                     telemetry = telemetry,
@@ -479,6 +482,13 @@ class ConfigLoader(
             return value.seconds
         }
 
+        /** A language tag such as `en-US`; anything else would leave the browsers with a language nobody chose. */
+        private fun locale(): String {
+            val tag = text(Keys.BROWSER_LOCALE) ?: return BrowserEngineConfig.DEFAULT_LOCALE
+            if (!LOCALE_TAG.matches(tag)) problems += "${Keys.BROWSER_LOCALE} must be a language tag such as en-US or az-AZ, was '$tag'"
+            return tag
+        }
+
         private fun topology(): BrowserTopology? {
             val raw = text(Keys.BROWSER_TOPOLOGY) ?: return BrowserTopology.SHARED_SERVER
             val topology = TOPOLOGIES[raw.lowercase().replace('_', '-')]
@@ -669,6 +679,7 @@ class ConfigLoader(
         const val ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY"
         const val BROWSER_HEADLESS = "PETEK_BROWSER_HEADLESS"
         const val BROWSER_TOPOLOGY = "PETEK_BROWSER_TOPOLOGY"
+        const val BROWSER_LOCALE = "PETEK_BROWSER_LOCALE"
         const val BROWSER_IGNORE_TLS_ERRORS = "PETEK_BROWSER_IGNORE_TLS_ERRORS"
         const val EVIDENCE_DIR = "PETEK_EVIDENCE_DIR"
         const val DB = "PETEK_DB"
@@ -678,6 +689,7 @@ class ConfigLoader(
     }
 
     private companion object {
+        val LOCALE_TAG = Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
         const val MAX_LLM_CONCURRENCY = 64
         const val MIN_LLM_TIMEOUT_SECONDS = 10
         const val MAX_LLM_TIMEOUT_SECONDS = 3600

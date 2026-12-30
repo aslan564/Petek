@@ -150,7 +150,19 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.EMPTY_FORM_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_EMAIL_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.SEARCH_IGNORED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.SAVED_TWICE) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.WRONG_NUMBER_ACCEPTED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.LEFT_UNCHANGED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.WRONG_LOGIN_ACCEPTED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.PASSWORD_MISMATCH_ACCEPTED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.FILTER_IGNORED) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.WRONG_SORTING) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.EDIT_LOST) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.FORBIDDEN_ACCEPTED) shouldBe true
+        FailureKeys.causeOf(FailureKeys.WRONG_TEXT) shouldBe FailureCause.SITE
+        // The site's page stopped the tester: on the site, though the tester did not finish.
+        FailureKeys.causeOf(FailureKeys.ERROR_PAGE) shouldBe FailureCause.SITE
+        FailureKeys.isSiteCheckKey(FailureKeys.ERROR_PAGE) shouldBe false
         // The site's fault too, but the tester waiting for the e-mail did not finish.
         FailureKeys.isSiteCheckKey(FailureKeys.MAIL_TIMEOUT) shouldBe false
         FailureKeys.isSiteCheckKey(FailureKeys.BLOCKED) shouldBe false

@@ -66,6 +66,9 @@ class FakeBrowserSession(
     val counts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     val httpResponses = java.util.concurrent.ConcurrentHashMap<String, HttpProbeResult>()
     var observation = NetworkObservation(emptySet(), emptyList())
+
+    /** The label of the option a list really chooses for the one asked for; the same by default. */
+    var chosenOption: (String) -> String = { it }
     var failOn: ((String) -> Boolean) = { false }
     var closed = false
     private val pendingDialogs = ArrayList<DialogEvent>()
@@ -104,9 +107,16 @@ class FakeBrowserSession(
     override suspend fun select(
         ref: Int,
         option: String,
-    ) = record("select $ref=$option")
+    ): String {
+        record("select $ref=$option")
+        return chosenOption(option)
+    }
 
     override suspend fun clickSelector(selector: String) = record("clickSelector $selector")
+
+    override suspend fun doubleClickSelector(selector: String) = record("doubleClickSelector $selector")
+
+    override suspend fun lookBehind(selector: String) = record("lookBehind $selector")
 
     override suspend fun upload(
         ref: Int,
@@ -117,6 +127,8 @@ class FakeBrowserSession(
         selector: String,
         file: Path,
     ) = record("uploadSelector $selector ${file.fileName}")
+
+    override suspend fun hoverSelector(selector: String) = record("hoverSelector $selector")
 
     override suspend fun pressSelector(
         selector: String,
@@ -131,9 +143,17 @@ class FakeBrowserSession(
     override suspend fun selectSelector(
         selector: String,
         option: String,
-    ) = record("selectSelector $selector=$option")
+    ): String {
+        record("selectSelector $selector=$option")
+        return chosenOption(option)
+    }
 
     override suspend fun readText(selector: String): String? = selectorTexts[selector]
+
+    /** What stands in a field, by selector. */
+    val fieldValues = ConcurrentHashMap<String, String>()
+
+    override suspend fun fieldValue(selector: String): String? = fieldValues[selector]
 
     override suspend fun readAttribute(
         selector: String,
@@ -323,6 +343,8 @@ class FakeBrowserSession(
 
     override suspend fun clearCookies() = record("clearCookies")
 
+    override suspend fun forgetSignIn() = record("forgetSignIn")
+
     /** The viewport [resizeViewport] set last; starts as a desktop browser's. */
     @Volatile
     var viewport: Viewport = Viewport(1280, 720)
@@ -349,7 +371,10 @@ class FakeBrowserSession(
     val pageFactsByUrl = ConcurrentHashMap<String, PageFacts>()
     var facts: PageFacts? = null
 
-    override suspend fun pageFacts(): PageFacts? = pageFactsByUrl[url] ?: facts
+    /** Facts answered first, one for each look, before [facts]. */
+    val factsInTurn = ArrayDeque<PageFacts>()
+
+    override suspend fun pageFacts(): PageFacts? = factsInTurn.removeFirstOrNull() ?: pageFactsByUrl[url] ?: facts
 
     /** What [pageTiming] reports for the current page, by URL, else [timing]; null plays a session that cannot read it. */
     val pageTimingByUrl = ConcurrentHashMap<String, PageTiming>()

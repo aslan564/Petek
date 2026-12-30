@@ -13,6 +13,7 @@ package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.awaitDrawn
 import az.petek.core.time.HarnessClock
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
@@ -23,6 +24,7 @@ import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Provenance
 import az.petek.explorer.domain.Resources
+import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.TestApiProbe
 import az.petek.explorer.domain.TrialOutcome
 import az.petek.explorer.domain.TrialTouch
@@ -146,6 +148,7 @@ internal class TrialToucher(
             val session = writers.getValue(item.role)
             try {
                 session.navigate(item.url.toString())
+                session.awaitDrawn()
                 if (!session.isTextVisible(item.marker)) {
                     context.notes += "Trial touch did not delete $pattern: the page no longer shows '${item.marker}'"
                     continue
@@ -189,12 +192,34 @@ internal class TrialToucher(
         form: FormModel,
     ): String? =
         when {
-            form.kind != ActionKind.CREATE -> "code classified the form as ${form.kind}, not CREATE"
-            form.method.uppercase() in NEVER_SENT -> "the form is sent with ${form.method.uppercase()}"
-            form.fields.any { it.type in NEVER_FILLED } -> "the form asks for a password or a file"
-            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> "the form looks destructive"
-            form.fields.none { it.type !in SKIPPED_TYPES } -> "the form has no field to fill"
-            else -> null
+            form.kind != ActionKind.CREATE -> {
+                "code classified the form as ${form.kind}, not CREATE"
+            }
+
+            form.method.uppercase() in NEVER_SENT -> {
+                "the form is sent with ${form.method.uppercase()}"
+            }
+
+            form.fields.any { it.type in NEVER_FILLED } -> {
+                "the form asks for a password or a file"
+            }
+
+            LinkPolicy.isAdminPage(page.urlPattern) && SiteModelAccumulator.ANONYMOUS in page.reachableBy -> {
+                "it is an administration page open to everybody"
+            }
+
+            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) ||
+                LinkPolicy.looksIrreversible(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> {
+                "the form looks destructive"
+            }
+
+            form.fields.none { it.type !in SKIPPED_TYPES } -> {
+                "the form has no field to fill"
+            }
+
+            else -> {
+                null
+            }
         }
 
     /**
@@ -231,6 +256,7 @@ internal class TrialToucher(
         val session = writers.getValue(role)
         val marker = "Pətək sınaq ${context.id.value.takeLast(MARKER_ID_CHARS)}-${++touched}"
         session.navigate(url.toString())
+        session.awaitDrawn()
         val landed = addressOf(session)
         if (landed == null || !context.origin.contains(landed) || UrlPatterns.of(landed) != page.urlPattern) {
             val where = landed?.let { if (context.origin.contains(it)) UrlPatterns.of(it) else "another site" } ?: "an unknown address"
@@ -320,7 +346,7 @@ internal class TrialToucher(
         return when (field.type) {
             "email" -> "explorer+$touched@example.com"
             "tel" -> "+994500000000"
-            "number", "range" -> "1"
+            "number" -> "1"
             "url" -> "https://example.com"
             "date" -> today.toString()
             "datetime-local" -> "${today}T10:00"
@@ -365,7 +391,7 @@ internal class TrialToucher(
         val POLL = 200.milliseconds
         val NEVER_FILLED = setOf("password", "file")
         val NEVER_SENT = setOf("DELETE", "PUT", "PATCH")
-        val SKIPPED_TYPES = setOf("checkbox", "radio", "hidden", "submit", "button", "reset", "image", "week")
+        val SKIPPED_TYPES = setOf("checkbox", "radio", "hidden", "submit", "button", "reset", "image", "week", "range")
         val ERROR_WORDS =
             setOf(
                 "error",

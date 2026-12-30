@@ -12,6 +12,7 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.ErrorElsewhere
+import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.SlowResponse
 import az.petek.core.time.HarnessTimestamp
@@ -36,6 +37,11 @@ internal class HealthRecorder(
     /** Requests whose hidden status was read before Playwright reported them as failed. */
     private val hidden = ArrayDeque<String>()
 
+    private val pages = ArrayDeque<Timed<PageAnswer>>()
+
+    /** The session is opening an address itself. Session thread only, like the browser's own events. */
+    private var opening = false
+
     private data class Timed<T>(
         val at: HarnessTimestamp,
         val value: T,
@@ -50,8 +56,32 @@ internal class HealthRecorder(
         at: HarnessTimestamp,
         source: String? = null,
     ) {
+        // The tester's own way out (its proxy) refused the address: nothing the site did or can mend.
+        if (message.startsWith(FAILED_RESOURCE) && OWN_PROXY.any { it in message }) return
         val address = source?.takeIf { message.startsWith(FAILED_RESOURCE) }?.let(SiteOrigins::addressOf)
         add(console, Timed(at, (message + address?.let { " ($it)" }.orEmpty()).take(MAX_TEXT)))
+    }
+
+    /** Runs [open], which opens an address: the page answered meanwhile was asked for by the session, not by the site. */
+    fun openedByAddress(open: () -> Unit) {
+        opening = true
+        try {
+            open()
+        } finally {
+            opening = false
+        }
+    }
+
+    /** The answer to a page the browser loads in the tab itself; a redirect is only the way to the next one. */
+    fun pageAnswered(
+        method: String,
+        url: String,
+        status: Int,
+        at: HarnessTimestamp,
+    ) {
+        if (status in REDIRECTS) return
+        val place = site.place(url) ?: return
+        add(pages, Timed(at, PageAnswer(method.uppercase(), place.address, status, byAddress = opening)))
     }
 
     fun answered(
@@ -97,6 +127,8 @@ internal class HealthRecorder(
         answered: Int? = null,
     ) {
         if (answered != null && answered >= FIRST_ERROR) return
+        // The browser or the page itself called the request off, mostly because another page was opened: no fault of the site.
+        if (error == CALLED_OFF) return
         val request = requestOnSite(method, url) ?: return
         if (error == HIDDEN_FAILURE && synchronized(lock) { hidden.remove(request) }) return
         add(failures, Timed(at, "$request -> ${error?.take(MAX_TEXT) ?: "no answer"}"))
@@ -125,6 +157,7 @@ internal class HealthRecorder(
                 failedRequests = failures.after().map(redact),
                 slowResponses = timings.after().filter { it.millis >= slowAfter.inWholeMilliseconds },
                 errorsElsewhere = errorsElsewhere.map { it.copy(address = redact(it.address)) },
+                lastPage = pages.after().lastOrNull()?.let { it.copy(address = redact(it.address)) },
             )
         }
 
@@ -145,9 +178,12 @@ internal class HealthRecorder(
     private companion object {
         const val DEFAULT_CAPACITY = 500
         const val FIRST_ERROR = 400
+        val REDIRECTS = setOf(301, 302, 303, 307, 308)
+        const val CALLED_OFF = "net::ERR_ABORTED"
         const val MAX_TEXT = 300
 
         /** How Chromium starts the console error of a resource that did not load. */
+        val OWN_PROXY = listOf("ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED")
         const val FAILED_RESOURCE = "Failed to load resource"
 
         /** What Playwright calls a request whose answer the browser did not show to the page. */

@@ -20,6 +20,7 @@ import az.petek.evidence.domain.ArtifactRecord
 import az.petek.evidence.domain.ArtifactType
 import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.EventHeader
+import az.petek.explorer.domain.ExpectedChange
 import az.petek.explorer.domain.ExplorationBudget
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationFinding
@@ -30,7 +31,10 @@ import az.petek.explorer.domain.ExplorationRequest
 import az.petek.explorer.domain.ExplorationStatus
 import az.petek.explorer.domain.ExplorationSummary
 import az.petek.explorer.domain.FindingKind
+import az.petek.explorer.domain.FormTrial
+import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.ModelCounts
+import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Provenance
 import az.petek.explorer.domain.RealtimeObservation
 import az.petek.explorer.domain.ScenarioDraft
@@ -38,6 +42,7 @@ import az.petek.explorer.domain.Severity
 import az.petek.explorer.domain.SkippedIdea
 import az.petek.explorer.domain.TestIdea
 import az.petek.explorer.domain.TestPattern
+import az.petek.explorer.domain.TrialExpectation
 import az.petek.explorer.domain.Unknown
 import az.petek.explorer.support.Models
 import io.kotest.assertions.throwables.shouldThrow
@@ -132,13 +137,39 @@ class SqliteExplorationRepositoryTest {
             repository.list(limit = 1).map { it.id.value } shouldContainExactly listOf("exp_3")
         }
 
+    private fun PageModel.withTrials() = copy(forms = forms.map { it.copy(trials = trials) })
+
+    private val trials =
+        FormTrials(
+            mapOf("#amount" to "100"),
+            listOf(
+                FormTrial(TrialExpectation.REFUSED, mapOf("#amount" to "9"), rule = "Minimum 10"),
+                FormTrial(
+                    TrialExpectation.TYPED,
+                    mapOf("#amount" to "300"),
+                    listOf("306"),
+                    listOf("300"),
+                    listOf(ExpectedChange("Fee", "6")),
+                ),
+            ),
+        )
+
     @Test
     fun `a full site model survives the round trip and versions are unique per target`() =
         withRepository { repository ->
             val portal = Models.portal(1)
             val v1 =
                 portal.copy(
-                    pages = portal.pages.map { if (it.urlPattern == "/tickets") it.copy(lists = mapOf("/tickets/{id}" to 3)) else it },
+                    pages =
+                        portal.pages.map {
+                            if (it.urlPattern ==
+                                "/tickets"
+                            ) {
+                                it.copy(lists = mapOf("/tickets/{id}" to 3))
+                            } else {
+                                it.withTrials()
+                            }
+                        },
                     createdAt = at,
                     unknowns = listOf(Unknown("u1", "Kim görür?", "trial", "tickets", Provenance.INFERRED, listOf(ArtifactId("art_9")))),
                     realtime =

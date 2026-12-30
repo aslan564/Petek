@@ -35,6 +35,8 @@ class RunLockTest {
         val refused = shouldThrow<RunLockBusyException> { lock().acquire("the panel") }
 
         refused.holder shouldContain "petek run"
+        refused.message shouldContain "PETEK_EVIDENCE_DIR"
+        refused.message shouldContain "PETEK_DB"
         refused.holder shouldContain "pid ${ProcessHandle.current().pid()}"
         refused.holder shouldContain "since 2026-09-30T10:00:00Z"
         first.close()

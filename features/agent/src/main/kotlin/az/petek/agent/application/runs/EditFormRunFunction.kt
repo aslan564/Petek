@@ -1,0 +1,205 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.agent.application.runs
+
+import az.petek.agent.application.RunFunction
+import az.petek.agent.domain.ActionOutcome
+import az.petek.agent.domain.AgentRuntime
+import az.petek.agent.domain.FailureReason
+import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.FormField
+import az.petek.evidence.domain.NOT_JUDGED
+import kotlinx.coroutines.delay
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * `edit_form`: changes one field beside the button `submit` on `page`, presses the button and opens the page again; the
+ * change must still be there (2026-12-29). Fails with `edit_lost` when the site took the change (it answered 2xx) and the
+ * page then is exactly what it was before it. A number goes up by one, a text gets a word more; what was changed is changed
+ * back afterwards, whatever came of the check, and read again; a value that could not be put back is named in the summary.
+ * With `fields: numbers` a text is never touched. A page without such a field, a change the site turned down and a page that
+ * lists its things in another order now are not judged, and the summary says so. It writes to the site, so it never runs in a
+ * visitor run.
+ */
+internal class EditFormRunFunction(
+    private val engine: RunEngine,
+) : RunFunction {
+    override val name: String = RunFunctions.EDIT_FORM
+
+    override suspend fun execute(
+        runtime: AgentRuntime,
+        args: Map<String, String>,
+        step: StepContext,
+    ): ActionOutcome =
+        engine.execute(name, runtime, step) {
+            val page =
+                args["page"]?.trim()?.takeIf { it.startsWith("/") }
+                    ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "edit_form needs a page argument starting with '/'")
+            val submit =
+                args["submit"]?.trim()?.ifEmpty { null }
+                    ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "edit_form needs a submit argument, the button that saves")
+            val numbers = args["fields"]?.trim() == NUMBERS
+
+            val field =
+                editable(page, submit, numbers)
+                    ?: return@execute notJudged("$page shows no field with a number${if (numbers) "" else " or a text"} beside $submit")
+            // A value no other field has, so that the changed field is known again wherever the page puts it.
+            val taken = fields(submit).map { it.value }
+            val changed =
+                field.value.toLongOrNull()?.let { old -> (1..taken.size + 1).map { "${old + it}" }.first { it !in taken } }
+                    ?: "${field.value} Pətək"
+            val before = text()
+            val said = save(submit, field, changed)
+            captureScreenshot()
+
+            val kept = editable(page, submit, numbers, FORM_WAIT)
+            val after = text()
+            val left = putBack(page, submit, field, changed, other = said != null && after != before)
+            when {
+                left != null -> {
+                    notJudged(left)
+                }
+
+                said == null -> {
+                    notJudged("the site did not take '$changed' for '${label(field)}'")
+                }
+
+                kept == null -> {
+                    notJudged("$page no longer shows '${label(field)}' after the change")
+                }
+
+                kept.value == changed -> {
+                    succeeded("$page kept '$changed' in '${label(field)}' after it was opened again.")
+                }
+
+                kept.value == field.value && kept.selector == field.selector && after == before -> {
+                    failed(
+                        FailureReason.EDIT_LOST,
+                        "$page took '$changed' for '${label(field)}' ($said), but shows '${kept.value}' again after it was opened anew.",
+                    )
+                }
+
+                else -> {
+                    notJudged("$page shows its things in another order after the change")
+                }
+            }
+        }
+
+    /** The first field beside [submit] that can be changed harmlessly, a number before a text. */
+    private suspend fun RunTrace.editable(
+        page: String,
+        submit: String,
+        numbers: Boolean,
+        wait: Duration = FIRST_LOOK,
+    ): FormField? {
+        open(page)
+        if (!waitFor(submit, FORM_WAIT)) return null
+        return filled(submit, wait) { fields ->
+            fields.firstOrNull { it.type == "number" && it.value.toLongOrNull() != null }
+                ?: fields
+                    .takeUnless { numbers }
+                    ?.firstOrNull { it.type in TEXT_TYPES && FormValues.kindOf(it) == it.type && it.value.toLongOrNull() == null }
+        }
+    }
+
+    /** What [choose] finds among the fields with something in them; a page may fill them a while after it shows them. */
+    private suspend fun RunTrace.filled(
+        submit: String,
+        wait: Duration,
+        choose: (List<FormField>) -> FormField?,
+    ): FormField? {
+        repeat((wait / LOOK_GAP).toInt()) {
+            choose(
+                fields(submit).filter { field ->
+                    field.value.isNotBlank() && field.value.length <= MAX_VALUE + ADDED
+                },
+            )?.let { return it }
+            delay(LOOK_GAP)
+        }
+        return null
+    }
+
+    private suspend fun RunTrace.fields(submit: String): List<FormField> =
+        act("read the fields beside the button") { runtime.session.formFields(submit) }.orEmpty()
+
+    /**
+     * Gives [field] its old value again when the page shows [changed] now; null once it does not, else what a person has to
+     * put right. A site that saves late or draws late gets three tries. A page that never shows [changed] and is [other] than
+     * before the change may list something else in its place, so an old value seen there proves nothing.
+     */
+    private suspend fun RunTrace.putBack(
+        page: String,
+        submit: String,
+        field: FormField,
+        changed: String,
+        other: Boolean,
+    ): String? {
+        var saved = false
+        repeat(PUT_BACK_TRIES + 1) { attempt ->
+            if (attempt > 0) {
+                open(page)
+                waitFor(submit, FORM_WAIT)
+            }
+            // A field that is still empty tells nothing, so the page is read once something stands in them.
+            filled(submit, FORM_WAIT) { it.firstOrNull() } ?: return@repeat
+            val shown = fields(submit)
+            val now = shown.firstOrNull { it.value == changed }
+            if (now == null && shown.any { it.value == field.value } && (saved || !other)) return null
+            if (now != null && attempt < PUT_BACK_TRIES) {
+                save(submit, now, field.value)
+                saved = true
+            }
+        }
+        return "'${label(field)}' on $page was '${field.value}' and got '$changed'; " +
+            "that the old value is back could not be seen, please look at it by hand"
+    }
+
+    /** What the site answered to the change; null when it did not take it. */
+    private suspend fun RunTrace.save(
+        submit: String,
+        field: FormField,
+        value: String,
+    ): String? {
+        fill(field.selector, value)
+        if (isHeldBack(submit)) return null
+        val before = visibleLines(runtime.session)
+        runtime.session.mutations(now())
+        val since = now()
+        click(submit)
+        val (writes, _) = settle(runtime.session, since, before)
+        val taken = writes.isNotEmpty() && writes.all { it.status in TAKEN } && !runtime.session.isSelectorVisible(INVALID_FIELD)
+        return writes.joinToString { it.describe() }.takeIf { taken }
+    }
+
+    private suspend fun RunTrace.text(): String = runtime.session.snapshot().visibleText
+
+    private fun label(field: FormField): String = field.label.ifEmpty { field.type }
+
+    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the change: $why.")
+
+    private companion object {
+        const val NUMBERS = "numbers"
+        const val PUT_BACK_TRIES = 3
+        val FIRST_LOOK = 3.seconds
+        val LOOK_GAP = 500.milliseconds
+        const val ADDED = 10
+        val TEXT_TYPES = setOf("text", "textarea")
+        val TAKEN = 200..399
+        val FORM_WAIT = 10.seconds
+        const val INVALID_FIELD = "[aria-invalid=\"true\"]"
+
+        /** A longer value may be shown shortened, so it is left alone. */
+        const val MAX_VALUE = 80
+    }
+}

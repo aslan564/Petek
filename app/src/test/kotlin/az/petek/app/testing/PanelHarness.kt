@@ -30,11 +30,13 @@ import az.petek.dashboard.domain.PanelBudget
 import az.petek.dashboard.domain.PanelInstructions
 import az.petek.dashboard.domain.RegistrationSplit
 import az.petek.dashboard.domain.RoleSplit
+import az.petek.explorer.domain.RobotsRules
 import az.petek.llm.domain.LlmRequest
 import az.petek.llm.testing.ScriptedLlmClient
 import az.petek.ownership.application.SiteOwnership
 import az.petek.ownership.testing.OwnershipTestKit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -108,6 +110,7 @@ internal class PanelHarness(
                             explorerBrowser = site,
                             reachability = reachability,
                             ownership = ownership,
+                            robots = { RobotsRules.NONE },
                             // No Chromium in the panel's tests: the "PDF" holds a PDF header and the page it came from.
                             pdfPrinter = { html, pdf -> Files.writeString(pdf, "%PDF-fake " + html.fileName) },
                             // The same machine the panel advises for, whatever machine the tests run on.
@@ -198,6 +201,10 @@ internal class PanelLlm(
     @Volatile
     var agentGate: CompletableDeferred<Unit>? = null
 
+    private companion object {
+        const val FORMS = "#forms"
+    }
+
     private val button = Regex("""\[(\d+)] button "([^"]*)" \(testid=([a-z-]+)\)""")
 
     /** When set, every request fails with it (a provider that is down, not logged in, out of credit). */
@@ -210,16 +217,20 @@ internal class PanelLlm(
             answer(request)
         }
 
-    val explorerPrompts: List<String> get() =
-        client.requests
-            .filter {
-                it.label.startsWith(
-                    "explorer/",
-                )
-            }.map { it.messages.single().content }
+    /** What was asked about pages; the questions about the rules of their forms are [formPrompts]. */
+    val explorerPrompts: List<String> get() = prompts { it.startsWith("explorer/") && !it.endsWith(FORMS) }
+
+    val formPrompts: List<String> get() = prompts { it.startsWith("explorer/") && it.endsWith(FORMS) }
+
+    private fun prompts(label: (String) -> Boolean): List<String> =
+        client.requests.filter { label(it.label) }.map { it.messages.single().content }
 
     private suspend fun answer(request: LlmRequest): JsonObject =
         when {
+            request.label.startsWith("explorer/") && request.label.endsWith(FORMS) -> {
+                JsonObject(mapOf("forms" to JsonArray(emptyList())))
+            }
+
             request.label.startsWith("explorer/") -> {
                 if (explorerCalls.incrementAndGet() > explorerPass) explorerGate?.await()
                 page(request.messages.single().content)

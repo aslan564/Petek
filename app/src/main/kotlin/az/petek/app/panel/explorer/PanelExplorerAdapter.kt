@@ -13,7 +13,10 @@ package az.petek.app.panel.explorer
 
 import az.petek.app.di.AppContainer
 import az.petek.app.panel.PanelTargets
+import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.campaign.domain.TargetProfile
 import az.petek.campaign.domain.Tenant
+import az.petek.core.error.PetekException
 import az.petek.core.ids.ArtifactId
 import az.petek.core.time.HarnessTimestamp
 import az.petek.dashboard.domain.ExplorationView
@@ -43,6 +46,8 @@ import az.petek.explorer.domain.ExplorationStatus
 import az.petek.explorer.domain.GateMaps
 import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.TestApiProbe
+import az.petek.orchestration.application.ClosedPathsBrowserSession
+import az.petek.orchestration.domain.ClosedPaths
 import az.petek.ownership.domain.OwnershipStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -86,6 +91,7 @@ internal class PanelExplorerAdapter(
     private val answers: AnswerBook,
     private val scope: CoroutineScope,
     private val settings: ExplorerSettings = ExplorerSettings(language = container.config.language),
+    private val ownProfile: suspend (URI) -> TargetProfile? = { null },
 ) : PanelExplorer {
     /** The exploration on screen: the owner's request and its tracker. [instructions] is null for a replayed one. */
     private class Current(
@@ -95,7 +101,11 @@ internal class PanelExplorerAdapter(
         val tracker: ExplorationTracker,
         /** The model this exploration goes on from (Faza 18), or null for a fresh one. */
         val seed: SiteModel? = null,
-    )
+    ) {
+        /** Why none of the owner's accounts could sign in, once that was tried ([RoleSessions.refusedAccounts]). */
+        @Volatile
+        var refusedAccounts: String? = null
+    }
 
     /** What a scenario draft is generated from: the latest exploration with a stored site model. */
     data class DraftSource(
@@ -129,8 +139,12 @@ internal class PanelExplorerAdapter(
      */
     class StartedExploration internal constructor(
         val job: Job,
+        private val refused: () -> String? = { null },
         private val read: () -> ExplorationView,
     ) {
+        /** Why the explorer saw the site only as a visitor although the owner gave accounts; null otherwise. */
+        val refusedAccounts: String? get() = refused()
+
         fun view(): ExplorationView = read()
     }
 
@@ -174,7 +188,7 @@ internal class PanelExplorerAdapter(
             publish()
             val launched = scope.launch { explore(started) }
             job = launched
-            StartedExploration(launched) { synchronized(lock) { tracker.view(now()) } }
+            StartedExploration(launched, { started.refusedAccounts }) { synchronized(lock) { tracker.view(now()) } }
         }
     }
 
@@ -282,6 +296,21 @@ internal class PanelExplorerAdapter(
     /** Whether drafts for [target] may use the target's test API (ids and oracle checks). */
     fun testApi(target: URI): Boolean = container.oracle.isAvailable && PanelTargets.sameSite(target, container.config.target)
 
+    /** Whether only a visitor run may start on [target]: its owner has not proved it is theirs (ADR-0012). */
+    suspend fun readOnly(target: URI): Boolean = !container.ownership.check(target).allowsWrites
+
+    /** What the owner wrote about [target]'s paths, selectors and flows, for the drafts; null when they wrote nothing. */
+    suspend fun profile(target: URI): TargetProfile? = ownProfile(target)
+
+    /** How many accounts of each role the owner gave for [target]: the drafts' testers sign in with them. */
+    fun accounts(target: URI): Map<String, Int> =
+        container.config
+            .profileFor(target)
+            ?.accounts
+            .orEmpty()
+            .groupingBy { it.role }
+            .eachCount()
+
     /**
      * Whether drafts for [target] are for a site with companies (Faza 25.1): its profile's `tenant`, else companies only
      * when the explorer saw the site's own way into one in [model] and the test API can seed it ([GateMaps.tenantFor]).
@@ -301,6 +330,36 @@ internal class PanelExplorerAdapter(
 
     // --- the exploration ------------------------------------------------------------------------------------------
 
+    private suspend fun closedPaths(
+        ownership: OwnershipStatus,
+        target: URI,
+    ): ClosedPaths? = (ownership as? OwnershipStatus.OpenForTesting)?.let { container.closedPaths(target, it.permission) }
+
+    /** What no tester may open is not learned either: the draft would send them there. Unknown when `robots.txt` did not answer. */
+    private suspend fun notLearned(
+        ownership: OwnershipStatus,
+        target: URI,
+    ): (String) -> Boolean {
+        val closed =
+            try {
+                closedPaths(ownership, target)
+            } catch (e: PetekException) {
+                logger.warn { "What is closed to testers on ${target.host} is not known: ${e.message}" }
+                null
+            }
+        return { path -> closed?.isClosed(path) == true }
+    }
+
+    /** [sessions] for the logged-in side, which writes: on a site open for testing it keeps off what is closed there, like a tester. */
+    private suspend fun keptOff(
+        ownership: OwnershipStatus,
+        target: URI,
+        sessions: BrowserSessionFactory,
+    ): BrowserSessionFactory {
+        val closed = closedPaths(ownership, target) ?: return sessions
+        return BrowserSessionFactory { ClosedPathsBrowserSession(sessions.open(it), target, closed) }
+    }
+
     private suspend fun explore(run: Current) {
         val engine = container.explorerBrowserEngine
         var sessions: RoleSessions? = null
@@ -314,16 +373,25 @@ internal class PanelExplorerAdapter(
             // (Faza 25.1), e.g. a test company only where the site has a way to join one.
             val walk =
                 RoleWalkSource { seen ->
+                    val (kept, unknown) =
+                        try {
+                            keptOff(ownership, run.target, factory) to null
+                        } catch (e: PetekException) {
+                            factory to "Daxil olmuş gəzinti buraxıldı: ${e.message}"
+                        }
                     val opened =
                         if (ownership is OwnershipStatus.Unverified) {
                             RoleSessions.none(PanelTargets.readOnlyExploration(ownership))
+                        } else if (unknown != null) {
+                            RoleSessions.none(unknown)
                         } else {
                             roleSessions.open(
                                 RoleSessionRequest(run.target, request?.allowWrites == true, request?.departments.orEmpty(), seen),
-                                factory,
+                                kept,
                             ) { line -> note(run, ExplorationTracker.SESSIONS, line) }
                         }
                     sessions = opened
+                    run.refusedAccounts = opened.refusedAccounts
                     opened.note?.let { note(run, ExplorationTracker.SESSIONS, it) }
                     RoleWalk(opened.sessions, opened.accounts, opened.testCheck)
                 }
@@ -350,6 +418,8 @@ internal class PanelExplorerAdapter(
                         if (run.seed == null) ExplorationPhase.entries.toSet() else CONTINUING_PHASES,
                         request?.allowWrites == true && writable,
                         run.seed,
+                        askAboutForms = writable && run.seed == null,
+                        closed = notLearned(ownership, run.target),
                     ),
                     walk,
                 ) { event -> onEvent(run, event) }
@@ -431,6 +501,9 @@ internal class PanelExplorerAdapter(
                                 testApi = testApi(run.target),
                                 tenant = tenant(run.target, it),
                                 testers = run.instructions?.testers?.takeIf { count -> count in 1..ScenarioRequest.MAX_TESTERS },
+                                readOnly = readOnly(run.target),
+                                profile = profile(run.target),
+                                accounts = accounts(run.target),
                             ),
                         ).yaml
                 } catch (e: Exception) {

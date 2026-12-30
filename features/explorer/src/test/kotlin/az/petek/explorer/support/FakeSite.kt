@@ -23,6 +23,7 @@ import az.petek.browser.domain.WaitOutcome
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.testing.FakeHarnessClock
 import az.petek.core.time.HarnessTimestamp
+import az.petek.explorer.domain.UrlPatterns
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
@@ -59,6 +60,12 @@ class FakeSite(
 
     /** Selector of a submit button -> what submitting it creates: the page path it lands on, and whether others see it live. */
     val creates = HashMap<String, Pair<String, Boolean>>()
+
+    /** Selector of a button -> the page as it is once the button is pressed ([page] of that path). */
+    val opens = HashMap<String, String>()
+
+    /** Selectors of buttons that write to the site when they are pressed. */
+    val writes = HashSet<String>()
 
     /** Selectors of delete buttons: clicking one removes what this session created from its page. */
     val deletes = HashSet<String>()
@@ -167,9 +174,24 @@ class FakeSite(
             onNavigate(pathOrUrl)
         }
 
-        private fun pathOf(uri: URI): String = uri.rawPath.orEmpty().ifEmpty { "/" }
+        private fun pathOf(uri: URI): String = UrlPatterns.pathOf(uri)
 
-        private fun currentPage(): Page? = lookup(pages, pathOf(current), view)
+        private var behind: String? = null
+        private val stopped = mutableListOf<String>()
+
+        private fun currentPage(): Page? = lookup(pages, behind ?: pathOf(current), view)
+
+        override suspend fun lookBehind(selector: String) {
+            recorder.lookBehind(selector)
+            behind = opens[selector]
+            if (selector in writes) stopped += "POST ${pathOf(current)}"
+        }
+
+        override suspend fun endLookBehind(): List<String> {
+            behind = null
+            current = URI("about:blank")
+            return stopped.toList().also { stopped.clear() }
+        }
 
         override suspend fun snapshot(): PageSnapshot {
             laterRedirects[pathOf(current)]?.takeIf { current.host == base.host }?.let { current = resolve(it) }
@@ -231,10 +253,10 @@ class FakeSite(
         override suspend fun selectSelector(
             selector: String,
             option: String,
-        ) {
-            recorder.selectSelector(selector, option)
-            typed[selector] = option
-        }
+        ): String =
+            recorder.selectSelector(selector, option).also {
+                typed[selector] = option
+            }
 
         override suspend fun click(ref: Int) {
             recorder.click(ref)
@@ -331,6 +353,13 @@ class FakeSite(
             val ref = ref("button", text, "button", testId)
             lines += text
             body.append("<button type=\"button\"${attrs(ref, testId)}>${escape(text)}</button>")
+        }
+
+        /** A text without a role that a script made to react to a click. */
+        fun clickable(text: String) {
+            val ref = ref(PageSnapshot.CLICKABLE, text, "span", null)
+            lines += text
+            body.append("<span${attrs(ref, null)}>${escape(text)}</span>")
         }
 
         fun form(

@@ -135,11 +135,11 @@ olsun: login olduğunuz AI CLI və ya OpenAI-uyğun bir xidmətin API açarı (b
 istifadədə özü yükləyir.
 
 ```bash
-tar xzf petek-0.11.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
-cp ../petek-0.11.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
-../petek-0.11.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
-../petek-0.11.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
-../petek-0.11.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
+tar xzf petek-0.12.0-linux-x64.tar.gz && cd my-site     # istənilən qovluq: Pətək saytın yanında işləyir, build-inin içində yox
+cp ../petek-0.12.0-linux-x64/.env.example .env          # PETEK_TARGET doldurun (+ tam run üçün PETEK_TEST_TOKEN, PETEK_IDENTITY_SECRET)
+../petek-0.12.0-linux-x64/bin/petek --version           # quraşdırılmış versiya (npx ilə bundle-ın yoxlama cəmi də)
+../petek-0.12.0-linux-x64/bin/petek doctor              # hədəf siyasəti, hədəf, Chromium, poçt qutusu, test API, AI
+../petek-0.12.0-linux-x64/bin/petek panel               # veb paneli çap etdiyi linklə açır: http://127.0.0.1:7070/?token=…
 ```
 
 Windows-da başladıcı `bin\petek.cmd`-dir. Əlavə JVM seçimləri `PETEK_OPTS`-a yazılır. Arxivi `tar` ilə açın: o, faylların vaxtını
@@ -162,9 +162,9 @@ image-i üstündə qurulmuş halıdır: Chromium və kitabxanaları içindədir;
 CI əmrlərdən və `--json`-dan istifadə edir. Test olunan layihə üçün hazır workflow: `docs/ci/github-actions.yml`.
 
 ```bash
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.11.0 doctor
-docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.11.0 --json run scenarios/my-site.yaml
-docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.11.0 panel --no-open
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.0 doctor
+docker run --rm -v "$PWD:/work" --env-file .env ghcr.io/aslan564/petek:0.12.0 --json run scenarios/my-site.yaml
+docker run --rm -v "$PWD:/work" --env-file .env --network host ghcr.io/aslan564/petek:0.12.0 panel --no-open
 ```
 
 **Mənbədən.** Tələblər: Gradle-ı işlətmək üçün JDK 21+ (build öz JDK 25 toolchain-ini yükləyir) və eyni AI; Docker
@@ -247,6 +247,12 @@ oxunur: kəşfiyyatçı və yalnız oxuyan **ziyarətçi run** — seçdiyiniz q
 kodu ilə çıxır və nəyin onu ziyarətçi run etmədiyini deyir. Pətəki öz pre-production
 və ya staging nüsxənizə yönəldin, yalnız test hesabları işlədin, real istifadəçinin hesabını heç vaxt verməyin (ADR-0012).
 
+**Test üçün qurulmuş sayt təsdiq istəmir.** Məşq və demo saytları hamının testinə açıqdır. Saytda
+`/.well-known/petek-open-testing.txt` faylı və içində `petek-open-testing=yes` sətri varsa, ya da sayt Pətəkin öz
+yoxlanmış siyahısındadırsa (onu heç bir ayar əvəz etmir), Pətək orada tam sınaq aparır. Eyni anda ən çoxu 10 tester olur,
+proksiləriniz işlədilmir, saytın `robots.txt` faylının bağladığı səhifələrə girilmir; hesabat saytın sizin olmadığını və
+nəyə görə test edildiyini yazır.
+
 Sonra dövrə hər sayt üçün eynidir: `doctor` → `panel` → **Test et** (və ya `petek test`) → hesabat → tapıntıların
 sübutlarını (`FindingBundle`, Faza 11) öz AI-nizə oxut və səbəbi kodunuzda düzəlt. Qaralamanı run-dan əvvəl oxumaq
 istəyənlər eyni hissələri bir-bir keçir: kəşf et → kəşfiyyatçının suallarına cavab ver → qaralamanı ssenarilərə
@@ -291,6 +297,7 @@ məcburidir.
 | `PETEK_LANGUAGE` | `auto` | AI-ın sizin üçün nə dildə yazdığı (kəşfiyyatçının sualları və ideyaları, testerlərin xülasələri, triaj): `auto` sizin öz təlimat və ssenarilərinizin dilini izləyir, ya da `English` kimi ad |
 | `PETEK_BROWSER_HEADLESS` | `true` | `run --headful` bunu üstələyir |
 | `PETEK_BROWSER_TOPOLOGY` | `shared-server` | və ya `per-session` |
+| `PETEK_BROWSER_LOCALE` | `az-AZ` | testerlərin brauzerinin saytdan istədiyi dil, məsələn `en-US`; bir neçə dilli sayt bu dildə açılır |
 | `PETEK_BROWSER_IGNORE_TLS_ERRORS` | `false` | etibarsız sertifikatları qəbul et (self-signed staging, trafiki yenidən imzalayan proxy); `doctor` açıq olduğunu göstərir |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | - | maşının öz proksisi (şirkət şəbəkəsi); brauzer də, linklərin birbaşa yoxlaması da ondan keçir, testerin `PETEK_PROXIES` ünvanı ondan üstündür |
 | `PETEK_CORRELATION_HEADER` / `PETEK_TRACE_LOG` | `false` / — | Testerlər `X-Petek-Correlation-Id` göndərir (CORS icazə verməlidir); saytın logunda tapıntının ID-si olan sətirlər paketinə düşür (`petek findings`, MCP `get_finding_bundle`) |
@@ -500,7 +507,7 @@ Tələb-tələb arxitektura: [docs/requirements](docs/requirements).
 
 - Yazmaq üçün saytın sahibliyi təsdiqlənməlidir (`petek verify`: `/.well-known/petek-verification.txt` faylı və ya
   `_petek-verification.<host>` DNS TXT qeydi; `localhost` və özəl şəbəkə təsdiqsiz keçir). Təsdiqsiz sayt yalnız
-  oxunur, `petek run` exit 2 ilə imtina edir. Yalnız sahibi olduğunuz pre/stage saytı, yalnız test hesabları; real
+  oxunur, `petek run` exit 2 ilə imtina edir; test üçün qurulmuş açıq saytlar istisnadır. Yalnız sahibi olduğunuz pre/stage saytı, yalnız test hesabları; real
   istifadəçi hesabı heç vaxt.
 - Sirlər (`PETEK_TEST_TOKEN`, API açarları, test parolları) `Secret` dəyərləridir: heç vaxt loglanmır, AI-a
   göndərilmir; agent `{self.password}` yazır, harness əvəz edir.

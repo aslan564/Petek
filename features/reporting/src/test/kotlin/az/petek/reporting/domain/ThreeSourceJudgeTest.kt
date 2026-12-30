@@ -607,6 +607,33 @@ class ThreeSourceJudgeTest {
         }
 
         @Test
+        fun `a failed check and the tester's own report of the same step are one finding`() {
+            val assertions =
+                listOf(
+                    assertion("buy", "a01", RECEIVER, FAILED, "Order 1", "(none)"),
+                    assertion("buy", "a02", RECEIVER, FAILED, "Order 2", "(none)"),
+                )
+            val steps =
+                listOf(
+                    step("buy", "a01", StepStatus.FAILED, detail = "problem_reported: bug: the order is not in the list"),
+                    // The surroundings may be why the check failed, so they keep a line of their own.
+                    step("buy", "a02", StepStatus.FAILED, detail = "llm_unavailable: no answer"),
+                    step("close", "a01", StepStatus.FAILED, detail = "problem_reported: bug: it stays open"),
+                )
+
+            val findings = judge.findings(run, assertions, steps)
+
+            findings.map { Triple(it.scenarioStep, it.agentId?.value, it.findingClass) } shouldContainExactly
+                listOf(
+                    Triple("buy", "a01", FindingClass.INVESTIGATE),
+                    Triple("buy", "a02", FindingClass.INVESTIGATE),
+                    Triple("buy", "a02", FindingClass.AGENT_FAILURE),
+                    Triple("close", "a01", FindingClass.AGENT_FAILURE),
+                )
+            findings.first().note shouldContain "The tester's own action failed too: problem_reported: bug: the order is not in the list"
+        }
+
+        @Test
         fun `a racer whose own request the target turned down is investigated, not blamed on the agent`() {
             val detail = "request_failed: POST /tickets/t2/approve -> 500; agent: Ticket approved"
             val steps = listOf(step("race", "a03", StepStatus.FAILED, detail = detail, action = "do: Eyni ticketi approve et"))

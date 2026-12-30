@@ -17,7 +17,8 @@ import az.petek.core.time.HarnessTimestamp
 /**
  * The mutating requests one session's page sent to the target and the answers it got, for
  * [PlaywrightBrowserSession.mutations]. The handlers (on the session thread) report every answer; only those of the
- * [site] (the target's origin and its declared API's) with a method in [ObservedMutation.METHODS] are kept. Anything else (third-party beacons, page loads, assets) is dropped here, so a race verdict never rests
+ * [site] (the target's origin and its declared API's) with a method in [ObservedMutation.METHODS] are kept. Anything else (third-party beacons, the
+ * site's own visit counters, page loads, assets) is dropped here, so a race verdict never rests
  * on a request that did not go to the site under test.
  *
  * Paths are stored without query string and fragment, which may carry tokens. A page that posts in a loop cannot
@@ -44,6 +45,7 @@ internal class MutationRecorder(
         val verb = method.uppercase()
         if (verb !in ObservedMutation.METHODS) return
         val place = site.place(url) ?: return
+        if (TELEMETRY.containsMatchIn(place.path)) return
         val mutation = ObservedMutation(verb, place.path, status, at, place.origin)
         synchronized(lock) {
             recorded.addLast(mutation)
@@ -57,5 +59,9 @@ internal class MutationRecorder(
 
     private companion object {
         const val DEFAULT_CAPACITY = 500
+
+        /** A path segment of a visit counter a site serves itself: it says what the visitor did, not what the site saved. */
+        val TELEMETRY =
+            Regex("(?i)/(track-?_?events?|analytics|telemetry|beacon|page-?_?views?|web-?vitals|g/collect|rum)(/|$)")
     }
 }

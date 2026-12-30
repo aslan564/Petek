@@ -67,6 +67,9 @@ internal object RunTable : Table("run") {
     /** The site's release the run tested (2026-09-30); added later, so older databases get it empty (`createMissing`). */
     val release = text("release").nullable()
 
+    /** The page that shows a site to be open for testing (2026-12-29); older databases get it empty (`createMissing`). */
+    val openTesting = text("open_testing").nullable()
+
     override val primaryKey = PrimaryKey(seq)
 
     init {

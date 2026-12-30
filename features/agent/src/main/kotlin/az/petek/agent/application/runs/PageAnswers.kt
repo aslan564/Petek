@@ -17,11 +17,17 @@ import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
-private val NUMBERS = Regex("\\d+")
+private val NUMBERS = Regex("(?<![\\p{L}\\d])[-−]?\\d+|\\d+")
 private val SPACES = Regex("\\s+")
 private val LOOK_GAP = 250.milliseconds
 private const val CALM_LOOKS = 3
 private const val MAX_LOOKS = 40
+
+/** Looks without a word or a request before the page is taken to have nothing to say: some answer after a second or so. */
+private const val SILENT_LOOKS = 9
+
+/** "Processing…": the answer is still to come. */
+private val BUSY = Regex("(…|\\.\\.\\.)$")
 
 /** The text with every number written `#`, so a counter or an id does not make two answers differ. */
 internal fun String.withoutNumbers(): String = replace(NUMBERS, "#").replace(SPACES, " ").trim(' ', ':', '-', '–', '—', ',', '·', '|')
@@ -43,9 +49,12 @@ internal suspend fun settle(
         val now = visibleLines(session)
         shown += now - before
         val waiting = session.networkObservation().pendingCalls > 0
-        calm = if (now == last && !waiting) calm + 1 else 0
+        val working = (now - before).any(BUSY::containsMatchIn)
+        calm = if (now == last && !waiting && !working) calm + 1 else 0
         last = now
-        if (calm >= CALM_LOOKS) return session.mutations(since) to shown
+        if (calm < CALM_LOOKS) return@repeat
+        val writes = session.mutations(since)
+        if (calm >= SILENT_LOOKS || shown.isNotEmpty() || writes.isNotEmpty()) return writes to shown
     }
     return session.mutations(since) to shown
 }

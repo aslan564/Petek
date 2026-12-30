@@ -39,10 +39,12 @@ data class PageFacts(
  * Extracts forms, fields, buttons, accessibility problems and leaked-error text from a page by code: the DOM scan
  * gives structure (which field belongs to which form, types, names, `required`), the snapshot's numbered element list
  * gives visibility and accessible names (the snapshot writes `data-petek-ref` into the DOM, so both are joined by ref).
- * When the page has no `<form>` elements at all, fields and the button after them in the element list are taken as one
- * form, which is how many single-page apps are built.
+ * Fields outside any `<form>` are put together with the button that sends them by where they stand ([LooseForms]), which
+ * is how many single-page apps are built. When neither gives a form, the fields and the button after them in the element
+ * list are taken as one.
  */
 object PageHeuristics {
+    private val WRITTEN_IN = setOf("textbox", "searchbox")
     private val FIELD_ROLES = setOf("textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch")
     private val NAMED_ROLES = setOf("button", "link", "menuitem", "tab")
     private const val MAX_ANOMALIES = 5
@@ -66,8 +68,10 @@ object PageHeuristics {
     ): PageFacts {
         val elements = snapshot.elements.associateBy { it.ref }
         val page = Page(pageUrl, document.hasRefs, elements)
+        val loose =
+            LooseForms.of(document.looseFields.filter { page.isShown(it.ref) }, document.looseButtons.filter { page.isShown(it.ref) })
         val forms =
-            document.forms.filter(page::isShown).map { page.form(it) }.ifEmpty {
+            (document.forms.filter(page::isShown) + loose).map { page.form(it) }.ifEmpty {
                 listOfNotNull(page.elementListForm(snapshot.elements))
             }
         val formActions = forms.mapNotNull(::actionOf)
@@ -119,7 +123,11 @@ object PageHeuristics {
             val actionPattern = (destination as? Destination.SameSite)?.pattern
             val classification = FormClassifier.classify(sent, actionPattern, offSite = destination == Destination.OtherSite)
             val scopedByAction = actionPattern?.takeIf { !UrlPatterns.hasId(it) && form.action == action }?.let { form.action }
-            val fields = form.fields.filter { isShown(it.ref) }.map { field(it, scopedByAction) }
+            val fields =
+                form.fields
+                    .filter { isShown(it.ref) }
+                    .map { field(it, scopedByAction) to it }
+                    .let(::toldApart)
             val model =
                 FormModel(
                     purpose = classification.purpose,
@@ -163,7 +171,8 @@ object PageHeuristics {
                     purpose = classification.purpose,
                     kind = classification.kind,
                     fields = fields.map(::elementField),
-                    submitSelector = submit?.let(::elementSelector),
+                    // Without a name or a test id it would be any button of the page, so nothing may press it.
+                    submitSelector = submit?.takeIf { it.testId != null || it.name.isNotBlank() }?.let(::elementSelector),
                     method = "",
                     actionPath = null,
                     provenance = Provenance.OBSERVED,
@@ -192,7 +201,7 @@ object PageHeuristics {
         private fun destination(action: String?): Destination {
             val resolved = (if (action == null) url else UrlPatterns.resolve(url, action)) ?: return Destination.Unknown
             if (origin == null) return Destination.Unknown
-            return if (origin.contains(resolved)) Destination.SameSite(UrlPatterns.of(resolved)) else Destination.OtherSite
+            return if (origin.contains(resolved)) Destination.SameSite(UrlPatterns.ofRequest(resolved)) else Destination.OtherSite
         }
 
         private fun field(
@@ -208,7 +217,24 @@ object PageHeuristics {
                 testId = field.testId,
                 selector = fieldSelector(field, scopeAction, accessibleName),
                 options = field.options.take(MAX_OPTIONS),
+                prefilled = field.ref?.let(elements::get)?.let(::holdsWords) == true,
             )
+        }
+
+        /** Boxes of one list share a name; those are told apart by what stands beside them. */
+        private fun toldApart(fields: List<Pair<FieldModel, ScannedField>>): List<FieldModel> {
+            val shared =
+                fields
+                    .groupingBy { it.first.selector }
+                    .eachCount()
+                    .filterValues { it > 1 }
+                    .keys
+            return fields.map { (field, scanned) ->
+                val element = scanned.ref?.let(elements::get)
+                val name = elementName(scanned.ref)
+                if (field.selector !in shared || element == null || name == null) return@map field
+                field.copy(selector = Selectors.role(element.role, name))
+            }
         }
 
         private fun fieldSelector(
@@ -273,7 +299,10 @@ object PageHeuristics {
             required = false,
             testId = element.testId,
             selector = elementSelector(element),
+            prefilled = holdsWords(element),
         )
+
+    private fun holdsWords(element: PageElement): Boolean = element.role in WRITTEN_IN && element.value.orEmpty().any(Char::isLetter)
 
     private fun elementSelector(element: PageElement): String =
         element.testId?.let(Selectors::testId)

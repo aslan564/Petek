@@ -12,6 +12,7 @@
 package az.petek.app.cli
 
 import az.petek.app.config.PetekConfig
+import az.petek.campaign.domain.OpenSiteRun
 import az.petek.ownership.domain.OwnershipChallenge
 import az.petek.ownership.domain.OwnershipStatus
 import com.github.ajalt.clikt.core.Context
@@ -26,7 +27,7 @@ import java.net.URI
  * `petek verify [--url <url>]`: shows what the owner of the site under test publishes so that Pətək may write to it
  * (ADR-0012) and looks for it now: the file `/.well-known/petek-verification.txt` or the DNS TXT record
  * `_petek-verification.<host>`, each carrying `petek-verification=<token>`. A proof found is remembered. Exit code 0
- * when full tests may run (proved, or a loopback or private-network address), 1 when the proof is not there.
+ * when Pətək may write (proved, a loopback or private-network address, or a site open for testing), 1 when the proof is not there.
  */
 class VerifyCommand : PetekSubcommand("verify") {
     private val url by urlOption("site to verify (default: PETEK_TARGET)")
@@ -60,6 +61,11 @@ class VerifyCommand : PetekSubcommand("verify") {
                 echo("Ownership: proved by the ${status.record.method.key} on ${status.record.verifiedAt}. Full tests may run.")
             }
 
+            is OwnershipStatus.OpenForTesting -> {
+                echo("Ownership: not proved, but the site is there for anyone to test: ${status.permission.statement}")
+                echo("Full tests may run there, with at most ${OpenSiteRun.MAX_TESTERS} testers at once.")
+            }
+
             is OwnershipStatus.Unverified -> {
                 echo("Ownership: not proved. Pətək only reads this site until its owner publishes one of:")
                 echo("  1. the file ${challenge.fileUrl} with the line:")
@@ -87,6 +93,7 @@ class VerifyCommand : PetekSubcommand("verify") {
             when (status) {
                 is OwnershipStatus.Exempt -> "exempt"
                 is OwnershipStatus.Verified -> "verified"
+                is OwnershipStatus.OpenForTesting -> "open-for-testing"
                 is OwnershipStatus.Unverified -> "unverified"
             },
         )
@@ -94,6 +101,10 @@ class VerifyCommand : PetekSubcommand("verify") {
         if (status is OwnershipStatus.Verified) {
             put("method", status.record.method.key)
             put("verifiedAt", status.record.verifiedAt.toString())
+        }
+        if (status is OwnershipStatus.OpenForTesting) {
+            put("openTestingSource", status.permission.source.key)
+            put("statement", status.permission.statement.toString())
         }
         putJsonObject("proof") {
             put("line", challenge.proofLine)

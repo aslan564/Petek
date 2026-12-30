@@ -221,6 +221,15 @@ data class TaskUpdate(
     val at: HarnessTimestamp,
 )
 
+/** The paths of the site under test that are closed to testers; [isClosed] gets a raw path, with its query if any. */
+fun interface ClosedPaths {
+    fun isClosed(path: String): Boolean
+
+    companion object {
+        val NONE: ClosedPaths = ClosedPaths { false }
+    }
+}
+
 data class RunOptions(
     val repeatGroup: String? = null,
     val repeatIndex: Int? = null,
@@ -241,6 +250,13 @@ data class RunOptions(
      * spreads load on a site that is not theirs over many addresses. Off unless the caller checked the proof.
      */
     val ownSite: Boolean = false,
+    /**
+     * The site is not the caller's, but it is there for anyone to test: the address of the page that shows it.
+     * Stored with the run, so its report says why Pətək wrote there. Null: the caller's own site, or only read.
+     */
+    val openTesting: String? = null,
+    /** Paths no tester may use on a site that is not the caller's: closed by its `robots.txt`, or not the part open for testing. */
+    val closedPaths: ClosedPaths = ClosedPaths.NONE,
     /** The site's release this run tests, as the owner names it (`--release`); stored with the run for comparing releases. */
     val release: String? = null,
     /**

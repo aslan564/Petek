@@ -26,7 +26,7 @@ internal object SecretRedactor {
     const val MASK = "******"
     const val MIN_FREE_TEXT_LENGTH = 4
 
-    private val textboxLine = Regex("""^(\s*- textbox(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*])*: )(.+)$""")
+    private val textboxLine = Regex("""^(\s*- textbox(?: "(?:[^"\\]++|\\.)*+")?(?: \[[^\]]*])*: )(.+)$""")
 
     fun redactAriaSnapshot(
         yaml: String,

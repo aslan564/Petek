@@ -19,10 +19,12 @@ import az.petek.core.sqlite.SqliteDatabase
 import az.petek.core.time.HarnessClock
 import az.petek.evidence.domain.EvidenceRecorder
 import az.petek.evidence.domain.RunRepository
+import az.petek.explorer.domain.RobotsRules
 import az.petek.identity.domain.IdentityRepository
 import az.petek.llm.domain.LlmClient
 import az.petek.orchestration.domain.MonitorView
 import az.petek.ownership.application.SiteOwnership
+import java.net.URI
 
 /**
  * Replacements for the parts of [AppContainer] that tests cannot use for real: a scripted LLM instead of the
@@ -43,6 +45,7 @@ data class AppOverrides(
     val reachability: TargetReachability? = null,
     /** Whether Pətək may write to a site; tests use the fakes of `ownership`'s test fixtures instead of the network. */
     val ownership: SiteOwnership? = null,
+    val robots: (suspend (URI) -> RobotsRules)? = null,
     /**
      * A database opened by the caller, shared instead of opening `PETEK_DB` again: the web panel's containers for runs
      * against another site use the panel's database, so every run, exploration and scenario stays in one place.
