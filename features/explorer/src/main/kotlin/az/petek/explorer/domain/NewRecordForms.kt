@@ -141,7 +141,7 @@ object NewRecordForms {
         val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
         val name = action?.name.orEmpty()
         val rule =
-            addsARule(page, form, area) && (form.kind != ActionKind.CREATE || isKeptInAList(form, name)) &&
+            addsARule(page, form, area) && isKeptInAList(page, form, name) &&
                 !MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), name)
         val leftAlone =
             !(form.kind == ActionKind.CREATE || rule) ||
@@ -153,31 +153,42 @@ object NewRecordForms {
 
     /**
      * A part of the settings that keeps a list of its own (`/settings/tags`), where the owner asked for that address: its form
-     * comes empty and wants a text, whatever its button says ("Save rule", "Protect tag"). A form that shows what is set holds texts.
+     * comes empty and wants a text, whatever kind its button was taken for ("Save rule", "Protect tag"). A form that shows what is set holds texts.
      */
     private fun addsARule(
         page: PageModel,
         form: FormModel,
         area: AskedArea,
     ): Boolean {
-        val under =
-            page.urlPattern
-                .lowercase()
-                .split('/')
-                .dropWhile { it != "settings" }
-                .drop(1)
-        return under.isNotEmpty() && under.none { part -> part.split('-', '_').any { it in LETS_IN } } && area.covers(page.urlPattern) &&
+        val under = settingsOf(page)
+        val letsIn = under.any { part -> LETS_IN_BY_WORD.containsMatchIn(part) || part.split('-', '_').any { it in LETS_IN } }
+        return under.isNotEmpty() && !letsIn && area.covers(page.urlPattern) &&
             form.kind in setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
             form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
     }
 
-    /** "Save rule", "Protect tag": a form that makes something is let in among the settings only by what lists of rules keep. */
+    /**
+     * "Save rule", "Protect tag", `/settings/labels`: a form is let in among the settings only by what lists of rules keep, said by
+     * its button, its address or a pattern it asks for; and never when its button makes a key.
+     */
     private fun isKeptInAList(
+        page: PageModel,
         form: FormModel,
         button: String,
-    ): Boolean =
-        (form.fields.filter { it.required }.map { "${it.label} ${it.name}" } + button.ifBlank { form.purpose })
-            .any { WordMatching.containsStem(it, KEPT) }
+    ): Boolean {
+        val said = button.ifBlank { form.purpose }
+        val asked = form.fields.filter { it.required }.map { "${it.label} ${it.name}" }
+        return listOf(said, form.opener.orEmpty()).none { LETS_IN_BY_WORD.containsMatchIn(it) } &&
+            ((settingsOf(page) + said).any { WordMatching.containsStem(it, KEPT) } || asked.any { WordMatching.containsStem(it, PATTERNS) })
+    }
+
+    /** The parts of the address of [page] below its settings: `tags` of `/shop/settings/tags`. */
+    private fun settingsOf(page: PageModel): List<String> =
+        page.urlPattern
+            .lowercase()
+            .split('/')
+            .dropWhile { it != "settings" }
+            .drop(1)
 
     /** What `record_checks` asks of the page itself before it sends anything, asked of the model. */
     private fun about(
@@ -240,43 +251,30 @@ object NewRecordForms {
         return lists?.address ?: page.address.takeIf { listsItself(model, page) && !UrlPatterns.hasId(page.urlPattern) }
     }
 
+    private val PATTERNS = listOf("rule", "pattern", "qayda", "şablon", "правил", "шаблон", "kural", "desen")
     private val KEPT =
-        listOf(
-            "rule",
-            "pattern",
-            "tag",
-            "tags",
-            "label",
-            "qayda",
-            "şablon",
-            "teq",
-            "etiket",
-            "правил",
-            "шаблон",
-            "тег",
-            "метк",
-            "kural",
-            "desen",
-        )
+        PATTERNS + listOf("tag", "tags", "label", "teq", "teqlər", "etiket", "тег", "теги", "метка", "метки", "метку")
 
+    /** Parts of words, as an address glues them (`apikeys`, `deployKeys`, `app-passwords`); one too many only leaves a form alone. */
+    private val LETS_IN_BY_WORD =
+        Regex(
+            "key|pass|auth|token|secret|credential|saml|sso|ldap|2fa|mfa|factor|account|bank|payout|payment|billing|card|" +
+                "açar|parol|şifrə|ключ|парол|anahtar|şifre",
+            RegexOption.IGNORE_CASE,
+        )
     private val LETS_IN =
         setOf(
-            "keys",
             "collaboration",
             "collaborators",
             "security",
             "access",
             "applications",
-            "account",
             "profile",
-            "secrets",
             "variables",
         ) +
             setOf(
-                "key",
                 "ssh",
                 "deploy",
-                "tokens",
                 "hooks",
                 "webhooks",
                 "redirects",
@@ -291,27 +289,14 @@ object NewRecordForms {
                 "email",
                 "emails",
                 "notifications",
-                "billing",
-                "payments",
                 "members",
                 "users",
                 "teams",
                 "roles",
                 "permissions",
-                "sso",
                 "api",
                 "developer",
                 "developers",
-                "token",
-                "credentials",
-                "accounts",
-                "bank",
-                "banks",
-                "payout",
-                "payouts",
-                "card",
-                "cards",
-                "oauth",
             )
 
     /** What a thing is called by, in the words forms use for it. */

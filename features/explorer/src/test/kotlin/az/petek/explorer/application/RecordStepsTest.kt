@@ -177,13 +177,24 @@ class RecordStepsTest {
             Triple("/shop/settings/payouts", "Save", "Holder name"),
             Triple("/shop/settings/cards", "Add card", "Name on card"),
             Triple("/shop/settings/tags", "Approve", "Tag"),
+            Triple("/shop/settings/saml", "Save", "Issuer"),
+            Triple("/shop/settings/authentication", "Save rule", "Issuer"),
+            Triple("/shop/settings/apikeys", "Generate", "Label"),
+            Triple("/shop/settings/deployKeys", "Save", "Title pattern"),
+            Triple("/shop/settings/app-passwords/new", "Create", "Label"),
+            Triple("/shop/settings/integrity", "Generate key", "Label"),
+            Triple("/shop/settings/integrity", "Connect", "Name"),
+            Triple("/shop/settings/integrity", "Save", "Name"),
         ).forEach { (path, button, label) ->
             listOf(ActionKind.UPDATE, ActionKind.CREATE).forEach { kind ->
                 withClue("$path, $button, $kind") { settingsForm(kind, path, button, label).shouldBeEmpty() }
             }
         }
         settingsForm(ActionKind.CREATE, "/shop/settings/general", "Save", "Site title").shouldBeEmpty()
-        settingsForm(ActionKind.CREATE, "/shop/settings/branches/edit", "Save rule", "Name").size shouldBe 1
+        listOf("Save rule" to "Name", "Создать метку" to "Name", "Save" to "Name pattern").forEach { (button, label) ->
+            withClue(button) { settingsForm(ActionKind.CREATE, "/shop/settings/branches/edit", button, label).size shouldBe 1 }
+        }
+        settingsForm(ActionKind.UPDATE, "/shop/settings/labels", "Save", "Name").size shouldBe 1
     }
 
     private fun settingsForm(
