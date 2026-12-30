@@ -19,10 +19,12 @@ import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
+import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.PageMessage
 import az.petek.evidence.domain.StepStatus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -54,6 +56,37 @@ class SiteHealthMessagesTest {
             kept.map { it.detail } shouldBe
                 listOf("console error: Bad handler (https://site.test/x.js?v=1:3:4)", "request failed: GET /api/info -> 403")
                     .map { "$it\n  /a\n  /b\n  /c\n  /d" }
+        }
+
+    @Test
+    fun `problems the outcome has no room for are all in a file beside it, and few ones are not`() =
+        runTest {
+            val many = (1..40).map { "/page-$it" }
+            browser.overflow = 40
+
+            val outcome = fixture.run("site_health", mapOf("checks" to "mobile", "pages" to many.joinToString(",")))
+
+            outcome.summary shouldNotContain "/page-40 "
+            val file = fixture.artifactsOf(ArtifactType.LOG).single()
+            file.stepId shouldBe fixture.steps.last().stepId
+            val text =
+                fixture.artifacts.contents
+                    .getValue(file.artifactId)
+                    .decodeToString()
+            many.forEach { text shouldContain "$it is 40 px wider than a 375px screen\n" }
+
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/a"))
+            fixture.artifactsOf(ArtifactType.LOG) shouldBe listOf(file)
+        }
+
+    @Test
+    fun `texts cut off on one page and screen are one problem that names each`() =
+        runTest {
+            val cut = facts().copy(clippedTexts = listOf("Weekly report", "Accounts"))
+            browser.factsInTurn += listOf(cut, cut)
+
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/")).summary shouldContain
+                "1 problem(s): /: 2 texts ('Weekly report', 'Accounts') are cut off on a 375px screen"
         }
 
     @Test

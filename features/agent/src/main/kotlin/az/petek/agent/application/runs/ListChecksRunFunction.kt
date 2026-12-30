@@ -17,6 +17,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.evidence.domain.StepStatus
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -34,7 +35,9 @@ import kotlin.time.Duration.Companion.minutes
  * - `state`: a choice that stands in the address is still made after a reload, after opening a row and going back, and after
  *   another choice; going back to an earlier search shows its own word, and a page past the last one says that it is empty.
  *
- * `list` may name the list by a CSS selector; without it the page's main list is taken.
+ * `list` may name the list by a CSS selector; without it the page's main list is taken. `instead` may name more pages,
+ * comma-separated: when the list of `page` cannot be judged, theirs are tried one after another, in the time that is left,
+ * until one can.
  *
  * It only reads: while it works the browser lets no request out that could change something, except those that ask what the page
  * asked by only being opened, and what needed one is not judged. A link or a button that reads like a deed is not pressed.
@@ -69,25 +72,77 @@ internal class ListChecksRunFunction(
                 val known = ALL_CHECKS.joinToString()
                 throw RunFailure(FailureReason.MISSING_PREREQUISITE, "list_checks knows $known, not ${it.joinToString()}")
             }
-            val driver = ListDriver(this, page, args["list"]?.trim()?.ifEmpty { null })
-            val base = driver.first() ?: return@execute notJudged("${addressOf(page)} shows no list")
-            // One row has no order, but a search and the choices beside it can still be asked.
-            val least =
-                if (base.isEmptyList) {
-                    0
-                } else if (base.facts.search == null) {
-                    2
-                } else {
-                    1
-                }
-            if (base.facts.rows.size < least) return@execute notJudged("the list of ${addressOf(page)} has fewer than two rows")
-            try {
-                driver.hold()?.let { why -> return@execute notJudged(why) }
-                judge(driver, base, checks, minOf(timeLimit, step.timeout / 2))
-            } finally {
-                driver.release()
-            }
+            val others =
+                args["instead"]
+                    .orEmpty()
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.startsWith("/") && it != page }
+            val limit = minOf(timeLimit, step.timeout / 2)
+            val started = now()
+            val outcome = checkList(page, args["list"]?.trim()?.ifEmpty { null }, checks, limit)
+            if (outcome.judged) outcome else insteadOf(outcome, page, others.distinct(), checks) { limit - started.elapsedUntil(now()) }
         }
+
+    /** The first of [others] whose list can be judged, in the time that is [left]; [outcome], that of [page], when none can. */
+    private suspend fun RunTrace.insteadOf(
+        outcome: ActionOutcome,
+        page: String,
+        others: List<String>,
+        checks: Set<String>,
+        left: () -> Duration,
+    ): ActionOutcome {
+        val tried = mutableListOf(outcome.summary.substringAfter(": "))
+        for (other in others) {
+            val limit = left()
+            if (limit < LEAST_TIME) {
+                note("look at the list of $other instead", StepStatus.SKIPPED, "no time was left for it")
+                break
+            }
+            val then =
+                try {
+                    checkList(other, null, checks, limit)
+                } catch (e: RunFailure) {
+                    notJudged("${addressOf(other)} did not open (${e.message.trimEnd('.')})")
+                } catch (e: BrowserContextLostException) {
+                    throw e
+                } catch (e: BrowserActionException) {
+                    notJudged("${addressOf(other)} could not be worked with (${e.message?.trimEnd('.')})")
+                }
+            if (then.judged) {
+                val why = tried.joinToString(" ").trimEnd('.')
+                return then.copy(summary = "${then.summary} It was looked at instead of ${addressOf(page)}: $why.")
+            }
+            tried += then.summary.substringAfter(": ")
+        }
+        return if (tried.size == 1) outcome else couldNotJudge("the list", tried.joinToString(" "))
+    }
+
+    private suspend fun RunTrace.checkList(
+        page: String,
+        named: String?,
+        checks: Set<String>,
+        limit: Duration,
+    ): ActionOutcome {
+        val driver = ListDriver(this, page, named)
+        val base = driver.first() ?: return notJudged("${addressOf(page)} shows no list")
+        // One row has no order, but a search and the choices beside it can still be asked.
+        val least =
+            if (base.isEmptyList) {
+                0
+            } else if (base.facts.search == null) {
+                2
+            } else {
+                1
+            }
+        if (base.facts.rows.size < least) return notJudged("the list of ${addressOf(page)} has fewer than two rows")
+        return try {
+            driver.hold()?.let { why -> return notJudged(why) }
+            judge(driver, base, checks, limit)
+        } finally {
+            driver.release()
+        }
+    }
 
     private suspend fun RunTrace.judge(
         driver: ListDriver,
@@ -121,7 +176,7 @@ internal class ListChecksRunFunction(
         val where = journal.page
         if (journal.findings.isNotEmpty()) {
             val said = journal.findings.take(MAX_LISTED).joinToString("; ") { it.text }
-            note("problems found", StepStatus.FAILED, journal.findings.joinToString("; ") { it.text })
+            noteProblems(journal.findings.map { it.text })
             val reason = if (journal.findings.any { it.ruled }) FailureReason.RULE_BROKEN else FailureReason.UNEXPECTED_RESULT
             return failed(reason, "The list of $where, seen twice each: $said.$rest")
         }
@@ -173,6 +228,9 @@ internal class ListChecksRunFunction(
         val ALL_CHECKS = listOf(COUNTS, SORT, FILTER, SEARCH, PAGING, STATE)
         private val TIME_LIMIT = 5.minutes
         private const val MAX_LISTED = 8
+
+        /** Less time than this judges nothing of another list. */
+        private val LEAST_TIME = 1.minutes
     }
 }
 

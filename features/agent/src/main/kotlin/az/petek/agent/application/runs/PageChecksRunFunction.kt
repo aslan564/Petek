@@ -249,7 +249,7 @@ internal class PageChecksRunFunction(
                         opensOrSkips(job.page)
                     }
                     captureScreenshot()
-                    note("problems found", StepStatus.FAILED, problems.joinToString("; "))
+                    noteProblems(problems)
                     failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)) + skipped)
                 }
             } finally {

@@ -73,7 +73,8 @@ class ListChecksRunFunctionTest {
         page: String,
         checks: String = "",
         vararg defects: String,
-    ): ActionOutcome = within(site, page, checks, *defects)!!
+        others: String = "",
+    ): ActionOutcome = within(site, page, checks, *defects, others = others)!!
 
     private fun checkWithin(
         page: String,
@@ -90,6 +91,7 @@ class ListChecksRunFunctionTest {
         vararg defects: String,
         around: (BrowserSession) -> BrowserSession = { it },
         within: Duration = 5.minutes,
+        others: String = "",
     ): ActionOutcome? =
         runBlocking {
             site.defects = defects.toSet()
@@ -97,12 +99,41 @@ class ListChecksRunFunctionTest {
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { around(session) })
-                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks)) }
+                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks, "instead" to others)) }
             } finally {
                 session.close()
                 site.close()
             }
         }
+
+    @Test
+    fun `a list that cannot be judged gives its place to the next one that can, and the outcome says so`() {
+        val site = ListSite()
+        val outcome = on(site, "/plain", "counts", others = "/plain,/mail-none,/issues")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.judged shouldBe true
+        outcome.summary shouldContain "The list of /issues does what it says: its count"
+        outcome.summary shouldContain "It was looked at instead of /plain: /plain shows no list."
+    }
+
+    @Test
+    fun `a defect of the list looked at instead fails the step, and a list that can be judged is not left`() {
+        val broken = on(ListSite(), "/plain", "counts,paging", "wrong total", others = "/issues")
+        val kept = on(ListSite(), "/issues", "counts", others = "/plain")
+
+        withClue(broken.summary) { broken.status shouldBe ActionStatus.FAILED }
+        broken.summary shouldContain "The list of /issues, seen twice each: "
+        kept.summary shouldNotContain "instead"
+    }
+
+    @Test
+    fun `when none of the lists can be judged each says why`() {
+        val outcome = on(ListSite(), "/plain", "counts", others = "/plain?second=1")
+
+        outcome.judged shouldBe false
+        outcome.summary shouldContain "/plain shows no list. /plain?second=1 shows no list."
+    }
 
     @Test
     fun `a healthy list made on the server has nothing wrong, and everything about it is judged`() {

@@ -52,6 +52,7 @@ object ListPages {
         model: SiteModel,
         area: AskedArea = AskedArea.of(null, model.target),
         filled: Set<String> = emptySet(),
+        most: Int = MAX,
     ): List<ListPage> =
         model.pages
             .filter { it.urlPattern.startsWith("/") }
@@ -65,7 +66,7 @@ object ListPages {
             .sortedWith(compareByDescending<Pair<PageModel, Int>> { (page, _) -> area.of(page) }.thenByDescending { (_, weight) -> weight })
             .mapNotNull { (page, _) -> addressOf(page, model)?.let { ListPage(page.urlPattern, it, page.reachableBy) } }
             .distinctBy { it.urlPattern }
-            .take(MAX)
+            .take(most)
 
     /** What the list at [pattern] holds, by the last part of its address: `tickets` for `/shop/tickets`. */
     fun listedAs(pattern: String): String =

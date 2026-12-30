@@ -154,6 +154,7 @@ petek run suite.yaml
   no link that deletes, archives or empties something. A row is opened only by its name or a "View" link; a page with a live
   connection is tried without it. With several lists on the
   page name yours: `list: "#orders"`; to try only some things: `checks: "sort,filter"` (also `counts`, `search`, `paging`, `state`).
+  To go on to another list when this one cannot be judged (it is empty, say): `instead: "/invoices,/customers"`.
   For a form that creates something add
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two. When the button
   stands in a list of equal entries and its entry has no field, the step cannot judge: there is no text to tell the objects by.

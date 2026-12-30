@@ -146,7 +146,7 @@ internal class ScenarioComposer(
     /** What the drafted `record_checks` make, as [ListPages.listedAs] calls it. */
     private val recorded = HashSet<String>()
 
-    val mainSteps: List<ScenarioStep> get() = listed + steps + edits + last
+    val mainSteps get() = SpareLists(settings.setup.listChecks, model, area, recorded).given(listed + steps + edits + last)
 
     private val leftAside = LinkedHashMap<String, MutableList<String>>()
 

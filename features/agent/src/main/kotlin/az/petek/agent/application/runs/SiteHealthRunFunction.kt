@@ -211,7 +211,7 @@ internal class SiteHealthRunFunction(
                         open(job.page)
                     }
                     captureScreenshot()
-                    note("problems found", StepStatus.FAILED, problems.joinToString("; "))
+                    noteProblems(problems)
                     failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)))
                 }
             } finally {
@@ -263,8 +263,11 @@ internal class SiteHealthRunFunction(
                 val more = if (alike.isEmpty()) "" else ", and so in ${alike.size} more places"
                 problems += "$where: the texts '${one.name}' and '${one.over}' lie over each other on a ${screen}px screen$more"
             }
-            facts.clippedTexts.filter { it in stayed.clippedTexts }.forEach {
-                problems += "$where: '$it' is cut off on a ${screen}px screen, with no sign of the rest and no way to scroll to it"
+            // One problem a page and screen, however many texts: they are mostly cut off by the same box.
+            val cut = facts.clippedTexts.filter { it in stayed.clippedTexts }.map { "'$it'" }
+            if (cut.isNotEmpty()) {
+                val which = if (cut.size == 1) "${cut.single()} is" else "${cut.size} texts (${cut.joinToString()}) are"
+                problems += "$where: $which cut off on a ${screen}px screen, with no sign of the rest and no way to scroll to it"
             }
         } finally {
             own?.let { runtime.session.resizeViewport(it.width, it.height) }
