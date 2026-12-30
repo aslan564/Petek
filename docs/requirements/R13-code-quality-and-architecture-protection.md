@@ -21,7 +21,12 @@ for a reviewer to notice.
   every module's production sources.
 - **Compiler and style.** `allWarningsAsErrors`, progressive mode, `-Xjsr305=strict`; ktlint (official style, 140
   columns) via Spotless on Kotlin and Gradle scripts; the licence header on every source file (R14).
-- **Coverage.** Kover verification per module and aggregated at the root.
+- **Code rules** (`CodeRulesTest`, beside the architecture test): mistakes a review found that have a shape a machine can
+  see, such as blocking calls in use cases or ASCII-only word boundaries next to other letters.
+- **Review before push** (`docs/CODE_REVIEW.md`, the owner's rule of 2026-12-30): three separate reviewers (architecture,
+  correctness, security), findings proved by a failing test and fixed, then `scripts/gate.sh`; `.githooks/pre-push`,
+  copied into the clone by `./gradlew build`, refuses code that did not pass. `scripts/test-gate.sh` tests all three.
+- **Coverage.** Kover measures it per module and aggregated at the root; no threshold is set (owner, 2026-12-21).
 - **Tests without mocks.** Fakes in `testFixtures` (`FakeBrowserSession`, `ScriptedLlmClient`, `InMemoryEvidence`,
   `FakeMailbox`, `FakeTargetOracle`, `FakeHarnessClock`) keep tests honest about ports.
 - **CI.** `.github/workflows/build.yml` (the same `./gradlew build` on a clean runner, the npm launcher's tests, the
@@ -41,4 +46,4 @@ for a reviewer to notice.
 
 ## Open items
 
-- Kover thresholds are per module and modest; raise them with Faza 9–10 test additions.
+- The gate is local: nothing on the server refuses a merge of code that did not pass it.

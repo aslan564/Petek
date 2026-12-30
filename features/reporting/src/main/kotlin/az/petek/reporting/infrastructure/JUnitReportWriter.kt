@@ -35,7 +35,7 @@ class JUnitReportWriter : ReportWriter {
         val rows = model.steps
         val cases = cases(rows)
         val failures = cases.count { it.failed }
-        val skipped = cases.count { it.skipped }
+        val skipped = cases.count { it.skipped != null }
         val seconds = model.summary.durationMs / MILLIS_PER_SECOND
         return buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
@@ -86,7 +86,7 @@ class JUnitReportWriter : ReportWriter {
      * One test case per tester and scenario step: the step's own record and the agent's actions inside it are rows of
      * the step table, but a CI system counts tests, so one failed step is one failure. The case failed when any of its
      * rows failed (as the stability table judges a step), where an action is judged by its own record and not by the calls
-     * inside it ([StepRow.partOfAction]): the agent may have recovered from one. It was skipped when all of them were, and lasted as long as its
+     * inside it ([StepRow.partOfAction]): the agent may have recovered from one. It was skipped when no such record judged anything, and lasted as long as its
      * longest row, the step's own record that spans the others.
      */
     private class Case(
@@ -96,7 +96,9 @@ class JUnitReportWriter : ReportWriter {
         private val decisive: List<StepRow> = rows.filterNot { it.partOfAction }.ifEmpty { rows }
         val failed: Boolean = decisive.any(::failed)
         val failures: List<StepRow> = rows.filter(::failed)
-        val skipped: Boolean = !failed && rows.all { it.status in SKIPPED_STATUSES }
+
+        /** The action's own record when nothing in the case was judged; what its calls did on the way is no verdict. */
+        val skipped: StepRow? = decisive.first().takeIf { decisive.all { row -> row.status in SKIPPED_STATUSES } }
         val durationMs: Long = rows.maxOf { it.durationMs }
 
         /** The longest failed row (the step's own record) names the failure; the body keeps every failed row's detail. */
@@ -125,8 +127,10 @@ class JUnitReportWriter : ReportWriter {
                 append("\">").append(xml(body)).append("</failure>\n    </testcase>\n")
             }
 
-            case.skipped -> {
-                append(">\n      <skipped message=\"").append(xml(row.detail ?: row.status)).append("\"/>\n    </testcase>\n")
+            case.skipped != null -> {
+                append(
+                    ">\n      <skipped message=\"",
+                ).append(xml(case.skipped.detail ?: case.skipped.status)).append("\"/>\n    </testcase>\n")
             }
 
             case.recovered.isNotEmpty() -> {
