@@ -11,7 +11,10 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
+import az.petek.browser.domain.FormParts
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageSnapshot
 import kotlinx.coroutines.delay
@@ -23,6 +26,8 @@ private const val INVALID_FIELD = "[aria-invalid=\"true\"]"
 private const val PRAISE = ".success, .alert-success, .is-success, [class*=\"success-\"], [class*=\"-success\"], [class*=\"_success\"]"
 private val SUCCESS = 200..299
 internal const val REFUSED_FROM = 400
+private const val BROKEN_FROM = 500
+private val NO_RULE = setOf(401, 403, 408, 429)
 private const val MIN_TYPED = 3
 
 /** What a tester types into a part it only has to get past. */
@@ -64,6 +69,10 @@ internal suspend fun RunTrace.formOn(
 internal suspend fun RunTrace.passForm(button: String): Boolean {
     if (!waitFor(button, FORM_WAIT)) return false
     val fields = act("read the fields of the form") { runtime.session.formFields(button) }.orEmpty()
+    val name = runtime.session.readText(button).orEmpty()
+    FormParts.refusal(ShownList.pathOf(currentUrl()), name, fields.map { "${it.label} ${it.names}" })?.let {
+        throw RunFailure(FailureReason.MISSING_PREREQUISITE, "the form of ${describe(button)} is not passed: $it")
+    }
     val result = sendForm(button, fields, FormValues.of(fields, runtime.identity, now(), PART_TEXT))
     return result.moved || (fields.isNotEmpty() && result.left)
 }
@@ -94,6 +103,12 @@ internal class FormResult(
     /** What was sent is to be confirmed first, so nothing is taken yet. */
     val waits get() = lines.any { SiteWords.PENDING.containsMatchIn(it.text) }
     val refused get() = invalid || writes.any { it.status >= REFUSED_FROM } || lines.any { it.refuses }
+
+    /** The site took what was sent: every request it was asked by was answered well. */
+    val taken get() = !refused && !waits && writes.isNotEmpty() && writes.all { it.status < REFUSED_FROM }
+
+    /** Refused for what was sent, not for who sent it, how often, or because the site broke. */
+    val ruled get() = refused && writes.none { it.status in NO_RULE || it.status >= BROKEN_FROM }
 
     /** A refusal, or nothing at all: the browser itself or the page kept the form back. */
     val turnedDown get() = refused || (writes.isEmpty() && !moved && lines.isEmpty())
@@ -175,7 +190,7 @@ internal suspend fun RunTrace.sendForm(
     runtime.session.mutations(now())
     val since = now()
     // A button the page holds back until the form is right refuses it without a word.
-    if (!isHeldBack(submit)) click(submit)
+    if (!isHeldBack(submit)) clickUncovered(submit, values.keys)
     val (writes, shown) = settle(runtime.session, since, before)
     // A number is told like every other one: "limit: 5001" and "limit: 1" say the same.
     val typed = values.values.filter { it.length >= MIN_TYPED && it.any(Char::isLetter) }.sortedByDescending { it.length }
@@ -202,6 +217,23 @@ internal suspend fun RunTrace.sendForm(
         asksMore(fieldNames(filled), fieldNames(now), fields),
         there.isNotEmpty() && there.none { runtime.session.isSelectorVisible(it.selector) },
     )
+}
+
+/** Presses [submit]; the choices of one of the [typed] fields that stayed open over it are closed first, as somebody at the keyboard would. */
+private suspend fun RunTrace.clickUncovered(
+    submit: String,
+    typed: Set<String>,
+) {
+    try {
+        click(submit)
+    } catch (e: BrowserActionException) {
+        if (!RunTrace.isCovered(e)) throw e
+        val last = typed.lastOrNull { runtime.session.isSelectorVisible(it) } ?: throw e
+        press(last, "Escape")
+        // A window that closed with it took the form along: there is nothing left to press.
+        if (!runtime.session.isSelectorVisible(submit) || !runtime.session.isSelectorVisible(last)) throw e
+        click(submit)
+    }
 }
 
 internal fun linesOf(page: PageSnapshot): List<String> =

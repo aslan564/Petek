@@ -144,6 +144,28 @@ class EmptyFormRunFunctionTest {
         }
 
     @Test
+    fun `an open list of choices that lies over the button is closed first`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", if (name.isEmpty()) 422 else 201)
+                shown = if (name.isEmpty()) "Order\nName is required" else "Order\nSaved"
+            }
+            val answers = browser.onAction
+            var open = false
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #note")) open = true
+                if (action == "pressSelector #note=Escape") open = false
+                if (action == "clickSelector $SEND" && open) throw BrowserActionException("failed: <div> intercepts pointer events")
+                answers(action)
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "did not"
+        }
+
+    @Test
     fun `a site that saves an order without a name is a defect of the site`() =
         runTest {
             site { name ->

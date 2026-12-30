@@ -71,6 +71,8 @@ class RecordChecksRunFunctionTest {
         /** All there ever was, the deleted ones too. */
         val things: List<RecordSite.Thing>,
         val deleted: List<Int>,
+        /** How often everything was deleted at once. */
+        val emptied: Int,
     )
 
     private val things = mapOf("page" to "/things/new", "submit" to "#save")
@@ -84,6 +86,8 @@ class RecordChecksRunFunctionTest {
     private val deleteLeaves = check(things, Defect.DELETE_LEAVES_PAGE)
     private val deleteKeeps = check(things, Defect.DELETE_KEEPS)
     private val deleteBreaks = check(things, Defect.DELETE_BREAKS)
+    private val inAColumn = check(things, Defect.STANDS_IN_A_COLUMN)
+    private val asksWhich = check(things, Defect.ASKS_WHICH)
     private val approves = check(things, Defect.WAITS_FOR_APPROVAL)
     private val escapesTwice = check(things, Defect.ESCAPES_TWICE)
     private val cuts = check(things, Defect.CUTS_NAMES)
@@ -114,6 +118,13 @@ class RecordChecksRunFunctionTest {
     private val takesTwice = check(things, Defect.SAYS_NO_RULE)
     private val replaces = check(things, Defect.SAME_NAME_REPLACES)
     private val breaksOnBrackets = check(things, Defect.BREAKS_ON_BRACKETS)
+    private val editTakesBlanks = check(things, Defect.EDIT_TAKES_BLANKS)
+    private val editTakesPlace = check(things, Defect.EDIT_TAKES_PLACE)
+    private val editTakesBlanksAndNames = check(things, Defect.EDIT_TAKES_BLANKS, Defect.SAYS_NO_RULE)
+    private val asksToWait = check(things, Defect.ASKS_TO_WAIT, Defect.SAYS_NO_RULE)
+    private val saysMust = check(things, Defect.SAYS_WHAT_MUST_BE, Defect.SAYS_NO_RULE)
+    private val sameNameEmpties = check(things, Defect.SAME_NAME_EMPTIES)
+    private val editForgets = check(things, Defect.EDIT_REFUSAL_FORGETS)
     private val counts = check(things, Defect.COUNTS_ONE_AS_MANY)
     private val spreads = check(things, Defect.LONG_WORD_SPREADS)
     private val neverWraps = check(things, Defect.NEVER_WRAPS)
@@ -151,7 +162,12 @@ class RecordChecksRunFunctionTest {
                         val outcome = run(session, args)
                         // What was there before is as it was.
                         site.changed shouldNotContain 0
-                        Checked(outcome, (site.things + site.deleted).distinct().sortedBy { it.id }, site.deleted.map { it.id })
+                        Checked(
+                            outcome,
+                            (site.things + site.deleted).distinct().sortedBy { it.id },
+                            site.deleted.map { it.id },
+                            site.emptied.get(),
+                        )
                     } finally {
                         session.close()
                     }
@@ -202,8 +218,8 @@ class RecordChecksRunFunctionTest {
 
         val made = runBlocking { healthy.await().things }.drop(1)
         withClue(made.map { it.name }) {
-            // The first one, later renamed, the one of a long word, the one with a fraction and the one with a bracket; the blank, long, negative, turned and doubled ones were all refused.
-            made.size shouldBe 4
+            // The first one, later renamed, the one of a long word, the one with a fraction, the one with a bracket and the two an edit is tried on; the blank, long, negative, turned and doubled ones were all refused.
+            made.size shouldBe 6
             made.first().amount shouldBe "1208.5"
             made.first().kind shouldBe "steel"
         }
@@ -236,6 +252,29 @@ class RecordChecksRunFunctionTest {
             summary shouldContain "wider than a 1280px screen"
         }
     }
+
+    @Test
+    fun `an edit keeps the rules the form for a new record has`() {
+        outcomeOf(editTakesBlanks).shouldTell(FailureReason.RULE_BROKEN, "an edit took nothing but blanks for its name")
+        outcomeOf(editTakesPlace).shouldTell(FailureReason.RECORD_WRONG, "an edit took the name of another record")
+        outcomeOf(editForgets).shouldTell(FailureReason.UNEXPECTED_RESULT, "loses what was typed in 'Notes'")
+    }
+
+    @Test
+    fun `a button that deletes more than the record is never pressed`() =
+        runBlocking<Unit> {
+            // Asked "Delete all" or "Delete", it takes the one that means the record alone.
+            for ((check, deleted) in listOf(inAColumn to emptyList(), asksWhich to listOf(1))) {
+                val done = check.await()
+                withClue(done.outcome.summary) {
+                    done.emptied shouldBe 0
+                    done.deleted shouldBe deleted
+                    // What was not pressed is named, and found nothing.
+                    ("deleting it again" in done.outcome.summary.substringAfter("Not tried: ", "")) shouldBe deleted.isEmpty()
+                    done.outcome.summary.substringBefore("Not tried: ") shouldNotContain "delet"
+                }
+            }
+        }
 
     @Test
     fun `the check deletes its first record and nothing else, and tells what deleting leaves behind`() {
@@ -325,6 +364,11 @@ class RecordChecksRunFunctionTest {
     fun `a second record of the same name may stand beside the first, but not take its place`() {
         outcomeOf(takesTwice).shouldBeClean()
         outcomeOf(replaces).shouldTell(FailureReason.UNEXPECTED_RESULT, "the list shows one of the two")
+        // "Too many requests" and a page that says what "must" be done are no rule against a name.
+        outcomeOf(asksToWait).shouldBeClean()
+        outcomeOf(saysMust).shouldBeClean()
+        outcomeOf(sameNameEmpties).shouldTell(FailureReason.UNEXPECTED_RESULT, "empties what was typed in")
+        outcomeOf(editTakesBlanksAndNames).shouldTell(FailureReason.RULE_BROKEN, "an edit took nothing but blanks for its name")
     }
 
     @Test
@@ -380,6 +424,7 @@ class RecordChecksRunFunctionTest {
             "it took -2 in 'Amount', where the page says the least is 0",
             "it took an end before the start ('End date' before 'Start date')",
             "it took the same name twice although the page says 'A name must be unique.'",
+            "an edit took nothing but blanks for its name",
         )
     }
 

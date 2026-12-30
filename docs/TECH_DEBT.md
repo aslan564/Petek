@@ -30,6 +30,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Adi prioritet
 
+- **Eyni adlı iki düymə:** id-si hər açılışda dəyişən düymə adı ilə tapılır (`role=button[name="Save"]`); səhifədə belə iki
+  düymə varsa, birinci görünən basılır. `MaySend.mixUp` yalnız sahələri müqayisə edir, düymələri yox.
 - **Dörd dil, qalan yerlər:** rus, türk və azərbaycan saytında tək «Təsdiqlə» düyməsi adi sahələrin yanında bilərəkdən
   basılmır (`Confirmations`), ona görə belə forma yoxlanmamış qalır; ünvanda latın hərfləri ilə yazılmış rus sözlərinin
   yalnız bir hissəsi tanınır; brauzerin dili əl ilə seçilir (`PETEK_BROWSER_LOCALE`), saytın öz dilindən
@@ -57,6 +59,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   yoxlanmır; «Shipping cost: low to high» qiymətə görə yoxlanır; «Sent EUR 2000» tarix kimi oxunur; «Downgrade», «Void invoice»,
   «Aboneliği bitir» ləğv sayılmır; «Reply & close», «Müdirə göndər», «Ответить и решить», «Yöneticiye gönder» qeydi dəyişən düymə
   kimi tanınmır, «Fayl yüklə», «Прикрепить файл» isə tanınmadığı üçün basılmır (`MaySend`); yaratma sözləri iki siyahıdadır (`AboutOthers.MAKING`, `Resources.VERB_SEGMENTS`).
+- **0.12.2 kod yoxlamasından qalan xırdalar:** valyuta siyahısı dörd yerdədir (`basket-facts.js`, `OrderSums`, `PageTotals`,
+  `ValueFormats`), «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), «seçim yoxdur» sözləri iki yerdə (`NO_CHOICE`,
+  `NO_FILTER`): yeni dil əlavə olunanda hamısı yenilənməlidir; bir-birinin üstünə düşən yazıların axtarışı (`page-facts.js`) böyük
+  səhifədə vaxtla məhdud deyil.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
   deyə bilər; hakim onları birləşdirmir.
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır

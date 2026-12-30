@@ -49,6 +49,9 @@ class SiteModelAccumulator(
     private val roles = LinkedHashMap<String, RoleBuilder>()
     private val pages = LinkedHashMap<String, PageBuilder>()
     private val actionIdsByIdentity = LinkedHashMap<String, String>()
+
+    /** Actions that lead to a page to be left alone, by their identities: never recorded again. */
+    private val leftAlone = HashSet<String>()
     private val actions = LinkedHashMap<String, ActionBuilder>()
     private val realtime = LinkedHashMap<RealtimeTransport, RealtimeBuilder>()
     private val unknowns = mutableListOf<Unknown>()
@@ -170,7 +173,8 @@ class SiteModelAccumulator(
         candidate: ActionCandidate,
         evidence: List<ArtifactId>,
     ): ActionModel? {
-        val identity = Selectors.testIdOf(candidate.selector)?.let { "testid:$it" } ?: "$pageId|${candidate.selector}"
+        val identity = identityOf(pageId, candidate.selector)
+        if (identity in leftAlone) return null
         val existingId = actionIdsByIdentity[identity]
         if (existingId != null) {
             actions.getValue(existingId).merge(role, candidate, evidence)
@@ -188,9 +192,23 @@ class SiteModelAccumulator(
         pageId: String,
         selector: String,
     ) {
-        val identity = Selectors.testIdOf(selector)?.let { "testid:$it" } ?: "$pageId|$selector"
-        actionIdsByIdentity[identity]?.let(actions::get)?.onlyShows = true
+        actionIdsByIdentity[identityOf(pageId, selector)]?.let(actions::get)?.onlyShows = true
     }
+
+    /** The button [selector] of page [pageId] leads to a page to be left alone, so no step may press it. */
+    fun leaveAlone(
+        pageId: String,
+        selector: String,
+    ) {
+        val identity = identityOf(pageId, selector)
+        leftAlone += identity
+        actionIdsByIdentity.remove(identity)?.let(actions::remove)
+    }
+
+    private fun identityOf(
+        pageId: String,
+        selector: String,
+    ): String = Selectors.testIdOf(selector)?.let { "testid:$it" } ?: "$pageId|$selector"
 
     /** The actions of page [pageId] of [kind], by their selectors. */
     fun selectorsOf(

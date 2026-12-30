@@ -26,6 +26,7 @@ import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -56,10 +57,12 @@ class FormPartsRunFunctionTest {
         onOneAddress: Boolean = false,
         function: String = "form_parts",
         page: String = "/join",
+        habits: Set<String> = emptySet(),
     ): ActionOutcome =
         PartsSite().use { site ->
             site.defects = defects.toSet()
             site.onOneAddress = onOneAddress
+            site.habits = habits
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
@@ -76,6 +79,44 @@ class FormPartsRunFunctionTest {
                 withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
                 outcome.summary shouldContain "kept what was typed through 3 parts"
             }
+        }
+
+    @Test
+    fun `a correct form with other habits has nothing wrong`() =
+        runBlocking<Unit> {
+            val habits = listOf("shows dates in words", "has no way back", "leaves out a second press")
+            habits.map { async { check(habits = setOf(it)) } }.awaitAll().zip(habits).forEach { (outcome, habit) ->
+                withClue("$habit: ${outcome.summary}") {
+                    outcome.status shouldBe ActionStatus.SUCCEEDED
+                    outcome.summary shouldContain "kept what was typed through 3 parts"
+                }
+            }
+        }
+
+    @Test
+    fun `a form that shows nothing again of what was typed is not said to keep it`() =
+        runBlocking<Unit> {
+            val outcome = check(onOneAddress = true, habits = setOf("has no way back", "ends with a button"))
+            withClue(outcome.summary) {
+                outcome.status shouldBe ActionStatus.SUCCEEDED
+                outcome.summary shouldNotContain "kept what was typed"
+            }
+        }
+
+    @Test
+    fun `a mistake of the browser's way back is told where the form has no button for it`() =
+        runBlocking<Unit> {
+            val outcome = check("forgets on browser back", habits = setOf("has no way back"))
+            withClue(outcome.summary) { outcome.summary shouldContain "the browser's way back loses what was typed in" }
+        }
+
+    @Test
+    fun `a part that leads to the payment is not sent`() =
+        runBlocking<Unit> {
+            val outcome = check(habits = setOf("pays"))
+            withClue(outcome.summary) { outcome.summary shouldContain "its button does more than lead on" }
+            val passed = check(function = "empty_form", page = "/join pass #next", habits = setOf("pays"))
+            withClue(passed.summary) { passed.summary shouldContain "could not judge" }
         }
 
     @Test

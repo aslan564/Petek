@@ -56,6 +56,8 @@ object ListPages {
         model.pages
             .filter { it.urlPattern.startsWith("/") }
             .filterNot { WRITES.containsMatchIn(it.urlPattern) }
+            // Lists are only read, but those for who runs the site only where the owner gave their address.
+            .filter { !LinkPolicy.isAdminPage(it.urlPattern) || area.covers(it.urlPattern) }
             .map { page ->
                 val own = listedAs(page.urlPattern) in filled && !UrlPatterns.hasId(page.urlPattern)
                 page to maxOf(weight(page, model, area.of(page) != Asked.NO), if (own) FILLED else 0)

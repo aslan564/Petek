@@ -34,6 +34,10 @@ class ValueFormatsTest {
         listOf(
             "1 EUR = 4.9765 RON, 0.00012345 BTC",
             "40.7128001, 49.8671234",
+            "1 USD = 1.08345 EUR",
+            "\$0.00002345",
+            "\$0.01512 / token",
+            "\$0.01512 per token",
             "Version 12.4.1234567890, order 2026.0000000001.4",
             "Paid on 2026-01-05 10:00",
             "Total 1,234.50 USD, that is 2.099,10 AZN",

@@ -18,11 +18,13 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
+import az.petek.browser.domain.FormParts
 import az.petek.evidence.domain.NOT_JUDGED
 
 /**
  * `form_parts`: a tester goes through a form in several parts ("Personal", "Account", "Review") from the button `submit` on
- * `page` to its last part and compares what the site keeps with what was typed. The last part is looked at, never sent.
+ * `page` to its last part and compares what the site keeps with what was typed. The last part is looked at, never sent, and
+ * neither is one that pays, orders, ends or sends something ([FormParts.refusal]).
  *
  * - Going back, by the form's own button or by the browser's where each part has an address, keeps what was typed.
  * - Two quick presses on the button that leads on do not skip a part.
@@ -52,9 +54,23 @@ internal class FormPartsRunFunction(
         private val session = trace.runtime.session
         private val found = LinkedHashMap<String, String>()
 
+        /** What was really compared: a form that offers nothing to compare was not judged. */
+        private val compared = LinkedHashSet<String>()
+
         /** What was typed under each name, for the last part. */
         private val typed = LinkedHashMap<String, String>()
         private var words = PLAIN_WORDS
+
+        /** Why the part that is open now was not sent on. */
+        private var stopped: String? = null
+
+        private suspend fun refusal(
+            button: String,
+            fields: List<FormField>,
+        ): String? {
+            val name = session.readText(button).orEmpty()
+            return FormParts.refusal(ShownList.pathOf(trace.currentUrl()), name, fields.map { "${it.label} ${it.names}" })
+        }
 
         suspend fun run(): ActionOutcome {
             trace.open(page)
@@ -63,6 +79,13 @@ internal class FormPartsRunFunction(
             var part = 0
             while (button != null && part < MOST_PARTS) {
                 val fields = fieldsOf(button)
+                val why = refusal(button, fields)
+                if (why != null) {
+                    if (part == 0) return notJudged(why)
+                    button = null
+                    stopped = why
+                    break
+                }
                 val values = valuesFor(fields)
                 val address = trace.currentUrl()
                 if (!send(button, fields, values)) break
@@ -71,8 +94,8 @@ internal class FormPartsRunFunction(
                 button = onward()
             }
             if (part == 0) return notJudged("the first part did not lead on with ordinary values")
-            if (button == null) lastPart()
-            if (part > 0) skipped()
+            if (button == null && stopped == null) lastPart()
+            skipped()
             return outcome(part)
         }
 
@@ -100,7 +123,9 @@ internal class FormPartsRunFunction(
             val result = trace.sendForm(button, fields, values)
             if (!result.moved && !result.left) return false
             fields.filter { it.type !in UNREAD }.forEach { field ->
-                values[field.selector]?.let { typed[field.label.trim(' ', '*', ':')] = it }
+                // A date, a phone number or a choice may be shown in other words than it was typed.
+                val plain = field.type in PLAIN_TYPES && FormValues.kindOf(field) == field.type
+                values[field.selector]?.takeIf { plain }?.let { typed[field.label.trim(' ', '*', ':')] = it }
             }
             return true
         }
@@ -111,11 +136,13 @@ internal class FormPartsRunFunction(
             values: Map<String, String>,
             address: String,
         ) {
-            val back = pressable(BACK) ?: return
             val apart = trace.currentUrl() != address
-            trace.click(back)
-            if (!compared(fields, values, "the form's own way back")) return
-            if (!onAgain(fields, values) || !apart) return
+            val back = pressable(FormParts::leadsBack)
+            if (back != null) {
+                trace.click(back)
+                if (!compared(fields, values, "the form's own way back") || !onAgain(fields, values)) return
+            }
+            if (!apart) return
             try {
                 trace.back()
             } catch (_: RunFailure) {
@@ -134,6 +161,7 @@ internal class FormPartsRunFunction(
             val now = fieldsOf(onward() ?: return false).associateBy { it.selector }
             val read = fields.filter { it.type !in UNREAD && it.selector in values }
             if (read.isEmpty() || read.none { it.selector in now }) return false
+            compared += way
             val lost =
                 read.filter { field ->
                     now[field.selector]?.let { it.value != values[field.selector] && it.value.isBlank() } == true
@@ -169,8 +197,9 @@ internal class FormPartsRunFunction(
             // Asked of the browser itself: what a page shows is read with every typed secret taken out.
             if (isShown(secret)) tell("secret", "the last part shows the password that was typed")
             val told = typed.entries.filter { it.key.isNotEmpty() && it.value.length >= MIN_TOLD }
-            val (shown, missing) = told.partition { it.value in text }
+            val (shown, missing) = told.partition { text.contains(it.value, ignoreCase = true) }
             if (shown.size < 2) return
+            compared += "the last part"
             for ((name, value) in missing) {
                 val at = lines.indexOfFirst { it.startsWith(name, ignoreCase = true) }
                 if (at < 0) continue
@@ -189,6 +218,7 @@ internal class FormPartsRunFunction(
 
         /** Two presses at once on the first part lead to the second, as one does. */
         private suspend fun skipped() {
+            // The fields of the part a press leads to; null when the first part stays or nothing can be told.
             suspend fun arrived(press: suspend (String) -> Unit): Set<String>? {
                 trace.open(page)
                 if (!trace.waitFor(submit, FORM_WAIT)) return null
@@ -199,25 +229,27 @@ internal class FormPartsRunFunction(
                 val since = trace.now()
                 press(trace.selector(submit))
                 settle(session, since, before)
+                if (fields.any { session.isSelectorVisible(it.selector) }) return null
                 val there = onward()?.let { fieldsOf(it).map { field -> field.selector }.toSet() }.orEmpty()
                 return there - fields.map { it.selector }.toSet()
             }
             val once = arrived { button -> trace.paced("press $button") { session.clickSelector(button) } } ?: return
             if (once.isEmpty()) return
             val twice = arrived { button -> trace.paced("double-click $button") { session.doubleClickSelector(button) } } ?: return
-            if (once.none { it in twice }) {
+            compared += QUICK
+            if (once.none { it in twice || session.isSelectorVisible(it) }) {
                 trace.captureScreenshot()
                 tell("skipped", "two quick presses on ${trace.describe(submit)} skip the part after it")
             }
         }
 
-        private suspend fun onward(): String? = pressable(ONWARD)
+        private suspend fun onward(): String? = pressable { FormParts.leadsOn(it, within = true) }
 
-        private suspend fun pressable(words: Regex): String? =
+        private suspend fun pressable(named: (String) -> Boolean): String? =
             session
                 .snapshot()
                 .elements
-                .lastOrNull { it.role == "button" && words.matches(it.name.trim(' ', '→', '←', '›', '‹', '»', '«', '>', '<', '.', '\n')) }
+                .lastOrNull { it.role == "button" && named(it.name) }
                 ?.let { "[data-petek-ref=\"${it.ref}\"]" }
 
         private fun tell(
@@ -229,7 +261,14 @@ internal class FormPartsRunFunction(
 
         private fun outcome(parts: Int): ActionOutcome {
             val where = trace.addressOf(page)
-            if (found.isEmpty()) return succeeded("The form on $where kept what was typed through ${parts + 1} parts.")
+            if (found.isEmpty()) {
+                if (compared.isEmpty()) return notJudged("none of them can be opened again or shows what was typed")
+                val end = stopped?.let { " The part after them was not sent: $it." }.orEmpty()
+                val kept = if (compared.any { it != QUICK }) "kept what was typed" else "went on part by part"
+                return succeeded(
+                    "The form on $where $kept through ${parts + 1} parts (compared: ${compared.joinToString()}).$end",
+                )
+            }
             val told = found.values.joinToString("; ")
             return failed(FailureReason.PARTS_WRONG, "${found.size} problem(s) with the parts of the form on $where: $told.")
         }
@@ -239,6 +278,7 @@ internal class FormPartsRunFunction(
 
     private companion object {
         const val MOST_PARTS = 6
+        const val QUICK = "two quick presses"
         const val MIN_TOLD = 4
         const val MAX_SHOWN = 60
 
@@ -247,17 +287,6 @@ internal class FormPartsRunFunction(
 
         /** Nothing readable stands in these, or the page may keep it on purpose. */
         val UNREAD = setOf("password", "checkbox", "radio", "file", "range")
-        val ONWARD =
-            Regex(
-                "(?:next|continue|proceed|review)(?: step| to .{1,30})?|(?:növbəti|davam(?: et)?|irəli)(?: addım)?|" +
-                    "далее|продолжить|следующий(?: шаг)?|(?:sonraki(?: adım)?|devam(?: et)?|ileri)|următorul|continuă|înainte",
-                RegexOption.IGNORE_CASE,
-            )
-        val BACK =
-            Regex(
-                "(?:go )?back|prev(?:ious)?(?: step)?|geri(?: qayıt)?|əvvəlki(?: addım)?|" +
-                    "назад|предыдущий(?: шаг)?|önceki(?: adım)?|înapoi",
-                RegexOption.IGNORE_CASE,
-            )
+        val PLAIN_TYPES = setOf("text", "email", "textarea")
     }
 }

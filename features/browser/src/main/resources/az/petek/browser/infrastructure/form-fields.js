@@ -55,10 +55,16 @@
   const only = (selector) => {
     try { return document.querySelectorAll(selector).length === 1; } catch (e) { return false; }
   };
+  // Ids a program makes up anew whenever the page is drawn; the same pattern as Selectors.kt's.
+  const MADE_UP = new RegExp('^mantine-[a-z0-9]{6,}|^(?:mui|ember)-?[0-9]+$|[:«]r[0-9a-z]*[:»]|(?:^|-)_r_[0-9a-z]+_|[0-9a-f]{8}-[0-9a-f]{4}-|' +
+    '(?:^|[-_])(?=[a-z0-9]*[a-z][0-9]+[a-z]+[0-9])[a-z0-9]{8,}(?:$|[-_])');
+  const lasting = (el) => el.id && !MADE_UP.test(el.id) && only(`#${CSS.escape(el.id)}`);
   const selectorOf = (el) => {
     const testId = el.getAttribute('data-testid');
     if (testId && only(`[data-testid="${CSS.escape(testId)}"]`)) return `[data-testid="${CSS.escape(testId)}"]`;
-    if (el.id && only(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+    if (lasting(el)) return `#${CSS.escape(el.id)}`;
+    const named = el.id && el.name && `${el.tagName.toLowerCase()}[name="${CSS.escape(el.name)}"]`;
+    if (named && only(named)) return named;
     const steps = [];
     for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
       const place = Array.from(at.parentElement.children).filter((other) => other.tagName === at.tagName).indexOf(at) + 1;

@@ -104,6 +104,8 @@ internal class PageChecksRunFunction(
             val small = mutableListOf<String>()
             // What a page says of itself wrongly is mostly one fault of the frame around all pages: told once, with its pages.
             val heads = LinkedHashMap<String, MutableSet<String>>()
+            // The same picture is broken on every screen and on every page that shows it: told once as well, but first.
+            val shared = LinkedHashMap<String, MutableSet<String>>()
             val titles = LinkedHashMap<String, MutableSet<String>>()
             val outbound = LinkedHashMap<String, String>()
             // One entry per page, whatever its spelling (`/en/about` and `/en/about/`), holding the address first named.
@@ -124,13 +126,18 @@ internal class PageChecksRunFunction(
                         note("page facts of $where", StepStatus.SKIPPED, "the browser could not read the page")
                         continue
                     }
-                    if ("anchors" in checks) {
-                        facts.missingAnchors.forEach { problems += "$where links to $it, which names no element on the page" }
-                    }
-                    if ("images" in checks) {
-                        brokenImages(ref, facts).forEach { problems += "$where: the image $it does not load" }
-                    }
-                    if ("alt" in checks) altProblem(where, facts)?.let { problems += it }
+                    val parts =
+                        buildList {
+                            if ("anchors" in checks) {
+                                facts.missingAnchors.forEach { add("links to $it, which names no element on the page") }
+                            }
+                            if ("images" in checks) {
+                                brokenImages(ref, facts).forEach { add("has a broken picture: the image $it does not load") }
+                            }
+                            if ("alt" in checks) altProblem(facts)?.let(::add)
+                        }
+                    parts.forEach { shared.getOrPut(it) { linkedSetOf() } += where }
+                    if (parts.isNotEmpty() && firstFailing == null) firstFailing = job
                     if ("meta" in checks) {
                         metaProblems(facts).forEach { heads.getOrPut(it) { linkedSetOf() } += where }
                         if (firstFailing == null && metaProblems(facts).isNotEmpty()) firstFailing = job
@@ -198,9 +205,10 @@ internal class PageChecksRunFunction(
                     }
                     if (problems.size > before && firstFailing == null) firstFailing = job
                 }
+                problems += shared.map { (words, pages) -> onPages(words, pages) }
                 if ("meta" in checks) {
-                    titles.filterValues { it.size > 1 }.forEach { (title, shared) ->
-                        problems += "${shared.joinToString()} share the title \"$title\""
+                    titles.filterValues { it.size > 1 }.forEach { (title, pages) ->
+                        problems += "${pages.joinToString()} share the title \"$title\""
                     }
                 }
                 val unverified = mutableListOf<String>()
@@ -438,13 +446,10 @@ internal class PageChecksRunFunction(
             .trimEnd('/')
             .ifEmpty { "/" }
 
-    private fun altProblem(
-        path: String,
-        facts: PageFacts,
-    ): String? {
+    private fun altProblem(facts: PageFacts): String? {
         val missing = facts.images.filter { it.alt == null }
         if (missing.isEmpty()) return null
-        return "$path: ${missing.size} image(s) without alt text (" + missing.take(ALT_EXAMPLES).joinToString { it.src } + ")"
+        return "has ${missing.size} image(s) without alt text (" + missing.take(ALT_EXAMPLES).joinToString { it.src } + ")"
     }
 
     /** `/a (phone) has no title`, or for several pages `/a, /b, /c and 4 more: has no title`. */

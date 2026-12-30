@@ -64,6 +64,9 @@ internal class TestSite : AutoCloseable {
     /** How many writes reached `/api/write` (a page elsewhere posts there with `/write-elsewhere?to=`). */
     val writes = AtomicInteger()
 
+    /** How often the form of `/letter` was sent. */
+    val letters = AtomicInteger()
+
     /** How often the lazy image far below the fold of `/look/lazy` was asked for. */
     val lazyImages = AtomicInteger()
 
@@ -90,6 +93,14 @@ internal class TestSite : AutoCloseable {
                         ContentType.Text.Html,
                     )
                 }
+                get("/letter") {
+                    call.respondText("<form method=post action='/letters#new'><button id=send>Send</button></form>", ContentType.Text.Html)
+                }
+                get("/letters") { call.respondText("<h1>Letters</h1>", ContentType.Text.Html) }
+                post("/letters") {
+                    letters.incrementAndGet()
+                    call.respondText("<h1>Sent</h1>", ContentType.Text.Html)
+                }
                 post("/password") { call.respond(HttpStatusCode.Forbidden) }
                 get("/rows") { call.respondText(ROWS_PAGE, ContentType.Text.Html) }
                 get("/export") { call.respondText(EXPORT_PAGE, ContentType.Text.Html) }
@@ -108,6 +119,7 @@ internal class TestSite : AutoCloseable {
                 get("/facts") { call.respondText(FACTS_PAGE, ContentType.Text.Html) }
                 get("/saved") { call.respondText(SAVED_PAGE, ContentType.Text.Html) }
                 get("/order-form") { call.respondText(ORDER_FORM_PAGE, ContentType.Text.Html) }
+                get("/made-up-ids") { call.respondText(MADE_UP_IDS_PAGE, ContentType.Text.Html) }
                 get("/bare-form") { call.respondText(BARE_FORM_PAGE, ContentType.Text.Html) }
                 get("/api/broken") { call.respondText("boom", status = HttpStatusCode.InternalServerError) }
                 get("/token-app") { call.respondText(TOKEN_APP_PAGE, ContentType.Text.Html) }
@@ -649,6 +661,15 @@ internal class TestSite : AutoCloseable {
             <select name="size" aria-label="Size"><option value="">choose</option><option value="s">Small</option></select>
             <button id="send">Send</button></form>
             <div><div><input placeholder="Comment"></div><button data-testid="post">Post</button></div>"""
+
+        /** Its fields get other ids at every opening, as some component libraries make them up. */
+        const val MADE_UP_IDS_PAGE =
+            """
+            <form><label>E-mail <input name="mail"></label><label>Note <input></label><button id="go">Go</button></form>
+            <script>
+              document.querySelectorAll('input').forEach((it) => { it.id = 'mantine-' + Math.random().toString(36).slice(2, 11).padEnd(9, 'a'); });
+            </script>
+            """
 
         const val BARE_FORM_PAGE =
             """<!doctype html><title>Cart</title><header><input placeholder="Find"></header><label>Name <input id="name"></label>

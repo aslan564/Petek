@@ -66,17 +66,31 @@ internal class EditFormRunFunction(
                     ?: "${field.value} Pətək"
             val before = text()
             var settled = false
+            val opened = currentUrl()
+            var landed: String? = null
             try {
                 val said = save(submit, field, changed)
+                landed = currentUrl().takeIf { NewAddress.sameSite(it, opened) }
                 captureScreenshot()
 
-                val kept = editable(page, submit, which, FORM_WAIT)
+                var elsewhere = false
+                var kept = editable(page, submit, which, FORM_WAIT)
                 val after = text()
-                val left = putBack(page, submit, field, changed, other = said != null && after != before)
+                if (said != null && kept?.value != changed) {
+                    val found = moved(page, submit, landed, changed)
+                    elsewhere = found != null
+                    kept = found ?: kept.also { openForm(page, submit) }
+                }
+                val left = putBack(page, submit, field, changed, landed, elsewhere, other = said != null && (elsewhere || after != before))
                 settled = true
                 judge(page, field, changed, said, kept, unchanged = after == before, left)
             } finally {
-                if (!settled) putBackAnyway(page, submit, field, changed)
+                if (!settled) {
+                    putBackAnyway(page, submit, field, changed) {
+                        landed
+                            ?: currentUrl().takeIf { NewAddress.sameSite(it, opened) }
+                    }
+                }
             }
         }
 
@@ -86,10 +100,13 @@ internal class EditFormRunFunction(
         submit: String,
         field: FormField,
         changed: String,
+        landed: suspend () -> String?,
     ) = withContext(NonCancellable) {
         val left =
             try {
-                withTimeoutOrNull(PUT_BACK_WAIT) { putBack(page, submit, field, changed, other = true) ?: DONE }
+                withTimeoutOrNull(
+                    PUT_BACK_WAIT,
+                ) { putBack(page, submit, field, changed, landed(), elsewhere = false, other = true) ?: DONE }
             } catch (e: BrowserActionException) {
                 e.message
             }
@@ -188,33 +205,81 @@ internal class EditFormRunFunction(
     /**
      * Gives [field] its old value again when the page shows [changed] now; null once it does not, else what a person has to
      * put right. A site that saves late or draws late gets three tries. A page that never shows [changed] and is [other] than
-     * before the change may list something else in its place, so an old value seen there proves nothing.
+     * before the change may list something else in its place, so an old value seen there proves nothing. A thing whose
+     * address is made of its name is looked for where the change [landed]; its form is open already when it was found [elsewhere].
      */
     private suspend fun RunTrace.putBack(
         page: String,
         submit: String,
         field: FormField,
         changed: String,
+        landed: String?,
+        elsewhere: Boolean,
         other: Boolean,
     ): String? {
+        // A put-back counts once the site took it, or where the change itself was seen on [page] before.
         var saved = false
         repeat(PUT_BACK_TRIES + 1) { attempt ->
-            if (attempt > 0) {
-                open(page)
-                waitFor(submit, FORM_WAIT)
-            }
+            if (attempt > 0) openForm(page, submit)
             // A field that is still empty tells nothing, so the page is read once something stands in them.
-            filled(submit, FORM_WAIT) { it.firstOrNull() } ?: return@repeat
+            filled(submit, FORM_WAIT) { it.firstOrNull() }
             val shown = fields(submit)
-            val now = shown.firstOrNull { it.value == changed }
-            if (now == null && shown.any { it.value == field.value } && (saved || !other)) return null
-            if (now != null && attempt < PUT_BACK_TRIES) {
-                save(submit, now, field.value)
-                saved = true
+            val here = shown.firstOrNull { it.value == changed }
+            if (here == null && shown.any { it.value == field.value } && (saved || !other)) return null
+            if (here == null && saved && moved(page, submit, landed, field.value) != null) return null
+            val now = here ?: if (saved) null else moved(page, submit, landed, changed)
+            if (now != null &&
+                attempt < PUT_BACK_TRIES
+            ) {
+                saved = save(submit, now, field.value) != null || (here != null && (attempt > 0 || !elsewhere))
             }
         }
         return "'${label(field)}' on $page was '${field.value}' and got '$changed'; " +
             "that the old value is back could not be seen, please look at it by hand"
+    }
+
+    /**
+     * The field that holds [text] where the thing of [page] stands since its name changed, its form left open; null when it is
+     * nowhere. Only a text is known again for certain: a number may stand in many forms.
+     */
+    private suspend fun RunTrace.moved(
+        page: String,
+        submit: String,
+        landed: String?,
+        text: String,
+    ): FormField? {
+        if (landed == null || text.toLongOrNull() != null) return null
+        val beside = NewAddress.of(page, landed)
+        if (beside != null) at(beside, submit, text)?.let { return it }
+        if (NewAddress.pathOf(landed) == NewAddress.pathOf(page)) return null
+        openUrl(landed)
+        val edits =
+            runtime.session
+                .pageFacts()
+                ?.links
+                .orEmpty()
+                .map { it.url }
+                .filter { NewAddress.edits(it, landed) }
+        return edits.distinct().take(MOST_EDITS).firstNotNullOfOrNull { at(it, submit, text) }
+    }
+
+    private suspend fun RunTrace.openForm(
+        page: String,
+        submit: String,
+    ) {
+        open(page)
+        waitFor(submit, FORM_WAIT)
+    }
+
+    private suspend fun RunTrace.at(
+        address: String,
+        submit: String,
+        text: String,
+    ): FormField? {
+        openUrl(address)
+        if (!waitFor(submit, FORM_WAIT)) return null
+        filled(submit, FIRST_LOOK) { all -> all.firstOrNull { it.value == text } } ?: return null
+        return fields(submit).singleOrNull { it.value == text }
     }
 
     /** What the site answered to the change; null when it did not take it. */
@@ -245,6 +310,7 @@ internal class EditFormRunFunction(
         const val OWN = "own"
         const val PUT_BACK_TRIES = 3
         const val DONE = ""
+        const val MOST_EDITS = 3
         val PUT_BACK_WAIT = 90.seconds
         val FIRST_LOOK = 3.seconds
         val LOOK_GAP = 500.milliseconds

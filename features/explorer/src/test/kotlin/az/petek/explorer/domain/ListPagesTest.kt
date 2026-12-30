@@ -104,4 +104,13 @@ class ListPagesTest {
 
     private fun withButton(name: String) =
         ListPages.of(Models.model(listOf(Models.page("/about")), listOf(Models.action("go", ActionKind.OTHER, "/about", name = name))))
+
+    @Test
+    fun `a list for those who run the site is worked only where the owner gave its address`() {
+        val model = Models.model(listOf(Models.page("/admin/users").copy(table = true)), emptyList())
+
+        ListPages.of(model).shouldBeEmpty()
+        ListPages.of(model, AskedArea.of("Test the users", Models.TARGET)).shouldBeEmpty()
+        ListPages.of(model, AskedArea.of("Test /admin/users", Models.TARGET)).map { it.open } shouldContainExactly listOf("/admin/users")
+    }
 }

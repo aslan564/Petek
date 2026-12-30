@@ -28,7 +28,8 @@ internal class RecordMaker(
     enum class Style { AWKWARD, PLAIN, WORD }
 
     private val session get() = trace.runtime.session
-    private val refusals = RecordRefusals(trace) { words -> findings.found(FailureReason.UNEXPECTED_RESULT, words) }
+    private val made = mutableMapOf<String, MadeRecord>()
+    private val refusals = RecordRefusals(trace, ::stands) { words -> findings.found(FailureReason.UNEXPECTED_RESULT, words) }
     private val start = trace.now().wall
     private val today = start.atOffset(ZoneOffset.UTC).toLocalDate()
     private var codes = 0
@@ -84,6 +85,7 @@ internal class RecordMaker(
             val form = RecordForm.of(fields, page) ?: return last
             last = fill(form, style, name, instead)
             refusals.of(last, form.fields)
+            made.putIfAbsent(last.name.whole, last)
             if (last.result.writes.none { it.status >= SERVER_ERROR }) return last
         }
         last?.let {
@@ -158,11 +160,17 @@ internal class RecordMaker(
         return wanted.takeIf { fits }
     }
 
+    /** Of a name sent before only a second row says that the site took it again. */
+    private suspend fun stands(record: MadeRecord): Boolean {
+        val earlier = made.values.firstOrNull { it !== record && it.name.whole == record.name.whole } ?: return pages.stands(record)
+        return (pages.rowsOf(earlier) ?: 0) > 1
+    }
+
     /** Whether the site keeps [record], as its own code found on a page says. */
     suspend fun kept(record: MadeRecord): Boolean {
         val result = record.result
         val taken = !result.refused && !result.waits && result.writes.isNotEmpty()
-        return if (taken) pages.find(record) else pages.stands(record)
+        return if (taken) pages.find(record) else pages.stands(record) && pages.find(record)
     }
 
     private companion object {

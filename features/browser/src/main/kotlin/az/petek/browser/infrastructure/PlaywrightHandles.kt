@@ -227,7 +227,8 @@ internal class PlaywrightHandles private constructor(
                 val request = response.request()
                 health.answered(request.method(), response.url(), response.status(), clock.now())
                 if (request.isNavigationRequest && isTabItself(page, response)) {
-                    health.pageAnswered(request.method(), response.url(), response.status(), clock.now())
+                    val file = response.headers()["content-disposition"].orEmpty().startsWith("attachment", ignoreCase = true)
+                    health.pageAnswered(request.method(), response.url(), response.status(), clock.now(), file)
                 }
             }
             page.onRequestFailed { request ->

@@ -337,7 +337,8 @@ class ListSite : AutoCloseable {
                 .filter { query["tag"].isNullOrEmpty() || it.id % 3 != 0 }
                 .filter {
                     it.title.contains(word, ignoreCase = !(has("accents keep case") && word.any { c -> c.code > 127 })) ||
-                        (has("percent finds all") && word == "%")
+                        (has("percent finds all") && like(word).containsMatchIn(it.title)) ||
+                        (has("splits on signs") && word.split(anySign).all { part -> it.title.contains(part, ignoreCase = true) })
                 }.sortedWith(if (has("name goes backwards") && sort == "name") order.reversed() else order)
                 .let { if (has("search turns the order") && word.isNotEmpty() && sort.isNotEmpty()) it.reversed() else it }
                 .let { if (has("choice hides what is searched") && word.isNotEmpty() && query["kind"] == "small") it.drop(1) else it }
@@ -501,6 +502,24 @@ class ListSite : AutoCloseable {
         server.stop(0)
         workers.shutdownNow()
     }
+
+    private val anySign = Regex("[^\\p{L}\\d]+")
+
+    /** [word] as a database reads it that nobody told to take the signs for signs. */
+    private fun like(word: String): Regex =
+        Regex(
+            word
+                .map {
+                    if (it == '%') {
+                        ".*"
+                    } else if (it == '_') {
+                        "."
+                    } else {
+                        Regex.escape("$it")
+                    }
+                }.joinToString(""),
+            RegexOption.IGNORE_CASE,
+        )
 
     private companion object {
         const val PAGE = 7

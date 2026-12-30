@@ -40,7 +40,6 @@ internal object BasketFactsReading {
             number = number(opener?.get("number")),
             codeField = number(code?.get("field")),
             applyCode = number(code?.get("apply")),
-            pay = number(raw["pay"]),
         )
     }
 

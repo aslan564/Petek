@@ -30,6 +30,7 @@ import kotlin.time.Duration.Companion.minutes
  *   typed into new records. Only what the page itself says or marks settles that a site must not take them.
  * - A text taken out again stays out, a fraction is kept or refused, a refusal keeps what was typed and speaks of the field
  *   as the page does, a long word breaks no screen, and a sorted list stays sorted after an edit and a deletion.
+ * - An edit is held to the same: the name of another record and blanks for a name are typed into two more records.
  * - Last of all the first record is deleted from the list, by the button of its own row, and must be gone.
  *
  * Every difference is seen a second time on the page opened again before it counts. A record that no page shows, because

@@ -79,7 +79,7 @@ internal class RecordPages(
     list: String?,
 ) {
     private val session get() = trace.runtime.session
-    private val plainForm = form.substringBefore(RunTrace.PRESSED)
+    private val plainForm = form.substringBefore(RunTrace.PRESSED).substringBefore(RunTrace.PASSED)
     private val lists = listOfNotNull(list, parentOf(plainForm), plainForm).distinct()
 
     /** Looks for [record] until some page shows it: a site may save, or list, a while after it answered. */
@@ -112,6 +112,12 @@ internal class RecordPages(
         code: String,
         result: FormResult,
     ): Boolean = result.doubtful && openHome(record) && session.waitForText(code, SHOWN_WAIT).found
+
+    /** In how many rows of its list [record] stands; null when the list cannot be read. */
+    suspend fun rowsOf(record: MadeRecord): Int? {
+        if (!openList(record) || !shows(record.name.code)) return null
+        return session.rowsWith(record.name.first)?.rows
+    }
 
     private suspend fun look(
         record: MadeRecord,
@@ -239,7 +245,9 @@ internal class RecordPages(
         shown: String,
     ): Boolean {
         if (isOwnPage(record)) return false
-        val rows = ROW_OPENERS.map { "$ROWS:has-text(\"$shown\") >> $it >> nth=0" }
+        // The innermost row alone: a column of a board holds the cards of others too.
+        val row = "$ROWS:has-text(\"$shown\"):not(:has($ROWS:has-text(\"$shown\")))"
+        val rows = ROW_OPENERS.map { "$row >> $it >> nth=0" }
         trace.click(rows.firstOrNull { session.isSelectorVisible(it) } ?: return false)
         return true
     }

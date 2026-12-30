@@ -26,6 +26,7 @@ import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -51,13 +52,20 @@ class BasketChecksRunFunctionTest {
         runBlocking { engine.stop() }
     }
 
-    private suspend fun check(vararg defects: String): ActionOutcome =
+    private suspend fun check(vararg defects: String): ActionOutcome = visit(defects.toSet()).first
+
+    /** What the check said about the shop, and how many orders it sent. */
+    private suspend fun visit(
+        defects: Set<String> = emptySet(),
+        habits: Set<String> = emptySet(),
+    ): Pair<ActionOutcome, Int> =
         ShopSite().use { site ->
-            site.defects = defects.toSet()
+            site.defects = defects
+            site.habits = habits
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
-                    .run("basket_checks", mapOf("page" to "/shop"))
+                    .run("basket_checks", mapOf("page" to "/shop")) to site.orders.get()
             } finally {
                 session.close()
             }
@@ -84,6 +92,78 @@ class BasketChecksRunFunctionTest {
                         outcome.failureReason shouldBe FailureReason.BASKET_WRONG
                         outcome.summary shouldContain mistake.second
                     }
+                }
+            }
+        }
+
+    @Test
+    fun `a correct shop with other habits has nothing wrong`() =
+        runBlocking<Unit> {
+            val habits =
+                listOf(
+                    "like names",
+                    "sale",
+                    "ships",
+                    "one each",
+                    "leads on",
+                    "no number",
+                    "asks",
+                    "cookies",
+                    "slides in",
+                    "order names the sum",
+                    "asks inside",
+                ).map(::setOf) + listOf(setOf("leads on", "no number", "like names", "asks"), setOf("cookies", "asks"))
+            val places = Semaphore(SIDE_BY_SIDE)
+            val told = habits.map { async { places.withPermit { visit(habits = it).first } } }.awaitAll()
+            assertSoftly {
+                habits.zip(told).forEach { (habit, outcome) ->
+                    withClue("$habit: ${outcome.summary}") {
+                        outcome.status shouldBe ActionStatus.SUCCEEDED
+                        outcome.summary shouldContain "holds, counts and sums what was put into it"
+                        outcome.summary shouldNotContain "Left in the basket"
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun `a button that orders is never pressed, neither in a basket that is a window nor for its picture of a basket`() =
+        runBlocking<Unit> {
+            val windows = listOf("slides in", "order names the sum", "asks inside")
+            for (habit in windows + listOf("order wears a basket", "Complete cart", "Empty basket", "45.00 ₼")) {
+                val (outcome, orders) = visit(habits = setOf(habit))
+                withClue("$habit: ${outcome.summary}") { orders shouldBe 0 }
+            }
+        }
+
+    @Test
+    fun `a question that takes the place of the basket and cannot be answered is no defect, and what stays is named`() =
+        runBlocking<Unit> {
+            val (outcome, orders) = visit(habits = setOf("asks instead"))
+
+            withClue(outcome.summary) {
+                outcome.status shouldBe ActionStatus.SUCCEEDED
+                outcome.summary shouldContain "Left in the basket"
+                orders shouldBe 0
+            }
+        }
+
+    @Test
+    fun `a basket that shows no number and holds something is left alone`() =
+        runBlocking<Unit> {
+            val (outcome, _) = visit(habits = setOf("no number", "holds something"))
+
+            withClue(outcome.summary) { outcome.summary shouldContain "nothing says whether the basket is empty" }
+        }
+
+    @Test
+    fun `nothing is ordered where a button buys at once or stands where the code would be applied`() =
+        runBlocking<Unit> {
+            for (habit in listOf("buys at once", "no apply")) {
+                val (outcome, orders) = visit(habits = setOf(habit))
+                withClue("$habit: ${outcome.summary}") {
+                    outcome.status shouldBe ActionStatus.SUCCEEDED
+                    orders shouldBe 0
                 }
             }
         }

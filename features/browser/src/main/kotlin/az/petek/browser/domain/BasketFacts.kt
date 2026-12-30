@@ -20,11 +20,9 @@ data class BasketFacts(
     /** The button that opens the basket, and how many things it says are in it. */
     val opener: Int? = null,
     val number: Int? = null,
-    /** The field for a coupon or a promotion code and the button beside it. */
+    /** The field for a coupon or a promotion code and the button that says it applies one. */
     val codeField: Int? = null,
     val applyCode: Int? = null,
-    /** The way from the basket to the payment. */
-    val pay: Int? = null,
 ) {
     companion object {
         fun selector(mark: Int): String = "[data-petek-basket=\"$mark\"]"

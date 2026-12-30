@@ -227,7 +227,7 @@ object PageHeuristics {
             val element = field.ref?.let(elements::get)
             return setOfNotNull(
                 field.testId?.let(Selectors::testId),
-                field.id?.let(Selectors::id),
+                field.id?.takeIf(Selectors::isLasting)?.let(Selectors::id),
                 field.name?.let { Selectors.name(field.tag, it) },
                 fieldSelector(field, scope, null).takeIf { field.name != null },
                 elementName(field.ref)?.let { name -> element?.let { Selectors.role(it.role, name) } },
@@ -346,7 +346,7 @@ object PageHeuristics {
             accessibleName: String?,
         ): String {
             field.testId?.let { return Selectors.testId(it) }
-            field.id?.let { return Selectors.id(it) }
+            field.id?.takeIf(Selectors::isLasting)?.let { return Selectors.id(it) }
             field.name?.let { name ->
                 val plain = Selectors.name(field.tag, name)
                 return if (scopeAction != null) "form[action=\"${Selectors.escape(scopeAction)}\"] $plain" else plain
@@ -358,7 +358,7 @@ object PageHeuristics {
 
         private fun buttonSelector(button: ScannedButton): String {
             button.testId?.let { return Selectors.testId(it) }
-            button.id?.let { return Selectors.id(it) }
+            button.id?.takeIf(Selectors::isLasting)?.let { return Selectors.id(it) }
             val name = elementName(button.ref) ?: button.text
             return if (name.isNotBlank()) Selectors.role("button", name) else "${button.tag}[type=\"${Selectors.escape(button.type)}\"]"
         }

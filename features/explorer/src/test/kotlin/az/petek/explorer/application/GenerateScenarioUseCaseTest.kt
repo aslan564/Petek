@@ -62,6 +62,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -1890,6 +1891,97 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
+    fun `a room every visitor sees listed is reserved on the first one of the list, though its button stands in no form`() {
+        val visitor = setOf("anonymous")
+        val rooms =
+            Models.model(
+                listOf(
+                    Models.page("/", reachableBy = visitor).copy(lists = mapOf("/rooms/{id}" to 3)),
+                    Models.page("/rooms/{id}", reachableBy = visitor),
+                ),
+                listOf(Models.action("reserve", ActionKind.CREATE, "/rooms/{id}", name = "Reserve Now", allowed = visitor)),
+                roles = visitor.toList(),
+            )
+        val tenant = GateMaps.tenantFor(rooms, owner = null, testApi = false)
+
+        val campaign = useCase().compose(rooms, request(maxIdeas = 50).copy(tenant = tenant, testers = 1)).campaign
+
+        (campaign.step("reserve-happy").action as StepAction.Do).instruction shouldContain
+            "/ səhifəsini aç, oradakı siyahıdan birincinin öz səhifəsinə keç (/rooms/*) və 'Reserve Now' əməliyyatını icra et"
+    }
+
+    @Test
+    fun `nothing is written for a page the instructions say to leave alone`() {
+        val staff = setOf("employee")
+        val site =
+            Models.model(
+                listOf("/notes", "/invoices").map { path ->
+                    Models
+                        .page(path, Models.form(ActionKind.CREATE, "note", path, Models.field("name")), reachableBy = staff)
+                        .copy(lists = mapOf("$path/{id}" to 5))
+                },
+                listOf("/notes", "/invoices").map { path ->
+                    Models.action("add${path.replace('/', '-')}", ActionKind.CREATE, path, name = "Add to basket", allowed = staff)
+                },
+            )
+
+        fun steps(instructions: String?) =
+            useCase()
+                .compose(site, request(maxIdeas = 50).copy(instructions = instructions))
+                .campaign.steps
+                .map { it.action.toString() }
+
+        steps(null).count { "/invoices" in it } shouldBeGreaterThan 0
+        val left = steps("Test /notes. Do not touch /invoices.")
+        left.filter { "/invoices" in it }.shouldBeEmpty()
+        left.count { "/notes" in it } shouldBeGreaterThan 0
+    }
+
+    @Test
+    fun `no way to what is left alone is drafted, neither a form that writes there nor a list, a next part or a basket`() {
+        val staff = setOf("employee")
+        val bill = Models.form(ActionKind.CREATE, "bill", "/invoices", Models.field("name"))
+        val hidden = Models.form(ActionKind.CREATE, "draft", "/invoices", Models.field("title")).copy(opener = "[data-testid=\"new-bill\"]")
+        val first = Models.form(ActionKind.SUBMIT, "next", null, Models.field("name")).copy(leadsOn = true)
+        val site =
+            Models.model(
+                listOf(
+                    Models.page("/desk", bill, hidden, reachableBy = staff).copy(lists = mapOf("/invoices/{id}" to 5)),
+                    Models.page("/visit", first, reachableBy = staff),
+                    Models.page("/shop", reachableBy = staff),
+                ),
+                listOf(
+                    Models.action("bill", ActionKind.CREATE, "/desk", name = "Add bill", allowed = staff),
+                    Models.action("new-bill", ActionKind.CREATE, "/desk", name = "New bill", allowed = staff),
+                    Models.action("buy", ActionKind.OTHER, "/shop", name = "Add to basket", allowed = staff),
+                ),
+            )
+
+        fun draft(instructions: String?) = useCase().compose(site, request(maxIdeas = 50).copy(instructions = instructions))
+
+        fun runs(instructions: String?) =
+            draft(instructions).campaign.steps.mapNotNull { (it.action as? StepAction.Run)?.let { run -> "${run.function} ${run.args}" } }
+
+        val free = runs(null)
+        listOf("form_parts", "basket_checks", "record_checks").forEach { name ->
+            withClue("$name in $free") { free.any { it.startsWith(name) } shouldBe true }
+        }
+        val left = runs("Do not touch /invoices and /cart.")
+        listOf("form_parts", "basket_checks", "record_checks", "empty_form").forEach { name ->
+            withClue("$name in $left") { left.none { it.startsWith(name) } shouldBe true }
+        }
+        left.none { "/invoices" in it } shouldBe true
+
+        fun does(instructions: String?) =
+            draft(instructions)
+                .campaign.steps
+                .map { it.action.toString() }
+                .filter { "New bill" in it }
+        does(null).isEmpty() shouldBe false
+        does("Do not touch /invoices.") shouldBe emptyList()
+    }
+
+    @Test
     fun `each page with a list is worked once, before the scenario writes or once it filled that list, by someone who sees it`() {
         val visitor = setOf("anonymous")
         val site =
@@ -1947,6 +2039,7 @@ class GenerateScenarioUseCaseTest {
                     Models.page("/shop", reachableBy = visitor),
                     part("/join", "to-account", "name"),
                     part("/join/account", "to-review", "email"),
+                    part("/checkout", "to-payment", "address"),
                 ),
                 listOf(Models.action("add", ActionKind.CREATE, "/shop", name = "Add to cart", allowed = visitor)),
                 roles = visitor.toList(),

@@ -70,10 +70,8 @@ object NewRecordForms {
         area: AskedArea,
     ): List<NewRecordForm> =
         model.pages
-            .filter { page ->
-                !LinkPolicy.isAdminPage(page.urlPattern) ||
-                    (area.covers(page.urlPattern) && SiteModelAccumulator.ANONYMOUS !in page.reachableBy)
-            }.flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form, area) } }
+            .filter(area::mayWorkOn)
+            .flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form, area) } }
 
     /** What the things of [page] are, by its address without the word for making and what follows it. */
     private fun resourceOf(page: PageModel): List<String> = segments(page.urlPattern).takeWhile { !isVerb(it) && !it.startsWith('_') }
@@ -165,7 +163,7 @@ object NewRecordForms {
                 .split('/')
                 .dropWhile { it != "settings" }
                 .drop(1)
-        return under.isNotEmpty() && under.none { it in LETS_IN } && area.covers(page.urlPattern) &&
+        return under.isNotEmpty() && under.none { part -> part.split('-', '_').any { it in LETS_IN } } && area.covers(page.urlPattern) &&
             form.kind in setOf(ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
             form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
     }
@@ -232,7 +230,47 @@ object NewRecordForms {
     }
 
     private val LETS_IN =
-        setOf("keys", "collaboration", "collaborators", "security", "access", "applications", "account", "profile", "secrets", "variables")
+        setOf(
+            "keys",
+            "collaboration",
+            "collaborators",
+            "security",
+            "access",
+            "applications",
+            "account",
+            "profile",
+            "secrets",
+            "variables",
+        ) +
+            setOf(
+                "key",
+                "ssh",
+                "deploy",
+                "tokens",
+                "hooks",
+                "webhooks",
+                "redirects",
+                "domains",
+                "blocked",
+                "blocklist",
+                "bans",
+                "actions",
+                "runners",
+            ) +
+            setOf(
+                "email",
+                "emails",
+                "notifications",
+                "billing",
+                "payments",
+                "members",
+                "users",
+                "teams",
+                "roles",
+                "permissions",
+                "sso",
+                "oauth",
+            )
 
     /** What a thing is called by, in the words forms use for it. */
     private val CALLED =

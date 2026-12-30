@@ -205,6 +205,15 @@ internal class ListAddressTrials(
             if (before.size < 2) return@mapNotNull null
             journal.judged += "a search in a sorted list"
             if (before == after) return@mapNotNull null
+            // Rows that are alike in what they are sorted by may change places; an order that is that of the search alone was forgotten.
+            val alone =
+                driver
+                    .search(word, driver.start())
+                    ?.takeIf(::isHere)
+                    ?.ids
+                    .orEmpty()
+                    .filter { it in after }
+            if (alone != after) return@mapNotNull null
             ListFinding(
                 "search sorted by ${sorting.value}",
                 "searching for '$word' with ${sorting.words} chosen turns the order of the ${before.size} rows it finds",

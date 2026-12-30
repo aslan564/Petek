@@ -17,7 +17,10 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.FormField
+import az.petek.browser.domain.LinkFact
+import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageSnapshot
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.CompletableDeferred
@@ -200,7 +203,95 @@ class EditFormRunFunctionTest {
             browser.actions.any { it.startsWith("fillSelector #b=") } shouldBe true
         }
 
+    /** A wiki whose pages stand at addresses made of their titles; [form] is where one is edited. */
+    private suspend fun wiki(
+        form: (String) -> String,
+        linked: Boolean,
+        refusesOld: Boolean = false,
+    ): Pair<ActionOutcome, String> {
+        var title = "Second Page"
+
+        fun slug() = title.replace(' ', '-').replace("ə", "%C9%99")
+        var filled = ""
+        browser.snapshotProvider = {
+            // A real browser says the whole address, wherever a path led it.
+            if (browser.url.startsWith("/")) browser.url = HOST + browser.url
+            PageSnapshot(browser.url, "", emptyList(), browser.url)
+        }
+        browser.onAction = onAction@{ action ->
+            when {
+                action.startsWith("navigate") -> {
+                    fixture.clock.advance(1.seconds)
+                    val at = action.substringAfter("navigate ")
+                    // Where the page stood, a site may offer to write it anew.
+                    val stub = refusesOld && at.removePrefix(HOST) == form("Second-Page") && title != "Second Page"
+                    val open = stub || at.removePrefix(HOST) == form(slug())
+                    if (open) browser.visibleSelectors += SAVE else browser.visibleSelectors -= SAVE
+                    browser.forms[SAVE] =
+                        if (open) {
+                            listOf(
+                                FormField("#title", "text", "Title", optional = false, value = if (stub) "Second Page" else title),
+                            )
+                        } else {
+                            emptyList()
+                        }
+                    browser.facts =
+                        PageFacts("", emptyList(), null, "en", emptyList(), links(linked, "$HOST${form(slug())}"), emptyList())
+                }
+
+                action.startsWith("fillSelector #title=") -> {
+                    filled = action.substringAfter('=')
+                }
+
+                action == "clickSelector $SAVE" -> {
+                    if (refusesOld && filled == "Second Page") {
+                        browser.mutated("POST", "/wiki/${slug()}", 409)
+                        return@onAction
+                    }
+                    browser.mutated("POST", "/wiki/${slug()}", 303)
+                    title = filled
+                    browser.url = "$HOST/wiki/${slug()}"
+                }
+            }
+        }
+        val outcome = fixture.run("edit_form", mapOf("page" to form("Second-Page"), "submit" to SAVE))
+        return outcome to title
+    }
+
+    private fun links(
+        shown: Boolean,
+        address: String,
+    ) = if (shown) listOf(LinkFact("Edit", address)) else emptyList()
+
+    @Test
+    fun `a page whose address is made of its title gets the old title back`() =
+        runTest {
+            for ((form, linked) in listOf<Pair<(String) -> String, Boolean>>(
+                { slug: String -> "/wiki/$slug/edit" } to false,
+                { slug: String -> "/wiki/$slug?action=_edit" } to false,
+                { slug: String -> "/pages/edit?title=$slug" } to true,
+            )) {
+                val (outcome, title) = wiki(form, linked)
+
+                withClue(outcome.summary) {
+                    title shouldBe "Second Page"
+                    outcome.status shouldBe ActionStatus.SUCCEEDED
+                    outcome.summary shouldContain "kept 'Second Page Pətək' in 'Title'"
+                }
+            }
+        }
+
+    @Test
+    fun `a title the site does not take back is told, whatever stands at the old address`() =
+        runTest {
+            val (outcome, title) = wiki({ slug -> "/wiki/$slug/edit" }, linked = false, refusesOld = true)
+
+            title shouldBe "Second Page Pətək"
+            outcome.summary shouldContain "please look at it by hand"
+        }
+
     private companion object {
         const val SAVE = "#save"
+        const val HOST = "https://portal.test"
     }
 }

@@ -201,7 +201,9 @@ internal class PlaywrightBrowserSession private constructor(
         val bound = TargetPaths.bind(options.baseUrl, pathOrUrl)
         performAction("navigate to $bound") {
             restoreSessionStorage(bound)
-            health.openedByAddress { page.navigate(bound) }
+            // The browser loads nothing for the `#` address it stands on, and what the last step left would stay on the page.
+            val standsThere = '#' in bound && runCatching { options.baseUrl.resolve(bound) }.getOrNull()?.toString() == page.url()
+            health.openedByAddress { if (standsThere) openAnew(page.url()) else page.navigate(bound) }
         }
     }
 
@@ -842,11 +844,7 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun reload() =
         performAction("reload the page") {
-            // Opening the address again never repeats a POST; only a page of a `#` address must be reloaded, since opening
-            // it again would load nothing.
-            val address = page.url()
-            if ('#' in address) page.reload() else page.navigate(address)
-            Unit
+            openAnew(page.url())
         }
 
     override suspend fun pageTiming(): PageTiming? =
@@ -1035,8 +1033,7 @@ internal class PlaywrightBrowserSession private constructor(
 
     /**
      * Opens the current page's address again, as a visitor coming back would: a plain GET, so a page that answered a form
-     * post is never posted again (a reload would). An address with a fragment is reloaded instead, since opening it again
-     * would only scroll the same document. Session thread only.
+     * post is never posted again (a reload would). Session thread only.
      */
     private fun loadAgain() {
         val address = page.url()
@@ -1048,15 +1045,27 @@ internal class PlaywrightBrowserSession private constructor(
                 ?.lowercase()
         if (scheme !in WEB_SCHEMES) throw BrowserActionException("cannot open the page again for a look: it is not a web page")
         try {
-            if ('#' in address) {
-                page.reload(Page.ReloadOptions().setTimeout(LOOK_LOAD_TIMEOUT_MS))
-            } else {
-                page.navigate(address, Page.NavigateOptions().setTimeout(LOOK_LOAD_TIMEOUT_MS))
-            }
+            openAnew(address, LOOK_LOAD_TIMEOUT_MS)
         } catch (e: PlaywrightException) {
             // The failure names the address, which may hold what the tester typed (a form sent by GET).
             throw PlaywrightFailures.describe("open the page again for a look", e, null, masked(), keepCause = false)
         }
+    }
+
+    /**
+     * Loads [address], where the page stands, anew without ever posting a form again. The browser loads nothing for a `#`
+     * address it stands on, so that one is reloaded, or left first where a reload would post. Session thread only.
+     */
+    private fun openAnew(
+        address: String,
+        timeoutMs: Double? = null,
+    ) {
+        if ('#' in address && !health.answersPost) {
+            page.reload(Page.ReloadOptions().apply { timeoutMs?.let(::setTimeout) })
+            return
+        }
+        if ('#' in address) page.navigate(BLANK_PAGE)
+        page.navigate(address, Page.NavigateOptions().apply { timeoutMs?.let(::setTimeout) })
     }
 
     private fun lookReadArguments(

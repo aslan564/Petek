@@ -369,7 +369,8 @@ class SiteWordsTest {
         }.shouldBeEmpty()
         wrong(listOf("Tutar", "Məbləğ", "Сумма")) { FormValues.money(listOf(field(it))) != null }.shouldBeEmpty()
         wrong(listOf("Adet", "Fiyat", "Miktar", "Yaş", "Количество")) { FormValues.kindOf(field(it)) == "number" }.shouldBeEmpty()
-        listOf("Yaşadığınız şehir", "Yaşayış yeri", "Почтовый индекс").filter { FormValues.kindOf(field(it)) != "text" }.shouldBeEmpty()
+        listOf("Yaşadığınız şehir", "Yaşayış yeri").filter { FormValues.kindOf(field(it)) != "text" }.shouldBeEmpty()
+        FormValues.kindOf(field("Почтовый индекс")) shouldBe "post code"
     }
 
     @Test

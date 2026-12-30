@@ -8,12 +8,32 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 Without a scenario Pətək now goes to the part of the site you name, opens the pages behind its cards and buttons, and checks
 baskets, forms in several parts, lists and its own records much further.
 
+### Changes you will notice
+
+- **`page_checks` without `checks` tries three more things:** `access`, `formats` and `repeats`. A site that passed before may
+  now fail on a button without a name. For the old set name the checks yourself:
+  `checks: anchors,images,alt,meta,leaks,totals,plural,counts,order,objects,next,outbound,mirrors,lists`.
+- **`site_health` looks at narrower phones too.** `mobile` now also opens the page 320 px wide, and it tells cut-off texts and
+  menus that open outside the screen.
+- **`record_checks` deletes the first record it made itself.** The others stay on the site, as before.
+- **A drafted scenario also shops, up to the payment, and goes through forms in parts.** These two checks never press "Buy
+  now", pay, order or send the last part of a form that does. As before, a draft does try the site's own payment form when it
+  has one: keep the test site's payments in test mode.
+- **An address in "do not touch /invoices" is left alone by the explorer, the trial touch and the drafts,** however the sentence is
+  put, in any of the four languages; in doubt it counts as forbidden. A page or a form that leads or writes there is left out
+  too, and the notes of the exploration name what was left alone. Until now it only was no address to begin with.
+- **The checks after a written flow that stopped where the browser could not go on are "not evaluated".** Until now they ran on
+  the page of the step before and could blame the site for it. The step itself still fails.
+- **`goto` to the `#` address the page already stands on loads the page anew.**
+- **`page_checks` tells a picture that does not load once,** not again on every page that shows it.
+
 ### Finds more
 
+- **A room or a table is reserved again without a scenario.** 0.12.1 took "Reserve now" for a button that changes the room.
 - **The part of the site you name is the part that is tested.** Addresses and telling words of your instructions decide what is
   crawled, which forms and lists are tried and which steps a drafted scenario holds. A sentence that says what to leave alone
   no longer draws the tester there. When you give addresses, the first round of the crawl reads only pages under them, for every
-  tester; an administration page is worked with only when you gave its address.
+  tester; the records and lists of an administration page are worked with only when you gave its address.
 - **`list_checks` asks what people ask of a list.** A search, a filter or a sorting that makes the list forget another one,
   `%` or `_` taken for "anything", going back to an earlier search that leaves the newer word in the field, a blank page past
   the last one, and sortings behind a menu, a link or a heading.
@@ -42,6 +62,10 @@ baskets, forms in several parts, lists and its own records much further.
 - **`record_checks` tries what a site forgets to expect:** a name with a bracket nobody closed, which must not break the site,
   and the same name twice, where the second must not take the place of the first without a word. "1 comments" is told on a
   new record's own page and where a search finds one row, not only on the pages of `page_checks`.
+- **An edit has to keep the rules a new record has.** On two more records of its own `record_checks` tries the name of another
+  record, which must not push that one off the site, and a name of blanks; an edit that is refused must keep what was typed.
+- **A field whose id is made up at every drawing is found again.** Ids like `:r3:` or a UUID are no longer written down; the
+  field is found by its name, its label or its place.
 - **Pages told apart by a deed in the address are pages of their own** (`/wiki?action=new`). A feed (RSS) is no longer judged
   as a page.
 - **Forms are filled in as a person does.** A sign-in button that stays disabled is not waited for, a box with a drawn one over
@@ -66,6 +90,10 @@ baskets, forms in several parts, lists and its own records much further.
   or description once, with its pages.
 - **A tester stays signed in.** `empty_form` and `form_trials` no longer send a sign-up form as a tester who is signed in; on
   some sites that ended the session, and every later step met the sign-in page.
+- **`edit_form` puts a title back whose change moved the page.** Where the address is made of the title (a wiki), the form is
+  opened again at its new address, or by the "Edit" of the page the site led to; until now the changed title stayed.
+- **A form is sent although a list of choices stayed open over its button:** the list is closed with Escape first. Until now
+  such a step ended as a browser error.
 - **The report says what the page limit kept closed.** When the limit is reached, the panel names how many pages were found and
   not opened. "Previous result" and "Next page" are no longer taken for the button that sends the search above them.
 

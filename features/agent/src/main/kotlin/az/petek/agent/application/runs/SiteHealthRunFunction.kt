@@ -16,6 +16,7 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.SlowResponse
 import az.petek.browser.domain.isBotCheck
@@ -25,7 +26,10 @@ import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
 import az.petek.evidence.domain.PageMessage
 import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -280,7 +284,17 @@ internal class SiteHealthRunFunction(
             val again = act("open the menus of $path again") { session.layersOutside() }
             first.filter { it in again }
         } finally {
-            session.releaseWrites()
+            // What the page puts off for a moment must not go out once writes are let through again.
+            withContext(NonCancellable) {
+                try {
+                    session.reload()
+                } catch (e: BrowserActionException) {
+                    note("the page was not loaded again after its menus were opened", StepStatus.SKIPPED, e.message)
+                    withTimeoutOrNull(LEAVING) { session.navigate("about:blank") }
+                } finally {
+                    session.releaseWrites()
+                }
+            }
         }
     }
 
@@ -347,6 +361,7 @@ internal class SiteHealthRunFunction(
         const val DEFAULT_MAX_LINKS = 30
         private const val PHONE_HEIGHT = 812
         private const val NARROWEST = 320
+        private val LEAVING = 10.seconds
         private const val TOLERANCE_PX = 1
         private val STAYS = 1.seconds
         private const val BROKEN = 400

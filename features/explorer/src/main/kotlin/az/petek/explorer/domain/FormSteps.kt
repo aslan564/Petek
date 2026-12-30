@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.FieldWords
+import az.petek.browser.domain.FormParts
 import java.time.LocalDate
 
 /**
@@ -18,18 +20,6 @@ import java.time.LocalDate
  * into it to see the part behind it is made up here and never leaves the browser.
  */
 object FormSteps {
-    private val ONWARD =
-        Regex(
-            "(?:next|continue|proceed)(?: step| to .{1,30})?|(?:növbəti|davam(?: et)?|irəli)(?: addım)?|" +
-                "далее|продолжить|следующий(?: шаг)?|(?:sonraki(?: adım)?|devam(?: et)?|ileri)|următorul|continuă|înainte",
-            RegexOption.IGNORE_CASE,
-        )
-    private val BACK =
-        Regex(
-            "(?:go )?back|prev(?:ious)?(?: step)?|geri(?: qayıt)?|əvvəlki(?: addım)?|назад|предыдущий(?: шаг)?|önceki(?: adım)?|înapoi",
-            RegexOption.IGNORE_CASE,
-        )
-
     /** "Previous result", "Next page": it turns the pages of the list below the field. */
     private val PAGES =
         Regex(
@@ -41,13 +31,11 @@ object FormSteps {
         )
     private val MAIL = Regex("e-?mail|e-?poçt|почт|e-?posta", RegexOption.IGNORE_CASE)
     private val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
-    private val AGE = Regex("\\bage\\b|yaş|возраст|vârst", RegexOption.IGNORE_CASE)
-    private val POST_CODE = Regex("\\bzip\\b|postal|post ?code|poçt indeks|индекс|posta kodu", RegexOption.IGNORE_CASE)
 
     /** Whether a button named [name] leads to the next part of a form. */
-    fun leadsOn(name: String): Boolean = ONWARD.matches(name.trim(' ', '→', '›', '»', '>', '.', '\n', '\t'))
+    fun leadsOn(name: String): Boolean = FormParts.leadsOn(name)
 
-    fun leadsBack(name: String): Boolean = BACK.matches(name.trim(' ', '←', '‹', '«', '<', '.', '\n', '\t'))
+    fun leadsBack(name: String): Boolean = FormParts.leadsBack(name)
 
     fun turnsPages(name: String): Boolean = PAGES.matches(name.trim(' ', '←', '→', '‹', '›', '«', '»', '<', '>', '.', '\n', '\t'))
 
@@ -76,7 +64,7 @@ object FormSteps {
             }
 
             "number" -> {
-                if (AGE.containsMatchIn(words)) "30" else "1"
+                if (FieldWords.AGE.containsMatchIn(words)) FieldWords.USUAL_AGE else "1"
             }
 
             "date" -> {
@@ -95,8 +83,8 @@ object FormSteps {
                 when {
                     MAIL.containsMatchIn(words) -> ADDRESS
                     PHONE.containsMatchIn(words) -> NUMBER
-                    POST_CODE.containsMatchIn(words) -> "10001"
-                    AGE.containsMatchIn(words) -> "30"
+                    FieldWords.POST_CODE.containsMatchIn(words) -> FieldWords.USUAL_POST_CODE
+                    FieldWords.AGE.containsMatchIn(words) -> FieldWords.USUAL_AGE
                     else -> "Petek"
                 }
             }

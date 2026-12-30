@@ -850,6 +850,28 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a page the instructions say to leave alone is not read, not even where another link leads to it`() =
+        runTest {
+            site.page("/", "Portal") {
+                link("Labels", "/labels")
+                link("Reports", "/reports")
+                link("Old reports", "/old-reports")
+            }
+            site.page("/labels", "Labels") { link("Reports of labels", "/reports/labels") }
+            site.page("/reports", "Reports") {}
+            site.page("/reports/labels", "Reports of labels") {}
+            site.redirect("/old-reports", "/reports")
+
+            val result = useCase().execute(request(instructions = "Test everything, but do not touch /reports."), observer = observer)
+
+            result.model.pages.map { it.urlPattern } shouldBe listOf("/", "/labels")
+            val notes = result.record.summary!!.notes
+            notes shouldContain "Left alone, as the instructions say: /reports"
+            notes shouldContain
+                "anonymous: /old-reports leads to /reports, which the instructions say to leave alone, so it was not learned"
+        }
+
+    @Test
     fun `the logged-in side opens once, after the visitor's walk, with the pages that walk found`() =
         runTest {
             loggedInSite()
@@ -1587,6 +1609,88 @@ class ExploreSiteUseCaseTest {
 
             pages shouldContainAll listOf("/", "/goods/{id}", "/story", "/basket", "/checkout")
             pages.none { it in setOf("/restocked", "/bye") } shouldBe true
+        }
+
+    @Test
+    fun `neither a link nor a button that leads to a page to be left alone is an action to try`() =
+        runTest {
+            site.page("/", "Desk") {
+                link("New bill", "/invoices/new")
+                link("New label", "/labels/new")
+                button("Open the bills", "bills")
+                button("Open the labels", "labels")
+            }
+            site.page("/invoices/new", "New bill") { text("Bill") }
+            site.page("/invoices", "Bills") { text("Bills") }
+            site.page("/labels/new", "New label") { text("Label") }
+            site.page("/labels", "Labels") { text("Labels") }
+            site.leads += mapOf("bills" to "/invoices", "labels" to "/labels").mapKeys { "[data-testid=\"${it.key}\"]" }
+            // The page behind it writes down that it was seen.
+            site.writes += "[data-testid=\"bills\"]"
+            val names = listOf("New bill", "New label", "Open the bills", "Open the labels")
+            val llm =
+                ScriptedLlmClient { request ->
+                    buildJsonObject {
+                        put("purpose", "Page")
+                        putJsonArray("actions") {
+                            names.forEach { name ->
+                                Regex("""\[(\d+)] (?:button|link) "$name"""").find(prompt(request))?.let { found ->
+                                    addJsonObject {
+                                        put("ref", found.groupValues[1].toInt())
+                                        put("name", name)
+                                        put("kind", "CREATE")
+                                    }
+                                }
+                            }
+                        }
+                        putJsonArray("unknowns") {}
+                    }
+                }
+
+            suspend fun actions(instructions: String?) =
+                useCase(llm)
+                    .execute(request(instructions = instructions))
+                    .model.actions
+                    .map { it.name }
+                    .toSet()
+
+            actions(null) shouldBe names.toSet()
+            actions("Do not touch /invoices.") shouldBe setOf("New label", "Open the labels")
+        }
+
+    @Test
+    fun `a button of the header that leads to a page to be left alone is no action on any page`() =
+        runTest {
+            val pages = listOf("/labels", "/tags", "/people", "/prices")
+            site.page("/", "Desk") { pages.forEach { link("Go to $it", it) } }
+            pages.forEach { path -> site.page(path, "List $path") { button("New invoice") } }
+            site.page("/invoices", "Bills") { text("Bills") }
+            site.leads["role=button[name=\"New invoice\"]"] = "/invoices"
+            val llm =
+                ScriptedLlmClient { request ->
+                    buildJsonObject {
+                        put("purpose", "Page")
+                        putJsonArray("actions") {
+                            Regex("""\[(\d+)] button "New invoice"""").find(prompt(request))?.let { found ->
+                                addJsonObject {
+                                    put("ref", found.groupValues[1].toInt())
+                                    put("name", "New invoice")
+                                    put("kind", "CREATE")
+                                }
+                            }
+                        }
+                        putJsonArray("unknowns") {}
+                    }
+                }
+
+            suspend fun places(instructions: String?) =
+                useCase(llm)
+                    .execute(request(instructions = instructions))
+                    .model.actions
+                    .size
+
+            places(null) shouldBe pages.size
+            places("Do not touch /invoices.") shouldBe 0
         }
 
     @Test

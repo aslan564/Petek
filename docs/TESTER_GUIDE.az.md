@@ -196,7 +196,7 @@ sonrakıların hamısını sındırır.
   Yeni qeydi formadan öz səhifəsinə, siyahıya və redaktə formasına qədər izləmək üçün yazın:
   `run: {function: record_checks, args: {page: /items/new, submit: "#save", list: /items}}`. Forma siyahının üstündə və ya
   yanındadırsa, `list` yazılmaya bilər. Kiməsə yazan forma (mesaj, cavab üçün ünvan) göndərilmir. Düyməsində yalnız "Göndər" yazılan
-  forma da göndərilmir, əgər nə `list`, nə də ünvan (`/items/new`) onun qeyd yaratdığını göstərir: addım buraxılır. Yaratdığı qeydlər saytda qalır, adları "Pətək" sözü ilə başlayır.
+  forma da göndərilmir, əgər nə `list`, nə də ünvan (`/items/new`) onun qeyd yaratdığını göstərir: addım buraxılır. Yaratdığı birinci qeydi silmənin işlədiyini yoxlamaq üçün özü silir; qalanları saytda qalır, adları "Pətək" sözü ilə başlayır.
   Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
   göndərmir, özünün yaratmadığı heç nəyi ləğv etmir, dayandırmır və pulunu qaytarmır. Yalnız özünün yaratdığını təsdiqləyir, rədd edir və ya bağlayır; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
   yoxlanmayanların arasında adı ilə göstərir.

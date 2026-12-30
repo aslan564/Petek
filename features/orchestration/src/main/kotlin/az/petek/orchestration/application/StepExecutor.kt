@@ -398,7 +398,7 @@ internal class StepExecutor(
                 if (again != null) {
                     "not evaluated: the sign-in failed; the page of a second try is checked, if there is one"
                 } else {
-                    unfinished(performed.outcome)?.let { key -> "not evaluated: the action did not complete ($key)" }
+                    unfinished(performed.outcome, step.action)?.let { key -> "not evaluated: the action did not complete ($key)" }
                 }
             val checks =
                 notEvaluated?.let { reason ->
@@ -895,8 +895,13 @@ internal class StepExecutor(
      * failure. A refusal and a problem the agent reported are answers about the site, so their checks still run; a bot
      * check stands before the site, so there is nothing of the site to check.
      */
-    private fun unfinished(outcome: ActionOutcome): String? {
+    private fun unfinished(
+        outcome: ActionOutcome,
+        action: StepAction?,
+    ): String? {
         if (outcome.failureReason == FailureReason.BOT_CHECK) return FailureReason.BOT_CHECK.key
+        // A written flow stopped where the browser could not go on: the page after it is that of the steps before.
+        if (action is StepAction.Run && outcome.failureReason == FailureReason.BROWSER_ERROR) return FailureReason.BROWSER_ERROR.key
         val stopped = outcome.status == ActionStatus.ERROR || (outcome.status == ActionStatus.BLOCKED && !isRefusal(outcome))
         return if (stopped) outcome.failureReason?.key ?: outcome.status.name.lowercase() else null
     }

@@ -173,6 +173,12 @@ class ListChecksRunFunctionTest {
         }
     }
 
+    @Test
+    fun `a search that takes every sign for a gap is no search that takes a percent sign for anything`() {
+        val outcome = check("/notes", "search", "splits on signs")
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+    }
+
     @ParameterizedTest(name = "{1} on /notes")
     @CsvSource(
         delimiter = '|',

@@ -142,6 +142,10 @@ internal class CrawlPass(
         context.accumulator.role(role, anonymous)
         checkRobots()
         val target = context.request.target
+        if (context.area.forbids(UrlPatterns.of(target))) {
+            context.notes +=
+                "$role: the instructions close ${UrlPatterns.of(target)}, but it is where the exploration starts, so it was read"
+        }
         enqueue(target, depth = 0, text = "", guessed = false)
         // The site's own first page before anything guessed: a guess that only shows it again is told by it.
         frontier.poll()?.let { visit(it) }
@@ -240,10 +244,10 @@ internal class CrawlPass(
                 context.robotsUnknown = true
                 context.notes += "${e.message}, so it is not known which pages robots.txt closes to automated visitors: " +
                     "only the first page was read"
-                context.policy = LinkPolicy(context.origin, RobotsRules.ALL_CLOSED, context.request.closed)
+                context.policy = context.policyWith(RobotsRules.ALL_CLOSED)
                 return
             }
-        context.policy = LinkPolicy(context.origin, rules, context.request.closed)
+        context.policy = context.policyWith(rules)
         if (rules.disallowCount > 0) {
             context.notes += "robots.txt keeps ${rules.disallowCount} path rule(s) out of the exploration"
         }
@@ -327,6 +331,10 @@ internal class CrawlPass(
         if (finalPattern != pattern) {
             if (looksLikeSignIn(finalPattern)) context.accumulator.recordDenied(role, pattern)
             if (!visitedPatterns.add(finalPattern)) return
+            if (context.area.forbids(finalPattern)) {
+                context.notes += "$role: $pattern leads to $finalPattern, which the instructions say to leave alone, so it was not learned"
+                return
+            }
         }
         if (link.guessed && showsNothingNew(load)) return
         // A page the seed brought (Faza 18) is opened for its links only; the page budget counts pages new to the model.
@@ -452,6 +460,11 @@ internal class CrawlPass(
             }
             return
         }
+        val stands = shownAt?.takeIf { it.isAbsolute }?.let(UrlPatterns::of)
+        if (stands != null && stands != pattern && context.area.forbids(stands)) {
+            context.notes += "$role: $pattern leads to $stands, which the instructions say to leave alone, so it was not learned"
+            return
+        }
         shownPages += shownOf(snapshot)
         val facts = PageHeuristics.inspect(snapshot, captured.document, url)
         // A known page is not asked about again: what the AI said of it is in the seed.
@@ -500,7 +513,7 @@ internal class CrawlPass(
                 captured.screenshot,
             )
         }
-        recordActions(pageId, facts, analysis, snapshot, captured.document, evidence)
+        recordActions(url, pageId, facts, analysis, snapshot, captured.document, evidence)
         analysis?.unknowns?.forEach { context.raiseUnknown(it.question, it.context, pageId, Provenance.INFERRED, evidence) }
         val health = healthOf(load.since)
         val findings: suspend () -> Unit = {
@@ -550,6 +563,7 @@ internal class CrawlPass(
                 PageActions.candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
             }
         looked.onlyShow.forEach { context.accumulator.recordOnlyShows(pageId, it) }
+        looked.leftAlone.forEach { context.accumulator.leaveAlone(pageId, it) }
         looked.ledTo.forEach { (to, words) -> follow(to, words, depth) }
         looked.opened.forEach {
             val asked = context.analyst.withTrials(it.page.snapshot, pattern, reachableBy, context.request.grounding, it.forms)
@@ -576,6 +590,7 @@ internal class CrawlPass(
         element.name.takeIf { it.length <= MAX_WORDS && it.none { char -> char in "\"\\\n" } }?.let { ":text-is(\"$it\")" }
 
     private suspend fun recordActions(
+        url: URI,
         pageId: String,
         facts: PageFacts,
         analysis: PageAnalysis?,
@@ -583,8 +598,14 @@ internal class CrawlPass(
         document: ScannedDocument,
         evidence: List<ArtifactId>,
     ) {
+        // A link to a page to be left alone is no action to try, whatever it says.
+        val closed =
+            facts.links
+                .filter {
+                    UrlPatterns.resolve(url, it.href)?.let(UrlPatterns::of)?.let(context.area::forbids) == true
+                }.map { it.ref }
         val proposed =
-            analysis?.actions.orEmpty().mapNotNull { proposal ->
+            analysis?.actions.orEmpty().filterNot { it.ref in closed }.mapNotNull { proposal ->
                 PageActions.candidateOf(proposal.ref, proposal.name, proposal.kind, snapshot, document)?.let {
                     it to PageActions.selectorsOf(proposal.ref, snapshot, document)
                 }

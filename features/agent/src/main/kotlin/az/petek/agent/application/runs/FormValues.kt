@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.FieldWords
 import az.petek.browser.domain.FormField
 import az.petek.core.time.HarnessTimestamp
 import az.petek.identity.domain.Identity
@@ -65,12 +66,6 @@ internal object FormValues {
     /** What somebody earns: a lender turns 1 down, so the field gets a usual salary. */
     private val INCOME = startsWith("gəlir|maaş|gelir|доход|зарплат|venit|salari", anywhere = "income|salary")
     private const val USUAL_INCOME = "3000"
-
-    /** A child of one opens no account: a grown person's age, where the field takes it. */
-    private val AGE = Regex("\\bage\\b|yaş|возраст|vârst", RegexOption.IGNORE_CASE)
-    private const val USUAL_AGE = "30"
-    private val POST_CODE = Regex("\\bzip\\b|postal|post ?code|poçt indeks|индекс|posta kodu", RegexOption.IGNORE_CASE)
-    private const val USUAL_POST_CODE = "10001"
 
     /** A number that says who somebody is: digits, as many as the field takes. */
     private val PERSONAL_NUMBER =
@@ -142,7 +137,7 @@ internal object FormValues {
 
     /** A field that takes whole numbers alone: how many things or people, how many years. */
     fun whole(fields: List<FormField>): FormField? =
-        quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && AGE.containsMatchIn(it.label) }
+        quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && FieldWords.AGE.containsMatchIn(it.label) }
 
     /** Values by selector, [text] for every plain text; a field that cannot be filled safely (a slider, a file) is left as it is. */
     fun of(
@@ -179,7 +174,7 @@ internal object FormValues {
 
                         "personal number" -> personalNumber(field)
 
-                        "post code" -> USUAL_POST_CODE
+                        "post code" -> FieldWords.USUAL_POST_CODE
 
                         // A webhook's secret, a token: the tester's own password has no business there.
                         "password" -> if (signsUp) identity.password.reveal() else OTHER_SECRET
@@ -222,10 +217,16 @@ internal object FormValues {
         val fits = now != null && now.signum() > 0 && (min == null || now >= min) && (max == null || now <= max)
         return when {
             fits || (field.numeric && now == null && field.value.any { it in '1'..'9' }) -> field.value
+
             min != null && min > BigDecimal.ONE -> field.min
+
             max != null && max < BigDecimal.ONE -> field.max
+
             max == null && says(field, INCOME) -> USUAL_INCOME
-            says(field, AGE) && (max == null || max >= USUAL_AGE.toBigDecimal()) -> USUAL_AGE
+
+            // A child of one opens no account: a grown person's age, where the field takes it.
+            says(field, FieldWords.AGE) && (max == null || max >= FieldWords.USUAL_AGE.toBigDecimal()) -> FieldWords.USUAL_AGE
+
             else -> "1"
         }
     }
@@ -288,7 +289,7 @@ internal object FormValues {
             MAIL.containsMatchIn(words) -> "email"
             PHONE.containsMatchIn(words) -> "tel"
             PERSONAL_NUMBER.containsMatchIn(words) -> "personal number"
-            POST_CODE.containsMatchIn(words) -> "post code"
+            FieldWords.POST_CODE.containsMatchIn(words) -> "post code"
             asksNumber(words) -> "number"
             else -> null
         }

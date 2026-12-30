@@ -38,8 +38,13 @@ internal class RecordCheck(
     private val removal = RecordRemoval(trace)
     private val findings = RecordFindings(trace, page)
     private val maker = RecordMaker(trace, page, submit, pages, findings)
+    private val renames = RecordRenames(trace, pages, maker, findings)
     private val shown = RecordShown(trace, pages, findings)
     private val start = trace.now().wall
+
+    /** What the form for a new record refused for what was typed, which an edit should refuse as well. */
+    private var refusesBlanks = false
+    private var refusesSameName = false
     private val today: LocalDate = start.atOffset(ZoneOffset.UTC).toLocalDate()
 
     suspend fun run(): ActionOutcome {
@@ -75,6 +80,7 @@ internal class RecordCheck(
         part("a bracket nobody closed") { bracket() }
         part("the same name twice") { if (unique != null) twice(record, unique) else again() }
         part("deleting it again") { deleted(record) }
+        part(RecordRenames.NAME) { renames.check(refusesBlanks, refusesSameName) }
         return findings.outcome(null)
     }
 
@@ -263,7 +269,7 @@ internal class RecordCheck(
         val before = session.fieldValue(field.selector)?.trim() ?: return
         trace.fill(field.selector, "")
         val result = trace.sendForm(edit.submit, emptyList(), mapOf(field.selector to ""))
-        if (result.refused || result.waits || result.writes.isEmpty() || result.writes.any { it.status >= REFUSED }) return
+        if (!result.taken) return
 
         suspend fun back(): Boolean {
             val again = pages.edit(record) ?: return false
@@ -356,8 +362,10 @@ internal class RecordCheck(
             suspend fun taken(text: String): Boolean {
                 val made = maker.send(what, RecordMaker.Style.PLAIN, instead = { mapOf(field.selector to text) }) ?: return false
                 val result = made.result
-                val went = !result.refused && !result.waits && result.writes.isNotEmpty() && result.writes.all { it.status < REFUSED }
-                if (!went) return field.selector != form.name.selector && pages.stands(made)
+                // The form still stands there, or an answer of the server's says so: words on another page may be anything.
+                val refused = result.ruled && (!result.doubtful || session.fieldValue(field.selector) != null)
+                if (field == form.name && text == BLANKS && refused) refusesBlanks = true
+                if (!result.taken) return field.selector != form.name.selector && pages.stands(made)
                 // Another text of the same record, found in the site, proves it; else the same way on as the valid one.
                 if (field.selector != form.name.selector) return pages.find(made)
                 return made.typed.any { shownAfter(it) } || result.sameAs(valid.result)
@@ -427,7 +435,7 @@ internal class RecordCheck(
         val name = maker.usual("sıralandı")
         trace.fill(edit.name.selector, name.whole)
         val result = trace.sendForm(edit.submit, emptyList(), mapOf(edit.name.selector to name.whole))
-        if (result.refused || result.waits || result.writes.isEmpty() || result.writes.any { it.status >= REFUSED }) return
+        if (!result.taken) return
         record.renamed(name)
         findings.judged++
         if (places.forgot(sorted)) {
@@ -443,7 +451,12 @@ internal class RecordCheck(
         val sorted = places.openSorted(record)
         if (sorted == null && !pages.openList(record)) return
         val code = record.codes.firstOrNull { pages.shows(it) } ?: return
-        val answers = removal.fromRow(code) ?: return
+        if (!removal.offered(code)) return
+        val answers = removal.fromRow(code)
+        if (answers == null) {
+            findings.untried += "deleting it again"
+            return
+        }
         if (answers.any { it.status >= SERVER_ERROR }) {
             findings.found(
                 FailureReason.UNHEALTHY_PAGE,
@@ -451,7 +464,7 @@ internal class RecordCheck(
             )
             return
         }
-        if (answers.any { it.status >= REFUSED }) return
+        if (answers.any { it.status >= REFUSED_FROM }) return
         findings.judged++
         if (sorted != null && places.forgot(sorted)) {
             findings.found(
@@ -544,8 +557,9 @@ internal class RecordCheck(
         if (record.listed == null) return
         val made = maker.send("the same name twice", RecordMaker.Style.PLAIN, name = { record.name }) ?: return
         findings.judged++
-        if (made.result.refused || !pages.openList(record) || !pages.shows(record.name.code)) return
-        val rows = session.rowsWith(record.name.first)?.rows ?: return
+        val rows = pages.rowsOf(record) ?: return
+        refusesSameName = made.result.ruled && rows == 1
+        if (made.result.refused) return
         if (rows > 1) findings.found(FailureReason.RULE_BROKEN, "it took the same name twice although the page says '$rule'")
     }
 
@@ -570,25 +584,20 @@ internal class RecordCheck(
     private suspend fun again() {
         val name = maker.usual("eyni")
         val first = maker.send("a new record", maker.taken, name = { name })?.takeIf { maker.kept(it) && it.listed != null } ?: return
-        if (rowsOf(first) != 1) return
+        if (pages.rowsOf(first) != 1) return
         val second = maker.send("the same name twice", maker.taken, name = { name }) ?: return
         findings.judged++
         val result = second.result
-        if (result.refused || result.waits || result.writes.isEmpty() || result.writes.any { it.status >= REFUSED }) return
+        if (result.ruled) refusesSameName = pages.rowsOf(first) == 1
+        if (!result.taken) return
         repeat(KEPT_TRIES) { attempt ->
             if (attempt > 0) delay(KEPT_GAP)
-            if (rowsOf(first) != 1) return
+            if (pages.rowsOf(first) != 1) return
         }
         findings.found(
             FailureReason.UNEXPECTED_RESULT,
             "a second record with the same name was taken (${result.describe()}), but the list shows one of the two",
         )
-    }
-
-    /** In how many rows of its list [record] stands; null when the list cannot be read. */
-    private suspend fun rowsOf(record: MadeRecord): Int? {
-        if (!pages.openList(record) || !pages.shows(record.name.code)) return null
-        return session.rowsWith(record.name.first)?.rows
     }
 
     private companion object {
@@ -607,7 +616,6 @@ internal class RecordCheck(
         const val FRACTION = "1.5"
         val MINUS_TWO = Regex("[-−–]\\s?[^\\d\\s]{0,3}\\s?2([.,]0+)?(?![\\d.,]*\\d)")
         const val SERVER_ERROR = 500
-        const val REFUSED = 400
         const val KEPT_TRIES = 3
         const val LIST_TRIES = 4
         val NOW = 300.milliseconds

@@ -98,7 +98,15 @@ internal class DoubleClickRunFunction(
 
             val sent = writes.joinToString { it.describe() }.ifEmpty { "no request was seen" }
             sum?.let { twice(it, stood, page, submit, sent) }?.let { return@execute it }
-            if (text == null) return@execute notJudged("no number of the page tells what was sent ($sent)")
+            if (text ==
+                null
+            ) {
+                return@execute notJudged(
+                    "no number of the page tells what was sent ($sent)${sum?.let {
+                        "; ${it.toPlainString()} was sent and is not taken back"
+                    }.orEmpty()}",
+                )
+            }
             // Where the site leads now nobody looked before: a text that is not this step's own may have stood there already.
             val landed = pathOf(currentUrl())
             var saved = if (text == mark || landed == from || landed == pathOf(addressOf(list))) rows(text) else null

@@ -28,13 +28,17 @@
   const only = (selector) => {
     try { return document.querySelectorAll(selector).length === 1; } catch (e) { return false; }
   };
+  // Ids a program makes up anew whenever the page is drawn; the same pattern as Selectors.kt's.
+  const MADE_UP = new RegExp('^mantine-[a-z0-9]{6,}|^(?:mui|ember)-?[0-9]+$|[:«]r[0-9a-z]*[:»]|(?:^|-)_r_[0-9a-z]+_|[0-9a-f]{8}-[0-9a-f]{4}-|' +
+    '(?:^|[-_])(?=[a-z0-9]*[a-z][0-9]+[a-z]+[0-9])[a-z0-9]{8,}(?:$|[-_])');
+  const lasting = (el) => el.id && !MADE_UP.test(el.id) && only(`#${CSS.escape(el.id)}`);
   const selectorOf = (el) => {
     const testId = el.getAttribute('data-testid');
     if (testId && only(`[data-testid="${CSS.escape(testId)}"]`)) return `[data-testid="${CSS.escape(testId)}"]`;
-    if (el.id && only(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+    if (lasting(el)) return `#${CSS.escape(el.id)}`;
     const steps = [];
     for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
-      if (at !== el && at.id && only(`#${CSS.escape(at.id)}`)) {
+      if (at !== el && lasting(at)) {
         steps.unshift(`#${CSS.escape(at.id)}`);
         break;
       }
@@ -476,7 +480,7 @@
     }
   }
 
-  const NONE = /\b(no|0) ([\p{L}]+ ){0,3}(found|results?|match(es|ing)?|data|items|records|entries|yet)\b|nothing (found|here|matches)|tapılmadı|yoxdur|heç nə|не найден|ничего|нет (данных|результатов|записей)/iu;
+  const NONE = /(?:^|\n)[^\S\n]*no (?:\p{L}+ ){0,2}\p{L}+s(?: (?:yet|here|available|match\p{L}*)[^\n]{0,40})?[.!]?\s*(?:\n|$)|\bthere (?:are|is) no |\byou have no |\bnot found\b|(?<!\d)404(?!\d)|sonuç (?:yok|bulun)|bulunamadı|bulunmuyor|kayıt yok|boşdur|(?:^|\n)[^\S\n]*нет \p{L}+|\b(no|0) ([\p{L}]+ ){0,3}(found|results?|match(es|ing)?|data|items|records|entries|yet)\b|nothing (found|here|matches)|tapılmadı|yoxdur|heç nə|не найден|ничего|нет (данных|результатов|записей)/iu;
   const around = scope.innerText.slice(0, 20000);
   const scrolls = (() => {
     if (!list || rows.length === 0) return false;

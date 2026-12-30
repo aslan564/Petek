@@ -11,6 +11,7 @@
 
 package az.petek.explorer.application
 
+import az.petek.browser.domain.FormParts
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.ActorExpressionParser
 import az.petek.campaign.domain.AssertionSpec
@@ -44,6 +45,7 @@ import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
 import az.petek.explorer.domain.Selectors
+import az.petek.explorer.domain.ShopPages
 import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.SkippedIdea
@@ -80,15 +82,17 @@ import az.petek.explorer.domain.UrlPatterns
  * the visitor saw such objects listed, the form is tried on the first one of that list (`/>/tickets/` and an asterisk).
  */
 internal class ScenarioComposer(
-    private val model: SiteModel,
+    private val whole: SiteModel,
     private val settings: ScenarioSettings,
     private val testApi: Boolean,
     private val templates: TemplateRenderer,
     private val actors: ActorExpressionParser,
     private val readOnly: Boolean = false,
     /** What the owner asked about: its forms and lists are tried first. */
-    private val area: AskedArea = AskedArea.of(null, model.target),
+    private val area: AskedArea = AskedArea.of(null, whole.target),
 ) {
+    private val model = area.allowed(whole)
+
     private sealed interface Outcome {
         data class Covered(
             val stepIds: List<String>,
@@ -180,13 +184,14 @@ internal class ScenarioComposer(
             actions.map { idea ->
                 val action = model.action(idea.actionId)
                 idea to
-                    if (action == null) Outcome.Skipped("the action is not in site model v${model.version}") else ideaSteps(idea, action)
+                    when {
+                        action != null -> ideaSteps(idea, action)
+                        whole.action(idea.actionId) != null -> Outcome.Skipped(LEFT_ALONE)
+                        else -> Outcome.Skipped("the action is not in site model v${model.version}")
+                    }
             }
         // Before the checks of the pages, which end the run: following a record is more telling than one more look.
-        recordChecks()
-        basketChecks()
-        formParts()
-        listChecks()
+        if (!readOnly) listOf(::recordChecks, ::basketChecks, ::formParts, ::listChecks).forEach { it() }
         val outcomes = ofActions + siteChecks(siteWide)
         formTrials()
         fitLongChecks()
@@ -279,8 +284,7 @@ internal class ScenarioComposer(
 
     /** One `record_checks` step per kind of record the site lets a tester make ([NewRecordForms]), whatever the ideas. */
     private fun recordChecks() {
-        if (readOnly) return
-        NewRecordForms.leftAlone(model).forEach { (candidate, reason) ->
+        NewRecordForms.leftAlone(model, area).forEach { (candidate, reason) ->
             leaveOut("no record is made with it: $reason", named(candidate.form, candidate.page))
         }
         NewRecordForms
@@ -289,7 +293,7 @@ internal class ScenarioComposer(
             .filter { literal(it.submit) && literal(it.form.opener.orEmpty()) && (it.rule || maySend(it.form, it.page)) }
             .take(MAX_RECORDS)
             .forEach { (page, form, submit, list) ->
-                val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
+                val action = actionOf(form, page)
                 val role = roleOf(form, action, page) ?: return@forEach
                 val (address, _) = objectPage(page) ?: return@forEach
                 val open = form.openedFrom(address)
@@ -312,19 +316,11 @@ internal class ScenarioComposer(
             }
     }
 
-    /**
-     * `basket_checks` on the pages of a shop whose buttons put something into a basket. A button that says no more than
-     * "Add" may mean anything, so those pages come last; the check itself says so when nothing there has a price.
-     */
+    /** `basket_checks` on the pages of a shop ([ShopPages]); the check itself says so when nothing there has a price. */
     private fun basketChecks() {
-        if (readOnly) return
-        val pages =
-            model.actions
-                .filter { BUYS.matches(it.name.trim()) || ADDS.matches(it.name.trim()) }
-                .sortedBy { if (BUYS.matches(it.name.trim())) 0 else 1 }
-                .mapNotNull { action -> model.pages.firstOrNull { it.id == action.pageId } }
-                .distinctBy { it.id }
-                .filterNot { LinkPolicy.isAdminPage(it.urlPattern) }
+        val pages = ShopPages.of(model)
+        if (area.forbidden.any(ShopPages::isBasket)) return pages.forEach { leaveOut(LEFT_ALONE, "the basket of ${it.urlPattern}") }
+        pages.drop(MAX_SHOPS).forEach { leaveOut("a draft fills the baskets of at most $MAX_SHOPS pages", it.urlPattern) }
         pages.take(MAX_SHOPS).forEach { page ->
             val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
             val (address, _) = objectPage(page) ?: return@forEach
@@ -335,7 +331,6 @@ internal class ScenarioComposer(
 
     /** `form_parts` from the first part of a form in several parts: the one nobody has to pass another part to reach. */
     private fun formParts() {
-        if (readOnly) return
         val inner = model.pages.flatMap { page -> page.forms.filter { it.behindForm }.map { page.id to it.submitSelector } }.toSet()
         model.pages
             .flatMap { page -> page.forms.filter { it.leadsOn && it.opener == null }.map { page to it } }
@@ -345,15 +340,38 @@ internal class ScenarioComposer(
                 model.pages.any {
                     it.id != page.id && page.urlPattern.startsWith("${it.urlPattern.trimEnd('/')}/") && it.forms.any(FormModel::leadsOn)
                 }
-            }.take(MAX_SHOPS)
-            .forEach { (page, form) ->
-                val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
-                val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
-                val (address, _) = objectPage(page) ?: return@forEach
+            }.filter { (page, form) ->
+                !LinkPolicy.isAdminPage(page.urlPattern) && maySend(form, page) && mayPass(form, page)
+            }.forEachIndexed { place, (page, form) ->
+                if (place >= MAX_PARTED) {
+                    return@forEachIndexed leaveOut("a draft walks $MAX_PARTED forms in parts at most", named(form, page))
+                }
+                val submit = form.submitSelector?.takeIf(::literal) ?: return@forEachIndexed
+                val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEachIndexed
+                val (address, _) = objectPage(page) ?: return@forEachIndexed
                 val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "form" }}-parts") { it !in stepIds }
-                val action = StepAction.Run(settings.setup.formParts, mapOf("page" to address, "submit" to submit))
-                steps += step(id, StepPhase.MAIN, single(role), action)
+                val args = mapOf("page" to address, "submit" to submit)
+                steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.formParts, args))
             }
+    }
+
+    private fun actionOf(
+        form: FormModel,
+        page: PageModel,
+    ) = model.actions.firstOrNull { it.pageId == page.id && it.selector == form.submitSelector }
+
+    /** Whether every part of [form] may be sent on ([FormParts.refusal]); one that may not is named. */
+    private fun mayPass(
+        form: FormModel,
+        page: PageModel,
+    ): Boolean {
+        val name = actionOf(form, page)?.name.orEmpty()
+        val reason =
+            FormParts.refusal(page.urlPattern, name, form.fields.map { "${it.label} ${it.name}" })
+                ?: "the part behind it was not seen and may be one to leave alone".takeIf { !area.knowsTheWay(page) }
+                ?: return true
+        leaveOut("its parts are not gone through: $reason", named(form, page))
+        return false
     }
 
     /**
@@ -376,7 +394,7 @@ internal class ScenarioComposer(
                 val args = form.trials?.let(::trialArgs).orEmpty()
                 val opener = form.opener
                 if ((args.size < 2 && opener == null) || (opener != null && !literal(opener))) return@forEach
-                val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
+                val action = actionOf(form, page)
                 val signsUp = form.kind == ActionKind.REGISTER
                 val role =
                     if (signsUp) {
@@ -408,7 +426,7 @@ internal class ScenarioComposer(
         form: FormModel,
         page: PageModel,
     ): Boolean {
-        val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == form.submitSelector }
+        val action = actionOf(form, page)
         val reason =
             MaySend.refusal(form, page.urlPattern, page.reachableBy, action?.name.orEmpty(), action?.httpPath.orEmpty())
                 ?: "it may write over a text that was there before the run".takeIf { rewritesText(form.kind, form, page) }
@@ -462,7 +480,6 @@ internal class ScenarioComposer(
 
     /** One `list_checks` step per page with a list ([ListPages]), whatever the ideas: what must hold is said by the page itself. */
     private fun listChecks() {
-        if (readOnly) return
         ListPages.of(model, area, recorded).forEach { page ->
             val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
             val open = page.open.takeIf(::literal) ?: return@forEach
@@ -807,14 +824,15 @@ internal class ScenarioComposer(
             val creator = creator(action, page, role) ?: return noCreator(action, page)
             return Outcome.Covered(creator.steps)
         }
-        val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
+        val (open, prerequisites) =
+            (if (action.kind == ActionKind.CREATE) formPage(page) else objectPage(page)) ?: return noCreator(action, page)
         val id = stepId(action, "happy")
         steps +=
             step(
                 id,
                 StepPhase.MAIN,
                 single(role),
-                StepAction.Do("$open səhifəsini aç və '${site(action.name)}' əməliyyatını icra et${which(action, page)}"),
+                StepAction.Do("${opening(open)} və '${site(action.name)}' əməliyyatını icra et${which(action, page)}"),
             )
         if (action.kind != ActionKind.UPDATE || action.onlyShows || !literal(action.selector)) return Outcome.Covered(prerequisites + id)
         // Whether a change is kept is told by code: the AI sees the page say so, not what is left of it after a reload.
@@ -1059,7 +1077,7 @@ internal class ScenarioComposer(
 
     /** Whether a text of the tester's own fits the field: no amount, date, phone number, code or address of one kind. */
     private fun takesText(field: FieldModel): Boolean =
-        field.type in setOf("text", "textarea") && !SHAPED.containsMatchIn("${field.label} ${field.name}")
+        field.type in setOf("text", "textarea") && !FormClassifier.SHAPED.containsMatchIn("${field.label} ${field.name}")
 
     /**
      * The step that creates an object with [action] (made once per action; the first per resource is its creator),
@@ -1366,15 +1384,6 @@ internal class ScenarioComposer(
         /** Whether a role is refused is asked of deleting buttons too: nothing happens on a site that refuses. */
         val REFUSED_PATTERNS = setOf(TestPattern.PERMISSION, TestPattern.RACE)
 
-        /** Fields that take one kind of value only, by their name or label. */
-        val SHAPED =
-            Regex(
-                "amount|\\bsuma?\\b|price|quantity|\\bqty\\b|\\bage\\b|income|salary|\\bdate\\b|e-?mail|phone|\\biban\\b|" +
-                    "card ?(no|number)|\\bcvv|\\bcvc|\\bzip\\b|postcode|\\bcnp\\b|\\bssn\\b|məbləğ|qiymət|miqdar|tarix|telefon|e-?poçt|" +
-                    "сумма|цена|количеств|дата|почта|телефон|возраст|tutar|fiyat|miktar|tarih|e-?posta|posta kodu",
-                RegexOption.IGNORE_CASE,
-            )
-
         /** Added to a create whose result the explorer did not see on the form's page: the check reads the page shown last. */
         const val LOOK_FOR_IT =
             "; sonra həmin mətnin saytda göründüyünü yoxla: bu səhifədə yoxdursa, yaradılan qeydlərin siyahısını aç və orada qal"
@@ -1402,14 +1411,8 @@ internal class ScenarioComposer(
         /** Following one record through the site takes a tester about a minute. */
         const val MAX_RECORDS = 5
         const val MAX_SHOPS = 2
-        val BUYS =
-            Regex(
-                "(?:add|put) (?:it )?(?:to|in|into) (?:the |your |my )?(?:cart|basket|bag|order)|" +
-                    "səbətə (?:at|əlavə et)|səbətə|(?:добавить )?в корзину|" +
-                    "sepete (?:ekle|at)",
-                RegexOption.IGNORE_CASE,
-            )
-        val ADDS = Regex("add|buy(?: now)?|əlavə et|al|добавить|купить|ekle|satın al", RegexOption.IGNORE_CASE)
+        private const val LEFT_ALONE = "the instructions say to leave it alone"
+        const val MAX_PARTED = 2
         val MAKING = Regex("/[_-]?(?:new|create|add)(?:/.*)?$", RegexOption.IGNORE_CASE)
 
         /** The most kinds of object a visitor sees listed whose own page is checked as well. */

@@ -85,5 +85,8 @@ class FormValuesTest {
         typed(field("Почтовый индекс")) shouldBe "10001"
         typed(field("Почта")) shouldBe identity.email
         typed(field("Automobile")) shouldBe "TEXT"
+        // "Home address" begins like an age.
+        FormValues.whole(listOf(field("Yaşayış ünvanı"), field("Yaşayış yeri"))) shouldBe null
+        FormValues.whole(listOf(field("Yaşınız")))?.label shouldBe "Yaşınız"
     }
 }

@@ -12,7 +12,6 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ObservedMutation
-import az.petek.browser.domain.PageElement
 import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
@@ -26,12 +25,21 @@ internal class RecordRemoval(
 ) {
     private val session get() = trace.runtime.session
 
+    /** Whether the list open now offers to delete [code] in its row. */
+    suspend fun offered(code: String): Boolean = opener(rowOf(code)) != null
+
+    private fun rowOf(code: String) = "$ROWS:has-text(\"$code\"):not(:has($ROWS:has-text(\"$code\")))"
+
+    private suspend fun opener(row: String): String? =
+        OPENERS.map { "$row >> $it" }.firstOrNull { session.isSelectorVisible("$it >> nth=0") }
+
     /** The site's answers to deleting [code] from the list open now; null when no such button, or nothing happened. */
     suspend fun fromRow(code: String): List<ObservedMutation>? {
-        val row = "$ROWS:has-text(\"$code\"):not(:has($ROWS:has-text(\"$code\")))"
-        val button = OPENERS.map { "$row >> $it" }.firstOrNull { session.isSelectorVisible("$it >> nth=0") } ?: return null
+        val row = rowOf(code)
+        val button = opener(row) ?: return null
         if (session.isSelectorVisible("$row >> nth=1") || session.isSelectorVisible("$button >> nth=1")) return null
-        val before = elements().filter(::asks).groupingBy { it.name }.eachCount()
+        if (!isAbout(row, code)) return null
+        val before = session.snapshot().elements
         // Read once before the start, so answers to earlier requests are not taken for this one's.
         session.mutations(trace.now())
         val since = trace.now()
@@ -40,11 +48,13 @@ internal class RecordRemoval(
             delay(GAP)
             val answers = session.mutations(since)
             if (answers.isNotEmpty()) return answers
-            val question =
-                elements().filter(::asks).firstOrNull { one ->
-                    elements().count { it.name == one.name } > (before[one.name] ?: 0)
-                }
-            if (question != null) {
+            // A window that stood there before, such as a word about cookies, asks nothing.
+            val fresh = Confirmation.fresh(before, session.snapshot().elements)
+            // Outside a window a mere "Delete" may be that of another row that came up meanwhile.
+            val among = fresh.filter { it.inDialog }.ifEmpty { fresh.filterNot { ONLY_DELETE.matches(it.name) } }
+            if (among.any(Confirmation::says)) {
+                // Of "Delete all" and "Delete" only the second is a yes; between two that are, it is not for a check to choose.
+                val question = Confirmation.single(among) ?: return null
                 trace.paced("press '${question.name}'") { session.click(question.ref) }
                 return answered(since)
             }
@@ -60,22 +70,32 @@ internal class RecordRemoval(
         return null
     }
 
-    private fun asks(element: PageElement): Boolean = element.role in PRESSED && element.enabled && YES.matches(element.name.trim())
-
-    private suspend fun elements(): List<PageElement> = session.snapshot().elements
+    /**
+     * Whether [row] is the record itself: what it says first is the record's name. A column of a board that holds its card, a
+     * post with its comment or a category with "latest: …" begins with a name of its own.
+     */
+    private suspend fun isAbout(
+        row: String,
+        code: String,
+    ): Boolean {
+        val said =
+            session
+                .readText("$row >> nth=0")
+                .orEmpty()
+                .split('\n', '\t')
+                .map { it.trim() }
+        val first = said.firstOrNull { text -> WORD.containsMatchIn(text) } ?: return false
+        return first.contains(code, ignoreCase = true)
+    }
 
     private companion object {
         const val LOOKS = 10
         val GAP = 300.milliseconds
         const val ROWS = ":is(li, tr, article, [role=row], [role=listitem])"
-        const val DELETE = "[name=/^[^\\p{L}]*(delete|remove|sil|удалить)[^\\p{L}]*$/iu]"
+        const val WORDS = "[^\\p{L}]*(delete|remove|sil|удалить)[^\\p{L}]*"
+        const val DELETE = "[name=/^$WORDS$/iu]"
+        val ONLY_DELETE = Regex(WORDS, RegexOption.IGNORE_CASE)
         val OPENERS = listOf("role=button$DELETE", "role=link$DELETE")
-        val PRESSED = setOf("button", "link", "clickable")
-        val YES =
-            Regex(
-                "[^\\p{L}]*(yes|ok|confirm|continue|delete|remove|bəli|sil|təsdiqlə|да|удалить|подтвердить)" +
-                    "(,? [\\p{L}]+){0,3}[^\\p{L}]*",
-                RegexOption.IGNORE_CASE,
-            )
+        val WORD = Regex("\\p{L}{3}")
     }
 }

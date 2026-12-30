@@ -126,6 +126,9 @@ data class ExplorationRequest(
 
     companion object {
         const val MAX_INSTRUCTION_CHARS = 4_000
+
+        /** Before the explorer's questions and the owner's answers, where they are kept below the instructions. */
+        const val ANSWERS_HEADING = "Kəşfiyyatçının suallarına cavablarım:"
         private val WEB_SCHEMES = setOf("http", "https")
     }
 }

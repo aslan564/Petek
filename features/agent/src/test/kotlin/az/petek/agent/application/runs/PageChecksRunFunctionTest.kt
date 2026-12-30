@@ -25,6 +25,7 @@ import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
 import az.petek.browser.domain.PageFacts
 import az.petek.evidence.domain.StepStatus
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -171,6 +172,20 @@ class PageChecksRunFunctionTest {
             outcome.summary shouldContain "links to https://gone.example/page, which answers 404"
             outcome.summary shouldNotContain "refuses.example/, which"
             outcome.summary shouldContain "1 link(s) to sites that refuse automated visitors were not judged"
+        }
+
+    @Test
+    fun `a picture broken on every screen, and a missing heading, are told once for the page`() =
+        runTest {
+            browser.facts = clean().copy(headings = emptyList(), images = listOf(ImageFact("/broken.png", null, loaded = false)))
+
+            val summary =
+                fixture.run("page_checks", mapOf("checks" to "images,alt,meta", "pages" to "/a", "devices" to "phone,desktop")).summary
+
+            withClue(summary) {
+                summary shouldContain "3 problem(s)"
+                summary.split("/broken.png does not load").size shouldBe 2
+            }
         }
 
     @Test

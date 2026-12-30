@@ -29,9 +29,11 @@ import az.petek.explorer.domain.ExplorationSummary
 import az.petek.explorer.domain.FindingKind
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.Provenance
+import az.petek.explorer.domain.RobotsRules
 import az.petek.explorer.domain.Severity
 import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.SiteOrigin
+import az.petek.explorer.domain.UrlPatterns
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -126,14 +128,20 @@ internal class ExplorationContext(
 ) {
     val origin: SiteOrigin = SiteOrigin.of(request.target)
     val area: AskedArea = AskedArea.of(request.grounding, request.target)
-    var policy: LinkPolicy = LinkPolicy(origin, closed = request.closed)
+    var policy: LinkPolicy = policyWith(RobotsRules.NONE)
     var robotsChecked = false
+
+    /** Which links are followed where the site's `robots.txt` says [robots]. */
+    fun policyWith(robots: RobotsRules) = LinkPolicy(origin, robots, request.closed) { area.forbids(UrlPatterns.of(it)) }
 
     /** Nobody could tell what `robots.txt` closes, so only the first page was read. */
     var robotsUnknown = false
 
     /** How often a button was pressed to see what it opens, by its selector ([OpenedForms]). */
     val lookedBehind = LinkedHashMap<String, Int>()
+
+    /** Selectors of the buttons that led to a page the instructions say to leave alone. */
+    val leadAway = LinkedHashSet<String>()
     val pagesVisitedByRole = LinkedHashMap<String, Int>()
 
     /** Patterns of the pages that were found and that the page limit kept the exploration from. */

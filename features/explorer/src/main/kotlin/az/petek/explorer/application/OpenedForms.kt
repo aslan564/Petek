@@ -13,6 +13,7 @@ package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.FormParts
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.awaitDrawn
@@ -22,6 +23,7 @@ import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormSteps
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.LinkVerdict
 import az.petek.explorer.domain.LooseForms
 import az.petek.explorer.domain.PageHeuristics
 import az.petek.explorer.domain.UrlPatterns
@@ -56,16 +58,19 @@ internal class OpenedForms(
 
     /**
      * What the looks behind a page's buttons found; [onlyShow] are the selectors of the buttons that change only what is
-     * shown, [ledTo] the pages a press opened with the words of what was pressed.
+     * shown, [ledTo] the pages a press opened with the words of what was pressed, [leftAlone] the buttons that lead to one
+     * the instructions say to leave alone.
      */
     class Looked(
         val opened: List<Opened>,
         val onlyShow: Set<String>,
         val ledTo: Map<URI, String>,
+        val leftAlone: Set<String>,
     )
 
     private val onlyShow = LinkedHashSet<String>()
     private val ledTo = LinkedHashMap<URI, String>()
+    private val leftAlone = LinkedHashSet<String>()
 
     /**
      * The forms behind the buttons of [page], shown at [url] with [known] forms; after the buttons that say they open
@@ -80,14 +85,19 @@ internal class OpenedForms(
     ): Looked {
         onlyShow.clear()
         ledTo.clear()
+        leftAlone.clear()
         val seen = known.mapNotNull { it.submitSelector }.toMutableSet()
-        val buttons =
+        val named =
             page.snapshot.elements
                 .filter { it.enabled && it.name.isNotBlank() && mayOpen(it.name) }
                 // A text that only reacts to a click is pressed when it says what it opens.
                 .filter { it.role == "button" || (it.role in PageSnapshot.OWN_ROLES && Keywords.containsStem(it.name, OPENING)) }
                 .distinctBy { it.name.trim().lowercase() }
                 .mapNotNull { button -> selectorOf(button, page)?.let { button.name to it } }
+        // One of a name that stands on every page is not pressed on each; where it leads is known.
+        leftAlone += named.map { it.second }.filter { it in context.leadAway }
+        val buttons =
+            named
                 // A button called by a sign alone ("⇅") is pressed when it is known to change something.
                 .filter { (name, selector) -> name.any(Char::isLetter) || (selector in changing && mayOpen(selector)) }
                 .sortedBy { (name, selector) ->
@@ -117,7 +127,7 @@ internal class OpenedForms(
             val words = ownWords(card, page)
             behind(card.name, words ?: card.name, url, seen, page) { refOf(card) }?.takeIf { words != null }?.let { found += it }
         }
-        return Looked(found, onlyShow.toSet(), ledTo.toMap())
+        return Looked(found, onlyShow.toSet(), ledTo.toMap(), leftAlone.toSet())
     }
 
     /** The forms of [page] that are one part of several: their buttons only lead on ([FormSteps]). */
@@ -130,7 +140,17 @@ internal class OpenedForms(
             .filter { it.role == "button" && FormSteps.leadsOn(it.name) }
             .mapNotNull { button ->
                 val selector = selectorOf(button, page)
-                known.firstOrNull { it.submitSelector == selector && it.fields.isNotEmpty() }?.let { checkNotNull(selector) to it }
+                known
+                    .firstOrNull { it.submitSelector == selector && it.fields.isNotEmpty() }
+                    // What the run would not send on ([FormParts.refusal]) hides a part no step could ever reach.
+                    ?.takeIf { form ->
+                        FormParts.refusal(
+                            UrlPatterns.of(URI(page.snapshot.url)),
+                            button.name,
+                            form.fields.map { "${it.label} ${it.name}" },
+                        ) ==
+                            null
+                    }?.let { checkNotNull(selector) to it }
             }.distinct()
 
     /**
@@ -152,6 +172,11 @@ internal class OpenedForms(
             val (shown, stopped) = pressed(url, FormSteps.values(form, today)) { button } ?: return null
             val at = runCatching { URI(shown.snapshot.url) }.getOrNull() ?: return null
             if (stopped.isNotEmpty() || !context.origin.contains(at)) return null
+            if (UrlPatterns.of(at) != UrlPatterns.of(url) && context.policy.verdict(at) != LinkVerdict.Follow) {
+                context.notes +=
+                    "$role: the part after $button on ${UrlPatterns.of(url)} stands on ${UrlPatterns.of(at)}, which is left alone"
+                return null
+            }
             val before = form.fields.map { it.selector }.toSet()
             val forms = formsOf(shown, at).filter { next -> next.fields.any { it.selector !in before } }
             if (UrlPatterns.of(at) != UrlPatterns.of(url)) {
@@ -248,7 +273,13 @@ internal class OpenedForms(
         try {
             val (shown, stopped) = pressed(url, emptyMap(), selector) ?: return null
             val at = runCatching { URI(shown.snapshot.url) }.getOrNull() ?: return null
-            if (stopped.isNotEmpty() || !context.origin.contains(at)) return null
+            if (!context.origin.contains(at)) return null
+            // Whatever that page sends while it opens, the button leads there.
+            if (UrlPatterns.of(at) != UrlPatterns.of(url) && context.area.forbids(UrlPatterns.of(at))) {
+                leftAlone += button
+                context.leadAway += button
+            }
+            if (stopped.isNotEmpty()) return null
             if (UrlPatterns.of(at) != UrlPatterns.of(url)) {
                 ledTo.putIfAbsent(at, wordsOf(button))
                 return null

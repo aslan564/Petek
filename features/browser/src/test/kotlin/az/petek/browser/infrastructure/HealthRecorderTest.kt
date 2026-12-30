@@ -48,6 +48,17 @@ class HealthRecorderTest {
     private fun failures() = recorder.since(at, 3.seconds) { it }.failedRequests
 
     @Test
+    fun `the answer to a posted form stays in the tab after an answer that shows nothing or is a file`() {
+        recorder.pageAnswered("POST", "https://shop.test/order", 200, at)
+        recorder.pageAnswered("GET", "https://shop.test/ping", 204, at)
+        recorder.pageAnswered("GET", "https://shop.test/bill.pdf", 200, at, isFile = true)
+        recorder.answersPost shouldBe true
+
+        recorder.pageAnswered("GET", "https://shop.test/", 200, at)
+        recorder.answersPost shouldBe false
+    }
+
+    @Test
     fun `a hidden answer and the failure without a status are one failed request, whichever comes first`() {
         val (method, url) = hiddenAnswer
         recorder.answeredHidden(method, url, 500, at)

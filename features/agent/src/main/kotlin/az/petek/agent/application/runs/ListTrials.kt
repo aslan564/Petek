@@ -115,7 +115,10 @@ internal class ListTrials(
     private suspend fun linked(
         link: ListControl,
         start: ListView,
-    ): ListView? = driver.visit(link.value)?.takeUnless { it.facts.lost || ShownList.pathOf(it.address) != ShownList.pathOf(start.address) }
+    ): ListView? {
+        if (ListActs.leadsToDeed(link.value, start.address)) return null
+        return driver.visit(link.value)?.takeUnless { it.facts.lost || ShownList.pathOf(it.address) != ShownList.pathOf(start.address) }
+    }
 
     /** "Earliest due date" is asked for to see what is due next; rows that say they have no date are not. */
     private suspend fun undatedFirst(link: ListControl): List<ListFinding> {
@@ -584,7 +587,7 @@ internal class ListTrials(
         // Nothing was asked when the list stayed as it was.
         if (view.ids == base.ids && view.address == base.address) return emptyList()
         journal.judged += "the search"
-        val signs = signs() + listOfNotNull(countsOne(view))
+        val signs = signs(word) + listOfNotNull(countsOne(view))
         // The letters i and ı change with the language's capitals.
         if (ListWords.isPlain(word)) otherCase(word, view)?.let { return signs + it }
         // A database may know the capitals of a to z only.
@@ -636,11 +639,24 @@ internal class ListTrials(
      * `%` and `_` are signs like any other to a visitor, but "anything" to a database asked without care. Told only when one
      * finds more than a word nobody wrote does, and no row found has the sign.
      */
-    private suspend fun signs(): List<ListFinding> {
+    private suspend fun signs(word: String): List<ListFinding> {
+        if (word.length < LEAST_JOKER || !word.all(Char::isLetterOrDigit)) return emptyList()
         val nothing = lookFor(NONSENSE) ?: return emptyList()
         for (sign in WILD) {
             val signed = lookFor(sign)?.takeIf { !it.facts.lost } ?: continue
             if (signed.ids.size <= nothing.ids.size || signed.rows.any { sign in it.text || sign in it.key }) continue
+            // The search may read texts the rows do not show, or leave signs out: "p%k" finds "petek" only where % means anything.
+            val hidden = if (sign == "%") "${word.first()}%${word.last()}" else word.replaceRange(1, 2, "_")
+            val met = lookFor(hidden)?.takeIf { !it.facts.lost } ?: continue
+            if (met.rows.none { row ->
+                    row.text.contains(word, ignoreCase = true) && !row.text.contains(hidden, ignoreCase = true)
+                }
+            ) {
+                continue
+            }
+            // A search that takes every sign for a gap finds the same rows by any other sign; "#" alone may start a search for a tag.
+            val gap = lookFor(hidden.replace(sign, "~"))
+            if (gap != null && !gap.facts.lost && gap.rows.any { it.text.contains(word, ignoreCase = true) }) continue
             val none = "a word nobody wrote shows ${nothing.ids.size}"
             val said = "searching for '$sign' shows ${signed.ids.size} rows without that sign, $none"
             return listOf(ListFinding("search sign", said, ruled = false))
@@ -679,6 +695,7 @@ internal class ListTrials(
         const val MAX_SORTINGS = 5
         const val MAX_LINKS = 6
         const val NONSENSE = "zqxjvwk"
+        const val LEAST_JOKER = 4
         val WILD = listOf("%", "_")
         const val MAX_FILTERS = 5
         const val MAX_CHOICES = 4

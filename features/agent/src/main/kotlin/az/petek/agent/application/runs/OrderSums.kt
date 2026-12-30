@@ -95,6 +95,14 @@ internal class OrderSums private constructor(
         private val TWO_CENTS = BigDecimal("0.02")
         private const val MAX_LABEL = 40
         private val FREE = Regex("^(?:free|pulsuz|ödənişsiz|бесплатно|ücretsiz)(?!\\p{L}).{0,20}$", RegexOption.IGNORE_CASE)
+        private val PARENTHESES = Regex("\\([^)]*\\)")
+        private val WITH_TAX =
+            Regex("(?:incl|with|daxil|включая|dahil)\\p{L}*.{0,25}|(?:ədv|ндс|kdv|vat|tax).{0,20}", RegexOption.IGNORE_CASE)
+
+        /** A line that may well be the real total, or a second one. */
+        private val SAYS_TOTAL = Regex("(?<!\\p{L})(?:total|cəmi?|yekun|итог\\p{L}*|toplam)(?!\\p{L})", RegexOption.IGNORE_CASE)
+        private const val AROUND = 2
+        private val COSTS_NOTHING = Regex("(?<!\\p{L})(?:free|pulsuz|ödənişsiz|бесплатн|ücretsiz)", RegexOption.IGNORE_CASE)
         private val PERCENT = Regex("(\\d{1,2}(?:[.,]\\d{1,2})?)\\s?%")
         private val WORDS =
             listOf(
@@ -105,19 +113,40 @@ internal class OrderSums private constructor(
                 Kind.DISCOUNT to "discount|coupon|promo(?:tion)?|savings|endirim|kupon|скидка|промокод|indirim",
                 Kind.FEE to "(?:service|handling|processing|small order) fee|tip|xidmət haqqı|сервисный сбор|hizmet bedeli",
                 Kind.TOTAL to
-                    "(?:grand |order )?total(?! items)|total (?:due|to pay)|cəmi|yekun|ümumi (?:məbləğ|cəm)|итого|всего|(?:genel )?toplam",
+                    "(?:grand |order |estimated )?total(?: due| to pay| price| amount| cost)?|cəmi|yekun|ümumi (?:məbləğ|cəm)|итого|всего|(?:genel )?toplam",
             ).map { (kind, words) -> kind to Regex("^(?:$words)(?![\\p{L}])", RegexOption.IGNORE_CASE) }
+
+        private fun isOnlyMoney(line: String): Boolean {
+            val amounts = MoneyTexts.amounts(line).sortedByDescending { it.place.first }
+            return amounts.isNotEmpty() && amounts.fold(line) { text, it -> text.removeRange(it.place) }.none(Char::isLetter)
+        }
 
         /** The summary [visibleText] shows; null without exactly one total or with an amount between its lines that nobody knows. */
         fun of(visibleText: String): OrderSums? {
             val lines = visibleText.lines().map { it.trim() }.filter { it.isNotEmpty() }
             val parts = mutableListOf<Pair<Int, Part>>()
             val known = mutableSetOf<Int>()
+            // Lines that belong to a summary by their first word, but say more than anybody here understands.
+            val unclear = mutableSetOf<Int>()
             lines.forEachIndexed { at, line ->
                 val (kind, label) =
                     WORDS.firstNotNullOfOrNull { (kind, words) -> words.find(line)?.let { kind to it.value } }
                         ?: return@forEachIndexed
                 if (line.length > MAX_LABEL + label.length) return@forEachIndexed
+                // "Total savings" is no total, and "Delivery is free from $100" no delivery.
+                val rest =
+                    MoneyTexts
+                        .amounts(
+                            line,
+                        ).sortedByDescending { it.place.first }
+                        .fold(line) { text, it -> text.removeRange(it.place) }
+                val more = PARENTHESES.replace(rest, " ").drop(label.length).trim(' ', ':', '-', '–', '.', '+')
+                if (more.any(Char::isLetter) && !FREE.matches(more) && !WITH_TAX.matches(more)) {
+                    val next = lines.getOrNull(at + 1).orEmpty()
+                    val sum = MoneyTexts.values(line).isNotEmpty() || isOnlyMoney(next)
+                    if (sum && !COSTS_NOTHING.containsMatchIn(line)) unclear += at
+                    return@forEachIndexed
+                }
                 val here = MoneyTexts.values(line)
                 val next = lines.getOrNull(at + 1).orEmpty()
                 val amount =
@@ -158,10 +187,20 @@ internal class OrderSums private constructor(
                         ?.toBigDecimalOrNull()
                 parts += at to Part(kind, "'$said'", amount, percent)
             }
-            if (parts.count { it.second.kind == Kind.TOTAL } != 1 || parts.count { it.second.kind == Kind.SUBTOTAL } > 1) return null
+            if (parts.count { it.second.kind == Kind.TOTAL } != 1) return null
+            if (listOf(Kind.SUBTOTAL, Kind.DELIVERY).any { kind -> parts.count { it.second.kind == kind } > 1 }) return null
             val from = parts.minOf { it.first }
             val to = parts.maxOf { it.first }
             if ((from..to).any { it !in known && MoneyTexts.values(lines[it]).isNotEmpty() }) return null
+            val around = (from - AROUND until from) + (to + 1..to + AROUND)
+            if (around.any { it in unclear }) return null
+            if (around.any { at ->
+                    at !in known &&
+                        lines.getOrNull(at)?.let { SAYS_TOTAL.containsMatchIn(it) && MoneyTexts.values(it).isNotEmpty() } == true
+                }
+            ) {
+                return null
+            }
             return OrderSums(parts.map { it.second })
         }
 

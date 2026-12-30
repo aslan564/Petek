@@ -15,6 +15,7 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.campaign.domain.AssertionSpec
+import az.petek.campaign.domain.StepAction
 import az.petek.core.ids.AgentId
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
@@ -109,5 +110,34 @@ class RunnerUnfinishedActionTest {
 
             f.checksOf("read") shouldBe mapOf("a02" to (Verdict.FAILED to null), "a03" to (Verdict.FAILED to null))
             summary.assertionsFailed shouldBe 2
+        }
+
+    @Test
+    fun `the checks after a task the agent could not finish in the browser still run`() =
+        runTest {
+            val f = fixture()
+            f.agents.script = { _, _ -> ActionOutcome(ActionStatus.FAILED, "no such button", failureReason = FailureReason.BROWSER_ERROR) }
+            f.verify.oracleVerdict = { _, _ -> Verdict.FAILED }
+
+            f.runner().run(campaign(managers = 0, employees = 1, steps = listOf(step("read", employees(), assertions = listOf(receipt)))))
+
+            f.checksOf("read") shouldBe mapOf("a02" to (Verdict.FAILED to null))
+        }
+
+    @Test
+    fun `the checks after a flow that stopped where the browser could not go on are not evaluated`() =
+        runTest {
+            val f = fixture()
+            f.agents.script = { _, _ ->
+                ActionOutcome(ActionStatus.FAILED, "Browser error: fill #name failed", failureReason = FailureReason.BROWSER_ERROR)
+            }
+            val flow = step("order", employees(), action = StepAction.Run("t_order", emptyMap()), assertions = listOf(receipt))
+
+            val summary = f.runner().run(campaign(managers = 0, employees = 1, steps = listOf(flow)))
+
+            f.checksOf("order") shouldBe
+                mapOf("a02" to (Verdict.SKIPPED to "not evaluated: the action did not complete (browser_error)"))
+            summary.stepsFailed shouldBe 1
+            summary.assertionsFailed shouldBe 0
         }
 }

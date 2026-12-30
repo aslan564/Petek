@@ -18,10 +18,17 @@ package az.petek.agent.application.runs
 internal object ValueFormats {
     private const val CURRENCY = "(?:[$€£₼₽₺₴₹]|\\b(?:AZN|USD|EUR|GBP|RUB|TRY|RON|UAH|LEI|MANAT|TL|HUF|PLN)\\b)"
 
+    /** "1 USD = 1.08345 EUR" and "$0.01512 / token" are rates, which nobody rounds to a cent. */
+    private const val RATE = "(?!\\s*(?:/|=|per(?!\\p{L})|each(?!\\p{L})))"
+
     /** So many digits after the point are no price, no rate and no place on a map. */
     private val UNROUNDED = Regex("(?<![\\w.,])-?\\d+\\.\\d{9,}(?![\\w.])")
     private val UNROUNDED_MONEY =
-        Regex("$CURRENCY\\s?-?\\d[\\d,]*\\.\\d{5,}(?!\\d)|(?<![\\d.,])\\d[\\d,]*\\.\\d{5,}\\s?$CURRENCY", RegexOption.IGNORE_CASE)
+        Regex(
+            "(?<![=≈/] ?)$CURRENCY\\s?-?(?!0\\.00)\\d[\\d,]*\\.\\d{5,}(?!\\d)$RATE|" +
+                "(?<![\\d.,])(?<![=≈/] ?)(?!0\\.00)\\d[\\d,]*\\.\\d{5,}\\s?$CURRENCY$RATE",
+            RegexOption.IGNORE_CASE,
+        )
     private val MACHINE_TIME =
         Regex("(?<![\\w\"'=])\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(?::\\d\\d(?:\\.\\d+)?)?(?:Z|[+-]\\d\\d:?\\d\\d)?(?!\\w)")
     private const val AMOUNT = "(\\d+(?:[.,\\u00a0\\u202f ]\\d{3})*(?:[.,]\\d{2})?)(?![\\d.,]*\\d)"

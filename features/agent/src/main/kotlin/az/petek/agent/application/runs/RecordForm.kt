@@ -180,8 +180,8 @@ internal class RecordForm private constructor(
             }
         }
 
-        /** An address that makes a new thing: `/things/new`, `/wiki?action=_new`. */
-        private val FOR_NEW = Regex("[/=][_-]?(new|create|add)(?=$|[/?&#])", RegexOption.IGNORE_CASE)
+        /** An address that makes a new thing: `/things/new`, `/wiki?action=_new`; `/new/things/5/edit` changes one. */
+        private val FOR_NEW = Regex("[/=][_-]?(new|create|add)(?=$|[/?&#])(?!.*/(?:edit|\\d+)(?:[/?#]|$))", RegexOption.IGNORE_CASE)
         private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
 
         /** What somebody else would feel, pay or be let in by: never a record to try things on. */
@@ -216,7 +216,7 @@ internal class RecordForm private constructor(
             button: String = "",
             listed: Boolean = false,
         ): String? {
-            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?')
+            val path = page.substringBefore(RunTrace.PRESSED).substringBefore(RunTrace.PASSED).substringBefore('?')
             val opener = page.substringAfter(RunTrace.PRESSED, "")
             val asked = fields.map { RecordCandidate.Asked("${it.label} ${it.names}", it.type) }
             return when {
@@ -248,7 +248,7 @@ internal class RecordForm private constructor(
             page: String,
         ): RecordForm? {
             val texts = fields.filter { it.type == "text" && FormValues.kindOf(it) == "text" }
-            val lines = texts.filter { !SHAPED.containsMatchIn(it.label.ifBlank { it.names }) }
+            val lines = texts.filter { !SHAPED.containsMatchIn(it.label.takeIf { says -> says.any(Char::isLetter) } ?: it.names) }
             val name =
                 texts.firstOrNull { CALLED.matches(it.label.trim(' ', '*', ':')) }
                     ?: lines.firstOrNull { CALLED_OF_ITS_KIND.matches(it.label.trim(' ', '*', ':')) }
@@ -260,7 +260,10 @@ internal class RecordForm private constructor(
             return RecordForm(
                 fields,
                 name,
-            ).takeIf { name.value.isBlank() || FOR_NEW.containsMatchIn(page.substringBefore(RunTrace.PRESSED)) }
+            ).takeIf {
+                name.value.isBlank() ||
+                    FOR_NEW.containsMatchIn(page.substringBefore(RunTrace.PRESSED).substringBefore(RunTrace.PASSED))
+            }
         }
 
         private fun words(field: FormField): String = GLUED.replace("${field.label} ${field.names}", " ")

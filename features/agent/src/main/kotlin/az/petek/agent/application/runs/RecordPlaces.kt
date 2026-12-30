@@ -99,10 +99,12 @@ internal class RecordPlaces(
     suspend fun openSorted(record: MadeRecord): ListWay? {
         // A list drawn by script says how it can be sorted only once it is there.
         if (!pages.openList(record) || record.codes.none { pages.shows(it) }) return null
-        val here = queryOf(session.currentUrl())
+        val address = session.currentUrl()
+        val here = queryOf(address)
         val way =
             session
                 .listFacts()
+                ?.let { ListActs.without(it, address) }
                 ?.ways
                 .orEmpty()
                 .lastOrNull { way -> sortingOf(way.address)?.let { it !in here } == true } ?: return null
@@ -118,7 +120,7 @@ internal class RecordPlaces(
     }
 
     private fun sortingOf(address: String): String? =
-        queryOf(address).firstOrNull { SORTING.containsMatchIn(it.substringBefore('=')) && it.substringAfter('=').isNotEmpty() }
+        queryOf(address).firstOrNull { SORTING.matches(it.substringBefore('=')) && it.substringAfter('=').any(Char::isLetter) }
 
     private fun queryOf(address: String): List<String> =
         runCatching { URI(address).rawQuery }
@@ -132,6 +134,6 @@ internal class RecordPlaces(
         const val TOLERANCE = 2
         const val MAX_SHOWN = 60
         val STAYS = 500.milliseconds
-        val SORTING = Regex("^(sort|order)", RegexOption.IGNORE_CASE)
+        val SORTING = Regex("(?:sort|order|ordering)(?:[_-]?(?:by|key|field|column|type|order))?", RegexOption.IGNORE_CASE)
     }
 }

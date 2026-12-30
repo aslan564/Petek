@@ -55,6 +55,20 @@ internal enum class Defect {
     /** The same, and the second thing of a name takes the place of the first. */
     SAME_NAME_REPLACES,
     BREAKS_ON_BRACKETS,
+
+    /** What the form for a new thing refuses is taken by the one that changes it. */
+    EDIT_TAKES_BLANKS,
+    EDIT_TAKES_PLACE,
+    EDIT_REFUSAL_FORGETS,
+
+    /** Only a name that is taken is answered with an empty form, and with 200. */
+    SAME_NAME_EMPTIES,
+
+    /** No defect: a second thing of the same name comes too soon after the first. */
+    ASKS_TO_WAIT,
+
+    /** No defect: right after it was made, a thing's own page says what "must" be done with it. */
+    SAYS_WHAT_MUST_BE,
     COUNTS_ONE_AS_MANY,
     WAITS_FOR_APPROVAL,
     REFUSES_SIGNS,
@@ -71,6 +85,12 @@ internal enum class Defect {
     DELETE_LEAVES_PAGE,
     DELETE_KEEPS,
     DELETE_BREAKS,
+
+    /** No defect: the things stand in one entry of a wider list, whose only button deletes all of them. */
+    STANDS_IN_A_COLUMN,
+
+    /** No defect: deleting asks whether one thing is meant or all of them. */
+    ASKS_WHICH,
 
     /** No defect: the script sends its form to another server, and goes on to the record's own page. */
     SAVES_ELSEWHERE,
@@ -103,6 +123,9 @@ internal class RecordSite(
     val things = CopyOnWriteArrayList<Thing>(listOf(Thing(0, "Somebody's lamp", "3", "wood", "Mine", "2030-01-01", "2030-01-02")))
     val changed = CopyOnWriteArrayList<Int>()
     val deleted = CopyOnWriteArrayList<Thing>()
+
+    /** How often everything was deleted at once. */
+    val emptied = AtomicInteger()
     private val ids = AtomicInteger()
     private val server = serve()
 
@@ -150,6 +173,11 @@ internal class RecordSite(
 
             path == "/things" -> {
                 create(exchange, form, script = false)
+            }
+
+            path == "/things/all/delete" -> {
+                emptied.incrementAndGet()
+                redirect(exchange, "/things")
             }
 
             path == "/things/new" -> {
@@ -208,7 +236,7 @@ internal class RecordSite(
             }
 
             else -> {
-                page(exchange, 200, ownPage(thing))
+                page(exchange, 200, ownPage(thing) + if (exchange.requestURI.rawQuery == "new") "<p>It must be kept dry.</p>" else "")
             }
         }
     }
@@ -223,7 +251,7 @@ internal class RecordSite(
                 "A thing with this tag exists"
             }
 
-            name.isEmpty() || (name.isBlank() && !has(Defect.TAKES_BLANKS)) -> {
+            name.isEmpty() || (name.isBlank() && !has(Defect.TAKES_BLANKS) && (self == null || !has(Defect.EDIT_TAKES_BLANKS))) -> {
                 if (has(Defect.REFUSAL_NAMES_CODE)) "ThingName cannot be empty" else "Name is required"
             }
 
@@ -240,7 +268,8 @@ internal class RecordSite(
             }
 
             things.any { it !== self && it.name == name.trim() } &&
-                listOf(Defect.TAKES_NAME_TWICE, Defect.SAYS_NO_RULE, Defect.SAME_NAME_REPLACES).none(::has)
+                listOf(Defect.TAKES_NAME_TWICE, Defect.SAYS_NO_RULE, Defect.SAME_NAME_REPLACES).none(::has) &&
+                (self == null || !has(Defect.EDIT_TAKES_PLACE))
             -> {
                 "This name is taken already, it must be unique"
             }
@@ -271,6 +300,7 @@ internal class RecordSite(
         ) {
             return page(exchange, 500, "<h1>Oops</h1>")
         }
+        if (has(Defect.ASKS_TO_WAIT) && things.any { it.name == name.trim() }) return page(exchange, 429, "<h1>Too many requests</h1>")
         refusal(form, null)?.let { return refuse(exchange, "/things", form, it, script) }
         val thing = Thing(ids.incrementAndGet(), "", "", "", "", "", "")
         put(thing, form)
@@ -280,7 +310,16 @@ internal class RecordSite(
         if (has(Defect.SAME_NAME_REPLACES)) things.removeIf { it.name == thing.name }
         if (!has(Defect.WAITS_FOR_APPROVAL)) things += thing
         if (script) return json(exchange, 202, if (has(Defect.SAVES_ELSEWHERE)) "{\"open\":\"/things/${thing.id}\"}" else "{}")
-        redirect(exchange, if (has(Defect.WAITS_FOR_APPROVAL) || has(Defect.LEADS_TO_LIST)) "/things" else "/things/${thing.id}")
+        redirect(
+            exchange,
+            if (has(Defect.WAITS_FOR_APPROVAL) ||
+                has(Defect.LEADS_TO_LIST)
+            ) {
+                "/things"
+            } else {
+                "/things/${thing.id}${if (has(Defect.SAYS_WHAT_MUST_BE)) "?new" else ""}"
+            },
+        )
     }
 
     private fun save(
@@ -291,8 +330,12 @@ internal class RecordSite(
     ) {
         val form = if (has(Defect.LOCKS_NAMES)) sent + ("name" to thing.name) else sent
         if (form["cancel"] != null && !has(Defect.CANCEL_SAVES)) return redirect(exchange, "/things/${thing.id}")
-        refusal(form, thing)?.let { return refuse(exchange, "/things/${thing.id}/edit", form, it, script) }
+        refusal(form, thing)?.let { why ->
+            val shown = if (has(Defect.EDIT_REFUSAL_FORGETS)) valuesOf(thing) else form
+            return refuse(exchange, "/things/${thing.id}/edit", shown, why, script)
+        }
         changed += thing.id
+        if (has(Defect.EDIT_TAKES_PLACE)) things.removeIf { it !== thing && it.name == form.getValue("name").trim() }
         val notes = thing.notes
         if (!has(Defect.LOSES_EDITS)) put(thing, form)
         if (has(Defect.KEEPS_EMPTIED) && thing.notes.isBlank()) thing.notes = notes
@@ -345,8 +388,9 @@ internal class RecordSite(
             "{\"error\":\"$why\"}",
         )
     } else {
-        val left = if (has(Defect.REFUSAL_EMPTIES)) emptyMap() else form
-        page(exchange, if (has(Defect.NEEDS_OWN_TAG)) 200 else 422, formPage(action, left, why))
+        val emptied = has(Defect.SAME_NAME_EMPTIES) && "taken" in why
+        val left = if (has(Defect.REFUSAL_EMPTIES) || emptied) emptyMap() else form
+        page(exchange, if (has(Defect.NEEDS_OWN_TAG) || emptied) 200 else 422, formPage(action, left, why))
     }
 
     private fun valuesOf(thing: Thing) =
@@ -359,7 +403,20 @@ internal class RecordSite(
             "end" to thing.end,
         )
 
-    private fun listPage(query: String): String =
+    private fun listPage(query: String): String {
+        val page = plainList(query)
+        if (has(Defect.STANDS_IN_A_COLUMN)) {
+            return page
+                .replace(Regex("<button onclick=[^>]*>Delete</button>"), "")
+                .replace("<ul>", "<ul><li><h2>Everything</h2><button onclick=\"ask('/things/all/delete')\">Delete</button>")
+                .replace("<li><a", "<div><a")
+                .replace("</li>", "</div>")
+        }
+        val all = "<button formaction='/things/all/delete'>Delete all</button><button>Delete</button>"
+        return if (has(Defect.ASKS_WHICH)) page.replace("<button>Yes</button>", all) else page
+    }
+
+    private fun plainList(query: String): String =
         "<h1>Things</h1><a href='/things/new'>New thing</a> <a href='?sort=new'>Newest</a> <a href='?sort=name'>Name</a><ul>" +
             things.joinToString(
                 "",
