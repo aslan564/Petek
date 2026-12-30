@@ -118,7 +118,7 @@ internal class OrderSums private constructor(
                     WORDS.firstNotNullOfOrNull { (kind, words) -> words.find(line)?.let { kind to it.value } }
                         ?: return@forEachIndexed
                 if (line.length > MAX_LABEL + label.length) return@forEachIndexed
-                val here = PageTotals.amounts(line)
+                val here = MoneyTexts.values(line)
                 val next = lines.getOrNull(at + 1).orEmpty()
                 val amount =
                     when {
@@ -139,7 +139,7 @@ internal class OrderSums private constructor(
                         }
 
                         next.length <= MAX_LABEL -> {
-                            PageTotals.amounts(next).singleOrNull()?.also { known += at + 1 }
+                            MoneyTexts.values(next).singleOrNull()?.also { known += at + 1 }
                                 ?: return@forEachIndexed
                         }
 
@@ -161,7 +161,7 @@ internal class OrderSums private constructor(
             if (parts.count { it.second.kind == Kind.TOTAL } != 1 || parts.count { it.second.kind == Kind.SUBTOTAL } > 1) return null
             val from = parts.minOf { it.first }
             val to = parts.maxOf { it.first }
-            if ((from..to).any { it !in known && PageTotals.amounts(lines[it]).isNotEmpty() }) return null
+            if ((from..to).any { it !in known && MoneyTexts.values(lines[it]).isNotEmpty() }) return null
             return OrderSums(parts.map { it.second })
         }
 

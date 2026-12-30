@@ -24,16 +24,23 @@ import java.time.ZoneOffset
  * every way in which all of its texts can be read is given, and a check speaks only when it holds in none of them.
  */
 internal object ListValues {
-    private val BLANK = setOf("", "-", "–", "—", "n/a", "na", "none", "null", "yoxdur", "нет", "…", "...")
+    private val BLANK = setOf("", "-", "–", "—", "n/a", "na", "none", "null", "yoxdur", "yok", "нет", "…", "...")
     private val NUMBER =
         Regex(
             "^(?:[#№~≈+]|(?<sign>[-−(]))?\\s*(?<before>[$€£₼₽₺¥₴₸]|(?:usd|eur|azn|gbp|rub|try|us\\$)\\b)?\\s*(?<minus>[-−])?" +
                 "(?<number>\\d{1,3}(?:[ .,'’]\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)\\s*(?<unit>[^\\d\\s][^\\d]{0,14})?$",
             RegexOption.IGNORE_CASE,
         )
+
+    /** The blanks between the thousands of a number a browser wrote: `1 250 ₽`. */
+    private val NO_BREAK = Regex("[\\u00a0\\u202f]")
     private val SIZES =
         mapOf("b" to 0, "byte" to 0, "k" to 1, "kb" to 1, "kib" to 1, "m" to 2, "mb" to 2, "mib" to 2, "gb" to 3, "gib" to 3, "tb" to 4)
+
+    /** The same letters of a count or a price: `1.2B` is a billion. */
+    private val COUNTS = mapOf("" to 0, "k" to 1, "m" to 2, "b" to 3)
     private val THOUSAND = BigDecimal(1000)
+    private val KIBI = BigDecimal(1024)
 
     private const val TIME =
         "(?:,?\\s+(?:at |в |saat )?(?<hour>\\d{1,2}):(?<minute>\\d{2})(?::(?<second>\\d{2}))?" +
@@ -68,13 +75,56 @@ internal object ListValues {
     private val TIMELIKE =
         Regex(
             "\\bago\\b|\\b(?:just )?now\\b|yesterday|today|tomorrow|\\blast (?:week|month|year)\\b|\\bin \\d+ \\p{L}+$|" +
-                "əvvəl|dünən|bugün|bu gün|sabah|indicə|назад|вчера|сегодня|только что|\\d{1,2}:\\d{2}|" +
+                "əvvəl|dünən|bugün|bu gün|sabah|indicə|(?<!\\p{L})(?:önce|dün|yarın)(?!\\p{L})|назад|вчера|" +
+                "сегодня|только что|\\d{1,2}:\\d{2}|" +
                 "\\b(?:\\d+|an?|one|this|next) (?:second|minute|hour|day|week|month|year)s?\\b|" +
-                "(?<!\\p{L})(?:gün|saat|dəqiqə|həftə|дн|час|мин)|" +
+                "(?<!\\p{L})(?:gün|saat|dəqiqə|həftə|dakika|hafta|(?:дн(?:я|ей|и)?|день|час(?:а|ов)?|мин(?:ут\\p{L}{0,2})?)(?!\\p{L}))|" +
                 "^\\d+ ?(?:s|sec|m|min|h|hr|d|w|mo|y)(?: \\d+ ?\\p{L}+)*$",
             RegexOption.IGNORE_CASE,
         )
     private val DAY_ONLY = Regex("^(?:(\\p{L}{3,9})\\.? \\d{1,2}|\\d{1,2} (\\p{L}{3,9})\\.?)$")
+
+    /** A name of a month or a weekday, as a whole word. */
+    private val CALENDAR =
+        Regex(
+            "(?<!\\p{L})(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|" +
+                "nov(?:ember)?|dec(?:ember)?|yan(?:var)?|fev(?:ral)?|mart|aprel|iyun|iyul|avq(?:ust)?|sen(?:tyabr)?|okt(?:yabr)?|" +
+                "noy(?:abr)?|dek(?:abr)?|янв(?:ар[ья])?|фев(?:рал[ья])?|март?а?|апр(?:ел[ья])?|ма[йя]|июн[ья]?|июл[ья]?|авг(?:уста?)?|" +
+                "сент?(?:ябр[ья])?|окт(?:ябр[ья])?|ноя(?:бр[ья])?|дек(?:абр[ья])?|oca(?:k)?|şub(?:at)?|nis(?:an)?|mayıs|haz(?:iran)?|" +
+                "tem(?:muz)?|ağu(?:stos)?|eyl(?:ül)?|eki(?:m)?|kas(?:ım)?|ara(?:lık)?|" +
+                "mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|bazar(?: ertəsi)?|" +
+                "çərşənbə|cümə|şənbə|пн|вт|ср|чт|пт|сб|вс|понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье|" +
+                "pazar(?:tesi)?|pzt|sal(?:ı)?|çar(?:şamba)?|per(?:şembe)?|cum(?:a(?:rtesi)?)?|cmt|paz)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
+    private const val CURRENCY = "(?:[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|manat|руб|tl)(?!\\p{L}))"
+    private val MONEY = Regex("$CURRENCY\\s*\\d|\\d\\s*$CURRENCY", RegexOption.IGNORE_CASE)
+    private val SHARE = Regex("^\\d+(?:[.,]\\d+)?\\s*/\\s*\\d+(?:[.,]\\d+)?$")
+
+    /** A sentence that names a day or a price is still a sentence. */
+    private const val MOST_WORDS = 6
+
+    /** Whether [text] is a number or a full date by itself. */
+    fun isValue(text: String): Boolean = numbers(listOf(text)).isNotEmpty() || dates(listOf(text)).isNotEmpty()
+
+    /** Whether [text] is a value whose place among others is not known for sure: a month, a weekday, a price, "3/10". */
+    fun isHardToCompare(text: String): Boolean {
+        val said = text.trim()
+        if (SHARE.matches(said)) return true
+        if (said.split(' ').size > MOST_WORDS) return false
+        if (MONEY.containsMatchIn(said)) return true
+        val name = CALENDAR.find(said) ?: return false
+        return name.value.length == said.length || said.any(Char::isDigit)
+    }
+
+    private val DAY_AND_MONTH = Regex("^(\\d{1,2})\\.(\\d{2})\\.?$")
+
+    /** Whether all of [texts] may as well be days without a year ("28.02", "01.03") as numbers with a fraction. */
+    fun mayBeDays(texts: List<String>): Boolean =
+        texts.all { text ->
+            DAY_AND_MONTH.matchEntire(text.trim())?.destructured?.let { (day, month) -> day.toInt() in 1..31 && month.toInt() in 1..12 } ==
+                true
+        }
 
     fun isBlank(text: String): Boolean = text.trim().lowercase() in BLANK
 
@@ -93,19 +143,35 @@ internal object ListValues {
 
     /** The numbers of [texts], once for each way to read their signs; empty when one is no number or they count different things. */
     fun numbers(texts: List<String>): List<List<BigDecimal>> {
-        val parts = texts.map { NUMBER.matchEntire(it.trim()) ?: return emptyList() }
+        val parts = texts.map { NUMBER.matchEntire(it.replace(NO_BREAK, " ").trim()) ?: return emptyList() }
         if (parts.map { it.part("before").lowercase() }.distinct().size > 1) return emptyList()
         val units = parts.map { unit(it.part("unit")) }
         val sized = units.distinct().size > 1
         if (sized && units.any { it.isNotEmpty() && it !in SIZES }) return emptyList()
+        val scales = if (sized) scales(units.toSet(), money = parts.first().part("before").isNotEmpty()) else listOf { _ -> BigDecimal.ONE }
         return listOf('.', ',')
-            .mapNotNull { point ->
-                parts.zip(units).map { (part, unit) ->
-                    val value = decimal(part.part("number"), point) ?: return@mapNotNull null
-                    val signed = if (part.part("sign").isNotEmpty() || part.part("minus").isNotEmpty()) value.negate() else value
-                    if (sized) signed * THOUSAND.pow(SIZES[unit] ?: 0) else signed
-                }
+            .flatMap { point ->
+                val values =
+                    parts.map { part ->
+                        val value = decimal(part.part("number"), point) ?: return@flatMap emptyList()
+                        if (part.part("sign").isNotEmpty() || part.part("minus").isNotEmpty()) value.negate() else value
+                    }
+                scales.map { scale -> values.zip(units).map { (value, unit) -> value * scale(unit) } }
             }.distinct()
+    }
+
+    /** What the [units] of one column may multiply by: sizes by 1000 or 1024, counts and [money] by thousands, where `b` is a billion. */
+    private fun scales(
+        units: Set<String>,
+        money: Boolean,
+    ): List<(String) -> BigDecimal> {
+        val counts = { unit: String -> THOUSAND.pow(COUNTS[unit] ?: 0) }
+        val sizes = listOf(THOUSAND, KIBI).map { step -> { unit: String -> step.pow(SIZES[unit] ?: 0) } }
+        return when {
+            !COUNTS.keys.containsAll(units) -> sizes
+            money -> listOf(counts)
+            else -> sizes + counts
+        }
     }
 
     private fun unit(text: String): String {

@@ -287,6 +287,15 @@ data class NotedIssue(
     val scenarioStep: String,
 )
 
+/**
+ * Why a run ended as [RunOutcome.ABORTED]. With [machineLimit] this machine could not carry it (its memory): that says
+ * nothing about the site or the scenario, so `petek` exits with a code of its own for it.
+ */
+data class RunAbort(
+    val reason: String,
+    val machineLimit: Boolean = false,
+)
+
 data class RunSummary(
     val runId: RunId,
     val outcome: RunOutcome,
@@ -302,6 +311,8 @@ data class RunSummary(
     val knownIssues: List<NotedIssue> = emptyList(),
     /** Checks with a `known_issue` note that pass now: the note should leave the scenario. */
     val fixedKnownIssues: List<NotedIssue> = emptyList(),
+    /** Why the run was aborted; null for a run that ended on its own. */
+    val abort: RunAbort? = null,
 ) {
     /** Not PASSED only because checks could not be decided: no step and no check failed ([assertionsInconclusive] > 0). */
     val undecidedOnly: Boolean

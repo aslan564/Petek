@@ -77,13 +77,18 @@ internal class ListTrials(
                 .filter { it.type == ListControl.Type.MENU && SORTS.containsMatchIn(it.label) }
                 .take(1)
                 .map { menu -> ListTrial("the menu '${menu.label}'") { sortMenu(menu) } }
+        val sorts = base.facts.controls.filter { it.type == ListControl.Type.SORT }
         val links =
-            base.facts.controls
-                .filter { it.type == ListControl.Type.SORT }
+            sorts
                 .mapNotNull { link -> SortWish.ofLink(link.label, headings)?.let { link to it } }
                 .take(MAX_LINKS)
                 .map { (link, wish) -> ListTrial("sorting '${wish.label}'") { sortLink(link, wish) } }
-        return selects + links + menus + columns
+        val due =
+            sorts
+                .filter { SortWish.asksWhatIsDue(it.label) }
+                .take(1)
+                .map { link -> ListTrial("sorting '${link.label}'") { undatedFirst(link) } }
+        return selects + links + due + menus + columns
     }
 
     private suspend fun sorting(
@@ -103,27 +108,30 @@ internal class ListTrials(
         wish: SortWish,
     ): List<ListFinding> {
         val start = driver.start()
-        val view = driver.visit(link.value) ?: return emptyList()
-        if (view.facts.lost || ShownList.pathOf(view.address) != ShownList.pathOf(start.address)) return emptyList()
-        undatedFirst(view, wish)?.let { return listOf(it) }
+        val view = linked(link, start) ?: return emptyList()
         return judged(start, view, wish, reload = false)
     }
 
+    private suspend fun linked(
+        link: ListControl,
+        start: ListView,
+    ): ListView? = driver.visit(link.value)?.takeUnless { it.facts.lost || ShownList.pathOf(it.address) != ShownList.pathOf(start.address) }
+
     /** "Earliest due date" is asked for to see what is due next; rows that say they have no date are not. */
-    private fun undatedFirst(
-        view: ListView,
-        wish: SortWish,
-    ): ListFinding? {
-        if (wish.by != SortWish.By.DATE || wish.way != Way.UP || !DUE.containsMatchIn(wish.label)) return null
+    private suspend fun undatedFirst(link: ListControl): List<ListFinding> {
+        val start = driver.start()
+        val view = linked(link, start) ?: return emptyList()
         val undated = view.rows.map { NO_DATE.containsMatchIn(it.text) }
-        if (true !in undated || false !in undated) return null
-        journal.judged += "'${wish.label}'"
-        if (!undated.first() || undated.lastIndexOf(false) < undated.indexOf(true)) return null
-        val first = named(view.rows.first())
-        return ListFinding(
-            "undated ${wish.label}",
-            "sorted by '${wish.label}' it begins with rows that have no date ($first)",
-            ruled = false,
+        // Rows without a date may stand on a later page; the list as it opened showed that there are some.
+        if (false !in undated || (true !in undated && start.rows.none { NO_DATE.containsMatchIn(it.text) })) return emptyList()
+        journal.judged += "'${link.label}'"
+        if (!undated.first() || undated.lastIndexOf(false) < undated.indexOf(true)) return emptyList()
+        return listOf(
+            ListFinding(
+                "undated ${link.label}",
+                "sorted by '${link.label}' it begins with rows that have no date (${named(view.rows.first())})",
+                ruled = false,
+            ),
         )
     }
 
@@ -310,8 +318,10 @@ internal class ListTrials(
         val values = attribute?.let { base.rows.mapNotNull(it::of).toSet() }.orEmpty()
         val telling =
             choices
-                .filter { !it.chosen && (!it.isAll || it.count != null) && (it.plain in values || it.count != null) }
-                .sortedByDescending { (if (it.plain in values) 2 else 0) + (if (it.count != null) 1 else 0) }
+                .filter {
+                    !it.chosen && !ListActs.does(it.name) && (!it.isAll || it.count != null) &&
+                        (it.plain in values || it.count != null)
+                }.sortedByDescending { (if (it.plain in values) 2 else 0) + (if (it.count != null) 1 else 0) }
                 .take(MAX_CHOICES)
         val found = mutableListOf<ListFinding>()
         // What each counter promised, and how many there were.
@@ -358,6 +368,7 @@ internal class ListTrials(
                             again.choice(choice)?.let { driver.choose(it, again) }
                         } ?: return@forEachIndexed,
                         "the filter '${choice.name}'",
+                        opensRow = !UNREAD.containsMatchIn(choice.name),
                     )
             }
         }
@@ -419,6 +430,8 @@ internal class ListTrials(
         view: ListView,
         what: String,
         ordered: SortWish? = null,
+        /** Not under "Unread": opening a row there is what takes it off the list. */
+        opensRow: Boolean = true,
     ): List<ListFinding> {
         if (ListChecksRunFunction.STATE !in checks || view.address == base.address || view.facts.partial ||
             view.facts.lost
@@ -435,11 +448,12 @@ internal class ListTrials(
         if (reloaded.facts.lost && !view.facts.lost) return emptyList()
         journal.judged += "$what after a reload"
         if (differs(reloaded)) return listOf(ListFinding("reload $what", "its address keeps $what, but after a reload it shows other rows"))
-        if (ordered != null) return emptyList()
+        if (ordered != null || !opensRow) return emptyList()
         val back = driver.openAndBack(reloaded) ?: return emptyList()
-        if (back.facts.lost) return emptyList()
+        if (back.view.facts.lost) return emptyList()
         journal.judged += "$what after going back"
-        if (!differs(back)) return emptyList()
+        // Being opened may be what took the row off the list ("not seen yet").
+        if (!differs(back.view) || back.view.ids.toSet() == reloaded.ids.toSet() - back.opened) return emptyList()
         return listOf(ListFinding("back $what", "after a row is opened and left again, $what is gone and it shows other rows"))
     }
 
@@ -556,10 +570,13 @@ internal class ListTrials(
                 else -> return emptyList()
             }
         }
-        if (missed.isNotEmpty()) {
-            val (row, word) = missed.first()
-            // It may look in another column than the one the words were taken from (the name of a thing, not its owner).
-            if (hit == null && asked.isEmpty() && findsBy(row) != false) return emptyList()
+        for ((row, word) in missed.take(1)) {
+            // The site may search names only, and the word may be an owner's: then another word of the row does find it.
+            val more = ListWords.others(row, word).map { row to it } + if (hit == null) elsewhere(row) else emptyList()
+            for ((asked, other) in more) {
+                val view = lookFor(other) ?: return emptyList()
+                if (ListView.idOf(asked) in view.ids || !(view.isWhole(driver.most) || view.facts.saysNone)) return emptyList()
+            }
             journal.judged += "the search"
             return listOf(ListFinding("search", "searching for '$word' does not find ${named(row)}", ruled = false))
         }
@@ -575,6 +592,13 @@ internal class ListTrials(
         val shown = lookFor(accented)?.takeIf { it.ids.isNotEmpty() } ?: return signs
         return signs + listOfNotNull(otherCase(accented, shown))
     }
+
+    /** A word of another row for each column that [row] leaves empty: the search may look there and nowhere else. */
+    private fun elsewhere(row: ListRow): List<Pair<ListRow, String>> =
+        row.cells.indices
+            .filter { ListWords.of(row, it) == null }
+            .mapNotNull { column -> base.rows.firstNotNullOfOrNull { other -> ListWords.of(other, column)?.let { other to it } } }
+            .take(MAX_ELSEWHERE)
 
     /** A search that found one thing is where a counter meets a one. */
     private fun countsOne(view: ListView): ListFinding? =
@@ -624,27 +648,6 @@ internal class ListTrials(
         return emptyList()
     }
 
-    /**
-     * Whether the search finds rows by a word of another column than the first with letters; null when that cannot be told.
-     * [row] is asked first, and other rows for the columns it leaves empty.
-     */
-    private suspend fun findsBy(row: ListRow): Boolean? {
-        val first = row.cells.indexOfFirst { cell -> cell.text.any(Char::isLetter) }
-        val rows = listOf(row) + base.rows
-        val others =
-            row.cells.indices
-                .filter { it != first }
-                .mapNotNull { column -> rows.firstNotNullOfOrNull { asked -> ListWords.of(asked, column)?.let { asked to it } } }
-                .take(MAX_SEARCHED)
-        for ((asked, word) in others) {
-            val view = lookFor(word) ?: return null
-            if (ListView.idOf(asked) in view.ids) return true
-            // It may be on another page of what was found.
-            if (!view.isWhole(driver.most) && !(view.ids.isEmpty() && view.facts.saysNone)) return null
-        }
-        return false
-    }
-
     private suspend fun lookFor(word: String): ListView? {
         val start = driver.start()
         return driver.search(word, start)?.takeIf { ShownList.pathOf(it.address) == ShownList.pathOf(start.address) }
@@ -671,12 +674,12 @@ internal class ListTrials(
                 .orEmpty()
 
     private companion object {
+        const val MAX_ELSEWHERE = 2
         const val MAX_COLUMNS = 6
         const val MAX_SORTINGS = 5
         const val MAX_LINKS = 6
         const val NONSENSE = "zqxjvwk"
         val WILD = listOf("%", "_")
-        const val MAX_SEARCHED = 3
         const val MAX_FILTERS = 5
         const val MAX_CHOICES = 4
         const val MAX_PAGES = 5
@@ -688,8 +691,15 @@ internal class ListTrials(
         val SORTS = Regex("\\bsort|\\border(?:ed)? ?by|sırala|çeşidlə|сортир|упорядоч", RegexOption.IGNORE_CASE)
         val DESCENDING = Regex("(?:=|[-_:. ]|%20)desc(?:ending)?\\b|=-\\p{L}", RegexOption.IGNORE_CASE)
         val ASCENDING = Regex("(?:=|[-_:. ]|%20)asc(?:ending)?\\b", RegexOption.IGNORE_CASE)
-        val DUE = Regex("\\bdue\\b|deadline|son tarix|müddət|срок", RegexOption.IGNORE_CASE)
         val NO_DATE =
-            Regex("\\bno (?:due )?date\\b|\\bno deadline\\b|(?:son )?tarix(?:i)? yoxdur|müddətsiz|без срока", RegexOption.IGNORE_CASE)
+            Regex(
+                "(?<!\\p{L})no (?:due )?date(?!\\p{L})|(?<!\\p{L})no deadline|(?:son )?tarix(?:i)? yoxdur|müddətsiz|без срока",
+                RegexOption.IGNORE_CASE,
+            )
+        val UNREAD =
+            Regex(
+                "(?<!\\p{L})(?:unread|unseen|new|oxunmamış|yeni|непрочитан\\p{L}*|новы[ейх]|новое|okunmamış)(?!\\p{L})",
+                RegexOption.IGNORE_CASE,
+            )
     }
 }

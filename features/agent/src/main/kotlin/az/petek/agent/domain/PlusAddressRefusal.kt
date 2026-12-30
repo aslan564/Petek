@@ -27,27 +27,16 @@ object PlusAddressRefusal {
         pageText: String,
     ): Boolean {
         if ('+' !in email.substringBefore('@')) return false
-        val text = pageText.lowercase()
-        return EMAIL_WORDS.any { it in text } && REFUSAL_WORDS.any { it in text }
+        return EMAIL.containsMatchIn(pageText) && REFUSAL.containsMatchIn(pageText)
     }
 
-    private val EMAIL_WORDS = listOf("email", "e-mail", "e-poçt", "epoçt", "poçt", "почт", "posta", "correo")
-    private val REFUSAL_WORDS =
-        listOf(
-            "invalid",
-            "not valid",
-            "valid email",
-            "valid e-mail",
-            "not allowed",
-            "unsupported",
-            "yanlış",
-            "düzgün deyil",
-            "etibarsız",
-            "keçərsiz",
-            "некоррект",
-            "недопустим",
-            "неверн",
-            "geçersiz",
-            "no válido",
+    private val EMAIL = Regex("e-?mail|e-?poçt|poçt|почт|e-?posta|correo", RegexOption.IGNORE_CASE)
+    private val REFUSAL =
+        Regex(
+            "invalid|not valid|valid e-?mail|not allowed|unsupported|" +
+                "yanlış|düzgün deyil|etibarsız|keçərsiz|" +
+                "некоррект|недопустим|неверн|" +
+                "geçersiz|geçerli bir|hatalı|no válido",
+            RegexOption.IGNORE_CASE,
         )
 }

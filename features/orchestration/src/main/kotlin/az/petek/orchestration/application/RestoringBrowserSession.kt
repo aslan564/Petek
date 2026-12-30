@@ -13,9 +13,11 @@ package az.petek.orchestration.application
 
 import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BasketFacts
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LayerFact
@@ -34,10 +36,12 @@ import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
 import az.petek.browser.domain.WindowPlace
+import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 
 /**
@@ -51,8 +55,12 @@ internal class RestoringBrowserSession(
     initial: BrowserSession,
     private val reopen: suspend () -> BrowserSession,
     private val onRestored: suspend (restored: Int, reason: String, url: String?) -> Unit,
+    private val clock: HarnessClock,
     private val maxRestores: Int = DEFAULT_MAX_RESTORES,
 ) : BrowserSession {
+    @Volatile
+    private var restoredAt: HarnessTimestamp? = null
+
     @Volatile
     private var current: BrowserSession = initial
 
@@ -62,6 +70,9 @@ internal class RestoringBrowserSession(
     /** What the session was asked to hold back ([holdWrites]); a new context must not let it out. */
     @Volatile
     private var held: Set<String>? = null
+
+    /** What the session was told to keep off ([keepOff]); a new context must not open it either. */
+    private val keptOff = CopyOnWriteArrayList<Pair<String, (String) -> Boolean>>()
 
     /** The window size asked for last: a new context starts with its own. */
     @Volatile
@@ -97,9 +108,11 @@ internal class RestoringBrowserSession(
             runCatching { lost.close() }
             val fresh = reopen()
             current = fresh
+            restoredAt = clock.now()
             screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
             val url = lastUrl
-            // Before the page is opened: it may write as it opens.
+            // Before the page is opened: it may write, or lead to a closed one, as it opens.
+            keptOff.forEach { (host, closed) -> fresh.keepOff(host, closed) }
             held?.let { fresh.holdWrites(it) }
             if (url != null) runCatching { fresh.navigate(url) }
             onRestored(restores, cause.message.orEmpty(), url)
@@ -122,6 +135,19 @@ internal class RestoringBrowserSession(
 
     override fun takeDownloadNote(): String? = current.takeDownloadNote()
 
+    // What the lost browser had brought is gone with it, and "no file" would blame the site for that.
+    override suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+        named: Regex?,
+    ): List<DownloadedFile> {
+        val reopened = restoredAt
+        if (reopened != null && reopened.monotonicNanos >= since.monotonicNanos) {
+            throw BrowserActionException("the browser was opened again meanwhile, so the files it had brought are not known")
+        }
+        return current.downloads(since, patience, named)
+    }
+
     override suspend fun fill(
         ref: Int,
         text: String,
@@ -138,6 +164,23 @@ internal class RestoringBrowserSession(
     override suspend fun hoverSelector(selector: String) = guarded { it.hoverSelector(selector) }
 
     override suspend fun doubleClickSelector(selector: String) = guarded { it.doubleClickSelector(selector) }
+
+    override suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {
+        guarded { it.keepOff(host, closed) }
+        keptOff += host to closed
+    }
+
+    override suspend fun takeKeptOff(): String? = guarded { it.takeKeptOff() }
+
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) = guarded { it.lookBehind(selector, typed) }
+
+    override suspend fun endLookBehind(): List<String> = guarded { it.endLookBehind() }
 
     override suspend fun upload(
         ref: Int,
@@ -267,6 +310,8 @@ internal class RestoringBrowserSession(
     override suspend fun listFacts(wanted: String?): ListFacts? = guarded { it.listFacts(wanted) }
 
     override suspend fun holdWrites(asked: Set<String>): Boolean = guarded { it.holdWrites(asked) }.also { held = asked.takeIf { _ -> it } }
+
+    override suspend fun stillHoldsWrites(): Boolean = guarded { it.stillHoldsWrites() }
 
     override suspend fun stoppedWrites(): List<String> = guarded { it.stoppedWrites() }
 

@@ -68,4 +68,12 @@ class NotOursTest {
         NotOurs.reason(form(ActionKind.REGISTER, Models.field("password", "password")), "/account/register").shouldBeNull()
         NotOurs.reason(form(ActionKind.CREATE, Models.field("email", "email")), "/contact").shouldBeNull()
     }
+
+    @Test
+    fun `a copy of the site's data sent elsewhere is a connection, whatever kind of copy it is`() {
+        val target = Models.field("target", "url")
+        listOf("/x/settings/mirrors", "/x/settings/push-mirrors").forEach {
+            NotOurs.reason(form(ActionKind.CREATE, target), it).orEmpty() shouldContain "outside address"
+        }
+    }
 }

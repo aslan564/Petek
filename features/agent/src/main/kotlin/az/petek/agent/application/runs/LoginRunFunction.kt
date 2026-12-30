@@ -60,7 +60,7 @@ internal class LoginRunFunction(
         val since = now()
         val failure =
             try {
-                flows.run(this, FlowNames.LOGIN, FlowProgress(), FailureReason.LOGIN_FAILED)
+                flows.run(this, FlowNames.LOGIN, FlowProgress(), FailureReason.LOGIN_FAILED, ownSessionCounts = false)
                 null
             } catch (e: RunFailure) {
                 e

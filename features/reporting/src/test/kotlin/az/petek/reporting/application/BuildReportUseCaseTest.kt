@@ -553,9 +553,10 @@ class BuildReportUseCaseTest {
         runTest {
             evidence.create(run())
             val said = "could not judge the double click: no list shows what was sent."
-            evidence.step(step("twice", "a01", kind = StepKind.RUN, detail = said))
-            evidence.step(step("twice", "a02", kind = StepKind.RUN, detail = said))
+            evidence.step(step("twice", "a01", kind = StepKind.RUN, detail = said).copy(judged = false))
+            evidence.step(step("twice", "a02", kind = StepKind.RUN, detail = said).copy(judged = false))
             evidence.step(step("empty", "a01", kind = StepKind.RUN, detail = "/orders did not take its form."))
+            evidence.step(step("words", "a01", kind = StepKind.RUN, detail = "could not judge, says the page itself"))
 
             useCase.build(RUN_ID).coverage shouldContainExactly listOf("twice: $said")
         }

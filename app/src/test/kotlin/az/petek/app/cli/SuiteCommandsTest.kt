@@ -13,8 +13,14 @@ package az.petek.app.cli
 
 import az.petek.app.diagnostics.TargetAnswer
 import az.petek.app.diagnostics.TargetReachability
+import az.petek.app.testing.AgentAnswers
+import az.petek.app.testing.AgentPrompt
 import az.petek.app.testing.CliHarness
+import az.petek.app.testing.CliHarness.Companion.done
 import az.petek.app.testing.CliHarness.Companion.tinyCampaign
+import az.petek.app.testing.scriptedLlm
+import az.petek.capacity.domain.HostResourceProbe
+import az.petek.capacity.domain.HostResources
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -64,6 +70,29 @@ class SuiteCommandsTest {
             result.stderr shouldContain "two.yaml: "
             result.stderr shouldContain "three.yaml: "
             runs() shouldBe 0
+        }
+
+    @Test
+    fun `a failure of an earlier scenario is not hidden by one this machine cannot carry`() =
+        runBlocking<Unit> {
+            val cli = CliHarness(dir).apply { hostResources = HostResourceProbe { HostResources(2L shl 30, 256L shl 20, 1) } }
+            cli.write("one.yaml", tinyCampaign(testers = 1).replace("actor: employee[*]", "actor: admin"))
+            cli.write("two.yaml", tinyCampaign(testers = 200))
+            cli.write("suite.yaml", "suite:\n  name: pass\nscenarios:\n  - one.yaml\n  - two.yaml\n")
+            cli.llm =
+                scriptedLlm { request ->
+                    if ("Look at" in AgentPrompt.of(request).task) {
+                        AgentAnswers.problem("element_missing", "the page has no menu")
+                    } else {
+                        done()
+                    }
+                }
+
+            val result = cli.run("--json", "run", "suite.yaml")
+
+            result.stdout shouldContain "\"outcome\":\"FAILED\""
+            result.stdout shouldContain "\"outcome\":\"ABORTED\""
+            result.statusCode shouldBe ExitCodes.FAILURE
         }
 
     @Test

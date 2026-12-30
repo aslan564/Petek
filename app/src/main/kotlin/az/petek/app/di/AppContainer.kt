@@ -51,6 +51,7 @@ import az.petek.campaign.domain.DefaultTemplateRenderer
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.infrastructure.YamlCampaignSource
 import az.petek.capacity.application.RecommendCapacityUseCase
+import az.petek.capacity.domain.CapacityRecommendation
 import az.petek.capacity.domain.HostResourceProbe
 import az.petek.capacity.infrastructure.SystemHostResourceProbe
 import az.petek.core.ids.IdGenerator
@@ -141,6 +142,7 @@ import az.petek.reporting.application.CompareLooks
 import az.petek.reporting.application.CompareRunsUseCase
 import az.petek.reporting.application.ExportReportPdfUseCase
 import az.petek.reporting.application.FinalizeRunUseCase
+import az.petek.reporting.application.JoinReportsUseCase
 import az.petek.reporting.application.ReportLayout
 import az.petek.reporting.domain.ReportModel
 import az.petek.reporting.domain.ReportWriter
@@ -152,6 +154,8 @@ import az.petek.reporting.infrastructure.CustomerSummaryWriter
 import az.petek.reporting.infrastructure.HtmlReportWriter
 import az.petek.reporting.infrastructure.ImageIoRasterCodec
 import az.petek.reporting.infrastructure.JUnitReportWriter
+import az.petek.reporting.infrastructure.JoinedReportHtmlWriter
+import az.petek.reporting.infrastructure.JoinedReportMarkdownWriter
 import az.petek.reporting.infrastructure.LogFileTraceSource
 import az.petek.reporting.infrastructure.MarkdownReportWriter
 import az.petek.reporting.infrastructure.SarifReportWriter
@@ -405,7 +409,8 @@ class AppContainer(
     /** How many testers this machine's memory carries at once: above it a run stops unless the owner allows it. */
     private suspend fun memoryCapacity(headless: Boolean): Int = capacity(headless).memoryBound.coerceAtLeast(1)
 
-    private suspend fun capacity(headless: Boolean) =
+    /** What this machine carries with [headless] browsers, as every run measures it at its start. */
+    suspend fun capacity(headless: Boolean = config.browserHeadless): CapacityRecommendation =
         RecommendCapacityUseCase(hostResources).execute(contextsPerBrowser = browserConfig(headless).contextsPerBrowser)
 
     /**
@@ -550,6 +555,9 @@ class AppContainer(
         val printer = overrides.pdfPrinter ?: PlaywrightPdfPrinter()
         ExportReportPdfUseCase(artifacts, SelfContainedPdfPrinter { html, pdf -> printer.print(html, pdf) }, SHARE_REPORT)
     }
+
+    /** Runs of several evidence folders in one report: `petek report <run> --with <folder>`. */
+    val joinReports: JoinReportsUseCase by lazy { JoinReportsUseCase(listOf(JoinedReportHtmlWriter(), JoinedReportMarkdownWriter())) }
 
     /**
      * A run against an earlier run of the same scenario (the regression baseline, Faza 14; the owner put it first on

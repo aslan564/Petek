@@ -16,10 +16,13 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.FormField
 import az.petek.campaign.domain.FlowNames
 import az.petek.core.model.RegistrationMode
-import az.petek.evidence.domain.NOT_JUDGED
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -56,7 +59,15 @@ internal class WrongLoginRunFunction(
                 forget()
                 open(page)
             }
-            val outcome = tryBoth(page, submit)
+            val outcome =
+                try {
+                    tryBoth(page, submit)
+                } catch (e: BrowserContextLostException) {
+                    throw e
+                } catch (e: BrowserActionException) {
+                    // The check ends here, but the tester still goes on: it is signed in again like after any other end.
+                    notJudged("the browser could not go on (${e.message})")
+                }
             if (signedIn && runtime.identity.registration != RegistrationMode.GUEST) {
                 flows.run(this, FlowNames.LOGIN, FlowProgress(), FailureReason.LOGIN_FAILED)
             }
@@ -123,6 +134,7 @@ internal class WrongLoginRunFunction(
         values: Map<String, String>,
     ): Answer {
         FormValues.fill(this, fields, values)
+        if (staysHeldBack(submit)) return Answer(Verdict.OUT, "$submit stays disabled")
         val before = visibleLines(runtime.session)
         val address = currentUrl()
         runtime.session.mutations(now())
@@ -130,7 +142,7 @@ internal class WrongLoginRunFunction(
         // A button the page keeps off until something it likes is typed lets nobody in.
         if (!isHeldBack(submit)) click(submit)
         val (writes, lines) = settle(runtime.session, since, before)
-        val said = lines.firstOrNull { REFUSAL.containsMatchIn(it) }
+        val said = lines.firstOrNull { SiteWords.SIGN_IN_REFUSAL.containsMatchIn(it) }
         val words =
             listOfNotNull(
                 writes.joinToString { it.describe() }.ifEmpty { "nothing was sent" },
@@ -154,6 +166,15 @@ internal class WrongLoginRunFunction(
         return Answer(verdict, words)
     }
 
+    /** A form that checks what was typed lets its button go within a moment; one that never does turned the data down itself. */
+    private suspend fun RunTrace.staysHeldBack(submit: String): Boolean {
+        repeat(HELD_BACK_LOOKS) {
+            if (!isHeldBack(submit)) return false
+            delay(LOOK_AGAIN)
+        }
+        return isHeldBack(submit)
+    }
+
     /** Whether the sign-in page, opened again, leads elsewhere: the site takes the browser for somebody signed in. */
     private suspend fun RunTrace.sentAway(
         page: String,
@@ -168,7 +189,7 @@ internal class WrongLoginRunFunction(
         act("forget the sign-in") { runtime.session.forgetSignIn() }
     }
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the sign-in: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the sign-in", "$why.")
 
     private data class Attempt(
         val words: String,
@@ -187,20 +208,9 @@ internal class WrongLoginRunFunction(
         val ACCOUNT_TYPES = setOf("text", "email", "tel")
         val FORM_WAIT = 10.seconds
         val AGAIN_WAIT = 3.seconds
+        const val HELD_BACK_LOOKS = 5
+        val LOOK_AGAIN = 200.milliseconds
         const val REFUSED_FROM = 400
         const val MAX_LINE = 80
-
-        /** How sites in the languages under test turn a sign-in down; also what they ask for before they decide. */
-        val REFUSAL =
-            Regex(
-                "error|invalid|incorrect|wrong|required|unknown|denied|failed|" +
-                    "not (found|match|valid|recogni)|n't (match|exist|recogni|find)|" +
-                    "unable|no (such )?(user|account)|try again|attempts|locked|blocked|captcha|robot|verif|" +
-                    "please (enter|fill|provide|type)|" +
-                    "xəta|səhv|yanlış|düzgün deyil|tapılmadı|mövcud deyil|uyğun|yenidən cəhd|bloklan|daxil edin|doldur|vacib|mütləq|kod|" +
-                    "ошибк|неверн|неправильн|не найден|не существует|не совпада|попыт|заблок|введите|заполните|код|" +
-                    SiteWords.OTHER_REFUSALS,
-                RegexOption.IGNORE_CASE,
-            )
     }
 }

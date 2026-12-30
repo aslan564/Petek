@@ -21,6 +21,7 @@ import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LinkFact
 import az.petek.browser.domain.LookArea
 import az.petek.browser.domain.LookAreaReason
 import az.petek.browser.domain.LookRequest
@@ -28,6 +29,7 @@ import az.petek.browser.domain.LookSelector
 import az.petek.browser.domain.LookShotKind
 import az.petek.browser.domain.OpenedPage
 import az.petek.browser.domain.PageAnchor
+import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
@@ -531,5 +533,75 @@ class BlindCheckRunFunctionsTest {
 
             shown.status shouldBe ActionStatus.FAILED
             shown.failureReason shouldBe FailureReason.ACCESS_NOT_REFUSED
+        }
+
+    private fun page(vararg links: LinkFact) =
+        PageFacts(
+            title = "Board",
+            headings = listOf("Board"),
+            description = null,
+            language = "en",
+            images = emptyList(),
+            links = links.toList(),
+            missingAnchors = emptyList(),
+        )
+
+    private suspend fun opened(path: String = "/items/8") = fixture.run("direct_url", mapOf("path" to path))
+
+    @Test
+    fun `a record a list links to for this tester is nobody's secret`() =
+        runTest {
+            browser.httpResponses["GET /items/8"] = HttpProbeResult(200, "Lamp")
+            // The record links to itself, which says nothing; its list does.
+            browser.pageFactsByUrl["/items/8"] = page(LinkFact("Lamp", "https://site.test/items/8"))
+            opened().failureReason shouldBe FailureReason.ACCESS_NOT_REFUSED
+
+            browser.pageFactsByUrl["/items"] = page(LinkFact("Lamp", "https://site.test/items/8/"))
+            opened().let {
+                it.status shouldBe ActionStatus.SUCCEEDED
+                it.judged shouldBe false
+                it.summary shouldContain "/items links to it"
+            }
+
+            // The list has a page of its own that the home page names.
+            browser.pageFactsByUrl.remove("/items")
+            browser.pageFactsByUrl["/"] =
+                page(LinkFact("Sign out", "https://site.test/logout"), LinkFact("Board", "https://site.test/board"))
+            browser.pageFactsByUrl["https://site.test/board"] = page(LinkFact("Lamp", "https://site.test/items/8"))
+            opened().judged shouldBe false
+            browser.actions.none { "logout" in it } shouldBe true
+        }
+
+    @Test
+    fun `a list that shows only a part cannot tell whether the record is in it`() =
+        runTest {
+            browser.httpResponses["GET /items/8"] = HttpProbeResult(200, "Lamp")
+            browser.pageFactsByUrl["/items"] =
+                page(
+                    LinkFact("Door", "https://site.test/items/1"),
+                    LinkFact("Desk", "https://site.test/items/2"),
+                    LinkFact("Next", "https://site.test/items?page=2"),
+                )
+
+            opened().let {
+                it.judged shouldBe false
+                it.summary shouldContain "only a part"
+            }
+        }
+
+    @Test
+    fun `a bot check that answers 403 has refused nobody`() =
+        runTest {
+            val check = HttpProbeResult(403, "<html><title>Just a moment...</title><body>Verify you are human</body></html>")
+            browser.httpResponses["GET /items/8"] = check
+
+            opened().let {
+                it.judged shouldBe false
+                it.summary shouldContain "bot check"
+            }
+
+            // The browser is let through and the site itself answers then.
+            browser.onAction = { if (it == "navigate /items/8") browser.httpResponses["GET /items/8"] = HttpProbeResult(403, "No access") }
+            opened().summary shouldContain "answered 403: refused"
         }
 }

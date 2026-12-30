@@ -33,12 +33,12 @@
   const drawn = (el) => [el, ...el.querySelectorAll('svg, i, img, use, span')].map((it) =>
     [it.getAttribute('class'), it.id, it.getAttribute('alt'), it.getAttribute('data-icon'), it.getAttribute('href'), it.getAttribute('src')].filter(Boolean).join(' ')).join(' ');
 
-  const MONEY = /(?:[$€£₼₽₺]|\b(?:azn|usd|eur|gbp|rub|try|man|manat|руб|tl)\b\.?)\s*\d|\d\s*(?:[$€£₼₽₺]|(?:azn|usd|eur|gbp|rub|try|man|manat|руб|tl)\b)/i;
+  const MONEY = /(?:[$€£₼₽₺]|(?<!\p{L})(?:azn|usd|eur|gbp|rub|try|man|manat|руб|tl)(?!\p{L})\.?)\s*\d|\d\s*(?:[$€£₼₽₺]|(?:azn|usd|eur|gbp|rub|try|man|manat|руб|tl)(?!\p{L}))/iu;
   const CART = /(?:^|[^\p{L}])(?:shopping[-_ ]?)?(?:cart|basket|bag|minicart|səbət\p{L}*|корзин\p{L}*|sepet\p{L}*)(?![\p{Ll}])/iu;
-  const ADD = /^\W*(?:add(?: to (?:the |your |my )?(?:cart|basket|bag|order))?|buy(?: now)?|(?:səbətə )?(?:əlavə et|at)|səbətə|al|(?:добавить )?в корзину|добавить|купить|sepete (?:ekle|at)|ekle|satın al)\W*$/iu;
-  const PLUS = /^(?:\+|(?:increase|increment|more|artır|увеличить|artır)\b.*)$/iu;
-  const MINUS = /^(?:[-−–]|(?:decrease|decrement|less|azalt|уменьшить|azalt)\b.*)$/iu;
-  const REMOVE = /^(?:[×✕✖x🗑️]+|(?:remove|delete|sil|çıxar|удалить|убрать|kaldır)\b.*)$/iu;
+  const ADD = /^[^\p{L}]*(?:add(?: to (?:the |your |my )?(?:cart|basket|bag|order))?|buy(?: now)?|(?:səbətə )?(?:əlavə et|at)|səbətə|al|(?:добавить )?в корзину|добавить|купить|sepete (?:ekle|at)|ekle|satın al)[^\p{L}]*$/iu;
+  const PLUS = /^(?:\+|(?:increase|increment|more|artır|увеличить|artır)(?!\p{L}).*)$/iu;
+  const MINUS = /^(?:[-−–]|(?:decrease|decrement|less|azalt|уменьшить|azalt)(?!\p{L}).*)$/iu;
+  const REMOVE = /^(?:[×✕✖x🗑️]+|(?:remove|delete|sil|çıxar|удалить|убрать|kaldır)(?!\p{L}).*)$/iu;
   const REMOVE_DRAWN = /trash|remove|delete|\bbin\b|zmdi-close|x-mark|lucide-x\b/i;
   const PAY = /check ?out|(?:proceed|go) to (?:payment|pay)|sifarişi rəsmiləşdir|ödənişə keç|оформ(?:ить|лению)|к оплате|ödemeye geç|alışverişi tamamla/iu;
   const CODE = /coupon|promo|voucher|discount code|gift code|endirim kod|kupon|промокод|купон|indirim kod/iu;
@@ -98,7 +98,7 @@
   const number = (el) => {
     const digits = textsOf(el).filter((it) => /^\(?\d{1,4}\)?$/.test(it));
     if (digits.length === 1) return Number(digits[0].replace(/\D/g, ''));
-    const inWords = /\((\d{1,4})\)|(?:cart|basket|bag|səbət\p{L}*|корзин\p{L}*|sepet\p{L}*)\W{0,3}(\d{1,4})$/iu.exec(said(el));
+    const inWords = /\((\d{1,4})\)|(?:cart|basket|bag|səbət\p{L}*|корзин\p{L}*|sepet\p{L}*)[^\p{L}\d]{0,3}(\d{1,4})$/iu.exec(said(el));
     return inWords ? Number(inWords[1] || inWords[2]) : null;
   };
   const openers = others.filter((el) => able(el) && !PAY.test(said(el)) && (CART.test(said(el)) || CART.test(drawn(el))));

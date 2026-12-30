@@ -146,4 +146,17 @@ class MutationRecorderTest {
 
         recorder.since(start).map { it.path } shouldContainExactly listOf("/orders/tracking", "/collect")
     }
+
+    @Test
+    fun `what is done to a report about visits is the site's own, what only counts visits is not`() {
+        val recorder = recorder()
+
+        val counters = listOf("/api/analytics/events", "/analytics/collect", "/analytics/v2/batch/", "/web-vitals", "/rum", "/Beacon")
+        counters.forEach { recorder.responded("POST", "https://staging.portal.test$it", 204, at(1)) }
+        recorder.since(start).shouldBeEmpty()
+
+        val writes = listOf("/analytics/reports/7/approve", "/analytics/reports", "/events", "/telemetry-settings", "/forum")
+        writes.forEach { recorder.responded("POST", "https://staging.portal.test$it", 200, at(2)) }
+        recorder.since(start).map { it.path } shouldContainExactly writes
+    }
 }

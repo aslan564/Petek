@@ -35,6 +35,14 @@ class ListPagesTest {
     }
 
     @Test
+    fun `a page with a button that sorts is a list, whatever its entries are built of`() {
+        val pages = listOf(Models.page("/about"), Models.page("/milestones"), Models.page("/users").copy(table = true))
+        val sort = Models.action("sort", ActionKind.OTHER, "/milestones", name = "Sort")
+
+        ListPages.of(Models.model(pages, listOf(sort))).map { it.open } shouldContainExactly listOf("/milestones", "/users")
+    }
+
+    @Test
     fun `an object's page is taken through the list that leads to it, once for all objects`() {
         val project = Models.page("/projects/{id}").copy(table = true)
 
@@ -83,4 +91,17 @@ class ListPagesTest {
     fun `a big site gets a few of them`() {
         of(*Array(30) { Models.page("/list$it").copy(table = true) }) shouldHaveSize ListPages.MAX
     }
+
+    @Test
+    fun `words that only hold a word of sorting make no list`() {
+        listOf("Order now", "My orders", "Pre-order", "Border colour", "Resort map").forEach { name ->
+            withButton(name) shouldHaveSize 0
+        }
+        listOf("Order by price", "Sort order", "Sorted by date", "Filters", "Sırala", "Сортировка", "Filtrele").forEach { name ->
+            withButton(name) shouldHaveSize 1
+        }
+    }
+
+    private fun withButton(name: String) =
+        ListPages.of(Models.model(listOf(Models.page("/about")), listOf(Models.action("go", ActionKind.OTHER, "/about", name = name))))
 }

@@ -23,24 +23,47 @@ internal object FormValues {
     /** How a scenario or a trial says that a box is not ticked. */
     private val OFF = setOf("unchecked", "off", "false", "no", "0", "")
     private const val MONTH_CHARS = 7
-    private val MAIL = Regex("e-?mail|e-?poçt|почт", RegexOption.IGNORE_CASE)
-    private val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
 
-    /** How many of something are taken: people, places, pieces. */
-    private val QUANTITY =
-        Regex(
-            "quantity|\\bqty\\b|how many|number of|people|persons|guests|seats|tickets|miqdar|\\bsay[ıi]?\\b|neçə|nəfər|ədəd|adam|количеств|сколько|человек",
-            RegexOption.IGNORE_CASE,
+    /** One of [stems] at the start of a word, with whatever ending, or one of [anywhere], as in `unitPrice`. */
+    private fun startsWith(
+        stems: String,
+        anywhere: String? = null,
+    ) = Regex(listOfNotNull(anywhere, "(?<!\\p{L})(?:$stems)").joinToString("|"), RegexOption.IGNORE_CASE)
+
+    /** One of [words], whole. */
+    private fun whole(words: String) = "(?:$words)(?!\\p{L})"
+
+    private val MAIL = Regex("e-?mail|e-?poçt|e-?posta|почт(?!ов\\p{L}* индекс)", RegexOption.IGNORE_CASE)
+    private val PHONE = Regex("phone|телефон|(?<!\\p{L})(?:mobil|telefon)", RegexOption.IGNORE_CASE)
+
+    /** Says by itself that a number is asked for. `say` is Azerbaijani, and only the last word of a label is it. */
+    private val HOW_MANY =
+        startsWith(
+            "how many|number of|miqdar|miktar|neçə|ədəd|количеств|сколько|kişi say|" +
+                whole("qty|kaç|adet|say[ıi]|sayısı") + "|say(?=[\\s*:]*$)",
+            anywhere = "quantity",
         )
+
+    /** What is counted: "Guests" asks how many, "Names of guests" does not. */
+    private val COUNTED_THINGS = startsWith(whole("people|persons|guests|seats|tickets|nəfər|adam|человек"))
     private val COUNT =
-        Regex(
-            "quantity|amount|price|\\bage\\b|\\bsuma?\\b|income|salary|miqdar|say[ıi]?\\b|məbləğ|qiymət|yaş|gəlir|maaş|" +
-                "количеств|сумма|цена|возраст|доход|зарплат|\\bvenit|salari",
-            RegexOption.IGNORE_CASE,
+        startsWith(
+            "məbləğ|qiymət|gəlir|maaş|tutar|fiyat|gelir|ücret|сумм|цен[аы]|возраст|доход|зарплат|venit|salari|" +
+                whole("age|suma?|yaş(?:ı|ın|ınız|ınızı)?"),
+            anywhere = "amount|price|income|salary",
+        )
+
+    /** The field asks for words about the thing, not for the number itself. */
+    private val IN_WORDS =
+        startsWith(
+            whole(
+                "names?|title|subject|address|notes?|comments?|description|about|ad|adı|adları|soyad|soyadı|başlıq|başlık|ünvan|ünvanı|" +
+                    "qeyd|təsvir|имя|имена|фио|название|адрес|описание|примечание|isim|adres|açıklama",
+            ),
         )
 
     /** What somebody earns: a lender turns 1 down, so the field gets a usual salary. */
-    private val INCOME = Regex("income|salary|gəlir|maaş|доход|зарплат|\\bvenit|salari", RegexOption.IGNORE_CASE)
+    private val INCOME = startsWith("gəlir|maaş|gelir|доход|зарплат|venit|salari", anywhere = "income|salary")
     private const val USUAL_INCOME = "3000"
 
     /** A child of one opens no account: a grown person's age, where the field takes it. */
@@ -51,10 +74,9 @@ internal object FormValues {
 
     /** A number that says who somebody is: digits, as many as the field takes. */
     private val PERSONAL_NUMBER =
-        Regex(
-            "national id|identity (number|card)|id number|personal (number|code)|social security|\\bssn\\b|\\bcnp\\b|tax (id|number)|" +
-                "şəxsiyyət|fin ?kod|\\bfin\\b|vöen|\\bинн\\b|снилс|паспорт|passport",
-            RegexOption.IGNORE_CASE,
+        startsWith(
+            "national id|identity (?:number|card)|id number|personal (?:number|code)|social security|tax (?:id|number)|" +
+                "şəxsiyyət|fin ?kod|vöen|снилс|паспорт|passport|kimlik (?:no|num)|vergi (?:no|num)|pasaport|" + whole("ssn|cnp|fin|инн"),
         )
     private const val DIGITS = "1234567890"
     private const val USUAL_DIGITS = 10
@@ -66,16 +88,23 @@ internal object FormValues {
     private const val USUAL_COLOUR = "#3366cc"
     private val COLOUR_CODE = Regex("#\\p{XDigit}{3,8}")
     private val COLOUR_LENGTHS = 4..9
-    private val COLOUR = Regex("colou?r|rəng|цвет", RegexOption.IGNORE_CASE)
+    private val COLOUR = Regex("colou?r|rəng|цвет|renk", RegexOption.IGNORE_CASE)
 
-    private val MONEY = Regex("amount|\\bsum[aă]?\\b|məbləğ|сумма|tutar", RegexOption.IGNORE_CASE)
-    private val ACCOUNT = Regex("user ?(name|id)|\\blogin\\b|nickname|istifadəçi|логин|пользовател", RegexOption.IGNORE_CASE)
+    private val MONEY = startsWith("məbləğ|tutar|сумм|" + whole("sum[aă]?"), anywhere = "amount")
+    private val ACCOUNT =
+        Regex("user ?(name|id)|(?<!\\p{L})login(?!\\p{L})|nickname|istifadəçi|логин|пользовател|kullanıcı", RegexOption.IGNORE_CASE)
+
+    private fun asksHowMany(words: String): Boolean =
+        HOW_MANY.containsMatchIn(words) || (COUNTED_THINGS.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
+
+    private fun asksNumber(words: String): Boolean =
+        asksHowMany(words) || (COUNT.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
 
     /** The first field that asks how much money goes out; a count of things is not one. */
     fun money(fields: List<FormField>): FormField? =
         fields.firstOrNull {
             (it.type == "number" || it.type == "text") && MONEY.containsMatchIn(it.label) &&
-                !QUANTITY.containsMatchIn(it.label)
+                !asksHowMany(it.label)
         }
 
     /** The first number field that says the most it takes. */
@@ -105,11 +134,11 @@ internal object FormValues {
 
     /** The field that says how many are taken, when the form has exactly one of them. */
     fun quantity(fields: List<FormField>): FormField? =
-        fields.singleOrNull { (it.type == "number" || it.type == "text") && QUANTITY.containsMatchIn(it.label) }
+        fields.singleOrNull { (it.type == "number" || it.type == "text") && asksHowMany(it.label) }
 
     /** A field whose number is never below zero: a quantity, a price, an age. */
     fun counted(fields: List<FormField>): FormField? =
-        quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && COUNT.containsMatchIn(it.label) }
+        quantity(fields) ?: fields.firstOrNull { (it.type == "number" || it.type == "text") && asksNumber(it.label) }
 
     /** A field that takes whole numbers alone: how many things or people, how many years. */
     fun whole(fields: List<FormField>): FormField? =
@@ -260,7 +289,7 @@ internal object FormValues {
             PHONE.containsMatchIn(words) -> "tel"
             PERSONAL_NUMBER.containsMatchIn(words) -> "personal number"
             POST_CODE.containsMatchIn(words) -> "post code"
-            COUNT.containsMatchIn(words) -> "number"
+            asksNumber(words) -> "number"
             else -> null
         }
 

@@ -78,26 +78,29 @@
     const before = cell && cell.previousElementSibling ? text(cell.previousElementSibling.innerText) : '';
     return label || text(el.getAttribute('aria-label')) || text(el.placeholder) || before || text(el.name);
   };
-  // What people leave empty by design, or what the page says may stay empty.
+  // Words are compared without marks: "ŞİFRƏ", "Şifrə" and "sifre" are one, whatever the page's language makes of its capitals.
+  const plain = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/ə/g, 'e');
+  // What people leave empty by design, or what the page says may stay empty. Each list: English, Azerbaijani, Russian, Turkish.
   const OPTIONAL = new RegExp([
-    'optional', 'istəyə bağlı', 'vacib deyil', 'məcburi deyil', 'не ?обязательн', 'по желанию',
-    'coupon', 'promo', 'voucher', 'kupon', 'промокод', 'купон', 'middle name', 'line 2',
-    'note', 'comment', 'remark', 'qeyd', 'şərh', 'примечан', 'комментар',
-  ].join('|'), 'i');
-  const CALLED = new RegExp('^((your|full|first|last) ?)?(name|title|subject)$|^(ad|adınız|ad(,| və)? ?soyad|başlıq|mövzu)$|' +
-    '^(имя|фио|название|заголовок|тема)$', 'i');
+    'optional', 'coupon', 'promo', 'voucher', 'middle name', 'line 2', 'note(?!book)', 'comment', 'remark',
+    'isteye bagli', 'vacib deyil', 'mecburi deyil', 'kupon', 'qeyd(?!iyyat)', 'serh',
+    'не ?обязательн', 'по желанию', 'промокод', 'купон', 'примечан', 'комментар',
+    'istege bagli', 'zorunlu degil', 'opsiyonel', 'indirim kodu', 'aciklama', 'yorum', '(^| )(notu|notunuz|notlar)( |$)',
+  ].map((word) => word.normalize('NFD').replace(/\p{M}/gu, '')).join('|'));
+  const CALLED = new RegExp('^(((your|full|first|last) ?)?(name|title|subject)|' +
+    'ad|adiniz|ad(,| ve)? ?soyad|basliq|movzu|имя|фио|название|заголовок|тема|isim|isminiz|baslik|konu)$');
   // An empty search is a search for everything, also in a form of its own.
-  const SEARCH = /search|axtar|поиск|filter|süzgəc|фильтр/i;
+  const SEARCH = /search|filter|axtar|suzgec|поиск|фильтр|filtre|(^| )(ara|arama)($| )/;
   // "0,00", "1 000", "250": a number stands in the field, or shows how to write one. A date or a phone number does not match.
   const NUMBER = /^(\d{1,3}([ .,]\d{3})+|\d+)([.,]\d{1,2})?$/;
   const numeric = (el) => el.type === 'text' && !/^(cc-|one-time-code|tel)/.test(el.autocomplete || '') &&
     (/^(numeric|decimal)$/.test(el.inputMode || '') || /^\^?(\\d|\[0-9\])/.test(el.pattern || '') ||
       NUMBER.test((el.value || el.placeholder || '').trim()));
   // A password some pages ask for in a plain text field (HtmlScanner in the explorer says the same).
-  const PASSWORD = /password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])/i;
+  const PASSWORD = /password|passwd|passphrase|pwd|parol|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])/;
   const typeOf = (el, says) => {
     if (el.tagName !== 'INPUT') return el.tagName.toLowerCase();
-    return el.type === 'text' && PASSWORD.test(says) ? 'password' : el.type;
+    return el.type === 'text' && PASSWORD.test(plain(says)) ? 'password' : el.type;
   };
   // The row, card or form a field stands in, in words. One that holds the same field twice is a list of several things.
   const besideOf = (el, label) => {
@@ -118,7 +121,7 @@
     const says = [label, el.name, el.placeholder, el.id].join(' ');
     // A form of one field asks for that field, whatever it is called: a comment form without a comment is empty.
     const alone = fields.filter((other) => !['checkbox', 'radio'].includes(other.type)).length === 1;
-    const optional = el.type === 'search' || SEARCH.test(says) || (!el.required && !alone && OPTIONAL.test(says));
+    const optional = el.type === 'search' || SEARCH.test(plain(says)) || (!el.required && !alone && OPTIONAL.test(plain(says)));
     const starred = /\*/.test(label) || el.getAttribute('aria-required') === 'true';
     const options = el.tagName === 'SELECT' ? Array.from(el.options).filter((o) => !o.disabled && o.value !== '') : [];
     const type = typeOf(el, says);
@@ -129,7 +132,7 @@
       names: text([el.name, el.id, el.placeholder].join(' ')),
       example: text(el.placeholder),
       optional,
-      required: !optional && (el.required || starred || CALLED.test(label.replace(/[*:]/g, '').trim())),
+      required: !optional && (el.required || starred || CALLED.test(plain(label.replace(/[*:]/g, '').trim()))),
       options: options.map((o) => o.value),
       optionLabels: options.map((o) => text(o.text)),
       value: type === 'password' ? '' : text(el.value),

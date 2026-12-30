@@ -22,8 +22,10 @@ import az.petek.evidence.domain.EventRecord
 import az.petek.evidence.domain.EvidenceQuery
 import az.petek.evidence.domain.EvidenceTier
 import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.PageLookRecord
 import az.petek.evidence.domain.PageTimingRecord
+import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepRecord
 import az.petek.evidence.domain.UsageRecord
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -178,7 +180,12 @@ private fun ResultRow.toStepRecord() =
         correlationId = this[StepTable.correlationId],
         snapshotHash = this[StepTable.snapshotHash],
         snapshotVersion = this[StepTable.snapshotVersion],
+        judged = this[StepTable.judged] ?: !saysNotJudged(),
     )
+
+/** A step stored before `judged` was kept says it only in how its detail begins. */
+private fun ResultRow.saysNotJudged(): Boolean =
+    this[StepTable.kind] == StepKind.RUN && this[StepTable.detail].orEmpty().startsWith(NOT_JUDGED)
 
 private fun ResultRow.toArtifactRecord() =
     ArtifactRecord(

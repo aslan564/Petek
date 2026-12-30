@@ -13,6 +13,7 @@ package az.petek.reporting.domain
 
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
+import az.petek.evidence.domain.PageProblems
 
 /** One thing a site check saw wrong, said once however many testers and screens saw it. */
 data class SiteProblem(
@@ -39,7 +40,6 @@ object SiteProblems {
     private val ON_DEVICE = Regex("^(\\S+) \\((phone|tablet|desktop)\\) (.+)$")
     private val ON_PAGE = Regex("^(/\\S*) (.+)$")
     private val DEVICES = listOf("phone", "tablet", "desktop")
-    private const val SEPARATOR = "; "
     private const val CUT = "…"
 
     /** The distinct problems of the [FindingClass.SITE_CHECK] findings in [findings]; other findings are ignored. */
@@ -75,7 +75,7 @@ object SiteProblems {
 
     private fun fragments(finding: FindingRecord): List<String> =
         saw(finding)
-            .split(SEPARATOR)
+            .split(PageProblems.SEPARATOR)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 

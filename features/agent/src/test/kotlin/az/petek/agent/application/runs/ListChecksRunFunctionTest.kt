@@ -17,7 +17,9 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.ListSite
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.infrastructure.PlaywrightBrowserEngine
@@ -28,6 +30,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -36,6 +39,9 @@ import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -67,13 +73,31 @@ class ListChecksRunFunctionTest {
         page: String,
         checks: String = "",
         vararg defects: String,
-    ): ActionOutcome =
+    ): ActionOutcome = within(site, page, checks, *defects)!!
+
+    private fun checkWithin(
+        page: String,
+        checks: String = "",
+        vararg defects: String,
+        around: (BrowserSession) -> BrowserSession = { it },
+        within: Duration = 5.minutes,
+    ): ActionOutcome? = within(ListSite(), page, checks, *defects, around = around, within = within)
+
+    private fun within(
+        site: ListSite,
+        page: String,
+        checks: String = "",
+        vararg defects: String,
+        around: (BrowserSession) -> BrowserSession = { it },
+        within: Duration = 5.minutes,
+    ): ActionOutcome? =
         runBlocking {
             site.defects = defects.toSet()
+            site.opened.clear()
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
-                val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
-                fixture.run("list_checks", mapOf("page" to page, "checks" to checks))
+                val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { around(session) })
+                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks)) }
             } finally {
                 session.close()
                 site.close()
@@ -251,6 +275,18 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `a search is sent by the button whose title says so`() {
+        check("/issues", "search", "search misses", "several buttons").summary shouldContain "does not find"
+    }
+
+    @Test
+    fun `a search that knows titles only misses nothing when it does not find an owner`() {
+        val outcome = check("/issues", "search", "owner first")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+    }
+
+    @Test
     fun `a list that differs between two loads, or a page without one, is not judged`() {
         val live = check("/issues", "", "live list")
         live.summary shouldContain "not the same on two loads"
@@ -278,5 +314,148 @@ class ListChecksRunFunctionTest {
     fun `an unknown check or a missing page is told`() {
         check("/issues", "colour").summary shouldContain "list_checks knows counts, sort, filter, search, paging, state, not colour"
         check("issues").failureReason shouldBe FailureReason.MISSING_PREREQUISITE
+    }
+
+    @Test
+    fun `a link that deletes, edits or empties is never pressed, whatever stands beside it`() {
+        val site = ListSite()
+        val outcome = on(site, "/mail")
+
+        site.deeds.toList() shouldBe emptyList()
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Waiting' after a reload"
+        outcome.summary shouldNotContain "after going back"
+        outcome.summary shouldNotContain "Empty trash"
+    }
+
+    @Test
+    fun `a row is opened only by a link that is known to open it`() {
+        val site = ListSite()
+        val outcome = on(site, "/jobs")
+
+        site.deeds.toList() shouldBe emptyList()
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Waiting' after a reload"
+        outcome.summary shouldNotContain "after going back"
+    }
+
+    @Test
+    fun `a filter is sent by its own button, and by none when nobody can tell which that is`() {
+        val site = ListSite()
+        val outcome = on(site, "/bin")
+        site.deeds.toList() shouldBe emptyList()
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Waiting'"
+
+        val unnamed = ListSite()
+        val nameless = on(unnamed, "/bin", "", "nameless buttons")
+        unnamed.deeds.toList() shouldBe emptyList()
+        withClue(nameless.summary) { nameless.judged shouldBe false }
+    }
+
+    @Test
+    fun `a visit that is counted beside a filter does not keep it from being judged`() {
+        val outcome = check("/app", "filter", "counts visits")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "the filter 'Open'"
+    }
+
+    @Test
+    fun `a list that asks for its rows where counters listen too, and stands still when held, is not judged`() {
+        val outcome = check("/app", "filter", "asks for events by a post")
+
+        withClue(outcome.summary) { outcome.judged shouldBe false }
+    }
+
+    @Test
+    fun `a page with a live connection is judged without it, and what only the connection does is not`() {
+        val live = check("/app", "filter", "live updates")
+        withClue(live.summary) { live.status shouldBe ActionStatus.SUCCEEDED }
+        live.summary shouldContain "the filter 'Open'"
+
+        val needed = check("/app", "filter", "live updates", "filters by the socket")
+        withClue(needed.summary) { needed.judged shouldBe false }
+    }
+
+    @Test
+    fun `a letter that left the filter because it was opened is not missed, and under Unread none is opened`() {
+        val opening = ListSite()
+        val seen = on(opening, "/mail", "filter,state", "subjects open")
+        withClue(seen.summary) { seen.status shouldBe ActionStatus.SUCCEEDED }
+        seen.summary shouldContain "the filter 'Waiting' after going back"
+        opening.opened.isEmpty() shouldBe false
+
+        val untouched = ListSite()
+        val unread = on(untouched, "/mail", "filter,state", "subjects open", "unread words")
+        withClue(unread.summary) { unread.status shouldBe ActionStatus.SUCCEEDED }
+        untouched.opened.toList() shouldBe emptyList()
+    }
+
+    @Test
+    fun `newest is not judged by a due date`() {
+        val outcome = check("/app", "sort", "due dates")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldNotContain "Newest first"
+    }
+
+    @Test
+    fun `a sum below the rows is no row in any alphabet, and a list that is cut off is partial`() =
+        runBlocking<Unit> {
+            val site = ListSite()
+            val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
+            try {
+                session.navigate("/mail")
+                val letters = session.listFacts()!!
+                letters.rows.map { it.cells.first().text } shouldBe
+                    listOf("Invoice for May", "Total care plan", "Lunch", "New badge", "Parking", "Roof works")
+                letters.partial shouldBe false
+
+                session.navigate("/many")
+                session.listFacts()!!.partial shouldBe true
+            } finally {
+                session.close()
+                site.close()
+            }
+        }
+
+    /** Notes when writes were let out again; its reload fails when [broken]. */
+    private class Watched(
+        private val real: BrowserSession,
+        private val broken: Boolean,
+    ) : BrowserSession by real {
+        val done = CopyOnWriteArrayList<String>()
+
+        override suspend fun navigate(pathOrUrl: String) {
+            done += pathOrUrl
+            real.navigate(pathOrUrl)
+        }
+
+        override suspend fun reload() = if (broken) throw BrowserActionException("the page did not answer") else real.reload()
+
+        override suspend fun releaseWrites() {
+            real.releaseWrites()
+            done += "released"
+        }
+    }
+
+    @Test
+    fun `the tester can write again when the page cannot be left by a reload`() {
+        lateinit var session: Watched
+
+        checkWithin("/app", "filter", "saves the filter", around = { Watched(it, broken = true).also { one -> session = one } })!!
+            .status shouldBe ActionStatus.SUCCEEDED
+
+        session.done.takeLast(2) shouldBe listOf("about:blank", "released")
+    }
+
+    @Test
+    fun `the tester can write again when the step is cancelled`() {
+        lateinit var session: Watched
+
+        checkWithin("/issues", around = { Watched(it, broken = false).also { one -> session = one } }, within = 6.seconds) shouldBe null
+
+        session.done.last() shouldBe "released"
     }
 }

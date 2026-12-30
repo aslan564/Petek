@@ -11,7 +11,9 @@
 
 package az.petek.reporting.infrastructure
 
+import az.petek.core.ids.AgentId
 import az.petek.evidence.domain.FindingClass
+import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
 import az.petek.evidence.testing.InMemoryArtifactStore
@@ -237,10 +239,24 @@ class CiReportWritersTest {
                 )
             }
 
-        val sarif = Json.parseToJsonElement(SarifReportWriter().render(base.copy(findings = messages))).jsonObject
+        fun prints(findings: List<FindingRecord>): List<String> {
+            val sarif = Json.parseToJsonElement(SarifReportWriter().render(base.copy(findings = findings))).jsonObject
+            val results = sarif["runs"]!!.jsonArray.single().jsonObject["results"] as JsonArray
+            return results.map {
+                it.jsonObject["partialFingerprints"]!!
+                    .jsonObject["petekFinding/v1"]!!
+                    .jsonPrimitive.content
+            }
+        }
 
-        val results = sarif["runs"]!!.jsonArray.single().jsonObject["results"] as JsonArray
-        results.map { it.jsonObject["partialFingerprints"]!!.jsonObject["petekFinding/v1"] }.distinct().size shouldBe 2
+        val prints = prints(messages)
+        prints.distinct().size shouldBe 2
+        // The same ones in the next run, met in another order, on another page or alone.
+        prints(messages.reversed()) shouldBe prints.reversed()
+        prints(listOf(messages[1].copy(b = "unhealthy_page: 1 problem(s): /c (phone): request failed: GET /api/me -> 403"))) shouldBe
+            listOf(prints[1])
+        // Nor does it matter who met it first, and in which step.
+        prints(listOf(messages[1].copy(agentId = AgentId("a07"), scenarioStep = "home"))) shouldBe listOf(prints[1])
     }
 
     @Test

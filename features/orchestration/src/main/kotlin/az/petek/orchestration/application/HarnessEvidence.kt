@@ -58,6 +58,7 @@ internal class HarnessEvidence(
         stepId: StepId = ids.stepId(),
         /** When the recorded work ended; now by default. Given when the record is written later than that. */
         endedAt: HarnessTimestamp = clock.now(),
+        judged: Boolean = true,
     ): StepId {
         recorder.step(
             StepRecord(
@@ -74,6 +75,7 @@ internal class HarnessEvidence(
                 status = status,
                 detail = detail,
                 correlationId = correlationId,
+                judged = judged,
             ),
         )
         run.tally.step(tally, agentId)
@@ -180,17 +182,53 @@ internal class HarnessEvidence(
 
         fun describe(spec: AssertionSpec): String =
             when (spec) {
-                is AssertionSpec.VisibleText -> "visible_text '${spec.text}'${words(spec.exact)} within ${spec.within}"
-                is AssertionSpec.NotVisible -> "not_visible ${spec.text?.let { "'$it'${words(spec.exact)}" } ?: spec.selector}"
-                is AssertionSpec.Oracle -> "oracle ${spec.path} ${spec.field.orEmpty()}".trim()
-                is AssertionSpec.HttpStatus -> "http_status ${spec.method} ${spec.path} == ${spec.equals}"
-                is AssertionSpec.SavedOnce -> "saved_once \"${spec.text}\" within ${spec.within}"
-                is AssertionSpec.InView -> "in_view ${spec.target}"
-                is AssertionSpec.Count -> "count ${spec.selector} == ${spec.equals}"
-                is AssertionSpec.LatencyMax -> "latency_max ${spec.max}"
-                is AssertionSpec.Sql -> "sql ${spec.query} == ${spec.equals}"
-                is AssertionSpec.Db -> DbQuery.describe(spec)
-                is AssertionSpec.OnlyOneSucceeds -> "only_one_succeeds" + (spec.request?.let { " ${it.describe()}" } ?: "")
+                is AssertionSpec.VisibleText -> {
+                    "visible_text '${spec.text}'${words(spec.exact)} within ${spec.within}"
+                }
+
+                is AssertionSpec.NotVisible -> {
+                    "not_visible ${spec.text?.let { "'$it'${words(spec.exact)}" } ?: spec.selector}"
+                }
+
+                is AssertionSpec.Oracle -> {
+                    "oracle ${spec.path} ${spec.field.orEmpty()}".trim()
+                }
+
+                is AssertionSpec.HttpStatus -> {
+                    "http_status ${spec.method} ${spec.path} == ${spec.equals}"
+                }
+
+                is AssertionSpec.SavedOnce -> {
+                    "saved_once \"${spec.text}\" within ${spec.within}"
+                }
+
+                is AssertionSpec.Download -> {
+                    "download ${spec.nameMatches ?: "of any name"}, at least ${spec.minBytes} bytes, within ${spec.within}"
+                }
+
+                is AssertionSpec.InView -> {
+                    "in_view ${spec.target}"
+                }
+
+                is AssertionSpec.Count -> {
+                    "count ${spec.selector} == ${spec.equals}"
+                }
+
+                is AssertionSpec.LatencyMax -> {
+                    "latency_max ${spec.max}"
+                }
+
+                is AssertionSpec.Sql -> {
+                    "sql ${spec.query} == ${spec.equals}"
+                }
+
+                is AssertionSpec.Db -> {
+                    DbQuery.describe(spec)
+                }
+
+                is AssertionSpec.OnlyOneSucceeds -> {
+                    "only_one_succeeds" + (spec.request?.let { " ${it.describe()}" } ?: "")
+                }
             }
     }
 }

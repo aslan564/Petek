@@ -174,7 +174,8 @@ class ExploreSiteUseCase(
         failure: Exception?,
     ): ExplorationResult {
         val before = context.takeIf { it.request.seed == null }?.let { repository.latestModel(it.request.target) }
-        val model = saveModel(context, partial = status != ExplorationStatus.COMPLETED || context.pageBudgetReached)
+        val model =
+            saveModel(context, partial = status != ExplorationStatus.COMPLETED || context.pagesUnread.isNotEmpty() || context.robotsUnknown)
         if (before != null) controlsGone(context, before, model)
         context.findings.settleMessages()
         val summary = context.summary(status)
@@ -303,7 +304,7 @@ class ExploreSiteUseCase(
                 if (context.deadlinePassed()) return
                 pass.goOn(context.pagesLeft)
             }
-            context.pageBudgetReached = passes.any { it.leftUnread() }
+            context.pagesUnread += passes.flatMap { it.leftUnread() }
         }
 
         private suspend fun roleBased() {

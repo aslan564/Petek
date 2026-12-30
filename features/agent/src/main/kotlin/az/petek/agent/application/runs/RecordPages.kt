@@ -93,14 +93,35 @@ internal class RecordPages(
         return false
     }
 
+    /**
+     * Whether [record] stands on the site although its form's answer reads like a refusal, or was not seen at all: one look at
+     * where the form led and at the lists. Only its text counts, as a form that was turned down may keep what was typed. When every
+     * request was refused there is nothing to look for.
+     */
+    suspend fun stands(record: MadeRecord): Boolean {
+        val result = record.result
+        if (!result.doubtful) return false
+        if (result.moved && result.writes.none { it.status >= REFUSED_FROM }) look(record, record.landed, list = null, inText = true)
+        for (list in lists) if (record.own == null && record.listed == null) look(record, null, list, inText = true)
+        return record.own != null || record.listed != null
+    }
+
+    /** Whether the page about [record] says [code] after an edit whose answer, [result], says nothing clear. */
+    suspend fun standsAs(
+        record: MadeRecord,
+        code: String,
+        result: FormResult,
+    ): Boolean = result.doubtful && openHome(record) && session.waitForText(code, SHOWN_WAIT).found
+
     private suspend fun look(
         record: MadeRecord,
         address: String?,
         list: String?,
+        inText: Boolean = false,
     ) {
         if (!opened { if (address != null) trace.openUrl(address) else trace.open(list!!) }) return
         val name = record.name.code
-        if (!shows(name)) return
+        if (!(if (inText) session.waitForText(name, SHOWN_WAIT).found else shows(name))) return
         val here = pathOf(session.currentUrl())
         val links = ownLinks(name)
         when {
@@ -292,33 +313,35 @@ internal class RecordPages(
         val TEXTS = setOf("text", "textarea", "search")
         val PRESSED_ROLES = setOf("link", "button", "menuitem", "clickable")
         const val ROWS = ":is(li, tr, article, [role=row], [role=listitem])"
-        private const val EDIT_NAME = "[name=/^[^\\p{L}]*(edit|redaktə|düzəliş|dəyiş|düzəlt|редактир|изменить)/iu]"
+        private const val EDIT_NAME = "[name=/^[^a-zа-яёəöüğışç]*(edit|redaktə|düzəliş|dəyiş|düzəlt|редактир|изменить|düzenle|değiştir)/i]"
         val ROW_OPENERS = listOf("role=button$EDIT_NAME", "role=link$EDIT_NAME")
         const val MODAL = "dialog[open], [aria-modal=\"true\"]"
         val EDITS = Regex("/_?edit(?:/|$)", RegexOption.IGNORE_CASE)
-        val ENDS = Regex("delete|remove|destroy|logout|archive|/sil(in)?(/|$)|edit", RegexOption.IGNORE_CASE)
+        val ENDS = Regex("delete|remove|destroy|logout|archive|/sil(in)?(/|$)|edit|/udalit|/kaldir", RegexOption.IGNORE_CASE)
         val EDIT =
             Regex(
                 "[^\\p{L}]*(edit|modify|change|redaktə( et)?|düzəliş( et)?|dəyiş(dir)?|düzəlt|редактировать|изменить|правка|" +
-                    "editează|modifică|bearbeiten|modifier|editar|düzenle|edytuj)" +
+                    "editează|modifică|bearbeiten|modifier|editar|düzenle|değiştir|edytuj)" +
                     "( (?!my\\b|your\\b|profile|account|settings|password|user|all\\b|columns?|view)[\\p{L}]+){0,2}[^\\p{L}]*",
                 RegexOption.IGNORE_CASE,
             )
         val SAVE =
             Regex(
                 "save|update|apply|submit|\\bdone\\b|\\bok\\b|yadda saxla|saxla|yenilə|təsdiqlə|сохранить|обновить|применить|" +
+                    "güncelle|uygula|onayla|" +
                     "salvează|speichern|enregistrer|guardar|kaydet|zapisz",
                 RegexOption.IGNORE_CASE,
             )
         val CANCEL =
             Regex(
                 "[^\\p{L}]*(cancel|discard( changes)?|close|back|ləğv et|imtina( et)?|bağla|geri|отмена|отменить|закрыть|назад|" +
-                    "anulează|abbrechen|annuler|cancelar|vazgeç|anuluj)[^\\p{L}]*",
+                    "anulează|abbrechen|annuler|cancelar|vazgeç|iptal( et)?|kapat|anuluj)[^\\p{L}]*",
                 RegexOption.IGNORE_CASE,
             )
-        val CLOSE = Regex("[×✕✖xX]|.*(close|cancel|bağla|ləğv|imtina|закрыть|отмена).*", RegexOption.IGNORE_CASE)
-        val NOT_ITS_PAGE = Regex("^(delete|remove|edit|sil|redaktə|удалить|изменить)(?!\\p{L})", RegexOption.IGNORE_CASE)
-        private val MAKES = setOf("new", "create", "add", "yeni", "yarat", "elave-et", "novo", "neu")
+        val CLOSE = Regex("[×✕✖xX]|.*(close|cancel|bağla|ləğv|imtina|закрыть|отмена|iptal|kapat|vazgeç).*", RegexOption.IGNORE_CASE)
+        val NOT_ITS_PAGE = Regex("^(delete|remove|edit|sil|redaktə|удалить|изменить|kaldır|düzenle)(?!\\p{L})", RegexOption.IGNORE_CASE)
+        private val MAKES =
+            setOf("new", "create", "add", "yeni", "yarat", "elave-et", "ekle", "olustur", "sozdat", "dobavit", "novo", "neu")
 
         /** `/items/new` stands beside its list `/items`. */
         fun parentOf(page: String): String? =

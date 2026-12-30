@@ -19,10 +19,17 @@ private const val SHORT_TEXT = 600
 private const val FEW_ELEMENTS = 8
 
 private val BLANKS = Regex("\\s+")
-private val TITLE = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-private val NOT_SHOWN = Regex("<(script|style)\\b.*?</\\1>|<!--.*?-->", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-private val TAG = Regex("<[^>]+>")
-private val ASKS = Regex("<textarea\\b|<select\\b|<input\\b(?![^>]*type=[\"']?(hidden|submit|button|checkbox))", RegexOption.IGNORE_CASE)
+
+/** So much of an answer is read: a bot check is a short page, and a site may answer with megabytes. */
+private const val READ_AT_MOST = 64 * 1024
+
+/** What stands in one of these is not shown on the page; a title is told apart from its text. */
+private val NOT_SHOWN = setOf("script", "style")
+private const val TITLE = "title"
+
+/** Looks no further than any real tag is long, so a page of tags that never close is read in one go too. */
+private val ASKS =
+    Regex("<textarea\\b|<select\\b|<input\\b(?![^>]{0,1000}type=[\"']?(hidden|submit|button|checkbox))", RegexOption.IGNORE_CASE)
 
 /** Where a visitor types: a bot check asks for nothing to be typed, a login page that mentions one does. */
 private val TYPED_INTO = setOf("textbox", "searchbox", "combobox", "spinbutton")
@@ -59,16 +66,45 @@ val PageSnapshot.isBotCheck: Boolean
 /** [isBotCheck][PageSnapshot.isBotCheck] of a page that was only asked for, by the text of its HTML. */
 val HttpProbeResult.isBotCheck: Boolean
     get() {
-        if (!body.trimStart().startsWith("<") || ASKS.containsMatchIn(body)) return false
-        val title =
-            TITLE
-                .find(body)
-                ?.groupValues
-                ?.get(1)
-                .orEmpty()
-        val shown = body.replace(TITLE, " ").replace(NOT_SHOWN, " ").replace(TAG, " ")
+        val html = body.take(READ_AT_MOST)
+        if (!html.trimStart().startsWith("<") || ASKS.containsMatchIn(html)) return false
+        val (title, shown) = titleAndText(html)
         return isBotCheck(title, shown)
     }
+
+/** The title of [html] and the text it shows, read from its start to its end once, whatever is left open in it. */
+private fun titleAndText(html: String): Pair<String, String> {
+    var title: String? = null
+    val shown = StringBuilder()
+    var at = 0
+
+    /** Goes behind [mark]; to the end when there is none, as a browser does. */
+    fun behind(
+        mark: String,
+        from: Int,
+    ): Int = html.indexOf(mark, from).let { if (it < 0) html.length else it + mark.length }
+    while (at < html.length) {
+        val open = html.indexOf('<', at).let { if (it < 0) html.length else it }
+        shown.append(html, at, open).append(' ')
+        val next = html.getOrNull(open + 1)
+        if (html.startsWith("<!--", open)) {
+            at = behind("-->", open + "<!--".length)
+        } else if (next == null || !(next.isLetter() || next in "/!?")) {
+            // A sign in the text, such as "a < b".
+            shown.append(html, open, minOf(open + 1, html.length))
+            at = open + 1
+        } else {
+            at = behind(">", open)
+            val name = html.substring(open + 1, at).takeWhile(Char::isLetterOrDigit).lowercase()
+            if (name in NOT_SHOWN || name == TITLE) {
+                val end = html.indexOf("</$name", at, ignoreCase = true).let { if (it < 0) html.length else it }
+                if (name == TITLE && title == null) title = html.substring(at, end)
+                at = end
+            }
+        }
+    }
+    return title.orEmpty() to shown.toString()
+}
 
 /**
  * Whether the page is a bot check that does not pass by itself within [timeout]. A real browser is let through most checks

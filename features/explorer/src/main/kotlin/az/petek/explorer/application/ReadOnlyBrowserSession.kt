@@ -74,10 +74,23 @@ internal class ReadOnlyBrowserSession(
 
     override suspend fun basketFacts(): BasketFacts? = delegate.basketFacts()
 
-    /** It presses, which a visitor who only reads never does. */
-    override suspend fun layersOutside(): List<LayerFact> = emptyList()
+    override suspend fun layersOutside(): List<LayerFact> = refuse("opening menus")
 
     override suspend fun click(ref: Int) = refuse("click")
+
+    override suspend fun press(
+        ref: Int,
+        key: String,
+    ) = refuse("pressing a key")
+
+    override suspend fun pressSelector(
+        selector: String,
+        key: String,
+    ) = refuse("pressing a key")
+
+    override suspend fun clearCookies() = refuse("signing out")
+
+    override suspend fun forgetSignIn() = refuse("signing out")
 
     override suspend fun fill(
         ref: Int,

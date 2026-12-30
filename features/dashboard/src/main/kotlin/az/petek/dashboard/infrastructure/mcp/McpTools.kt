@@ -496,6 +496,7 @@ internal class McpTools(
                     maxPages = args.intArgument("maxPages") ?: DEFAULT_PAGES,
                 ),
             allowWrites = writes,
+            testersChosen = args.intArgument("testers") != null,
         )
 
     /** The current test with the run's report directory once written; [ended] says whether a wait saw it end. */

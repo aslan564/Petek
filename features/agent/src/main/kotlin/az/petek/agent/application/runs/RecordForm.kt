@@ -11,7 +11,9 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.AboutOthers
 import az.petek.browser.domain.FormField
+import az.petek.browser.domain.RecordCandidate
 import java.time.LocalDate
 
 /**
@@ -51,8 +53,12 @@ internal class RecordForm private constructor(
         run {
             val dates = fields.filter { it.type == "date" || it.type == "datetime-local" }
             val start = dates.singleOrNull { START.containsMatchIn(words(it)) && !END.containsMatchIn(words(it)) }
-            val end = dates.singleOrNull { END.containsMatchIn(words(it)) && !START.containsMatchIn(words(it)) }
-            if (start != null && end != null && start.type == end.type) start to end else null
+            val end =
+                dates.singleOrNull { field ->
+                    val said = words(field)
+                    listOf(END, LIMIT).any { it.containsMatchIn(said) } && !START.containsMatchIn(said)
+                }
+            if (start != null && end != null && start.type == end.type && belongTogether(start, end)) start to end else null
         }
 
     /** A period that ends after it starts. */
@@ -71,9 +77,29 @@ internal class RecordForm private constructor(
                 "^(?!.*\\b(user|login|host|domain|file|branch|bank|holder|company|street|city)\\b)(\\p{L}+ ){0,2}" +
                     "(name|title|subject|summary|headline)$|^(full|first|last|display)name$|" +
                     "^(ad|adı|adınız|başlıq|başlığı|mövzu|məhsulun adı|məhsul adı)$|^(имя|название|заголовок|тема|наименование)$|" +
-                    "^(nume|titlu|denumire|titel|titre|nom|nombre|título|nome|nazwa|başlık|konu)$",
+                    "^(nume|titlu|denumire|titel|titre|nom|nombre|título|nome|nazwa|başlık|konu|(ürün|proje|görev) adı|isim)$",
                 RegexOption.IGNORE_CASE,
             )
+
+        /** "Voucher name", "Channel title": of any kind of thing, but not of a person, a file or a machine. */
+        private val CALLED_OF_ITS_KIND =
+            Regex(
+                "^(?!(?:user|login|nick|account|sender|contact|owner|company|legal|billing|shipping|card|file|host|server|domain|" +
+                    "branch|tag)(?!\\p{L}))\\p{L}+[ _-]?(?:name|title)$",
+                RegexOption.IGNORE_CASE,
+            )
+
+        private val ABOUT_THE_CHANGE =
+            Regex(
+                "(about|of|for|describe) (this|the|your) (\\p{L}+ )?(change|update|edit|revision)|" +
+                    "(commit|change|edit|update|save|revision)[-_ ]?(note|message|summary|comment|reason|description)|change ?log|" +
+                    "dəyişiklik\\p{L}* (haqqında|barədə|səbəb)|(описание|причина|комментарий к) " +
+                    "(правк|изменени)|değişiklik\\p{L}* (hakkında|açıklama|nedeni|notu)",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** Whether [field] asks for words about one change of the record, not about the record itself. */
+        fun isAboutTheChange(field: FormField): Boolean = ABOUT_THE_CHANGE.containsMatchIn(words(field))
 
         /** Texts of one kind only, which free words would break. */
         private val SHAPED =
@@ -81,7 +107,7 @@ internal class RecordForm private constructor(
                 "slug|\\bcode\\b|\\bkey\\b|\\bsku\\b|barcode|colou?r|\\bzip\\b|post(al)? ?code|\\burl\\b|link|website|domain|\\bhost\\b|" +
                     "\\bip\\b|version|branch|\\bdate\\b|\\btime\\b|prefix|currency|country|locale|language|" +
                     "\\bkod\\b|rəng|poçt|tarix|vaxt|" +
-                    "(?<!\\p{L})код(?!\\p{L})|цвет|индекс|дата|время|" +
+                    "(?<!\\p{L})код(?!\\p{L})|renk|posta|(?<!\\p{L})saat(?!\\p{L})|bağlantı|цвет|индекс|дата|время|" +
                     "tags?\\b|labels?\\b",
                 RegexOption.IGNORE_CASE,
             )
@@ -94,21 +120,65 @@ internal class RecordForm private constructor(
             Regex(
                 "status|state|stage|visib|privacy|access|publish|archiv|active|role|permission|assign|owner|parent|template|" +
                     "currency|country|" +
-                    "vəziyyət|görün|icazə|məsul|valyuta|ölkə|статус|состояни|видим|доступ|ответствен|валют|стран",
+                    "vəziyyət|görün|icazə|məsul|valyuta|ölkə|статус|состояни|видим|доступ|ответствен|валют|стран|" +
+                    "(?<!\\p{L})durum|görünürlük|(?<!\\p{L})izin|sorumlu|para birimi|ülke",
                 RegexOption.IGNORE_CASE,
             )
         private val START =
             Regex(
-                "\\b(start|starts|begin|begins|from|check-?in|departure)\\b|start_|_start|_from|" +
-                    "başla|(?<!\\p{L})(начал|с даты)",
+                "\\b(start|starts|begin|begins|from|check-?in|departure)\\b|start_|_start|_from|başla(?!ık)|(?<!\\p{L})(?:начал|с даты)",
                 RegexOption.IGNORE_CASE,
             )
         private val END =
             Regex(
-                "\\b(end|ends|finish|until|till|due|deadline|check-?out|return)\\b|end_|_end|due_|_until|bitmə|bitiş|son tarix|" +
-                    "(?<!\\p{L})(оконч|конец|срок)",
+                "\\b(end|ends|finish|check-?out|return)\\b|end_|_end|bitmə|bitiş|(?<!\\p{L})(?:оконч|конец)",
                 RegexOption.IGNORE_CASE,
             )
+
+        /** The last day for something, which is often another thing than what the start is about. */
+        private val LIMIT =
+            Regex(
+                "\\b(until|till|due|deadline)\\b|due_|_until|son tarix|(?<!\\p{L})срок",
+                RegexOption.IGNORE_CASE,
+            )
+        private val BARE_LIMIT = Regex("\\b(until|till)\\b", RegexOption.IGNORE_CASE)
+        private val DATE_WORDS =
+            setOf("date", "day", "time", "datetime", "the", "and", "for", "son", "tarix", "tarixi", "gün", "günü", "vaxt", "vaxtı") +
+                setOf("üçün", "дата", "день", "время", "для", "tarih", "tarihi", "için", "saat", "saati")
+        private const val LEAST_WORD = 3
+        private const val LEAST_STEM = 5
+        private val OTHER_THAN_LETTERS = Regex("[^\\p{L}]+")
+
+        /** An end is the end of what the start begins only when both name the same thing, or neither names any. */
+        private fun belongTogether(
+            start: FormField,
+            end: FormField,
+        ): Boolean {
+            val begins = thingsOf(start)
+            val limits = thingsOf(end)
+            if (begins.isEmpty() && limits.isEmpty()) return listOf(END, BARE_LIMIT).any { it.containsMatchIn(words(end)) }
+            return limits.isNotEmpty() && limits.all { isAmong(it, begins) } && begins.all { isAmong(it, limits) }
+        }
+
+        private fun isAmong(
+            word: String,
+            others: List<String>,
+        ): Boolean = others.any { it == word || alike(it, word) || alike(word, it) }
+
+        private fun alike(
+            stem: String,
+            word: String,
+        ): Boolean = stem.length >= LEAST_STEM && word.startsWith(stem)
+
+        private val SAYS_WHEN = listOf(START, END, LIMIT)
+
+        /** The words of [field] that say of what it is the date; its name in the page's code only when its label tells nothing. */
+        private fun thingsOf(field: FormField): List<String> {
+            val said = field.label.takeIf { label -> SAYS_WHEN.any { it.containsMatchIn(label) } } ?: words(field)
+            return OTHER_THAN_LETTERS.split(said.lowercase()).filter { word ->
+                word.length >= LEAST_WORD && word !in DATE_WORDS && SAYS_WHEN.none { it.containsMatchIn(word) }
+            }
+        }
 
         /** An address that makes a new thing: `/things/new`, `/wiki?action=_new`. */
         private val FOR_NEW = Regex("[/=][_-]?(new|create|add)(?=$|[/?&#])", RegexOption.IGNORE_CASE)
@@ -118,81 +188,54 @@ internal class RecordForm private constructor(
         private val NOT_FOR_TRIALS =
             Regex(
                 "card ?(no|number|holder)|\\bcvv|\\bcvc|\\biban\\b|webhook|callback|\\bapi[ _-]?key|\\btoken\\b|permission|\\broles?\\b|" +
-                    "kart nömrəsi|icazələr|номер карты|права доступа|вебхук",
-                RegexOption.IGNORE_CASE,
-            )
-        private val NOT_OUR_PAGES =
-            setOf(
-                "users",
-                "user",
-                "members",
-                "admins",
-                "accounts",
-                "roles",
-                "permissions",
-                "invitations",
-                "invites",
-                "invite",
-                "webhooks",
-                "hooks",
-                "integrations",
-                "payments",
-                "payment",
-                "pay",
-                "checkout",
-                "transfers",
-                "billing",
-                "tokens",
-                "api-keys",
-                "login",
-                "signin",
-                "register",
-                "signup",
-                "password",
-                "unsubscribe",
-                "messages",
-                "emails",
-            )
-        private val NOT_OUR_BUTTONS =
-            Regex(
-                "delete|remove|destroy|\\bpay\\b|\\bbuy\\b|checkout|transfer|invite|\\bsend\\b|\\bsil\\b|" +
-                    "ödə|köçür|dəvət|göndər|удалить|оплат|перевести|пригласить|отправить",
+                    "kart nömrəsi|icazələr|номер карты|права доступа|вебхук|" +
+                    "kart numarası|(?<!\\p{L})izinler",
                 RegexOption.IGNORE_CASE,
             )
 
         /**
-         * The settings themselves are left alone. A part of them that keeps a list of rules (`/settings/tags`) has an empty form
-         * for a new one, which is a record like any other.
+         * A part of the settings that keeps a list of rules (`/settings/tags`) has an empty form for a new one, which is a record
+         * like any other; the settings themselves are left alone.
          */
-        private fun changesSettings(
+        private fun addsARule(
             path: String,
             fields: List<FormField>,
         ): Boolean {
-            val under = path.trimEnd('/').split('/').dropWhile { it != "settings" }
+            val under = path.trimEnd('/').split('/').dropWhile { it != SETTINGS }
             val texts = fields.filter { it.type in setOf("text", "textarea", "email", "url") }
-            return under.size == 1 || (under.isNotEmpty() && (texts.none { it.required } || texts.any { it.value.isNotBlank() }))
+            return under.size > 1 && texts.any { it.required } && texts.none { it.value.isNotBlank() }
         }
 
-        /** Why the form of [submit] on [page] is left alone, or null. */
+        private const val SETTINGS = "settings"
+
+        /** Why the form of [submit], a button that says [button], on [page] is left alone, or null; [listed]: its list is known. */
         fun refusal(
             page: String,
             submit: String,
             fields: List<FormField>,
+            button: String = "",
+            listed: Boolean = false,
         ): String? {
-            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?').lowercase()
+            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?')
+            val opener = page.substringAfter(RunTrace.PRESSED, "")
+            val asked = fields.map { RecordCandidate.Asked("${it.label} ${it.names}", it.type) }
             return when {
-                fields.any { it.type == "password" } -> "its form asks for a password"
+                fields.any { it.type == "password" } -> {
+                    "its form asks for a password"
+                }
 
-                fields.any { NOT_FOR_TRIALS.containsMatchIn(words(it)) } -> "its form asks for a card, a connection or permissions"
+                fields.any { NOT_FOR_TRIALS.containsMatchIn(words(it)) } -> {
+                    "its form asks for a card, a connection or permissions"
+                }
 
-                path
-                    .split(
-                        '/',
-                    ).any { it in NOT_OUR_PAGES } || changesSettings(path, fields) -> "its page is about people, access, money or messages"
+                addsARule(path, fields) -> {
+                    val inner = path.replace("/$SETTINGS/", "/")
+                    AboutOthers.refusal(RecordCandidate(inner, "", button, listOf(submit), opener, asked, listed = true))
+                }
 
-                NOT_OUR_BUTTONS.containsMatchIn(submit) -> "its button does more than save a record"
-
-                else -> null
+                else -> {
+                    AboutOthers.refusal(RecordCandidate(path, "", button, listOf(submit), opener, asked, listed))
+                }
             }
         }
 
@@ -205,9 +248,10 @@ internal class RecordForm private constructor(
             page: String,
         ): RecordForm? {
             val texts = fields.filter { it.type == "text" && FormValues.kindOf(it) == "text" }
-            val lines = texts.filter { !SHAPED.containsMatchIn(words(it)) }
+            val lines = texts.filter { !SHAPED.containsMatchIn(it.label.ifBlank { it.names }) }
             val name =
                 texts.firstOrNull { CALLED.matches(it.label.trim(' ', '*', ':')) }
+                    ?: lines.firstOrNull { CALLED_OF_ITS_KIND.matches(it.label.trim(' ', '*', ':')) }
                     ?: lines.firstOrNull { it.required }
                     ?: texts.firstOrNull { it.required && RULE.containsMatchIn(words(it)) }
                     ?: lines.firstOrNull { !it.optional }

@@ -14,7 +14,13 @@ package az.petek.orchestration.application
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LayerFact
+import az.petek.browser.domain.LookRequest
+import az.petek.browser.domain.PageLook
+import az.petek.browser.domain.PageSnapshot
 import az.petek.orchestration.domain.ClosedPaths
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.net.URI
 import java.nio.file.Path
 
@@ -35,6 +41,24 @@ class ClosedPathsBrowserSession(
         leaveClosed()
     }
 
+    /** A closed page inside a frame of an open one is not read either, so nothing in it has a number to act on. */
+    override suspend fun snapshot(): PageSnapshot {
+        val page = delegate.snapshot()
+        if (page.frames.none { closedPath(resolve(it.address)) != null }) return page
+        return page.copy(
+            frames =
+                page.frames.map { frame ->
+                    if (closedPath(resolve(frame.address)) ==
+                        null
+                    ) {
+                        frame
+                    } else {
+                        frame.copy(elements = emptyList(), text = "", readable = false)
+                    }
+                },
+        )
+    }
+
     override suspend fun click(ref: Int) = acting { delegate.click(ref) }
 
     override suspend fun clickSelector(selector: String) = acting { delegate.clickSelector(selector) }
@@ -46,7 +70,17 @@ class ClosedPathsBrowserSession(
         typed: Map<String, String>,
     ) = acting { delegate.lookBehind(selector, typed) }
 
+    override suspend fun hoverSelector(selector: String) = acting { delegate.hoverSelector(selector) }
+
     override suspend fun goBack(): Boolean = acting { delegate.goBack() }
+
+    override suspend fun reload() = acting { delegate.reload() }
+
+    // It opens the page's menus.
+    override suspend fun layersOutside(): List<LayerFact> = acting { delegate.layersOutside() }
+
+    // It loads the page again.
+    override suspend fun look(request: LookRequest): PageLook? = acting { delegate.look(request) }
 
     override suspend fun press(
         ref: Int,
@@ -143,13 +177,21 @@ class ClosedPathsBrowserSession(
     companion object {
         private const val HOME = "/"
 
-        /** [session] kept off what is [closed] on [target], before the site is asked wherever the browser can do that. */
+        /**
+         * [session] kept off what is [closed] on [target], before the site is asked wherever the browser can do that. One
+         * that cannot be kept off is closed: its caller never gets it, so nobody else could.
+         */
         suspend fun over(
             session: BrowserSession,
             target: URI,
             closed: ClosedPaths,
         ): BrowserSession {
-            target.host?.let { host -> session.keepOff(host) { closed.isClosed(it) } }
+            try {
+                target.host?.let { host -> session.keepOff(host) { closed.isClosed(it) } }
+            } catch (e: Exception) {
+                withContext(NonCancellable) { runCatching { session.close() }.onFailure(e::addSuppressed) }
+                throw e
+            }
             return ClosedPathsBrowserSession(session, target, closed)
         }
     }

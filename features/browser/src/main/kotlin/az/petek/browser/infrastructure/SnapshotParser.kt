@@ -17,15 +17,16 @@ import az.petek.browser.domain.PageSnapshot
 
 /** Size limits applied inside the page, so a huge page never produces a huge snapshot. */
 internal data class SnapshotLimits(
-    val maxElements: Int = 1000,
+    val maxElements: Int = 3000,
     val maxNameChars: Int = 80,
     val maxValueChars: Int = 200,
     val maxTextChars: Int = 200_000,
     val maxDialogChars: Int = 1500,
 ) {
     /** The argument object handed to [BundledScripts.pageIndexer]. */
-    fun asScriptArgument(): Map<String, Int> =
+    fun asScriptArgument(firstRef: Int = 1): Map<String, Int> =
         mapOf(
+            "firstRef" to firstRef,
             "maxElements" to maxElements,
             "maxNameChars" to maxNameChars,
             "maxValueChars" to maxValueChars,
@@ -48,6 +49,7 @@ internal object SnapshotParser {
             elements = elements,
             visibleText = root.text("visibleText"),
             dialogText = root.text("dialogText"),
+            unlisted = (root["unlisted"] as? Number)?.toInt() ?: 0,
         )
     }
 

@@ -37,6 +37,7 @@ cannot produce them; thirty humans with thirty devices cannot repeat them every 
 - **No fixed limit, but a guard.** `features/capacity` recommends a maximum for the machine. Since 2026-12-07 a run with
   more testers live at once than its memory carries (CPU only warns) stops before a browser opens (`capacity` record, then the abort says how to fix it), unless
   the owner allows it (`--over-capacity`, `PETEK_OVER_CAPACITY=true`); `campaign.wave_size` keeps fewer live at once.
+  `petek` then exits with 4 (`ExitCodes.MACHINE_LIMIT`), not with 2, the code of a mistake in the campaign.
   Before, it only warned, and a 60-tester run ran its machine out of memory.
 
 ## Modules and key types

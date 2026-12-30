@@ -42,7 +42,6 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
-import java.nio.file.Files
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -81,6 +80,16 @@ internal class RunTrace(
     /** When a bot check last passed by itself ([pageSince]). */
     private var checkPassed: HarnessTimestamp? = null
 
+    /** Whether the page may have changed since it was last waited for ([awaitDrawnAfterAction]). */
+    private var mayDraw = false
+
+    /** Fields filled in so far. */
+    var typed: Int = 0
+        private set
+
+    /** Whether this function forgot an open session already to sign in ([FlowRunner]). */
+    var signedInAfresh: Boolean = false
+
     /** Recorded sub-actions so far (reported as [ActionOutcome.stepsTaken]). */
     var subActions: Int = 0
         private set
@@ -109,6 +118,7 @@ internal class RunTrace(
     ): T {
         val left = step.actionGap - (lastSend?.elapsedNow() ?: step.actionGap)
         if (left > Duration.ZERO) delay(left)
+        mayDraw = true
         return act(description, detail) { block() }.also { lastSend = timeSource.markNow() }
     }
 
@@ -288,7 +298,11 @@ internal class RunTrace(
     /** [since], or the moment the last bot check passed when that is later: what a check answered (`403`) is not the site's page. */
     fun pageSince(since: HarnessTimestamp): HarnessTimestamp = checkPassed?.takeIf { it.monotonicNanos > since.monotonicNanos } ?: since
 
+    /** Waits for the page a click may have opened; false when nothing was done since it was last waited for. */
+    suspend fun awaitDrawnAfterAction(): Boolean = mayDraw.also { if (it) waitUntilDrawn("the page after the last action") }
+
     private suspend fun waitUntilDrawn(what: String) {
+        mayDraw = false
         try {
             session.awaitDrawn()
         } catch (e: BrowserActionException) {
@@ -300,7 +314,7 @@ internal class RunTrace(
     suspend fun fill(
         ref: String,
         value: String,
-    ) = act("fill ${describe(ref)} ${quote(value)}") { session.fillSelector(selector(ref), value) }
+    ) = act("fill ${describe(ref)} ${quote(value)}") { session.fillSelector(selector(ref), value).also { typed++ } }
 
     suspend fun fillPassword(ref: String) = fillMasked(ref, runtime.identity.password.reveal())
 
@@ -308,7 +322,7 @@ internal class RunTrace(
     suspend fun fillMasked(
         ref: String,
         value: String,
-    ) = act("fill ${describe(ref)} \"***\"") { session.fillSelector(selector(ref), value) }
+    ) = act("fill ${describe(ref)} \"***\"") { session.fillSelector(selector(ref), value).also { typed++ } }
 
     suspend fun click(ref: String) =
         paced("click ${describe(ref)}", { session.takeDownloadNote() }) { session.clickSelector(selector(ref)) }
@@ -322,7 +336,8 @@ internal class RunTrace(
     }
 
     /** Whether the page holds the button [ref] back: many forms do until they are filled in, or changed. */
-    suspend fun isHeldBack(ref: String): Boolean = session.readAttribute(selector(ref), "disabled") != null
+    suspend fun isHeldBack(ref: String): Boolean =
+        attribute(ref, "disabled") != null || attribute(ref, "aria-disabled").equals("true", ignoreCase = true)
 
     suspend fun press(
         ref: String,
@@ -344,14 +359,6 @@ internal class RunTrace(
     ): Boolean = probe("wait for ${describe(ref)}", { session.waitForSelector(selector(ref), timeout).found }) { it }
 
     suspend fun readText(ref: String): String? = lookup("read ${describe(ref)}") { session.readText(selector(ref)) }
-
-    /**
-     * Whether the tester is somebody on the site already: its sign-in was kept in this run, or the page says so. Many
-     * pages show neither a name nor a way out, and a sign-in forgotten by mistake is lost for the rest of the run.
-     */
-    suspend fun signedIn(): Boolean =
-        Files.exists(runtime.storageStatePath) || isVisible(TargetFlows.USER_NAME) ||
-            visibleLines(session).any(SiteWords.SIGN_OUT::containsMatchIn)
 
     suspend fun saveStorageState() = act("save storage state") { session.saveStorageState(runtime.storageStatePath) }
 
@@ -453,7 +460,19 @@ internal class RunTrace(
                 ActionStatus.ERROR -> StepStatus.ERROR
             }
         val detail = withNote((result.failureReason?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
-        val stepId = evidence.record(runtime, step, StepKind.RUN, "run $function", null, startedAt, status, detail, timePages = timePages)
+        val stepId =
+            evidence.record(
+                runtime,
+                step,
+                StepKind.RUN,
+                "run $function",
+                null,
+                startedAt,
+                status,
+                detail,
+                timePages = timePages,
+                judged = result.judged,
+            )
         evidence.capture(runtime, stepId, screenshot = true, accessibility = !result.succeeded)
         return result
     }

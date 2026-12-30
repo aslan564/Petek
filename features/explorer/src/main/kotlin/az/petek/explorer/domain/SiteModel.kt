@@ -93,7 +93,15 @@ data class PageModel(
     val table: Boolean = false,
     /** Entries of one kind side by side, each with things to press: a list of things drawn without a table. */
     val rows: Boolean = false,
-)
+    /**
+     * A concrete address of the page with its query (`/product?item=1`), when every link seen to it had one: without it such a
+     * page has nothing to show.
+     */
+    val example: String? = null,
+) {
+    /** The address to open the page by; the pattern stays what the page is known under. */
+    val address: String get() = example ?: urlPattern
+}
 
 /**
  * A form found in the page's DOM. [kind] and [purpose] are classified by code from its fields, buttons, test ids and

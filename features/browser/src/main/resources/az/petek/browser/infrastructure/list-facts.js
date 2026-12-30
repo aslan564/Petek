@@ -166,8 +166,12 @@
 
   const raw = lost ? [] : list.kind === 'table' ? tableRows(list.el) : itemRows(list.el, list.tag, list.classes);
   // A row over all columns is a heading of a group, or says that there is nothing.
-  const rows = (list && list.kind === 'table' ? raw.filter((row) => !spans(row)) : raw)
-    .filter((row) => !/^(total|sum|cəmi|yekun|итого|всего|toplam)\b/i.test(flat(row.innerText)) || list.kind !== 'table');
+  const rows = list && list.kind === 'table' ? raw.filter((row) => !spans(row)) : raw;
+  // The sums stand below the rows; a product called "Total ..." is a row like any other.
+  const SUM = new RegExp('^(grand total|sub-?total|total|sum|c[əe]m[iİ]|yekun|ümum[iİ]( c[əe]m[iİ])?|genel toplam|ara toplam|toplam|' +
+    'промежуточный итог|общий итог|итог|итого|всего)(?!\\p{L})[^\\p{L}]*(amount|price|cost|items|rows|məbləğ|tutar|сумма)?[^\\p{L}]*$', 'iu');
+  const sums = (row) => linksOf(row).length === 0 && SUM.test((cellsOf(row).map((cell) => flat(cell.innerText)).find((text) => text) || '').slice(0, 100));
+  while (list && list.kind === 'table' && rows.length > 1 && sums(rows[rows.length - 1])) rows.pop();
   const between = () => {
     if (rows.length < 2) return false;
     if (list.kind === 'table') return raw.length > rows.length;
@@ -229,7 +233,24 @@
     const style = getComputedStyle(first);
     return style.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(style.borderTopWidth) > 0;
   };
-  const read = rows.slice(0, 300).map((row) => {
+  // A link with a question or a method of its own does something; the address of any other tells what it is for.
+  const opens = (a) => !a.target && !a.hasAttribute('download') && !a.hasAttribute('data-method') && !a.hasAttribute('data-confirm') &&
+    !/confirm\s*\(/.test(a.getAttribute('onclick') || '');
+  const linksOut = (row, own) => (own ? [own] : []).concat(linksOf(row).filter((a) => a !== own)).filter(opens).slice(0, 6)
+    .map((a) => ({ selector: selectorOf(a), text: flat([textOf(a), a.getAttribute('aria-label') || '', a.title || ''].join(' ')), address: a.pathname + a.search + a.hash }));
+  // What a time is the time of: the words around it, or right before it.
+  const wordsOf = (time, row) => {
+    const own = flat(time.innerText);
+    let at = time;
+    while (at !== row && at.parentElement !== row && flat(at.parentElement.innerText) === own) at = at.parentElement;
+    const around = at !== row && at.parentElement !== row ? flat(at.parentElement.innerText) : '';
+    let before = at === row ? null : at.previousSibling;
+    while (before && !flat(before.textContent)) before = before.previousSibling;
+    const said = around && around.length <= 80 ? around : `${before ? flat(before.textContent).slice(-40) : ''} ${own}`;
+    return [time.getAttribute('title'), time.getAttribute('aria-label'), said].map(flat).filter((text) => text).join(' ');
+  };
+  const MOST = 300;
+  const read = rows.slice(0, MOST).map((row, index) => {
     const own = prefix === null ? null : keyOf(row, prefix);
     const id = row.getAttribute('data-id') || row.getAttribute('data-key') || row.getAttribute('data-row-key') || '';
     const heading = Array.from(row.querySelectorAll('h1, h2, h3, h4, h5, h6')).filter(visible)[0];
@@ -237,7 +258,7 @@
     const own_ = own && flat(own.innerText).length > 1 && own !== row ? flat(own.innerText) : '';
     return {
       key: own ? own.pathname + own.search : id,
-      link: own && !own.target && !own.hasAttribute('download') ? selectorOf(own) : null,
+      links: index < 20 ? linksOut(row, own) : [],
       // A counter ("0 open issues") links to what it counts and is not the name of its row.
       title: heading ? flat(heading.innerText) : /^\d[\d.,]* \p{L}/u.test(own_) || (rows.length === 1 && list.kind === 'items' && !own_)
         ? (nameless(row) ? '' : leavesOf(row).find((text) => /^\p{L}/u.test(text)) || own_) : own_,
@@ -245,6 +266,7 @@
       cells,
       leaves: leavesOf(row),
       times: Array.from(row.querySelectorAll('time[datetime]')).map((el) => el.getAttribute('datetime').trim()),
+      timeWords: Array.from(row.querySelectorAll('time[datetime]')).map((el) => wordsOf(el, row)),
       pinned: pinned(row),
       nested: Number(row.getAttribute('aria-level') || 1) > 1,
     };
@@ -270,13 +292,19 @@
     return flat(own) || flat(el.getAttribute('aria-label')) || flat(el.innerText && el.tagName !== 'SELECT' ? el.innerText : '') ||
       flat(el.title) || flat(el.placeholder) || flat(el.name) || flat(el.id);
   };
-  const APPLY = /^(apply( filters?)?|go|filter|search|show|sort|ok|update|refresh|tətbiq et|göstər|axtar|süz|filtrlə|sırala|применить|показать|найти|искать|поиск)$/i;
+  const APPLY = /^((apply|show|search|filter|find|sort)( (now|filters?|results?))?|go|tətbiq et|göstər|axtar|tap|süz|filtrlə|sırala|применить( фильтры?)?|показать|найти|искать|поиск|фильтровать|сортировать|перейти|uygula|filtrele|ara|bul|süzgeçle|listele)[\s.…:!]*$/i;
+  // Null: nothing has to be pressed. Empty: a form with several buttons, none of which says that it applies the choice; the
+  // Enter key would press the first of them.
   const submitOf = (el) => {
     const inside = el.form ? Array.from(el.form.elements) : [];
     const near = inside.length > 0 ? inside : Array.from((el.parentElement.parentElement || el.parentElement).querySelectorAll('button, input[type="button"]'));
-    const button = near.find((other) => other.matches('button, input[type="submit"], input[type="button"]') && visible(other) && !other.disabled &&
-      (APPLY.test(flat(other.innerText || other.value || other.getAttribute('aria-label'))) || (el.form && other.type === 'submit')));
-    return button && !inRows(button) ? selectorOf(button) : null;
+    const applies = near.find((other) => other.matches('button, input[type="submit"], input[type="button"]') && visible(other) && !other.disabled &&
+      !inRows(other) && [other.innerText || other.value, other.getAttribute('aria-label'), other.title].some((said) => APPLY.test(flat(said))));
+    if (applies) return selectorOf(applies);
+    const sends = inside.filter((other) => other.matches('button, input') && other.type === 'submit')
+      .concat(el.form ? Array.from(document.querySelectorAll('input[type="image"]')).filter((other) => other.form === el.form) : []);
+    if (sends.length === 0) return null;
+    return sends.length === 1 && sends[0].type === 'submit' && !inRows(sends[0]) ? selectorOf(sends[0]) : '';
   };
   const groupOf = (el) => {
     const group = el.closest('fieldset, [role="tablist"], [role="radiogroup"], [role="group"], ul, ol, nav') ||
@@ -407,9 +435,10 @@
   }) : [];
 
   // --- paging ---
-  const NEXT = /^((next|older)( page)?|növbəti( səhifə)?|sonrakı( səhifə)?|irəli|следующая( страница)?|далее|вперёд|вперед)?\s*[›»→>]*$/i;
-  const PREVIOUS = /^[‹«←<]*\s*((prev|previous|newer)( page)?|əvvəlki( səhifə)?|geri|предыдущая( страница)?|назад)?$/i;
-  const signs = (el) => [flat(el.innerText), flat(el.getAttribute('aria-label')), flat(el.title)].filter((text) => text);
+  // The words of text-rows.js, which tells a part of a list by them too.
+  const NEXT = /^((next|older)( page)?|növbəti( səhifə)?|sonrakı( səhifə)?|irəli|следующая( страница)?|далее|впер[её]д|sonraki( sayfa)?|ileri)?\s*[›»→>]*$/i;
+  const PREVIOUS = /^[‹«←<]*\s*((prev|previous|newer)( page)?|əvvəlki( səhifə)?|geri|предыдущая( страница)?|назад|önceki( sayfa)?)?$/i;
+  const signs = (el) => [flat(el.innerText), flat(el.getAttribute('aria-label')), flat(el.title)].filter((text) => text).map((text) => text.replace(/İ/g, 'i'));
   const pressable = beside('a[href], button, [role="button"]').filter((el) => !el.closest('[class*="carousel" i], [class*="slider" i], dialog'));
   const turn = (pattern, rel) => pressable.find((el) => el.getAttribute('rel') === rel || (signs(el).length > 0 && pattern.test(signs(el)[0]))) ||
     pressable.find((el) => signs(el).some((text) => pattern.test(text)));
@@ -429,7 +458,7 @@
   }) || [];
   const last = strip.filter((el) => el.matches('a, button, [role="button"]') && !disabled(el)).pop();
   const at = strip.find((el) => chosen(el) || chosen(el.parentElement) || el.tagName === 'SPAN');
-  const MORE = /^(load|show|see|view) more|daha çox|показать ещё|загрузить ещё|ещё$/i;
+  const MORE = /^((load|show|see|view) more|daha çox|daha fazla|(показать|загрузить) (ещ[её]|больше)|ещ[её]|больше)(?!\p{L})/iu;
 
   // --- sentences with numbers ---
   const block = (el) => !getComputedStyle(el).display.startsWith('inline') || getComputedStyle(el).display === 'inline-block';
@@ -469,7 +498,7 @@
     lost,
     says: NONE.test(around),
     grouped: rows.length > 1 && between(),
-    partial: scrolls || pressable.some((el) => MORE.test(signs(el)[0] || '')),
+    partial: scrolls || rows.length > MOST || pressable.some((el) => MORE.test(signs(el)[0] || '')),
     busy: !!scope.querySelector('[aria-busy="true"], [role="progressbar"]') || (!!list && !!list.el.closest('[aria-busy="true"]')),
     language: document.documentElement.lang || '',
     rows: read,

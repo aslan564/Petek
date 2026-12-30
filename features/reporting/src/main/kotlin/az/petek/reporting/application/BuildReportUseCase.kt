@@ -25,7 +25,6 @@ import az.petek.evidence.domain.CapacityDetail
 import az.petek.evidence.domain.EXPLORER_NOTES_ACTION
 import az.petek.evidence.domain.EvidenceQuery
 import az.petek.evidence.domain.FindingRecord
-import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.NotReached
 import az.petek.evidence.domain.OTHER_ORIGINS_ACTION
@@ -108,12 +107,12 @@ class BuildReportUseCase(
         )
     }
 
-    /** What the scenario left out, and the steps that ran without being able to tell anything ([NOT_JUDGED]). */
+    /** What the scenario left out, and the steps that ran without being able to tell anything ([StepRecord.judged]). */
     private fun coverage(steps: List<StepRecord>): List<String> {
         val leftOut = harnessLines(steps, COVERAGE_ACTION)
         val notJudged =
             steps
-                .filter { it.kind == StepKind.RUN && it.detail.orEmpty().startsWith(NOT_JUDGED) }
+                .filterNot { it.judged }
                 .distinctBy { it.scenarioStep }
                 .map { "${it.scenarioStep}: ${it.detail}" }
         return leftOut + notJudged

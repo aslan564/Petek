@@ -20,6 +20,7 @@ internal object ListWords {
 
     /** The letters i and ı change with the language's capitals. */
     private const val LOCAL = "iıİI"
+    private const val MOST_OTHERS = 4
     private val PLAIN_LETTERS = ('a'..'z').toSet() - 'i'
 
     /** The longest word of [row]'s cell in [column], else of its title or its first cell with letters; null for none. */
@@ -42,6 +43,17 @@ internal object ListWords {
             .distinct()
             .sortedWith(compareByDescending<String>(::isPlain).thenByDescending { it.length })
             .toList()
+    }
+
+    /** Other words of [row] than [tried], written alike in every language: first one of each column, the site may search any. */
+    fun others(
+        row: ListRow,
+        tried: String,
+    ): List<String> {
+        fun words(text: String) = WORD.findAll(text).map { it.value }.filter { isPlain(it) && !it.equals(tried, ignoreCase = true) }
+        return (row.cells.mapNotNull { words(it.text).firstOrNull() } + words(row.text))
+            .distinctBy { it.lowercase() }
+            .take(MOST_OTHERS)
     }
 
     /** A word of [row]'s title with a letter beyond a to z whose small and capital forms are one letter each; null for none. */

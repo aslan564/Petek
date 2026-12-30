@@ -129,10 +129,15 @@ internal class ExplorationContext(
     var policy: LinkPolicy = LinkPolicy(origin, closed = request.closed)
     var robotsChecked = false
 
+    /** Nobody could tell what `robots.txt` closes, so only the first page was read. */
+    var robotsUnknown = false
+
     /** How often a button was pressed to see what it opens, by its selector ([OpenedForms]). */
     val lookedBehind = LinkedHashMap<String, Int>()
     val pagesVisitedByRole = LinkedHashMap<String, Int>()
-    var pageBudgetReached = false
+
+    /** Patterns of the pages that were found and that the page limit kept the exploration from. */
+    val pagesUnread = HashSet<String>()
 
     /** Patterns of the pages read so far, whoever read them: what a limit of the whole run counts ([ExplorationBudget.wholeRun]). */
     val readPages = HashSet<String>()
@@ -180,9 +185,10 @@ internal class ExplorationContext(
             llmCalls = analyst.calls,
             llmAnswersRejected = analyst.answersRejected,
             durationMs = startedAt.elapsedUntil(clock.now()).inWholeMilliseconds,
-            pageBudgetReached = pageBudgetReached,
+            pageBudgetReached = pagesUnread.isNotEmpty(),
             phasesRun = phasesRun.toList(),
             phasesSkipped = phasesSkipped.toMap(),
             notes = (notes + listOfNotNull(analyst.disabledReason)).distinct(),
+            pagesUnread = (pagesUnread - readPages).size,
         )
 }

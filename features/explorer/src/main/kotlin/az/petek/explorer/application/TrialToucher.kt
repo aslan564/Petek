@@ -19,9 +19,8 @@ import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormModel
-import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
-import az.petek.explorer.domain.NotOurs
+import az.petek.explorer.domain.MaySend
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Provenance
 import az.petek.explorer.domain.Resources
@@ -29,6 +28,7 @@ import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.TestApiProbe
 import az.petek.explorer.domain.TrialOutcome
 import az.petek.explorer.domain.TrialTouch
+import az.petek.explorer.domain.TrialWords
 import az.petek.explorer.domain.UrlPatterns
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -161,7 +161,7 @@ internal class TrialToucher(
                         session.clickSelector(delete.selector)
                         true
                     } else {
-                        val buttons = session.snapshot().elements.filter { it.enabled && DELETE_WORDS.matches(it.name.trim()) }
+                        val buttons = session.snapshot().elements.filter { it.enabled && TrialWords.DELETE.matches(it.name.trim()) }
                         buttons.singleOrNull()?.let { session.click(it.ref) } != null
                     }
                 if (!clicked) {
@@ -201,29 +201,29 @@ internal class TrialToucher(
                 "the form is sent with ${form.method.uppercase()}"
             }
 
-            NotOurs.reason(form, page.urlPattern) != null -> {
-                NotOurs.reason(form, page.urlPattern)
-            }
-
             form.fields.any { it.type in NEVER_FILLED } -> {
                 "the form asks for a password or a file"
             }
 
-            LinkPolicy.isAdminPage(page.urlPattern) && SiteModelAccumulator.ANONYMOUS in page.reachableBy -> {
-                "it is an administration page open to everybody"
+            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> {
+                "the form looks destructive"
             }
 
-            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) ||
-                LinkPolicy.looksIrreversible(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> {
-                "the form looks destructive"
+            MaySend.mixUp(form, page) != null -> {
+                "its fields cannot be told apart from others on the page"
             }
 
             form.fields.none { it.type !in SKIPPED_TYPES } -> {
                 "the form has no field to fill"
             }
 
+            MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), action.name) ||
+                MaySend.mayChangeTheThing(form.kind, page.urlPattern, action.name) -> {
+                "it decides about something that was there before"
+            }
+
             else -> {
-                null
+                MaySend.refusal(form, page.urlPattern, page.reachableBy, page.urlPattern, action.name)
             }
         }
 
@@ -287,7 +287,7 @@ internal class TrialToucher(
         val outcome =
             when {
                 accepted -> TrialOutcome.ACCEPTED
-                messages.any { Keywords.containsStem(it, ERROR_WORDS) } -> TrialOutcome.REJECTED
+                messages.any(TrialWords::refuses) -> TrialOutcome.REJECTED
                 else -> TrialOutcome.UNCLEAR
             }
         val observers = watchers.filterKeys { it != role }
@@ -392,31 +392,10 @@ internal class TrialToucher(
 
     private companion object {
         val DELETE_TIMEOUT = 5.seconds
-        val DELETE_WORDS = Regex("(?i)(sil|delete|remove|удалить)")
         val POLL = 200.milliseconds
         val NEVER_FILLED = setOf("password", "file")
         val NEVER_SENT = setOf("DELETE", "PUT", "PATCH")
         val SKIPPED_TYPES = setOf("checkbox", "radio", "hidden", "submit", "button", "reset", "image", "week", "range")
-        val ERROR_WORDS =
-            setOf(
-                "error",
-                "invalid",
-                "required",
-                "must",
-                "cannot",
-                "failed",
-                "wrong",
-                "not allowed",
-                "xəta",
-                "səhv",
-                "tələb",
-                "düzgün",
-                "mütləq",
-                "mümkün",
-                "uğursuz",
-                "boş",
-                "icazə",
-            )
         val OWN_RESULT_TIMEOUT = 5.seconds
         const val MAX_MESSAGES = 5
         const val MARKER_ID_CHARS = 6

@@ -32,6 +32,8 @@ data class PageObservation(
     val lists: Map<String, Int> = emptyMap(),
     val table: Boolean = false,
     val rows: Boolean = false,
+    /** The address with its query it was opened by ([PageModel.example]). */
+    val example: String? = null,
 )
 
 /**
@@ -51,6 +53,9 @@ class SiteModelAccumulator(
     private val realtime = LinkedHashMap<RealtimeTransport, RealtimeBuilder>()
     private val unknowns = mutableListOf<Unknown>()
     private val examples = LinkedHashMap<Pair<String, String>, URI>()
+
+    /** Patterns of the pages somebody was shown a link to without a query: they open without one. */
+    private val opensPlainly = HashSet<String>()
 
     /** Patterns of the pages a seed brought ([seed]). */
     private val seededPatterns = HashSet<String>()
@@ -111,10 +116,10 @@ class SiteModelAccumulator(
     /** The page id a pattern has (or will get) in this model. */
     fun pageIdOf(urlPattern: String): String = pages[urlPattern]?.id ?: uniquePageId(urlPattern)
 
-    fun page(urlPattern: String): PageModel? = pages[urlPattern]?.build()
+    fun page(urlPattern: String): PageModel? = pages[urlPattern]?.let(::built)
 
     /** Pages as they stand, in discovery order. */
-    fun pages(): List<PageModel> = pages.values.map { it.build() }
+    fun pages(): List<PageModel> = pages.values.map(::built)
 
     /** A concrete address at which [role] loaded the page with [urlPattern], to go back to it later. */
     fun exampleUrl(
@@ -131,6 +136,11 @@ class SiteModelAccumulator(
         pages.values.firstOrNull { it.id == pageId }?.add(role, forms)
     }
 
+    /** A page of the site links to [url]. */
+    fun recordLink(url: URI) {
+        if (url.rawQuery == null && '?' !in url.rawFragment.orEmpty()) opensPlainly += UrlPatterns.of(url)
+    }
+
     /** Merges one page load; returns the page as it stands now. */
     fun recordPage(observation: PageObservation): PageModel {
         val page = pages.getOrPut(observation.urlPattern) { PageBuilder(uniquePageId(observation.urlPattern), observation.urlPattern) }
@@ -140,8 +150,10 @@ class SiteModelAccumulator(
             pageIds += page.id
             evidence.addCapped(observation.evidence)
         }
-        return page.build()
+        return built(page)
     }
+
+    private fun built(page: PageBuilder): PageModel = page.build().let { if (page.pattern in opensPlainly) it.copy(example = null) else it }
 
     /** [role] asked for a page with [urlPattern] and was refused (401/403 or sent elsewhere). */
     fun recordDenied(
@@ -252,7 +264,7 @@ class SiteModelAccumulator(
             explorationId = explorationId,
             target = target,
             createdAt = createdAt,
-            pages = pages.values.map { it.build() },
+            pages = pages.values.map(::built),
             actions = actions(),
             roles = roles.values.map { it.build() },
             realtime = realtime.values.map { it.build() },
@@ -316,6 +328,7 @@ class SiteModelAccumulator(
         private val lists = LinkedHashMap<String, Int>()
         private var table = false
         private var rows = false
+        private var example: String? = null
 
         val formCount: Int get() = forms.size
 
@@ -332,6 +345,7 @@ class SiteModelAccumulator(
             lists.putAll(page.lists)
             table = page.table
             rows = page.rows
+            example = page.example
         }
 
         fun merge(observation: PageObservation) {
@@ -345,6 +359,7 @@ class SiteModelAccumulator(
             evidence.addCapped(observation.evidence)
             table = table || observation.table
             rows = rows || observation.rows
+            example = example ?: observation.example
             observation.lists.forEach { (pattern, count) -> lists.merge(pattern, count, ::maxOf) }
         }
 
@@ -381,6 +396,7 @@ class SiteModelAccumulator(
                 lists = lists.toMap(),
                 table = table,
                 rows = rows,
+                example = example,
             )
     }
 

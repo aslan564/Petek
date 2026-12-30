@@ -129,7 +129,7 @@ internal class BasketCheck(
                 continue
             }
             val price = prices[name] ?: continue
-            val amounts = line.texts.flatMap(PageTotals::amounts)
+            val amounts = line.texts.flatMap(MoneyTexts::amounts).flatMap { it.readings }
             val count = line.count
             if (count == null && line.quantity != null) continue
             if (amounts.isNotEmpty() && amounts.none { OrderSums.near(it, price) || OrderSums.near(it, price * BigDecimal(count ?: 1)) }) {
@@ -453,8 +453,8 @@ internal class BasketCheck(
                     .toInt()
         }
         if (freeFrom == null) {
-            val said = view.text.lines().firstOrNull { FREE_FROM.containsMatchIn(it) && PageTotals.amounts(it).isNotEmpty() }
-            freeFrom = said?.let { PageTotals.amounts(it).first() }
+            val said = view.text.lines().firstOrNull { FREE_FROM.containsMatchIn(it) && MoneyTexts.values(it).isNotEmpty() }
+            freeFrom = said?.let { MoneyTexts.values(it).first() }
             freeWords = said?.trim()?.take(SAID).orEmpty()
         }
         return view
@@ -521,7 +521,7 @@ internal class BasketCheck(
 
         fun priceOf(row: BasketRow): BigDecimal? =
             row.texts
-                .firstNotNullOfOrNull { PageTotals.amounts(it).takeIf(List<BigDecimal>::isNotEmpty) }
+                .firstNotNullOfOrNull { MoneyTexts.values(it).takeIf(List<BigDecimal>::isNotEmpty) }
                 ?.singleOrNull()
 
         fun soldOut(row: BasketRow): Boolean = row.texts.any(SOLD_OUT::containsMatchIn)

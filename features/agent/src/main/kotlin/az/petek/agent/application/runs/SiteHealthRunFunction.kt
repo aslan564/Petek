@@ -23,6 +23,7 @@ import az.petek.campaign.domain.FlowNames
 import az.petek.core.model.RegistrationMode
 import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
 import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
@@ -107,6 +108,7 @@ internal class SiteHealthRunFunction(
             var firstFailing: PageShare.Job? = null
             var looks = 0
             var looksMissed = 0
+            val signedOut = mutableListOf<String>()
             try {
                 for (job in jobs) {
                     screens.show(job.device)
@@ -117,6 +119,12 @@ internal class SiteHealthRunFunction(
                     val before = problems.size
                     var saidWrong = false
                     if (!opens(ref)) continue
+                    // The sign-in page is not the page asked for: what it says and lacks is no finding about that one.
+                    if (hasSignedIn() && !samePath(pathOf(currentUrl()), path) && isSignIn()) {
+                        note("check $path", StepStatus.SKIPPED, "it led to the sign-in page: the tester is signed out")
+                        signedOut += where
+                        continue
+                    }
                     // Read before the other checks: following a link and coming back would time that return instead.
                     if ("perf" in checks) timing(path, job.device?.key)
                     // After the timing (a reload would time itself) and before any link is followed: the page as it opened.
@@ -183,7 +191,12 @@ internal class SiteHealthRunFunction(
                         looksMissed == 0 -> " Kept $looks look(s)."
                         else -> " Kept $looks look(s); $looksMissed could not be taken or kept."
                     }
-                if (problems.isEmpty()) {
+                if (problems.isEmpty() && signedOut.isNotEmpty()) {
+                    couldNotJudge(
+                        "${signedOut.size} of ${jobs.size} page(s)",
+                        "they led to the sign-in page, as the tester is signed out: ${signedOut.take(MAX_LISTED).joinToString()}.",
+                    )
+                } else if (problems.isEmpty()) {
                     succeeded("Checked ${jobs.size} page(s) for ${checks.sorted().joinToString()}: nothing wrong.$looked")
                 } else {
                     // The step's evidence is the page the browser ends on: the first page that went wrong, on its screen.
@@ -193,12 +206,14 @@ internal class SiteHealthRunFunction(
                     }
                     captureScreenshot()
                     note("problems found", StepStatus.FAILED, problems.joinToString("; "))
-                    failed(FailureReason.UNHEALTHY_PAGE, "${problems.size} problem(s): " + problems.take(MAX_LISTED).joinToString("; "))
+                    failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)))
                 }
             } finally {
                 screens.restore()
             }
         }
+
+    private suspend fun RunTrace.isSignIn(): Boolean = SIGN_IN_PAGE.containsMatchIn(pathOf(currentUrl())) && !signedIn()
 
     /** The page's width on a phone or tablet: at the job's device, or at `width` without one; a desktop is not measured. */
     private suspend fun RunTrace.checkWidth(
@@ -322,6 +337,7 @@ internal class SiteHealthRunFunction(
 
     companion object {
         const val LOOK = "look"
+        private val SIGN_IN_PAGE = Regex("(?:log|sign)[-_]?(?:in|on)(?!\\p{L})|/auth(?!\\p{L})|giris|daxil|vhod", RegexOption.IGNORE_CASE)
         val ALL_CHECKS: List<String> = listOf("links", "console", "slow", "back", "mobile", "session", "perf", LOOK)
 
         /** The checks of a step that names none: a look is taken only when asked for. */

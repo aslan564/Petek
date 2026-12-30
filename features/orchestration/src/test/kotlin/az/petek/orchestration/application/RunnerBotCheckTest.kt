@@ -42,6 +42,7 @@ class RunnerBotCheckTest {
     private fun outcomeOf(
         outcome: ActionOutcome,
         action: StepAction = StepAction.Do("Open the orders"),
+        check: AssertionSpec = hello,
         text: () -> String = { asks },
     ): Pair<String?, List<Verdict>> {
         var seen: Pair<String?, List<Verdict>> = null to emptyList()
@@ -55,7 +56,7 @@ class RunnerBotCheckTest {
                 session.snapshotProvider = { PageSnapshot("https://staging.example.test/orders", "Orders", emptyList(), text()) }
             }
             f.agents.script = { _, runtime -> outcome.also { show(runtime.identity.agentId.value) } }
-            val steps = listOf(step("orders", employees(), action).copy(assertions = listOf(hello)))
+            val steps = listOf(step("orders", employees(), action).copy(assertions = listOf(check)))
             f.runner().run(campaign(managers = 0, employees = 1, steps = steps))
             seen =
                 f.evidence.stepList
@@ -78,10 +79,12 @@ class RunnerBotCheckTest {
 
     @Test
     fun `the checks of a step that ended on a bot check are not made on it`() {
-        val (detail, verdicts) = outcomeOf(ActionOutcome(ActionStatus.SUCCEEDED, "opened"))
+        for (check in listOf(hello, AssertionSpec.InView("Orders", null, 1.seconds))) {
+            val (detail, verdicts) = outcomeOf(ActionOutcome(ActionStatus.SUCCEEDED, "opened"), check = check)
 
-        detail.orEmpty() shouldStartWith "bot_check: "
-        verdicts shouldNotContain Verdict.PASSED
+            detail.orEmpty() shouldStartWith "bot_check: "
+            verdicts shouldBe listOf(Verdict.SKIPPED)
+        }
     }
 
     @Test

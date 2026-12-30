@@ -33,6 +33,8 @@ data class PageFacts(
     val testIds: List<String>,
     val accessibilityIssues: List<String>,
     val anomalies: List<String>,
+    /** Forms with a field or a button that no selector tells apart from another form's, by what they are for. */
+    val leftOut: List<String> = emptyList(),
 )
 
 /**
@@ -47,6 +49,7 @@ object PageHeuristics {
     private val WRITTEN_IN = setOf("textbox", "searchbox")
     private val FIELD_ROLES = setOf("textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch")
     private val NAMED_ROLES = setOf("button", "link", "menuitem", "tab")
+    private val FORM_SCOPE = Regex("""^form\[action="(?:[^"\\]|\\.)*"] """)
     private const val MAX_ANOMALIES = 5
     private const val MAX_SNIPPET = 120
 
@@ -58,7 +61,7 @@ object PageHeuristics {
             Regex("\\{\\{[^{}]{0,60}}}"),
             Regex("Traceback \\(most recent call last\\)"),
             // A name alone is what documentation writes about; a leaked one says its package or goes on with its message.
-            Regex("\\b(?:[A-Za-z0-9_]+\\.)+[A-Za-z0-9_]*(Exception|Error)\\b(?![.(\"'=])"),
+            Regex("\\b(?:[A-Za-z0-9_]{1,80}\\.){1,20}[A-Za-z0-9_]{0,80}(Exception|Error)\\b(?![.(\"'=])"),
             Regex("\\b[A-Za-z0-9_]*(Exception|TypeError|ReferenceError|SyntaxError)\\s*:\\s"),
             Regex("(?i)\\b(unhandled|uncaught|fatal)\\s+[a-z0-9_.]*(exception|error)\\b"),
             Regex("\\bat [\\w.$<>]+\\([\\w.]+\\.(java|kt|js|ts|py):\\d+\\)"),
@@ -71,31 +74,41 @@ object PageHeuristics {
         pageUrl: URI,
     ): PageFacts {
         val elements = snapshot.elements.associateBy { it.ref }
-        val page = Page(pageUrl, document.hasRefs, elements)
+        val page = Page(pageUrl, document, elements)
         val loose =
             LooseForms.of(document.looseFields.filter { page.isShown(it.ref) }, document.looseButtons.filter { page.isShown(it.ref) })
         val forms =
             (document.forms.filter(page::isShown) + loose)
                 .map { page.form(it) }
                 .ifEmpty {
-                    listOfNotNull(page.elementListForm(snapshot.elements))
-                }.distinctBy { (form, _) ->
-                    // The same form in every row or card: by these selectors only the first one can be used.
+                    listOfNotNull(page.elementListForm(snapshot.elements, sends = document.looseFields.isEmpty()))
+                }.distinctBy { (form) ->
+                    // The same form in every row or card is learned once, from the first one.
                     form.submitSelector?.let { submit -> listOf(submit, form.actionPath) + form.fields.map { it.selector } } ?: form
-                }
-        val formActions = forms.mapNotNull(::actionOf)
+                }.map { it to page.bound(it) }
+        val bound = forms.mapNotNull { it.second }
+        val formActions = bound.mapNotNull(::actionOf)
         val buttonActions = document.looseButtons.filter { page.isShown(it.ref) }.mapNotNull(page::buttonAction)
         return PageFacts(
-            forms = forms.map { it.first },
+            forms = bound.map { it.model },
             actions = (formActions + buttonActions).distinctBy { it.selector },
             links = document.links,
             testIds = document.testIds,
             accessibilityIssues = accessibilityIssues(snapshot.elements, document),
             anomalies = anomalies(snapshot.visibleText),
+            leftOut = forms.filter { it.second == null }.map { it.first.model.purpose },
         )
     }
 
-    private fun actionOf(form: Pair<FormModel, String?>): ActionCandidate? {
+    /** A form with the name of its submit button and the elements it was read from, its fields in the model's order. */
+    private data class FoundForm(
+        val model: FormModel,
+        val submitName: String?,
+        val fields: List<ScannedField> = emptyList(),
+        val submit: ScannedButton? = null,
+    )
+
+    private fun actionOf(form: FoundForm): ActionCandidate? {
         val (model, submitName) = form
         val selector = model.submitSelector ?: return null
         return ActionCandidate(
@@ -111,10 +124,23 @@ object PageHeuristics {
     /** Page context shared by the extraction steps. */
     private class Page(
         private val url: URI,
-        private val hasRefs: Boolean,
+        document: ScannedDocument,
         private val elements: Map<Int, PageElement>,
     ) {
+        private val hasRefs = document.hasRefs
         private val origin = runCatching { SiteOrigin.of(url) }.getOrNull()
+
+        /** Every selector each shown field and button of the page answers to, in the page's order. */
+        private val fieldsBySelectors =
+            (document.forms.flatMap { form -> form.fields.map { it to scopeOf(form) } } + document.looseFields.map { it to null })
+                .filter { (field, _) -> isShown(field.ref) }
+                .map { (field, scope) -> field.place to selectorsOf(field, scope) }
+                .sortedBy { it.first?.order ?: 0 }
+        private val buttonsBySelectors =
+            (document.forms.flatMap { it.buttons } + document.looseButtons)
+                .filter { isShown(it.ref) }
+                .map { it.place to setOf(buttonSelector(it)) }
+                .sortedBy { it.first?.order ?: 0 }
 
         fun isShown(ref: Int?): Boolean = !hasRefs || (ref != null && ref in elements)
 
@@ -124,21 +150,17 @@ object PageHeuristics {
          * The form as a model plus the accessible name of its submit button. What the submit button really sends
          * decides: its `formaction`/`formmethod` replace the form's, and a hidden `_method` replaces POST.
          */
-        fun form(form: ScannedForm): Pair<FormModel, String?> {
-            val submits = form.buttons.filter { isShown(it.ref) && (it.type == "submit" || it.type == "image") }
-            // "Save draft", "Create tag only" and "Publish": the one the page itself marks as the main one is what the form is for.
-            val submit = submits.singleOrNull { it.primary } ?: submits.firstOrNull()
+        fun form(form: ScannedForm): FoundForm {
+            val buttons = form.buttons.filter { isShown(it.ref) && (it.type == "submit" || it.type == "image") }
+            val submit = FormClassifier.mainButton(buttons)
             val action = submit?.formAction ?: form.action
-            val sent = form.copy(action = action, method = sentMethod(form, submit))
+            val sent = form.copy(action = action, method = sentMethod(form, submit), buttons = submit?.let(::listOf) ?: form.buttons)
             val destination = destination(action)
             val actionPattern = (destination as? Destination.SameSite)?.pattern
             val classification = FormClassifier.classify(sent, actionPattern, offSite = destination == Destination.OtherSite)
             val scopedByAction = actionPattern?.takeIf { !UrlPatterns.hasId(it) && form.action == action }?.let { form.action }
-            val fields =
-                form.fields
-                    .filter { isShown(it.ref) }
-                    .map { field(it, scopedByAction) to it }
-                    .let(::toldApart)
+            val shown = form.fields.filter { isShown(it.ref) }
+            val fields = toldApart(shown.map { field(it, scopedByAction) to it })
             val model =
                 FormModel(
                     purpose = classification.purpose,
@@ -151,7 +173,65 @@ object PageHeuristics {
                     evidence = emptyList(),
                 )
             val name = submit?.let { elementName(it.ref) ?: it.text }
-            return model.copy(leadsOn = name != null && FormSteps.leadsOn(name)) to name
+            return FoundForm(model.copy(leadsOn = name != null && FormSteps.leadsOn(name)), name, shown, submit)
+        }
+
+        /** The action [fieldSelector] names a field's form by. */
+        private fun scopeOf(form: ScannedForm): String? =
+            form.action?.takeIf { action -> (destination(action) as? Destination.SameSite)?.let { !UrlPatterns.hasId(it.pattern) } == true }
+
+        /**
+         * [form] with selectors that find its own fields and button: a name that stands in a card or row before it too is
+         * told by the test id or id of the part of the page around its own. Null when nothing tells them apart.
+         */
+        fun bound(form: FoundForm): FoundForm? {
+            val own = form.fields.mapNotNull { it.place }.toSet()
+            val fields =
+                form.model.fields.mapIndexed { index, field ->
+                    val place = form.fields.getOrNull(index)?.place ?: return@mapIndexed field
+                    field.copy(selector = own(field.selector, place, own, fieldsBySelectors) ?: return null)
+                }
+            val button = form.submit?.place
+            val submit =
+                form.model.submitSelector?.let {
+                    if (button ==
+                        null
+                    ) {
+                        it
+                    } else {
+                        own(it, button, setOf(button), buttonsBySelectors) ?: return null
+                    }
+                }
+            return form.copy(model = form.model.copy(fields = fields, submitSelector = submit))
+        }
+
+        private fun own(
+            selector: String,
+            place: DomPlace,
+            own: Set<DomPlace>,
+            page: List<Pair<DomPlace?, Set<String>>>,
+        ): String? {
+            fun matches(one: String) = page.filter { one in it.second }.mapNotNull { it.first }
+            if (matches(selector).firstOrNull()?.let { it in own } != false) return selector
+            // The form's own element may be the part that tells them apart, so its action goes.
+            val plain = selector.replace(FORM_SCOPE, "")
+            val others = matches(plain).filter { it !in own }
+            return place.within.firstOrNull { scope -> others.none { scope in it.within } }?.let { Selectors.within(it, plain) }
+        }
+
+        /** Without a field that has nothing but its type: whoever fills it looks for it beside the form's own button. */
+        private fun selectorsOf(
+            field: ScannedField,
+            scope: String?,
+        ): Set<String> {
+            val element = field.ref?.let(elements::get)
+            return setOfNotNull(
+                field.testId?.let(Selectors::testId),
+                field.id?.let(Selectors::id),
+                field.name?.let { Selectors.name(field.tag, it) },
+                fieldSelector(field, scope, null).takeIf { field.name != null },
+                elementName(field.ref)?.let { name -> element?.let { Selectors.role(it.role, name) } },
+            )
         }
 
         private fun sentMethod(
@@ -162,12 +242,21 @@ object PageHeuristics {
             return if (method == "POST") form.methodOverride ?: method else method
         }
 
-        /** A form assembled from the element list: the fields in order, then the first button after the last field. */
-        fun elementListForm(list: List<PageElement>): Pair<FormModel, String?>? {
+        /**
+         * A form assembled from the element list: the fields in order, then the first button after the last field. Unless it
+         * [sends], the button stays unknown: where the fields stand in the page was read, and no button there sends them.
+         */
+        fun elementListForm(
+            list: List<PageElement>,
+            sends: Boolean,
+        ): FoundForm? {
             val fields = list.filter { it.role in FIELD_ROLES && it.enabled }
             if (fields.isEmpty()) return null
             val lastField = fields.maxOf { it.ref }
-            val behind = list.filter { it.role == "button" && it.ref > lastField }.sortedBy { it.ref }
+            val behind =
+                list
+                    .filter { sends && it.role == "button" && it.ref > lastField && !FormSteps.turnsPages(it.name) }
+                    .sortedBy { it.ref }
             // Of "Back" and "Next" under a part of a form, the second sends it.
             val submit = behind.firstOrNull { !FormSteps.leadsBack(it.name) } ?: behind.firstOrNull()
             val scanned =
@@ -192,7 +281,7 @@ object PageHeuristics {
                     provenance = Provenance.OBSERVED,
                     evidence = emptyList(),
                 )
-            return model.copy(leadsOn = submit != null && FormSteps.leadsOn(submit.name)) to submit?.name
+            return FoundForm(model.copy(leadsOn = submit != null && FormSteps.leadsOn(submit.name)), submit?.name)
         }
 
         fun buttonAction(button: ScannedButton): ActionCandidate? {

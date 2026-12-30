@@ -17,12 +17,14 @@ import az.petek.core.ids.IdGenerator
 import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.EvidenceSource
 import az.petek.evidence.domain.EvidenceTier
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.NOT_REACHED_ACTION
 import az.petek.evidence.domain.PAGE_ERRORS_ACTION
 import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
 import az.petek.evidence.domain.PageMessage
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.RaceNotes
 import az.petek.evidence.domain.RunRecord
 import az.petek.evidence.domain.StepKind
@@ -125,8 +127,8 @@ class ThreeSourceJudge(
                 val message = PageMessage.joined(seen.map { it.second }).single()
                 val testers = seen.mapNotNull { it.first.agentId }.distinct().size
                 // The reports read the problems of a finding apart at `; `, which a security policy's text holds too.
-                val said = message.said(testers).replace(PROBLEM_SEPARATOR, ", ")
-                stepFinding(run, check, FailureKeys.UNHEALTHY_PAGE).copy(b = "${FailureKeys.UNHEALTHY_PAGE}: 1 problem(s): $said")
+                val said = message.said(testers).replace(PageProblems.SEPARATOR, ", ")
+                stepFinding(run, check, FailureKeys.UNHEALTHY_PAGE).copy(b = PageProblems.detail(1, listOf(said)))
             }
     }
 
@@ -149,17 +151,17 @@ class ThreeSourceJudge(
         step: StepRecord,
         messages: Int,
     ): StepRecord? {
-        val listed = OUTCOME.matchEntire(step.detail.orEmpty()) ?: return step
-        val problems = listed.groupValues[2]
+        val told = PageProblems.read(step.detail) ?: return step
+        val problems = told.listed
         val from =
             PageMessage.SAID.findAll(problems).firstOrNull {
                 it.range.first == 0 ||
-                    problems.startsWith(PROBLEM_SEPARATOR, it.range.first - 2)
+                    problems.startsWith(PageProblems.SEPARATOR, it.range.first - 2)
             }
         if (from?.range?.first == 0) return null
-        val left = (listed.groupValues[1].toInt() - messages).coerceAtLeast(1)
-        val own = problems.substring(0, from?.range?.first ?: problems.length).removeSuffix(PROBLEM_SEPARATOR)
-        return step.copy(detail = "${FailureKeys.UNHEALTHY_PAGE}: $left problem(s): $own")
+        val left = (told.count - messages).coerceAtLeast(1)
+        val own = problems.substring(0, from?.range?.first ?: problems.length).removeSuffix(PageProblems.SEPARATOR)
+        return step.copy(detail = PageProblems.detail(left, listOf(own)))
     }
 
     /** What the page reported while an action passed ([PAGE_ERRORS_ACTION]): one finding a step and message, whoever met it. */
@@ -213,7 +215,8 @@ class ThreeSourceJudge(
 
     /**
      * A tester whose checks of a step failed and whose own action failed too met one problem, told twice (2026-12-29): the
-     * tester's words go into the note of the finding the checks made. A failure of the surroundings (the AI provider, the
+     * tester's words go into the note of the finding the checks made, and a problem the tester reported in words also leads
+     * its main line, since "text not seen" alone says little. A failure of the surroundings (the AI provider, the
      * test inbox) keeps its line, since it may be why the checks failed.
      */
     private fun withTesterWords(
@@ -228,7 +231,16 @@ class ThreeSourceJudge(
             if (said.isEmpty() || group.findingClass == FindingClass.INCONCLUSIVE) {
                 group
             } else {
-                group.copy(note = "${group.note} The tester's own action failed too: ${said.joinToString("; ")}")
+                val reported = said.filter { FailureKeys.find(it) == FailureKeys.PROBLEM_REPORTED }.map { it.substringAfter(':').trim() }
+                group.copy(
+                    b =
+                        if (reported.isEmpty()) {
+                            group.b
+                        } else {
+                            listOfNotNull("The tester reported: ${reported.joinToString("; ")}", group.b).joinToString(" | ")
+                        },
+                    note = "${group.note} The tester's own action failed too: ${said.joinToString("; ")}",
+                )
             }
         } + (steps - told.toSet())
     }
@@ -336,11 +348,12 @@ class ThreeSourceJudge(
             // A step a tester did not get to is the roll call's to show, never a finding against the tester.
             .filter { it.runId == run.runId && it.agentId != null && it.kind !in NOT_AGENT_ACTIONS && it.action != NOT_REACHED_ACTION }
             .mapNotNull { step -> expected.failureKey(step)?.let { key -> step to key } }
-            .distinctBy { (step, key) -> Triple(step.scenarioStep, step.agentId, key) }
+            // Before the same is told once: a check that only met messages must not stand for one that found a problem.
             .mapNotNull { (step, key) ->
                 val kept = messages[step.correlationId]?.takeIf { isFailedPageCheck(step) }
                 (if (kept == null) step else withoutMessages(step, kept.size))?.let { it to key }
-            }.map { (step, key) -> stepFinding(run, step, key) }
+            }.distinctBy { (step, key) -> Triple(step.scenarioStep, step.agentId, key) }
+            .map { (step, key) -> stepFinding(run, step, key) }
             .toList()
     }
 
@@ -435,10 +448,6 @@ class ThreeSourceJudge(
         const val SOURCE_C = "C"
         const val NONE = "(none)"
         const val MAX_VALUE_LENGTH = 200
-
-        /** What a page check writes between two problems, and its outcome: how many, then the problems. */
-        const val PROBLEM_SEPARATOR = "; "
-        val OUTCOME = Regex("${FailureKeys.UNHEALTHY_PAGE}: (\\d+) problem\\(s\\): (.*)", RegexOption.DOT_MATCHES_ALL)
         val WHITESPACE = Regex("\\s+")
 
         /**
@@ -448,29 +457,12 @@ class ThreeSourceJudge(
          * the tester's own page (`forbidden_accepted`). The agent only carried the check, so these are never a tool gap.
          */
         val SITE_DEFECTS: Map<String, FindingClass> =
-            mapOf(
-                FailureKeys.UNHEALTHY_PAGE to FindingClass.SITE_CHECK,
-                FailureKeys.ACCESS_NOT_REFUSED to FindingClass.SITE_CHECK,
-                FailureKeys.EMPTY_FORM_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_EMAIL_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.SEARCH_IGNORED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_NUMBER_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.LEFT_UNCHANGED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_LOGIN_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.PASSWORD_MISMATCH_ACCEPTED to FindingClass.SITE_CHECK,
-                FailureKeys.FILTER_IGNORED to FindingClass.SITE_CHECK,
-                FailureKeys.WRONG_SORTING to FindingClass.SITE_CHECK,
-                FailureKeys.EDIT_LOST to FindingClass.SITE_CHECK,
-                FailureKeys.SAVED_TWICE to FindingClass.SITE_CHECK,
-                FailureKeys.RECORD_WRONG to FindingClass.SITE_CHECK,
-                FailureKeys.BASKET_WRONG to FindingClass.SITE_CHECK,
-                FailureKeys.PARTS_WRONG to FindingClass.SITE_CHECK,
-                FailureKeys.RULE_BROKEN to FindingClass.SITE_CHECK,
-                FailureKeys.UNEXPECTED_RESULT to FindingClass.INVESTIGATE,
-                FailureKeys.WRONG_TEXT to FindingClass.INVESTIGATE,
-                FailureKeys.ERROR_PAGE to FindingClass.SITE_CHECK,
-                FailureKeys.FORBIDDEN_ACCEPTED to FindingClass.SITE_CHECK,
-            )
+            FailureKeyGroups.SITE_CHECKS.associateWith { FindingClass.SITE_CHECK } +
+                mapOf(
+                    FailureKeys.ERROR_PAGE to FindingClass.SITE_CHECK,
+                    FailureKeys.UNEXPECTED_RESULT to FindingClass.INVESTIGATE,
+                    FailureKeys.WRONG_TEXT to FindingClass.INVESTIGATE,
+                )
         const val SITE_DEFECT_NOTE = "The site failed a check that code made on what the browser saw"
         const val FORBIDDEN_ACCEPTED_NOTE = "$SITE_DEFECT_NOTE (${FailureKeys.FORBIDDEN_ACCEPTED})."
 

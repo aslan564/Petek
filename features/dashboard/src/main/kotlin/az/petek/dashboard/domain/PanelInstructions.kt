@@ -37,6 +37,8 @@ data class PanelInstructions(
     val budget: PanelBudget,
     /** Let the explorer submit each create form once (TRIAL_TOUCH); only honoured on an `is_test` target. */
     val allowWrites: Boolean = false,
+    /** False when nobody asked for [testers]: a test then takes fewer by itself when this machine cannot carry them. */
+    val testersChosen: Boolean = true,
 ) {
     /** Everything wrong with the request, in page order; empty when it may be sent. Messages are in Azerbaijani. */
     fun problems(): List<FieldProblem> =

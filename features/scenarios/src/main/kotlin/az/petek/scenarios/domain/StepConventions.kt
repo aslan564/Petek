@@ -11,6 +11,7 @@
 
 package az.petek.scenarios.domain
 
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepRecord
 import az.petek.evidence.domain.StepStatus
@@ -29,8 +30,8 @@ import az.petek.evidence.domain.StepStatus
 internal object StepConventions {
     const val PERMISSION_DENIED = "permission_denied"
 
-    /** Keys of test-environment failures (inbox or model unreachable, one IP rate-limited), mirrored from the agent's failure reasons. */
-    val ENVIRONMENT_KEYS: Set<String> = setOf("mail_unavailable", "llm_unavailable", "rate_limited", "bot_check")
+    /** Keys of test-environment failures (inbox or model unreachable, one IP rate-limited). */
+    val ENVIRONMENT_KEYS: Set<String> = FailureKeyGroups.SURROUNDINGS.keys
 
     const val NOT_RECEIVED = "not_received"
 

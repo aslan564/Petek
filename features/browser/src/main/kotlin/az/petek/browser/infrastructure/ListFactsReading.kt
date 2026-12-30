@@ -15,6 +15,7 @@ import az.petek.browser.domain.ListCell
 import az.petek.browser.domain.ListColumn
 import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.ListFacts
+import az.petek.browser.domain.ListLink
 import az.petek.browser.domain.ListOption
 import az.petek.browser.domain.ListPaging
 import az.petek.browser.domain.ListRow
@@ -64,7 +65,11 @@ internal class ListFactsReading(
             cells = raw.maps("cells").map { ListCell(it.text("text"), it.text("exact")) },
             leaves = raw.texts("leaves"),
             times = raw.texts("times"),
-            link = raw["link"] as? String,
+            timeWords = raw.texts("timeWords"),
+            links =
+                raw.maps("links").mapNotNull {
+                    ListLink(it["selector"] as? String ?: return@mapNotNull null, it.text("text"), it["address"] as? String ?: "")
+                },
             pinned = raw["pinned"] == true,
             nested = raw["nested"] == true,
         )

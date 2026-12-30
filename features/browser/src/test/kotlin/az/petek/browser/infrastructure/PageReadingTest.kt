@@ -151,6 +151,13 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a value that is read shortened, or on one line instead of several, is not all that stands in the field`() =
+        opened("/long") { session ->
+            session.formFields("#send")!!.map { it.label to it.exact } shouldBe
+                listOf("Short" to true, "Long" to false, "Lines" to false, "Blanks" to false, "Secret" to true)
+        }
+
+    @Test
     fun `the boxes that pick the rows of a list are no fields of a form`() =
         opened("/rows") { session ->
             session.formFields("#go")!!.map { it.label } shouldBe listOf("Search")
@@ -415,7 +422,36 @@ class PageReadingTest {
             user.names shouldContain "username"
         }
 
+    @Test
+    fun `fields are understood by their words in English, Azerbaijani, Russian and Turkish, capitals too`() =
+        opened("/languages") { session ->
+            val fields = session.formFields("#send")!!
+
+            fields.filter { it.optional }.map { it.label } shouldBe OPTIONAL
+            fields.filter { it.required }.map { it.label } shouldBe NAMED
+            fields.filter { it.type == "password" }.map { it.label } shouldBe SECRET
+        }
+
+    @Test
+    fun `a button that shows more of a list is known in every language`() {
+        for ((at, more) in MORE.withIndex()) opened("/more$at") { withClue(more) { it.rowsWith("milk")!!.partial shouldBe true } }
+        opened("/more${MORE.size}") { it.rowsWith("milk")!!.partial shouldBe false }
+    }
+
     private companion object {
+        val MORE =
+            listOf("Load more", "Next", "Daha çox yüklə", "Daha çox göstər", "İRƏLİ", "Загрузить ещё", "Показать больше", "Вперёд") +
+                listOf("Daha fazla yükle", "İLERİ", "Sonraki")
+        val OPTIONAL =
+            listOf("Comment", "Qeyd", "QEYDİNİZ", "Şərh", "İSTƏYƏ BAĞLI", "Комментарий", "ПРИМЕЧАНИЕ", "Необязательно") +
+                listOf("İsteğe bağlı", "Açıklama", "İNDİRİM KODU", "Sipariş notu", "Search", "Axtarış", "Поиск", "Arama", "Ara")
+        val NAMED =
+            listOf("Your name", "Ad", "ADINIZ", "Başlıq", "Имя", "ФИО", "НАЗВАНИЕ", "Тема", "Adınız", "İSİM", "Ad soyad", "Başlık", "Konu")
+        val SECRET = listOf("Password", "Parol", "ŞİFRƏ", "Пароль", "Şifre", "ŞİFRENİZ", "Parola")
+
+        /** Fields that say nothing special about themselves, though a word of theirs is close to one that does. */
+        val PLAIN = listOf("City", "Araç", "Karar", "Şəhər", "Город", "Not found")
+
         val PAGES =
             mapOf(
                 "/capitals" to
@@ -573,7 +609,19 @@ class PageReadingTest {
                     "<form><label>Kind <select name=k><option value=''>All" +
                     "<option value=l>Light<option value=w selected>Wood</select></label>" +
                     "<input name=n type=number value=2><input name=p type=password value=secret><button id=send>Send</button></form>",
-            )
+            ) +
+                (MORE + "More about milk").withIndex().associate { (at, more) ->
+                    "/more$at" to "<ul><li>milk</li><li>tea</li></ul><button>$more</button>"
+                } +
+                mapOf(
+                    "/languages" to
+                        "<form>" + (OPTIONAL + NAMED + SECRET + PLAIN).joinToString("") { "<input aria-label='$it'>" } +
+                        "<button id=send>Send</button></form>",
+                    "/long" to
+                        "<form><input aria-label=Short value=Oak><input aria-label=Long value='${"oak ".repeat(40)}'>" +
+                        "<textarea aria-label=Lines>Oak\nPine</textarea><input aria-label=Blanks value='Oak  tree'>" +
+                        "<input aria-label=Secret type=password value='a  b'><button id=send>Send</button></form>",
+                )
 
         /** Two buttons of one row: the second lies over the middle of the first, whose left end is still seen. */
         private const val ROW =

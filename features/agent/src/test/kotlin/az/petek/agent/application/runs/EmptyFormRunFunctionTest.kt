@@ -25,7 +25,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
@@ -631,6 +633,28 @@ class EmptyFormRunFunctionTest {
 
             browser.actions.none { it == "forgetSignIn" } shouldBe true
         }
+
+    @Test
+    fun `a tester that signed in stays so for a form with a password that is no sign-up, though no way out is shown`(
+        @TempDir folder: Path,
+    ) = runTest {
+        val saved = Files.writeString(folder.resolve("session.json"), "{}")
+        val signedIn = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, savedSession = saved)
+        signedIn.browser.visibleSelectors += SEND
+        signedIn.browser.forms[SEND] =
+            listOf(
+                FormField("#user", "text", "User name", optional = false),
+                FormField("#secret", "password", "Database password", optional = false),
+            )
+
+        signedIn.run("empty_form", mapOf("page" to "/admin/databases/create", "submit" to SEND))
+        signedIn.browser.actions.none { it == "forgetSignIn" } shouldBe true
+
+        // On a sign-up page it does sign out, and signs in again afterwards.
+        signedIn.run("empty_form", mapOf("page" to "/register", "submit" to SEND))
+        signedIn.browser.actions.any { it == "forgetSignIn" } shouldBe true
+        signedIn.steps.map { it.action } shouldContain "empty_form: sign in again after the account form"
+    }
 
     private companion object {
         const val SEND = "#send"

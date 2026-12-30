@@ -22,6 +22,7 @@ import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormSteps
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.LooseForms
 import az.petek.explorer.domain.PageHeuristics
 import az.petek.explorer.domain.UrlPatterns
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -82,11 +83,13 @@ internal class OpenedForms(
         val seen = known.mapNotNull { it.submitSelector }.toMutableSet()
         val buttons =
             page.snapshot.elements
-                .filter { it.enabled && mayOpen(it.name) }
+                .filter { it.enabled && it.name.isNotBlank() && mayOpen(it.name) }
                 // A text that only reacts to a click is pressed when it says what it opens.
-                .filter { it.role == "button" || (it.role == PageSnapshot.CLICKABLE && Keywords.containsStem(it.name, OPENING)) }
+                .filter { it.role == "button" || (it.role in PageSnapshot.OWN_ROLES && Keywords.containsStem(it.name, OPENING)) }
                 .distinctBy { it.name.trim().lowercase() }
                 .mapNotNull { button -> selectorOf(button, page)?.let { button.name to it } }
+                // A button called by a sign alone ("⇅") is pressed when it is known to change something.
+                .filter { (name, selector) -> name.any(Char::isLetter) || (selector in changing && mayOpen(selector)) }
                 .sortedBy { (name, selector) ->
                     when {
                         Keywords.containsStem(name, OPENING) -> 0
@@ -94,13 +97,12 @@ internal class OpenedForms(
                         selector in changing -> 2
                         else -> 3
                     }
-                }.map { it.second }
-                .filterNot { it in seen || (context.lookedBehind[it] ?: 0) >= SAME_BUTTON }
+                }.filterNot { (_, selector) -> selector in seen || (context.lookedBehind[selector] ?: 0) >= SAME_BUTTON }
         val found = mutableListOf<Opened>()
-        for (button in buttons.take(context.settings.maxLooksPerPage)) {
+        for ((name, button) in buttons.take(context.settings.maxLooksPerPage)) {
             if (context.lookedBehind.values.sum() >= context.settings.maxLooks || context.deadlinePassed()) break
             context.lookedBehind.merge(button, 1, Int::plus)
-            val opened = behind(button, url, seen, page) ?: continue
+            val opened = behind(name, button, url, seen, page) ?: continue
             seen += opened.forms.mapNotNull { it.submitSelector }
             found += opened
         }
@@ -113,7 +115,7 @@ internal class OpenedForms(
             if (context.lookedBehind.values.sum() >= context.settings.maxLooks || context.deadlinePassed()) return@forEach
             context.lookedBehind.merge("card of ${UrlPatterns.of(url)}", 1, Int::plus)
             val words = ownWords(card, page)
-            behind(words ?: card.name, url, seen, page) { refOf(card) }?.takeIf { words != null }?.let { found += it }
+            behind(card.name, words ?: card.name, url, seen, page) { refOf(card) }?.takeIf { words != null }?.let { found += it }
         }
         return Looked(found, onlyShow.toSet(), ledTo.toMap())
     }
@@ -236,6 +238,7 @@ internal class OpenedForms(
     }
 
     private suspend fun behind(
+        name: String,
         button: String,
         url: URI,
         seen: Set<String>,
@@ -256,7 +259,7 @@ internal class OpenedForms(
                     .forms
                     .filter { it.submitSelector != null && it.submitSelector !in seen && it.fields.isNotEmpty() && it.kind !in LEFT_ALONE }
                     .map { it.copy(opener = button, evidence = shown.evidence) }
-            if (forms.isEmpty() && !Keywords.containsStem(button, SAVING) && shown.snapshot.dialogText.isBlank() &&
+            if (forms.isEmpty() && !Keywords.containsStem("$name $button", SAVING) && shown.snapshot.dialogText.isBlank() &&
                 !offersMore(shown, before)
             ) {
                 onlyShow += button
@@ -283,8 +286,11 @@ internal class OpenedForms(
     /** What [button] says, without the selector around it. */
     private fun wordsOf(button: String): String = QUOTED.find(button)?.groupValues?.get(1) ?: button
 
+    /** "Español" or "EN": pressed, such a button leaves the rest of the site in another language. */
+    private fun changesLanguage(name: String): Boolean = LooseForms.namesLanguage(name) || name.trim().uppercase() in LANGUAGE_CODES
+
     private fun mayOpen(name: String): Boolean =
-        name.any(Char::isLetter) && !LinkPolicy.looksUnsafe(name) && !LinkPolicy.looksIrreversible(name) &&
+        !changesLanguage(name) && !LinkPolicy.looksUnsafe(name) && !LinkPolicy.looksIrreversible(name) &&
             FormClassifier.buttonKind(name) !in DECIDING
 
     private companion object {
@@ -299,12 +305,27 @@ internal class OpenedForms(
         val QUOTED = Regex("\"([^\"]*)\"")
         val OPENS_WITHIN = 300.milliseconds
         val DRAWN_WITHIN = 3.seconds
+        val LANGUAGE_CODES = setOf("AZ", "EN", "RU", "TR", "ES", "DE", "FR", "IT", "PT", "RO", "PL", "UA", "UK", "KA", "AR", "ZH", "JA")
         val DECIDING = setOf(ActionKind.DELETE, ActionKind.APPROVE, ActionKind.REJECT)
 
         /** A form's button may write nothing only because the form is still empty. */
         val SAVING =
             setOf("save", "submit", "apply", "confirm", "send", "update", "yadda", "saxla", "təsdiq", "göndər", "tətbiq") +
-                setOf("сохранить", "подтвердить", "отправить", "применить", "salvează", "confirmă", "trimite", "aplică", "kaydet", "onayla")
+                setOf(
+                    "сохранить",
+                    "подтвердить",
+                    "отправить",
+                    "применить",
+                    "salvează",
+                    "confirmă",
+                    "trimite",
+                    "aplică",
+                    "kaydet",
+                    "onayla",
+                    "gönder",
+                    "uygula",
+                    "güncelle",
+                )
         val LEFT_ALONE = setOf(ActionKind.LOGIN, ActionKind.REGISTER, ActionKind.DELETE)
 
         /** Words of a button that leads on, where a link would do. */
@@ -346,6 +367,16 @@ internal class OpenedForms(
                 "изменить",
                 "оплатить",
                 "открыть",
+                "ekle",
+                "oluştur",
+                "düzenle",
+                "değiştir",
+                "gönder",
+                "öde",
+                "sipariş",
+                "написать",
+                "отправить",
+                "заказать",
                 "nou",
                 "adaug",
                 "plăti",

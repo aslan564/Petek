@@ -16,6 +16,7 @@ import az.petek.app.config.IdentitySecretSource
 import az.petek.app.di.AppContainer
 import az.petek.app.di.AppOverrides
 import az.petek.app.testing.CliHarness.Companion.done
+import az.petek.app.testing.Machines
 import az.petek.app.testing.scriptedLlm
 import az.petek.core.ids.RunId
 import az.petek.evidence.domain.ArtifactType
@@ -73,7 +74,7 @@ class VisualRegressionEndToEndTest {
                 )
             }
         val config = ConfigLoader(emptyMap(), dir, IdentitySecretSource { error("the test names its secret") }).load(env)
-        return AppContainer(config, AppOverrides(llm = scriptedLlm { done() }, monitor = NoOpMonitorView))
+        return AppContainer(config, AppOverrides(llm = scriptedLlm { done() }, monitor = NoOpMonitorView, hostResources = Machines.ROOMY))
     }
 
     private suspend fun AppContainer.release(name: String): RunId {

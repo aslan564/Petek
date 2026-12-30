@@ -58,7 +58,7 @@
     const wall = box.width >= innerWidth * 0.95 && box.height >= innerHeight * 0.95;
     return wall || over.matches('dialog, [role*="dialog"], [aria-modal="true"]') ||
       over.querySelector('dialog, [role*="dialog"], [aria-modal="true"]') !== null ||
-      /cookie|consent|kuki/i.test(`${over.id} ${over.className} ${over.innerText || ''}`);
+      /cookie|consent|kuki|куки|çerez/i.test(`${over.id} ${over.className} ${over.innerText || ''}`);
   };
   const coveredButtons = () => {
     const from = [scrollX, scrollY];

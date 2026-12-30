@@ -106,6 +106,7 @@ internal data class SummaryDto(
     val phasesRun: List<String>,
     val phasesSkipped: Map<String, String>,
     val notes: List<String>,
+    val pagesUnread: Int = 0,
 )
 
 @Serializable
@@ -175,6 +176,7 @@ internal data class PageDto(
     val lists: Map<String, Int> = emptyMap(),
     val table: Boolean = false,
     val rows: Boolean = false,
+    val example: String? = null,
 )
 
 @Serializable
@@ -473,6 +475,7 @@ internal object ExplorationJsonMapper {
             phasesRun = phasesRun.map { it.name },
             phasesSkipped = phasesSkipped.mapKeys { it.key.name },
             notes = notes,
+            pagesUnread = pagesUnread,
         )
 
     private fun SummaryDto.toDomain() =
@@ -487,6 +490,7 @@ internal object ExplorationJsonMapper {
             phasesRun = phasesRun.map { enumValueOf<ExplorationPhase>(it) },
             phasesSkipped = phasesSkipped.mapKeys { enumValueOf<ExplorationPhase>(it.key) },
             notes = notes,
+            pagesUnread = pagesUnread,
         )
 
     // ---- the site model ----
@@ -569,6 +573,7 @@ internal object ExplorationJsonMapper {
             lists,
             table,
             rows,
+            example,
         )
 
     private fun PageDto.toDomain() =
@@ -587,6 +592,7 @@ internal object ExplorationJsonMapper {
             lists,
             table,
             rows,
+            example,
         )
 
     private fun TrialTouch.toDto() =

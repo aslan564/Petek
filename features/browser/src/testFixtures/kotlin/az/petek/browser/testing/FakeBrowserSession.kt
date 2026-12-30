@@ -17,6 +17,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LookRequest
@@ -123,6 +124,22 @@ class FakeBrowserSession(
         selector: String,
         typed: Map<String, String>,
     ) = record("lookBehind $selector")
+
+    /** What [keepOff] was asked for: the host and which of its paths. */
+    val keptOff = CopyOnWriteArrayList<Pair<String, (String) -> Boolean>>()
+
+    /** The closed path the page "wanted to open"; [takeKeptOff] gives it once. */
+    @Volatile
+    var wantedClosed: String? = null
+
+    override suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {
+        keptOff += host to closed
+    }
+
+    override suspend fun takeKeptOff(): String? = wantedClosed.also { wantedClosed = null }
 
     override suspend fun upload(
         ref: Int,
@@ -332,6 +349,24 @@ class FakeBrowserSession(
     /** Overflow reported by [horizontalOverflow]; null plays a session that cannot measure. */
     @Volatile
     var overflow: Int? = 0
+
+    /** What [downloads] lists, whatever moment is asked from. */
+    @Volatile var downloaded: List<DownloadedFile> = emptyList()
+
+    /** Every call of [downloads]: the name asked for, and how many [actions] had been done by then. */
+    val downloadsAsked: MutableList<Pair<String?, Int>> = CopyOnWriteArrayList()
+
+    /** What [downloads] throws instead, when set. */
+    @Volatile var downloadsFail: Exception? = null
+
+    override suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+        named: Regex?,
+    ): List<DownloadedFile> {
+        downloadsAsked += named?.pattern to actions.size
+        return downloadsFail?.let { throw it } ?: downloaded
+    }
 
     override suspend fun health(
         since: HarnessTimestamp,

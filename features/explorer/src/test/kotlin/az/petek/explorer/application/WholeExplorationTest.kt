@@ -151,6 +151,8 @@ class WholeExplorationTest {
             pages.count { it.startsWith("/open") } shouldBe 2
             pages.count { it.startsWith("/closed") } shouldBe 3
             result.record.summary!!.pageBudgetReached shouldBe true
+            // Seven open and six closed ones were found and nobody read them.
+            result.record.summary.pagesUnread shouldBe 13
             result.model.partial shouldBe true
             // A page the visitor read is looked at by the role too: what each is offered there is compared, at no cost.
             result.model.pageByPattern("/")!!.reachableBy shouldBe setOf("anonymous", "admin")

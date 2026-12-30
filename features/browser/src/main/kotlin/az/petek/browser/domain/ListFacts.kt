@@ -54,12 +54,21 @@ data class ListRow(
     val leaves: List<String> = emptyList(),
     /** The exact times the row names (`<time datetime>`). */
     val times: List<String> = emptyList(),
-    /** Selector of the link that opens the thing. */
-    val link: String? = null,
+    /** What stands beside each of [times], with its own words: `Added 2 days ago`. */
+    val timeWords: List<String> = emptyList(),
+    /** The links of the row that open in this tab, the one that opens the thing first; some may do something to it instead. */
+    val links: List<ListLink> = emptyList(),
     /** It keeps its place whatever the order: pinned, sponsored. */
     val pinned: Boolean = false,
     /** It belongs to the row above it. */
     val nested: Boolean = false,
+)
+
+data class ListLink(
+    val selector: String,
+    val text: String,
+    /** Path, query and fragment. */
+    val address: String,
 )
 
 data class ListCell(
@@ -91,7 +100,7 @@ data class ListControl(
     val options: List<ListOption> = emptyList(),
     /** The value of the select now; the address a link leads to. */
     val value: String = "",
-    /** The button that applies the choice; null when choosing is enough. */
+    /** The button that applies the choice; null when choosing is enough, empty when nobody can tell which button does. */
     val submit: String? = null,
     /** Some options stand under others, so one covers several. */
     val nested: Boolean = false,
@@ -127,6 +136,7 @@ data class ListSearch(
     val selector: String,
     /** Its label and its placeholder. */
     val says: String = "",
+    /** The button that searches; null when there is none, empty when nobody can tell which button does. */
     val submit: String? = null,
 )
 

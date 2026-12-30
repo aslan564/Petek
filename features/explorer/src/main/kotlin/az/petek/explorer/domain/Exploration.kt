@@ -168,6 +168,8 @@ data class ExplorationSummary(
     val phasesRun: List<ExplorationPhase>,
     val phasesSkipped: Map<ExplorationPhase, String>,
     val notes: List<String>,
+    /** Pages that were found and that nobody opened, as the page limit was reached. */
+    val pagesUnread: Int = 0,
 )
 
 /** One exploration as stored: its request, lifecycle and, once finished, its summary and site model version. */

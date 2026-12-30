@@ -116,7 +116,7 @@ private val logger = KotlinLogging.logger {}
  *    the report.
  *
  * Setup semantics: an actor that fails a setup step is marked FAILED with the failure key and skipped (with a
- * SKIPPED record) in every later step; a successful sign-up/login step marks it ACTIVE
+ * SKIPPED record) in every later step, after one more try when it was lost at the sign-in ([SignInAgain]); a successful sign-up/login step marks it ACTIVE
  * ([RunnerSettings.activatingRunFunctions], or any setup `do` step). If the admin fails a setup step nothing else
  * can work, so the run is ABORTED. `on_fail: abort` (step or campaign level) aborts after a failed step.
  *
@@ -373,6 +373,7 @@ class DefaultCampaignRunner(
                 "capacity): too many browsers run out of memory and can take the site's server down with them. Set " +
                 "campaign.wave_size (waves of fewer testers), run fewer testers (--testers), or allow it with " +
                 "--over-capacity (PETEK_OVER_CAPACITY=true)",
+            machineLimit = true,
         )
         return false
     }
@@ -682,6 +683,7 @@ class DefaultCampaignRunner(
                             "browser context lost ($reason); restored ($count) with the same identity, $state$back",
                         )
                     },
+                    clock = clock,
                 )
             run.sessions[agentId] = session
             val runtime =
@@ -787,8 +789,7 @@ class DefaultCampaignRunner(
         }
     }
 
-    private fun checksOnly(step: ScenarioStep): Boolean =
-        step.assertions.isEmpty() && (step.action as? StepAction.Run)?.function in settings.checkingRunFunctions
+    private fun checksOnly(step: ScenarioStep): Boolean = (step.action as? StepAction.Run)?.function in settings.checkingRunFunctions
 
     private fun activates(step: ScenarioStep): Boolean =
         when (val action = step.action) {
@@ -1041,6 +1042,7 @@ class DefaultCampaignRunner(
                     run.tally.knownIssues
                         .filter { it.outcome == KnownIssueState.Outcome.FIXED }
                         .map(::noted),
+                abort = run.abort,
             )
         board.finished(summary)
         return summary

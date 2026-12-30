@@ -27,6 +27,8 @@ internal data class Stated(
 internal class ListView(
     val facts: ListFacts,
     val address: String,
+    /** Sentences that count something else than the rows, as a small cart above the products does ([strangers]). */
+    private val passedOver: Set<String> = emptySet(),
 ) {
     /** The rows that move with the order: a pinned one keeps its place whatever is chosen. */
     val rows: List<ListRow> = facts.rows.filterNot { it.pinned }
@@ -34,7 +36,7 @@ internal class ListView(
     /** What tells the rows apart, in page order: their address, else all they say. */
     val ids: List<String> = facts.rows.map(::idOf)
 
-    val stated: Stated? = statedIn(facts.lines)
+    val stated: Stated? = statedIn(facts.lines.filterNot { it.trim() in passedOver }, facts.rows.size)
 
     /** Whether it is known that the rows are all there is: a list seen with [most] rows elsewhere shows less than it could. */
     fun isWhole(most: Int): Boolean =
@@ -75,25 +77,48 @@ internal class ListView(
                 "\\b(?:\\d+|an?|a few|few|less than a) ?" +
                     "(?:s|secs?|m|mins?|h|d|seconds?|minutes?|hours?|days?|weeks?|months?|years?) ago\\b|" +
                     "\\bjust now\\b|\\bnow$|" +
-                    "(?<!\\p{L})indicə(?!\\p{L})|(?:\\d+|bir neçə|bir) (?:saniyə|dəqiqə|saat|gün|həftə|ay|il) (?:əvvəl|qabaq)|" +
-                    "\\d* ?(?:saniye|dakika|saat|gün|hafta|ay|yıl) önce|az önce|только что|" +
+                    "(?<!\\p{L})(?:indicə|az önce|şimdi)(?!\\p{L})|" +
+                    "(?:\\d+|bir neçə|bir) (?:saniyə|dəqiqə|saat|gün|həftə|ay|il) (?:əvvəl|qabaq)|" +
+                    "\\d* ?(?:saniye|dakika|saat|gün|hafta|ay|yıl) önce|только что|" +
                     "(?:\\d+ |несколько )?(?:секунд|минут|час|дн|день|недел|месяц|год|лет)\\p{L}* назад",
                 setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
             )
         private const val NUMBER = "(\\d{1,3}(?:[., ]\\d{3})+|\\d+)"
         private const val THINGS =
-            "(?:results?|matches|items?|entries|records?|rows?|nəticə\\p{L}*|qeyd|sətir|element|" +
+            "(?:results?|matches|items?|entries|records?|rows?|nəticə\\p{L}*|qeyd|sətir|element|sonuç\\p{L}*|kayıt\\p{L}*|öğe\\p{L}*|" +
                 "результат\\p{L}*|запис\\p{L}*|элемент\\p{L}*)"
         private val RANGE =
             Regex("$NUMBER\\s*(?:-|–|—|to|до|through)\\s*$NUMBER\\s*(?:of|out of|из|/|\\|)\\s*$NUMBER(?![\\d/.-])", RegexOption.IGNORE_CASE)
         private val RANGE_AFTER = Regex("$NUMBER\\s*\\p{L}*(?:dən|dan)\\s+$NUMBER\\s*[-–—]\\s*$NUMBER", RegexOption.IGNORE_CASE)
-        private val SHOWN_OF = Regex("(?<!page )$NUMBER\\s*(?:of|out of|из|/)\\s*$NUMBER\\s+$THINGS\\b", RegexOption.IGNORE_CASE)
+        private const val SHOWN =
+            "(?:(?:now )?(?:showing|shown|displaying|displayed|viewing|found)|göstərilir|göstərilib|tapıldı|tapılıb|" +
+                "показан[оы]?|отображ\\p{L}*|найден[оы]?|gösteriliyor|gösterilen|bulundu)"
+
+        /** The whole line: "2 of 5 items completed" and "Used 3 of 10 items" count something else. */
+        private val SHOWN_OF =
+            Regex(
+                "(?:$SHOWN:?\\s+)?$NUMBER\\s*(?:of|out of|из|/)\\s*$NUMBER\\s+(?:total )?$THINGS(?:\\s+$SHOWN)?[.:!]?",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** With a word that says what the number is of, before it (1) or after it (3). */
         private val TOTAL =
             Regex(
-                "(?:showing|found|total(?: of)?|all|there (?:are|is)|cəmi|tapıldı|всего|найдено)?[:\\s]*$NUMBER\\s+$THINGS" +
-                    "(?:\\s+(?:found|total|in total|tapıldı|tapılıb|найдено|всего))?[.:!]?|" +
-                    // "3 people found": whatever they are called, they are what the list holds.
-                    "$NUMBER\\s+\\p{L}+(?: \\p{L}+)?\\s+(?:found|tapıldı|найдено)[.:!]?",
+                "(showing|found|total(?: of)?|all|there (?:are|is)|" +
+                    "cəmi|tapıldı|toplam|bulundu|всего|найдено|показано)?[:\\s]*$NUMBER\\s+$THINGS" +
+                    "(?:\\s+(found|total|in total|tapıldı|tapılıb|göstərilir|bulundu|gösteriliyor|найдено|всего))?[.:!]?",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** "3 people found": whatever they are called, they are what the list holds. */
+        private val FOUND =
+            Regex("$NUMBER\\s+\\p{L}+(?: \\p{L}+)?\\s+(?:found|tapıldı|tapılıb|bulundu|найдено)[.:!]?", RegexOption.IGNORE_CASE)
+
+        /** "0 of 100 row(s) selected" counts ticks. */
+        private val SELECTION =
+            Regex(
+                "(?<!\\p{L})(?:selected|checked|seçil\\p{L}*|işarələn\\p{L}*|" +
+                    "выбран\\p{L}*|выделен\\p{L}*|отмечен\\p{L}*)(?!\\p{L})",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -101,22 +126,41 @@ internal class ListView(
 
         fun idOf(row: ListRow): String = row.key.ifEmpty { row.text.replace(AGE, "").replace(Regex("\\s+"), " ") }
 
-        /** What [lines] say about the number of rows; null when none says it or two disagree. */
-        fun statedIn(lines: List<String>): Stated? {
-            val ranges = lines.mapNotNull(::range).distinctBy { it.shown to it.total }
+        /** What [lines] say about the number of rows, of which the page shows [rows]; null when none says it or two disagree. */
+        fun statedIn(
+            lines: List<String>,
+            rows: Int = 0,
+        ): Stated? {
+            val own = lines.map { it.trim() }.filterNot(SELECTION::containsMatchIn)
+            val ranges = own.mapNotNull(::range).distinctBy { it.shown to it.total }
             if (ranges.isNotEmpty()) return ranges.singleOrNull()
-            return lines
-                .mapNotNull { line -> TOTAL.matchEntire(line.trim())?.let { Stated(line.trim(), null, it.number(1) ?: it.number(2)) } }
-                .distinctBy { it.total }
+            return (own - strangers(own, rows))
+                .mapNotNull { line ->
+                    val number = TOTAL.matchEntire(line)?.number(2) ?: FOUND.matchEntire(line)?.number(1)
+                    if (number != null || TOTAL.matches(line)) Stated(line, null, number) else null
+                }.distinctBy { it.total }
                 .singleOrNull()
         }
+
+        /** The [lines] with a bare "2 items" that is less than the [rows] shown and does not say what it is the number of. */
+        fun strangers(
+            lines: List<String>,
+            rows: Int,
+        ): Set<String> =
+            lines
+                .map { it.trim() }
+                .filter { line ->
+                    TOTAL.matchEntire(line)?.let { said ->
+                        said.groupValues[1].isEmpty() && said.groupValues[3].isEmpty() && (said.number(2) ?: 0) < rows
+                    } == true
+                }.toSet()
 
         private fun range(line: String): Stated? {
             val said = line.trim()
             val (from, to, total) =
                 RANGE.find(said)?.let { Triple(it.number(1), it.number(2), it.number(3)) }
                     ?: RANGE_AFTER.find(said)?.let { Triple(it.number(2), it.number(3), it.number(1)) }
-                    ?: return SHOWN_OF.find(said)?.let { Stated(said, it.number(1), it.number(2)) }
+                    ?: return SHOWN_OF.matchEntire(said)?.let { Stated(said, it.number(1), it.number(2)) }?.takeIf { it.shown != 0 }
             // `01-02 / 2025` is a date.
             if (LEADING_ZERO.containsMatchIn(said)) return null
             if (from == null || to == null || total == null || from !in 1..to || to > total) return null

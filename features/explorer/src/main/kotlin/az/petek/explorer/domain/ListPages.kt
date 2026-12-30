@@ -26,8 +26,20 @@ object ListPages {
 
     /** Before a table with nothing to choose, after one with a search or a filter. */
     private const val FILLED = 6
+
+    /** The most letters of a button that only sorts or filters ("Sort by newest"). */
+    private const val SHORT = 24
     private val WRITES = Regex("[/=][_-]?(?:new|create|add|edit)/?(?:[?#]|$)", RegexOption.IGNORE_CASE)
-    private val CHOICES = Regex("sort|order|filter|status|category|sırala|süzgəc|kateqoriya|сортир|фильтр|категор", RegexOption.IGNORE_CASE)
+    private val CHOICES =
+        Regex(
+            "(?<!\\p{L})(?:sort(?:s|ed|ing|by)?|order[ _-]?by|ordering|filter(?:s|ed|ing)?|status(?:es)?|categor(?:y|ies)|durum|" +
+                "(?:sırala|süzgəc|kateqoriya|filtre|kategori|сортир|фильтр|категор)\\p{L}*)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
+    private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
+
+    /** Whole words only: "Order now", "Border colour" and "Resort map" sort nothing. */
+    private fun chooses(words: String): Boolean = CHOICES.containsMatchIn(GLUED.replace(words, " "))
 
     /**
      * One page per template, those with the most to work with first: a page that offers a choice or a search, then a table,
@@ -66,11 +78,15 @@ object ListPages {
         model: SiteModel,
         asked: Boolean,
     ): Int {
-        val lists = page.lists.isNotEmpty() || model.pages.any { it.urlPattern == "${page.urlPattern.trimEnd('/')}/${UrlPatterns.ID}" }
+        // A button that sorts or filters stands by a list, whatever the list is built of.
+        val sorts = model.actions.any { it.pageId == page.id && it.name.length <= SHORT && chooses(it.name) }
+        val lists =
+            sorts || page.lists.isNotEmpty() || model.pages.any { it.urlPattern == "${page.urlPattern.trimEnd('/')}/${UrlPatterns.ID}" }
         val chooses =
-            page.forms.any { form ->
-                form.fields.any { it.type == "search" || CHOICES.containsMatchIn("${it.name} ${it.label}") }
-            }
+            sorts ||
+                page.forms.any { form ->
+                    form.fields.any { it.type == "search" || chooses("${it.name} ${it.label}") }
+                }
         if (!page.table && ((!lists && !page.rows) || UrlPatterns.hasId(page.urlPattern))) {
             return if (!asked || UrlPatterns.hasId(page.urlPattern)) {
                 0
@@ -87,8 +103,8 @@ object ListPages {
         page: PageModel,
         model: SiteModel,
     ): String? {
-        if (!UrlPatterns.hasId(page.urlPattern)) return page.urlPattern
+        if (!UrlPatterns.hasId(page.urlPattern)) return page.address
         val list = model.pages.firstOrNull { page.urlPattern in it.lists && !UrlPatterns.hasId(it.urlPattern) } ?: return null
-        return "${list.urlPattern}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}"
+        return "${list.address}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}"
     }
 }

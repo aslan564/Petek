@@ -31,7 +31,7 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   `PETEK_EVIDENCE_MAX_GB`, `PETEK_KEEP_FAILED_DAYS`) let go, never a running, kept (`petek keep`, `.petek-keep`) or
   baseline run; `FileSystemEvidenceFolders` measures and deletes them (folders only, records stay); `petek storage` and
   `petek clean` (a dry run without `--yes`) use the same plan, and `petek run` applies the configured limits after the
-  runs. `DiskGuard` stops a run whose estimated evidence does not fit on the disk (`--over-capacity` allows it) and
+  runs. `DiskGuard` stops a run whose estimated evidence does not fit on the disk (exit code 4; `--over-capacity` allows it) and
   `NearlyFullDisk` drops a running test to the minimum under 1 GB free.
 - **Judge.** `features/reporting` `ThreeSourceJudge` folds A/B/C into `FindingRecord`s classified `BACKEND`,
   `DELIVERY_UI`, `SITE_CHECK`, `INVESTIGATE`, `FLAKY`, `AGENT_FAILURE` or `INCONCLUSIVE`. A check whose evidence
@@ -40,17 +40,19 @@ fault, not the tool's. Evidence is also the product's sales material (Faza 12).
   `id_unavailable`) is no evidence for A, B or C; a step whose
   only non-passing checks are such gets one `INCONCLUSIVE` finding on the "tool gap" shelf, never one about the site,
   and the run is not PASSED (the summaries count them as "inconclusive", JUnit as a property, SARIF as a note). A step that failed with a key becomes a
-  finding of its own (when a check of the same step and tester failed too, that check's finding carries the tester's words in its note and there is one finding, except for a problem of the environment): a site defect a deterministic check saw (`error_page` when the step ended on a page the site answered with an error, `unhealthy_page` from `site_health`, or from a `login` with `expect: refused` that met a server error,
-  `wrong_text` from a brick's `read` (INVESTIGATE), `access_not_refused` from `direct_url`, `empty_form_accepted` and `wrong_email_accepted` from `empty_form`, `wrong_number_accepted`, `left_unchanged` and `password_mismatch_accepted` from `empty_form`, `wrong_login_accepted` from `wrong_login`, `rule_broken` and `unexpected_result` (INVESTIGATE) from `form_trials`, `search_ignored`, `filter_ignored` and `wrong_sorting` from `search_form`, `edit_lost` from `edit_form`, `saved_twice` from `double_click`, `basket_wrong` from `basket_checks`, `parts_wrong` from `form_parts`, `forbidden_accepted` when the site accepted the request a forbidden-action
+  finding of its own (when a check of the same step and tester failed too, that check's finding carries the tester's words in its note and there is one finding, except for a problem of the environment, such as `bot_check`): a site defect a deterministic check saw (`error_page` when the step ended on a page the site answered with an error, `unhealthy_page` from `site_health`, or from a `login` with `expect: refused` that met a server error,
+  `wrong_text` from a brick's `read` (INVESTIGATE), `access_not_refused` from `direct_url`, `empty_form_accepted` and `wrong_email_accepted` from `empty_form`, `wrong_number_accepted`, `left_unchanged` and `password_mismatch_accepted` from `empty_form`, `wrong_login_accepted` from `wrong_login`, `rule_broken` and `unexpected_result` (INVESTIGATE) from `form_trials`, `list_checks` and `record_checks`, `record_wrong` from `record_checks`, `search_ignored`, `filter_ignored` and `wrong_sorting` from `search_form`, `edit_lost` from `edit_form` and `record_checks`, `saved_twice` from `double_click`, `basket_wrong` from `basket_checks`, `parts_wrong` from `form_parts`, `forbidden_accepted` when the site accepted the request a forbidden-action
   step's `http_status` expects it to refuse, sent by the tester's own page during the action) is `SITE_CHECK` with
   UI/network evidence, a finding about the site told in the check's own words, never a tool gap; so is a race several
   racers won by the site's own answers (`several_winners`, 2026-09-30), while a race nobody contested is
   `INCONCLUSIVE` (`uncontested`); the summary also names what the run's scenario left unchecked (its `coverage:` lines,
   recorded at the run's start: roles the explorer never saw, ideas it could not write and why; 2026-09-30) and the `run`
-  steps that could not judge what they sent (2026-12-29), so a passed
+  steps that could not judge (`StepRecord.judged`, 2026-12-30), so a passed
   run is never read as "everything was checked"; the report prints as a PDF when asked for (`report.pdf`: the
   panel's PDF button and `index.html`'s "PDF yüklə", `petek report --pdf`), from `share.html` by Chromium's own print
-  (`ExportReportPdfUseCase`, `PlaywrightPdfPrinter`; 2026-09-30); a run is compared with an earlier run or release of
+  (`ExportReportPdfUseCase`, `PlaywrightPdfPrinter`; 2026-09-30); finished runs of several evidence stores are told in one page
+  (`petek report <run> --with <folder>[@<run_id>]`, `JoinReportsUseCase`, `joined/<run>/`; 2026-12-30): nothing is judged again and
+  the other stores are only read; a run is compared with an earlier run or release of
   its scenario (`petek compare`, the panel's Müqayisə, MCP `compare_runs`; `compare-<baseline run>.html` and `.md`, one pair per file): only what the
   site did is a change, a step a lost tester left undecided is not comparable, and speed is compared only where the
   site sets it (`RunComparer`, 2026-10-01): real-time delivery, the deterministic `run` steps and the pages' own timing

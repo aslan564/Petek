@@ -11,6 +11,7 @@
 
 package az.petek.reporting.domain
 
+import az.petek.core.ids.CorrelationId
 import az.petek.core.testing.SequentialIdGenerator
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.StepKind
@@ -19,6 +20,7 @@ import az.petek.evidence.domain.StepStatus
 import az.petek.reporting.ReportTestData
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
@@ -112,5 +114,16 @@ class PageMessageFindingsTest {
         val steps = health("a01", "nothing wrong", "request failed: $refused\n  /a", status = StepStatus.PASSED)
 
         judge.findings(run, emptyList(), steps).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a check that only met messages does not hide another check of the step that found a problem`() {
+        val wide = "/b is 12 px wider than a 375px screen"
+        val messages = health("a01", "1 problem(s): /a: request failed: $refused", "request failed: $refused\n  /a")
+        // The same tester in the same step, in another action.
+        val problem = health("a01", "1 problem(s): $wide").map { it.copy(correlationId = CorrelationId("cor_other")) }
+
+        judge.findings(run, emptyList(), messages + problem).map { it.b } shouldContainExactlyInAnyOrder
+            listOf("unhealthy_page: 1 problem(s): $wide", "unhealthy_page: 1 problem(s): /a: request failed: $refused")
     }
 }

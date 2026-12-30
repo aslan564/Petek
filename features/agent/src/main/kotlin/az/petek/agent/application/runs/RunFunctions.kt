@@ -86,6 +86,7 @@ object RunFunctions {
         val engine = RunEngine(StepEvidence(recorder, artifacts, clock, ids))
         val flows = TargetFlows(verification, settings)
         val runner = FlowRunner(oracle, verification, flows, settings)
+        val accounts = AccountForms(runner)
         return RunFunctionRegistry(
             listOf(
                 LoginRunFunction(engine, runner),
@@ -98,13 +99,13 @@ object RunFunctions {
                 SiteHealthRunFunction(engine, runner),
                 PageChecksRunFunction(engine),
                 DirectUrlRunFunction(engine),
-                EmptyFormRunFunction(engine),
+                EmptyFormRunFunction(engine, accounts),
                 SearchFormRunFunction(engine),
                 ListChecksRunFunction(engine),
                 DoubleClickRunFunction(engine),
                 EditFormRunFunction(engine),
                 WrongLoginRunFunction(engine, runner),
-                FormTrialsRunFunction(engine),
+                FormTrialsRunFunction(engine, accounts),
                 RecordChecksRunFunction(engine),
                 BasketChecksRunFunction(engine),
                 FormPartsRunFunction(engine),

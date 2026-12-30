@@ -74,6 +74,10 @@ object UrlPatterns {
     private val ROUTE = Regex("^#!?/")
     private val DEED = Regex("(?:action|act|do|op|cmd)=[a-z_-]{2,30}", RegexOption.IGNORE_CASE)
 
+    /** No comma, `>`, brace or blank: the arguments of a campaign's steps are cut at them. */
+    private val PLAIN_ADDRESS = Regex("[A-Za-z0-9/_.~%=&?#!:@+-]{1,300}")
+    private val SECRET = Regex("token|key|sig|session|sid|auth|passw|pwd|jwt|otp|code|secret|hash|mail", RegexOption.IGNORE_CASE)
+
     fun isIdSegment(segment: String): Boolean = PathSegments.isId(segment)
 
     /** The pattern of [url]'s path and route, e.g. `/tickets/{id}`, `/#/tickets/{id}`; the root is `/`. */
@@ -142,6 +146,20 @@ object UrlPatterns {
 
     /** The path of [url] with its route ([routeOf]), as a tester types it: `/`, `/tickets/t17`, `/#/contact`. */
     fun pathOf(url: URI): String = (url.rawPath?.ifEmpty { "/" } ?: "/") + deedOf(url) + routeOf(url)?.let { "#$it" }.orEmpty()
+
+    /**
+     * The address of [url] with its query, as a tester types it (`/product?item=1`, `/#/basket?id=7`). Null when it has
+     * none, when the query may hold something secret, or when a campaign could not write the address down.
+     */
+    fun withQuery(url: URI): String? {
+        val path = url.rawPath?.ifEmpty { "/" } ?: "/"
+        val query = url.rawQuery?.takeIf { it.isNotBlank() }
+        val route = url.rawFragment?.takeIf { routeOf(url) != null }
+        val asked = listOfNotNull(query, route?.substringAfter('?', "")).filter { it.isNotBlank() }
+        val address = path + query?.let { "?$it" }.orEmpty() + route?.let { "#$it" }.orEmpty()
+        val secret = asked.any { part -> part.split('&').any { SECRET.containsMatchIn(it.substringBefore('=')) } }
+        return address.takeIf { asked.isNotEmpty() && !secret && !hasId(of(url)) && PLAIN_ADDRESS.matches(it) }
+    }
 
     /**
      * Resolves a link's `href` against the page address. Returns null for anything that is not an http(s) address

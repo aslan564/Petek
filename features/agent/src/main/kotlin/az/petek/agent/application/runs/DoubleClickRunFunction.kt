@@ -18,7 +18,6 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.TextRows
-import az.petek.evidence.domain.NOT_JUDGED
 import java.math.BigDecimal
 import kotlin.time.Duration.Companion.seconds
 
@@ -52,7 +51,7 @@ internal class DoubleClickRunFunction(
             if (!list.startsWith("/")) {
                 throw RunFailure(FailureReason.MISSING_PREREQUISITE, "double_click: the list argument must start with '/'")
             }
-            val mark = "Pətək iki klik ${step.templates.pass ?: step.scenarioStep}"
+            val mark = markOf(step)
 
             open(page)
             if (!waitFor(submit, FORM_WAIT)) return@execute notJudged("$submit was not shown on ${addressOf(page)}")
@@ -90,6 +89,7 @@ internal class DoubleClickRunFunction(
             if (isHeldBack(submit)) return@execute notJudged("$submit on ${addressOf(page)} stays disabled after the form is filled in")
             // A page may change with what is typed (a list that filters itself): a button that is gone is not waited for.
             if (!isVisible(submit)) return@execute notJudged("$submit on ${addressOf(page)} went away when the form was filled in")
+            val from = pathOf(currentUrl())
             val before = visibleLines(runtime.session)
             runtime.session.mutations(now())
             val since = now()
@@ -98,8 +98,11 @@ internal class DoubleClickRunFunction(
 
             val sent = writes.joinToString { it.describe() }.ifEmpty { "no request was seen" }
             sum?.let { twice(it, stood, page, submit, sent) }?.let { return@execute it }
-            var saved = text?.let { rows(it) }
-            if (text != null && (saved == null || saved.rows == 0)) {
+            if (text == null) return@execute notJudged("no number of the page tells what was sent ($sent)")
+            // Where the site leads now nobody looked before: a text that is not this step's own may have stood there already.
+            val landed = pathOf(currentUrl())
+            var saved = if (text == mark || landed == from || landed == pathOf(addressOf(list))) rows(text) else null
+            if (saved == null || saved.rows == 0) {
                 open(list)
                 settle(runtime.session, now(), emptySet())
                 saved = rows(text)
@@ -161,6 +164,19 @@ internal class DoubleClickRunFunction(
         return (field.selector to OWN_SUM).takeIf { open && field.value.none { it in '1'..'9' } }
     }
 
+    /** A text no other step, tester or run types: the same list may show what those saved. */
+    private fun RunTrace.markOf(step: StepContext): String {
+        val own = listOf(runtime.runId.value, runtime.identity.agentId.value, step.scenarioStep, now().wall.toString())
+        return "Pətək iki klik ${step.templates.pass.orEmpty()} ".replace("  ", " ") + own.hashCode().toUInt().toString(MARK_RADIX)
+    }
+
+    private fun pathOf(address: String): String =
+        address
+            .substringAfter("://")
+            .substringAfter('/', "")
+            .substringBefore('?')
+            .trim('/')
+
     /** How many rows of [list] show [text] before anything is sent; the browser stands on [page] now. */
     private suspend fun RunTrace.seen(
         list: String,
@@ -173,13 +189,14 @@ internal class DoubleClickRunFunction(
 
     private suspend fun RunTrace.rows(text: String): TextRows? = act("look for '$text' in the lists") { runtime.session.rowsWith(text) }
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the double click: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the double click", "$why.")
 
     private companion object {
         val TEXT_TYPES = setOf("text", "textarea")
         val TYPED = TEXT_TYPES + setOf("email", "tel")
         const val MIN_TOLD = 5
         const val OWN_SUM = "17"
+        const val MARK_RADIX = 36
         val FORM_WAIT = 10.seconds
     }
 }

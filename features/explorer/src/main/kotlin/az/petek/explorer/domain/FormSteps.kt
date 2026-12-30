@@ -29,6 +29,16 @@ object FormSteps {
             "(?:go )?back|prev(?:ious)?(?: step)?|geri(?: qayıt)?|əvvəlki(?: addım)?|назад|предыдущий(?: шаг)?|önceki(?: adım)?|înapoi",
             RegexOption.IGNORE_CASE,
         )
+
+    /** "Previous result", "Next page": it turns the pages of the list below the field. */
+    private val PAGES =
+        Regex(
+            "(?:(?:go )?to )?(?:the )?(?:next|prev(?:ious)?|first|last) (?:page|result|item|row|record)s?|" +
+                "(?:növbəti|əvvəlki|ilk|son) (?:səhifə|nəticə)(?:lər)?|" +
+                "(?:следующ|предыдущ|перв|последн)\\p{L}+ (?:страниц|результат)\\p{L}*|" +
+                "(?:sonraki|önceki|ilk|son) (?:sayfa|sonuç)(?:lar)?",
+            RegexOption.IGNORE_CASE,
+        )
     private val MAIL = Regex("e-?mail|e-?poçt|почт|e-?posta", RegexOption.IGNORE_CASE)
     private val PHONE = Regex("phone|mobile|telefon|mobil|телефон", RegexOption.IGNORE_CASE)
     private val AGE = Regex("\\bage\\b|yaş|возраст|vârst", RegexOption.IGNORE_CASE)
@@ -38,6 +48,8 @@ object FormSteps {
     fun leadsOn(name: String): Boolean = ONWARD.matches(name.trim(' ', '→', '›', '»', '>', '.', '\n', '\t'))
 
     fun leadsBack(name: String): Boolean = BACK.matches(name.trim(' ', '←', '‹', '«', '<', '.', '\n', '\t'))
+
+    fun turnsPages(name: String): Boolean = PAGES.matches(name.trim(' ', '←', '→', '‹', '›', '«', '»', '<', '>', '.', '\n', '\t'))
 
     /** Harmless values for the fields of [form] by selector; a field that is best left as it is has none. */
     fun values(

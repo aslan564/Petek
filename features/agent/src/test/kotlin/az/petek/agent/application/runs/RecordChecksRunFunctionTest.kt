@@ -45,10 +45,16 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 import java.net.URI
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
-/** `record_checks` against [RecordSite] in real Chromium: nothing to say about a healthy site, a word on each planted defect. */
+/**
+ * `record_checks` against [RecordSite] in real Chromium: nothing to say about a healthy site, a word on each planted defect.
+ * A test may wait for the checks started before its own, so it is given longer.
+ */
+@Timeout(value = 12, unit = TimeUnit.MINUTES)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RecordChecksRunFunctionTest {
     private val clock = SystemHarnessClock()
@@ -100,6 +106,10 @@ class RecordChecksRunFunctionTest {
     private val takesAll =
         check(things, Defect.TAKES_BLANKS, Defect.TAKES_BELOW_ZERO, Defect.TAKES_TURNED_DATES, Defect.TAKES_NAME_TWICE)
     private val leavesOut = check(things + ("leave_out" to "below_zero"), Defect.TAKES_BELOW_ZERO)
+    private val turnedOnly = check(things, Defect.TAKES_TURNED_DATES)
+    private val elsewhere = check(notes, Defect.SAVES_ELSEWHERE)
+    private val ownTag = check(things, Defect.NEEDS_OWN_TAG)
+    private val invites = check(mapOf("page" to "/crew", "submit" to "#save"))
     private val breaks = check(things, Defect.BREAKS_ON_SIGNS, Defect.BREAKS_ON_LONG)
     private val takesTwice = check(things, Defect.SAYS_NO_RULE)
     private val replaces = check(things, Defect.SAME_NAME_REPLACES)
@@ -371,6 +381,32 @@ class RecordChecksRunFunctionTest {
             "it took an end before the start ('End date' before 'Start date')",
             "it took the same name twice although the page says 'A name must be unique.'",
         )
+    }
+
+    @Test
+    fun `an end before the start is only unexpected where the page has no rule about it`() {
+        outcomeOf(turnedOnly).shouldTell(FailureReason.UNEXPECTED_RESULT, "it took an end before the start")
+    }
+
+    @Test
+    fun `a record is kept when the site shows it, although its request was not seen and its page reads like a refusal`() {
+        val outcome = outcomeOf(elsewhere)
+
+        withClue(outcome.summary) {
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "was shown and kept as typed"
+        }
+    }
+
+    @Test
+    fun `a refusal that is answered like a success is no record of blanks`() {
+        outcomeOf(ownTag).shouldBeClean()
+    }
+
+    @Test
+    fun `a button that says it sends an invitation is not pressed`() {
+        outcomeOf(invites).summary shouldContain "its button does more than save a record"
+        runBlocking { invites.await().things }.size shouldBe 1
     }
 
     @Test

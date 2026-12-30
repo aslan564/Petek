@@ -18,6 +18,8 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -41,6 +43,12 @@ class ListSite : AutoCloseable {
 
     /** The writes that reached the server. */
     val writes = AtomicInteger()
+
+    /** What was asked by a plain link that does something: `/mail/3/delete`, `/mail?empty_trash=1`. */
+    val deeds = CopyOnWriteArrayList<String>()
+
+    /** The letters that were opened. */
+    val opened = CopyOnWriteArraySet<Int>()
     private val loads = AtomicInteger()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val workers = Executors.newFixedThreadPool(WORKERS)
@@ -83,11 +91,18 @@ class ListSite : AutoCloseable {
                 path == "/shop" -> shop()
                 path == "/plain" -> "<h1>About</h1><p>Nothing to list here.</p>"
                 path == "/admin" -> admin()
+                path == "/mail" -> mail(query, exchange.requestURI.toString())
+                path == "/many" -> many()
+                path == "/jobs" -> jobs(query)
+                path == "/bin" -> bin(query, exchange.requestURI.toString())
+                JOB_DEED.containsMatchIn(path) -> "<h1>Done</h1>".also { deeds += exchange.requestURI.toString() }
+                path.startsWith("/mail/") -> letter(path)
                 else -> "<h1>Thing ${path.substringAfterLast('/')}</h1><p>All about it</p>"
             }
         val head = "<!doctype html><html lang=en><head><meta charset=utf-8><title>Lists</title>$STYLE</head>"
         val bytes = "$head<body>$FRAME<main>$html</main></body></html>".toByteArray()
         exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+        exchange.responseHeaders.add("Cache-Control", "no-store")
         exchange.sendResponseHeaders(200, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }
@@ -166,7 +181,11 @@ class ListSite : AutoCloseable {
                         .reversed()
                         .joinToString(".")
                 val place = if (has("place first")) "<a href='/places/1'>katalog/anbar</a> " else ""
-                "<tr><td>$place<a href='/issues/${it.id}'>${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty { "—" }}</td>" +
+                // The site's search knows titles only.
+                val owner = if (has("owner first")) "<a href='/people/${it.id % 2}'>someone</a> / " else ""
+                "<tr><td>$place$owner<a href='/issues/${it.id}'>${it.title}</a></td><td>${it.status}</td><td>${it.owner.ifEmpty {
+                    "—"
+                }}</td>" +
                     "<td>$cost</td><td>$created</td></tr>"
             }
         val range = if (shown.isEmpty()) "No results found" else "Showing ${from + 1}–${from + shown.size} of $total"
@@ -179,8 +198,14 @@ class ListSite : AutoCloseable {
             listOf("status", "sort", "dir").joinToString("") { key ->
                 query[key]?.let { "<input type=hidden name=$key value='$it'>" }.orEmpty()
             }
+        val find =
+            if (has("several buttons")) {
+                "<button name=keep value=1>Keep this query</button><button title='Search...'>&#128269;</button>"
+            } else {
+                "<button>Find</button>"
+            }
         return "<h1>Issues</h1><ul class=tabs>${listOf("All", "Open", "Closed", "In progress").joinToString("", transform = ::tab)}</ul>" +
-            "<form>$kept<input type=search name=q autocomplete=off aria-label=Search value='$word'><button>Find</button></form>" +
+            "<form>$kept<input type=search name=q autocomplete=off aria-label=Search value='$word'>$find</form>" +
             "<table><thead><tr>${heading("Title", "title")}${heading("Status", "status")}<th>Owner</th>" +
             "${heading("Cost", "cost")}${heading("Created", "created")}</tr></thead><tbody>$body</tbody></table><p>$range</p>" +
             "<nav class=pagination>${if (page > 1) "<a href='${address("page" to "$previousPage")}'>Previous</a> " else ""}$numbers" +
@@ -196,17 +221,29 @@ class ListSite : AutoCloseable {
               <option value=az>Title A-Z</option><option value=za>Title Z-A</option></select></label>
             <input id=q placeholder='Search work'>
             <p id=count></p>
-            <table><thead><tr><th><button id=byTitle>Title</button></th><th>Status</th><th><button id=byCost>Cost</button></th><th>Created</th></tr></thead><tbody id=rows></tbody></table>
+            <table><thead><tr><th><button id=byTitle>Title</button></th><th>Status</th><th><button id=byCost>Cost</button></th><th>${if (has(
+                "due dates",
+            )
+        ) {
+            "Due"
+        } else {
+            "Created"
+        }}</th></tr></thead><tbody id=rows></tbody></table>
             <script>
             const data = $data, planted = $planted, has = (d) => planted.includes(d);
-            let by = null, up = true;
+            let by = null, up = true, refused = false;
+            const connect = () => {
+              try { new WebSocket('ws://' + location.host + '/live').onclose = () => setTimeout(connect, 500); }
+              catch (e) { refused = true; setTimeout(connect, 500); }
+            };
+            if (has('live updates')) connect();
             const day = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
             function draw() {
               const status = document.getElementById('status').value, sort = document.getElementById('sort').value;
               const q = document.getElementById('q').value.trim().toLowerCase();
               let rows = data.filter((r) => (!status || r.s === status) && r.t.toLowerCase().includes(q));
               const orders = {
-                new: (a, b) => b.d.localeCompare(a.d), old: (a, b) => a.d.localeCompare(b.d),
+                new: (a, b) => has('due dates') ? b.id - a.id : b.d.localeCompare(a.d), old: (a, b) => a.d.localeCompare(b.d),
                 az: (a, b) => a.t.localeCompare(b.t), za: (a, b) => b.t.localeCompare(a.t),
                 t: (a, b) => a.t.localeCompare(b.t), c: (a, b) => (a.c === null) - (b.c === null) || a.c - b.c,
               };
@@ -222,7 +259,10 @@ class ListSite : AutoCloseable {
             }
             let wait;
             document.getElementById('status').onchange = () => {
-              if (has('saves the filter')) fetch('/preferences', { method: 'POST', body: 'x' }).then(draw).catch(() => { document.getElementById('rows').innerHTML = ''; });
+              if (has('counts visits')) fetch('/api/track', { method: 'POST', body: 'x' }).catch(() => {});
+              if (has('filters by the socket') && refused) return;
+              if (has('asks for events by a post')) fetch('/api/events', { method: 'POST', body: 'x' }).then(draw).catch(() => {});
+              else if (has('saves the filter')) fetch('/preferences', { method: 'POST', body: 'x' }).then(draw).catch(() => { document.getElementById('rows').innerHTML = ''; });
               else if (!has('filter needs all') || document.getElementById('status').value) draw();
             };
             document.getElementById('sort').onchange = () => { by = null; draw(); };
@@ -263,7 +303,7 @@ class ListSite : AutoCloseable {
               document.getElementById('grid').innerHTML =
                 '<div class="card"><h3><a href="/shop/999">Zebra cup</a></h3><span>Sponsored</span><span>€5</span></div>' +
                 rows.map((r) => '<div class="card"><h3><a href="/shop/' + r.id + '">' + r.n + '</a></h3><span class=kind>' + r.k + '</span><span>€' + r.p.toLocaleString('en-US') +
-                '</span><time datetime="' + r.d + '">some time ago</time></div>').join('');
+                '</span><p>Added <time datetime="' + r.d + '">some time ago</time></p></div>').join('');
             }
             const go = () => { const p = new URLSearchParams(); boxes.filter((b) => b.checked).forEach((b) => p.append('kind', b.value)); if (sort.value) p.set('sort', sort.value);
               history.pushState(null, '', location.pathname + (p.toString() ? '?' + p : '')); draw(); };
@@ -279,7 +319,7 @@ class ListSite : AutoCloseable {
         val sort = query["sort"].orEmpty()
         val word = query["q"].orEmpty()
         val page = query["page"]?.toIntOrNull() ?: 1
-        val due = { it: Issue -> it.created.takeIf { _ -> it.id % 4 != 0 } }
+        val due = { it: Issue -> it.created.takeIf { _ -> it.id % 4 != 3 } }
         val order: Comparator<Issue> =
             when (sort) {
                 "name" -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
@@ -352,6 +392,101 @@ class ListSite : AutoCloseable {
             "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next"
     }
 
+    /**
+     * Letters, with everything a hold on writing requests does not stop: the rows are edited and deleted by plain links, and one of
+     * the filters empties the trash. A small cart, a count of ticks and a sum below the rows say nothing about the list. With
+     * "subjects open" a letter opens by its subject and is seen from then on.
+     */
+    private fun mail(
+        query: Map<String, String>,
+        address: String,
+    ): String {
+        if ("empty_trash" in query) deeds += address
+        val (waiting, seen) = if (has("unread words")) "Unread" to "Read" else "Waiting" to "Seen"
+        val chosen = query["state"].orEmpty()
+        val letters =
+            SUBJECTS.mapIndexed { index, subject ->
+                Triple(
+                    index + 1,
+                    subject,
+                    if (index < 2 ||
+                        index + 1 in opened
+                    ) {
+                        seen
+                    } else {
+                        waiting
+                    },
+                )
+            }
+
+        fun tab(
+            name: String,
+            state: String,
+        ): String {
+            val count = letters.count { state.isEmpty() || it.third == state }
+            val now = if (state == chosen) " aria-current=page" else ""
+            return "<li><a$now href='/mail${if (state.isEmpty()) "" else "?state=$state"}'>$name <b>($count)</b></a></li>"
+        }
+        val rows =
+            letters.filter { chosen.isEmpty() || it.third == chosen }.joinToString("") { (id, subject, state) ->
+                val named = if (has("subjects open")) "<a href=/mail/$id>$subject</a>" else subject
+                "<tr><td>$named</td><td>$state</td><td><a href=/mail/$id/edit>Edit</a> <a href=/mail/$id/delete>Delete</a></td></tr>"
+            }
+        return "<h1>Letters</h1><p>2 items</p><ul class=tabs>${tab("All", "")}${tab(waiting, waiting)}${tab(seen, seen)}" +
+            "<li><a href='/mail?empty_trash=1'>Empty trash <b>(3)</b></a></li></ul>" +
+            "<table><thead><tr><th>Subject</th><th>State</th><th></th></tr></thead><tbody>$rows" +
+            "<tr><td>Итого</td><td>6</td><td></td></tr></tbody></table><p>0 of 100 row(s) selected.</p>"
+    }
+
+    /** Jobs without a page of their own: every link of a row does something at once. The filter stands in the address. */
+    private fun jobs(query: Map<String, String>): String {
+        val chosen = query["state"].orEmpty()
+        val tabs =
+            listOf("", "Waiting", "Running").joinToString("") {
+                val now = if (it == chosen) " aria-current=page" else ""
+                "<li><a$now href='/jobs${if (it.isEmpty()) "" else "?state=$it"}'>${it.ifEmpty { "All" }}</a></li>"
+            }
+        val rows =
+            SUBJECTS.withIndex().filter { (at, _) -> chosen.isEmpty() || chosen == jobState(at) }.joinToString("") { (at, name) ->
+                "<tr><td>$name</td><td>${jobState(at)}</td><td><a href=/complete/$at>Complete</a> <a href=/jobs/$at/restart>Restart</a> " +
+                    "<a href='/hide?id=$at'>Hide</a> <a href='/job.php?page=delete&id=$at'>Delete</a> " +
+                    "<a href=/jobs/$at/edit>Edit</a></td></tr>"
+            }
+        return "<h1>Jobs</h1><ul class=tabs>$tabs</ul>" +
+            "<table><thead><tr><th>Job</th><th>State</th><th></th></tr></thead><tbody>$rows</tbody></table>"
+    }
+
+    private fun jobState(at: Int) = if (at % 2 == 0) "Waiting" else "Running"
+
+    /** A filter in a form whose first button empties the trash; with "nameless buttons" none says that it filters. */
+    private fun bin(
+        query: Map<String, String>,
+        address: String,
+    ): String {
+        if ("delete_all" in query) deeds += address
+        val chosen = query["state"].orEmpty()
+        val options = listOf("Waiting", "Running").joinToString("") { "<option${if (it == chosen) " selected" else ""}>$it</option>" }
+        val rows =
+            SUBJECTS.withIndex().filter { (at, _) -> chosen.isEmpty() || chosen == jobState(at) }.joinToString("") { (at, name) ->
+                "<tr><td>$name</td><td>${jobState(at)}</td></tr>"
+            }
+        return "<h1>Trash</h1><form method=get><select name=state aria-label=State><option value=''>All</option>$options</select>" +
+            "<input type=search name=q aria-label=Search><button name=delete_all value=1>Empty trash</button>" +
+            "<button>${if (has("nameless buttons")) "Onward" else "Filter"}</button></form>" +
+            "<table><thead><tr><th>Name</th><th>State</th></tr></thead><tbody>$rows</tbody></table>"
+    }
+
+    private fun letter(path: String): String {
+        val id = path.removePrefix("/mail/")
+        id.toIntOrNull()?.let { opened += it } ?: run { deeds += path }
+        return "<h1>Letter $id</h1><p>All about it</p>"
+    }
+
+    private fun many(): String =
+        (1..MANY).joinToString("", "<h1>All</h1><table><thead><tr><th>Name</th><th>Kind</th></tr></thead><tbody>", "</tbody></table>") {
+            "<tr><td><a href=/things/$it>Thing $it</a></td><td>one</td></tr>"
+        }
+
     /** A page that would change something: every control a check might press writes. */
     private fun admin(): String =
         "<h1>Users</h1><form method=post action=/save><select name=status><option>Open</option><option>Closed</option></select>" +
@@ -369,6 +504,8 @@ class ListSite : AutoCloseable {
 
     private companion object {
         const val PAGE = 7
+        val JOB_DEED = Regex("^/(complete/|jobs/|hide|job[.]php)")
+        const val MANY = 320
         const val WORKERS = 8
         const val STYLE =
             "<style>table{border-collapse:collapse;width:700px}td,th{padding:4px}.card{border:1px solid #ccc;padding:8px;width:300px}" +
@@ -384,6 +521,7 @@ class ListSite : AutoCloseable {
         const val FRAME =
             "<header><nav><ul><li><a href=/issues>Issues</a></li><li><a href=/app>Work</a></li><li><a href=/shop>Shop</a></li>" +
                 "</ul></nav></header>"
+        val SUBJECTS = listOf("Invoice for May", "Total care plan", "Lunch", "New badge", "Parking", "Roof works")
         val TITLES =
             (
                 "Printer jam, door stuck, Zebra crossing, apple cart, Lamp 9 broken, Lamp 10 broken, Window seal, éclair recipe, " +

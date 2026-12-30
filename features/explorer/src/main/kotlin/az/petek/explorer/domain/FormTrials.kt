@@ -112,7 +112,7 @@ object FormTrialsProtocol {
         - shows: numbers or texts the page must show afterwards, only when the page's own rules and numbers determine them.
           Do the calculation in work first, step by step, and check it. Write numbers plainly: 1234.50. Try more than one
           option of a list (each currency, plan, type), as each may be calculated by code of its own.
-        - hides: texts shown now that must be gone, e.g. the rows a filter leaves out.
+        - hides: texts the page must not show afterwards, e.g. the rows a filter leaves out.
         - changes: how much the number after a label on the page must move once the form is sent, e.g. a balance by -102.5.
         - rule: the exact text on the page that asks for this outcome. Leave it empty when nothing on the page says so.
         - Every form is opened afresh for every trial, but what a trial saved stays. Do not rely on an earlier trial.
@@ -230,7 +230,8 @@ object FormTrialsProtocol {
             return null
         }
         val shows = texts(item[SHOWS])
-        val hides = texts(item[HIDES]).filter { shown.contains(plain(it), ignoreCase = true) }
+        // One that is not on the page now may come up with the result ("Error"), so the run judges it there.
+        val hides = texts(item[HIDES])
         val changes =
             objects(item[CHANGES])
                 .mapNotNull { change ->

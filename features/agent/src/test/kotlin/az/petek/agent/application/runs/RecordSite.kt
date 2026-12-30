@@ -71,6 +71,12 @@ internal enum class Defect {
     DELETE_LEAVES_PAGE,
     DELETE_KEEPS,
     DELETE_BREAKS,
+
+    /** No defect: the script sends its form to another server, and goes on to the record's own page. */
+    SAVES_ELSEWHERE,
+
+    /** No defect: each thing needs a tag no other has, and a refusal is answered with 200. */
+    NEEDS_OWN_TAG,
 }
 
 /**
@@ -90,6 +96,7 @@ internal class RecordSite(
         var end: String,
     ) {
         var listedAs = name
+        var tag = ""
         val since = System.currentTimeMillis()
     }
 
@@ -97,7 +104,12 @@ internal class RecordSite(
     val changed = CopyOnWriteArrayList<Int>()
     val deleted = CopyOnWriteArrayList<Thing>()
     private val ids = AtomicInteger()
-    private val server =
+    private val server = serve()
+
+    /** Where a script may keep things besides: another origin, whose requests nobody watches. */
+    private val elsewhere = serve()
+
+    private fun serve(): HttpServer =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
             createContext("/") { exchange ->
@@ -109,9 +121,13 @@ internal class RecordSite(
             }
             start()
         }
+
     val address = "http://127.0.0.1:${server.address.port}"
 
-    override fun close() = server.stop(0)
+    override fun close() {
+        server.stop(0)
+        elsewhere.stop(0)
+    }
 
     private fun has(defect: Defect) = defect in defects
 
@@ -145,10 +161,15 @@ internal class RecordSite(
                     exchange,
                     200,
                     NOTES
+                        .replace("HOST", if (has(Defect.SAVES_ELSEWHERE)) "http://127.0.0.1:${elsewhere.address.port}" else "")
                         .replace("ESCAPES", "${!has(Defect.ESCAPE_DOES_NOTHING)}")
                         .replace("SAVES", "${has(Defect.ESCAPE_SAVES)}")
                         .replace("FORGETS", "${has(Defect.EDIT_FORGETS_SORTING)}"),
                 )
+            }
+
+            path == "/crew" -> {
+                page(exchange, 200, formPage("/things", emptyMap(), null).replace(">Save<", ">Send invitation<"))
             }
 
             path == "/api/notes" && form.isEmpty() -> {
@@ -198,6 +219,10 @@ internal class RecordSite(
     ): String? {
         val name = form.getValue("name")
         return when {
+            has(Defect.NEEDS_OWN_TAG) && self == null && things.any { it.tag == form["tag"].orEmpty() } -> {
+                "A thing with this tag exists"
+            }
+
             name.isEmpty() || (name.isBlank() && !has(Defect.TAKES_BLANKS)) -> {
                 if (has(Defect.REFUSAL_NAMES_CODE)) "ThingName cannot be empty" else "Name is required"
             }
@@ -250,10 +275,11 @@ internal class RecordSite(
         val thing = Thing(ids.incrementAndGet(), "", "", "", "", "", "")
         put(thing, form)
         thing.listedAs = thing.name
+        thing.tag = form["tag"].orEmpty()
         if (has(Defect.KEEPS_ANOTHER_NUMBER)) thing.amount = thing.amount.dropLast(2)
         if (has(Defect.SAME_NAME_REPLACES)) things.removeIf { it.name == thing.name }
         if (!has(Defect.WAITS_FOR_APPROVAL)) things += thing
-        if (script) return json(exchange, 202, "{}")
+        if (script) return json(exchange, 202, if (has(Defect.SAVES_ELSEWHERE)) "{\"open\":\"/things/${thing.id}\"}" else "{}")
         redirect(exchange, if (has(Defect.WAITS_FOR_APPROVAL) || has(Defect.LEADS_TO_LIST)) "/things" else "/things/${thing.id}")
     }
 
@@ -319,7 +345,8 @@ internal class RecordSite(
             "{\"error\":\"$why\"}",
         )
     } else {
-        page(exchange, 422, formPage(action, if (has(Defect.REFUSAL_EMPTIES)) emptyMap() else form, why))
+        val left = if (has(Defect.REFUSAL_EMPTIES)) emptyMap() else form
+        page(exchange, if (has(Defect.NEEDS_OWN_TAG)) 200 else 422, formPage(action, left, why))
     }
 
     private fun valuesOf(thing: Thing) =
@@ -358,16 +385,10 @@ internal class RecordSite(
                 .toBigDecimalOrNull()
                 ?.let { "%,.2f".format(java.util.Locale.ROOT, it) }
                 .orEmpty()
-        return "<h1>${shown(
-            thing.name,
-        )}</h1><p>${if (has(
-                Defect.COUNTS_ONE_AS_MANY,
-            )
-        ) {
-            "1 comments"
-        } else {
-            "1 comment"
-        }}</p><dl><dt>Amount</dt><dd>$amount</dd><dt>Kind</dt><dd>${KINDS[kind].orEmpty()}</dd></dl>" +
+        val care = if (has(Defect.SAVES_ELSEWHERE)) "<p>It must be kept dry.</p>" else ""
+        val comments = if (has(Defect.COUNTS_ONE_AS_MANY)) "1 comments" else "1 comment"
+        return "<h1>${shown(thing.name)}</h1>$care<p>$comments</p><dl><dt>Amount</dt><dd>$amount</dd>" +
+            "<dt>Kind</dt><dd>${KINDS[kind].orEmpty()}</dd></dl>" +
             "<p style='white-space:pre-line'>${safe(
                 thing.notes,
             )}</p><p>${thing.start} – ${thing.end}</p><a href='/things/${thing.id}/edit'>${editWord()}</a>"
@@ -397,9 +418,14 @@ internal class RecordSite(
         return "<h1>Thing</h1>${error?.let { "<p role=alert>$it</p>" }.orEmpty()}<form method=post action='$action' novalidate>" +
             (if (has(Defect.SAYS_NO_RULE) || has(Defect.SAME_NAME_REPLACES)) "" else "<p>A name must be unique.</p>") +
             "<label>Name * <input name=name id=thing_name $locked value=\"${value("name")}\"></label>" +
+            (if (has(Defect.NEEDS_OWN_TAG)) "<label>Tag * <input name=tag required value=\"${value("tag")}\"></label>" else "") +
             "<label>Amount <input name=amount type=number min=0 step=0.01 value=\"${value("amount")}\"></label>" +
             "<label>Kind <select name=kind>$kinds</select></label>" +
             "<label>Notes <textarea name=notes>\n${value("notes")}</textarea></label>" +
+            "<label>Write a note about this page update (optional) <input name=summary value=\"${value("summary")}\"></label>" +
+            // An editor takes this one over as soon as somebody works with the form.
+            "<label>Script <textarea name=script></textarea></label>" +
+            "<script>document.querySelector('[name=name]').onfocus = () => document.querySelector('[name=script]').hidden = true</script>" +
             "<label>Start date <input name=start type=date value=\"${value("start")}\"></label>" +
             "<label>End date <input name=end type=date value=\"${value("end")}\"></label>" +
             "<button id=save>Save</button>${if (values.isEmpty()) "" else "<button name=cancel value=1>Cancel</button>"}</form>"
@@ -465,6 +491,7 @@ internal class RecordSite(
     ) {
         val bytes = body.toByteArray()
         exchange.responseHeaders.add("Content-Type", "$type; charset=utf-8")
+        exchange.responseHeaders.add("Access-Control-Allow-Origin", "*")
         exchange.sendResponseHeaders(status, bytes.size.toLong())
         exchange.responseBody.write(bytes)
     }
@@ -510,8 +537,9 @@ internal class RecordSite(
               }
               async function send() {
                 const body = new URLSearchParams({name: at('title').value, notes: at('notes').value});
-                const answer = await fetch(editing ? '/api/notes/' + editing.id : '/api/notes', {method: 'POST', body});
+                const answer = await fetch('HOST' + (editing ? '/api/notes/' + editing.id : '/api/notes'), {method: 'POST', body});
                 if (!answer.ok) { at('wrong').textContent = (await answer.json()).error; return; }
+                const next = (await answer.json()).open; if (next) { location.href = next; return; }
                 at('box').close(); at('said').textContent = 'Saved'; setTimeout(draw, 1200);
                 if (FORGETS) history.replaceState(null, '', location.pathname);
               }

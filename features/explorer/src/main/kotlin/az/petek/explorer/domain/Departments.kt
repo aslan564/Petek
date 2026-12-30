@@ -17,8 +17,16 @@ package az.petek.explorer.domain
  * expression could not address. Empty when no such field was seen: a draft then assumes none of its own.
  */
 object Departments {
-    private val FIELD = Regex("(?i)(department|dept|şöbə|sobe|bölmə|bolme)")
-    private val PLACEHOLDER = Regex("(?i)^(--.*|-+|seç.*|sec.*|select.*|choose.*|all|hamısı|hamisi)$")
+    private val FIELD =
+        Regex(
+            "department|dept|şöbə|sobe|bölmə|bolme|(?<!\\p{L})отдел(?:а|ы|ов|ени[еяй])?(?!\\p{L})|департамент|departman|bölüm|bolum",
+            RegexOption.IGNORE_CASE,
+        )
+    private val PLACEHOLDER =
+        Regex(
+            "--.*|-+|seç.*|sec.*|select.*|choose.*|all|hamısı|hamisi|выберите.*|выбрать.*|все|tümü|hepsi",
+            RegexOption.IGNORE_CASE,
+        )
     private val UNADDRESSABLE = setOf('[', ']', ',', '|', '=', '*', '{', '}')
     const val MAX = 5
 

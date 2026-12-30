@@ -16,6 +16,7 @@ import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LayerFact
@@ -84,6 +85,8 @@ import kotlin.math.min
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 private val logger = KotlinLogging.logger {}
 
@@ -139,6 +142,8 @@ internal class PlaywrightBrowserSession private constructor(
     private val credentials: PageCredentials,
     private val others: OtherOriginRecorder,
     private val pending: PendingCalls,
+    private val downloads: DownloadRecorder,
+    private val writes: PageWrites,
     private val onClosed: (PlaywrightBrowserSession) -> Unit,
 ) : BrowserSession {
     private val closed = AtomicBoolean(false)
@@ -150,6 +155,8 @@ internal class PlaywrightBrowserSession private constructor(
     /** The last file a click saved, cleared when [takeDownloadNote] reads it. Written on the session thread. */
     @Volatile
     private var downloadNote: String? = null
+
+    private val frames = FrameReader(page)
 
     /** The pages that opened and can be timed, until [takeOpenedPages] gives them. */
     private val opened = OpenedPages({ arguments -> page.evaluate(BundledScripts.openedPages, arguments) }, breathe = page::waitForTimeout)
@@ -169,12 +176,19 @@ internal class PlaywrightBrowserSession private constructor(
     /** The closed page the site was not asked for ([keepOff]), until somebody takes it. Session thread only. */
     private var keptOff: String? = null
 
+    /** Lets the page's requests through between the calls of a tester that pauses, once this session stands between them and the site. */
+    private val answering = RouteAnswering({ thread.run { if (!closed.get()) page.waitForTimeout(ANSWERING_MS) } })
+
     /** Where each running text watch began, to turn the page's times into harness times. Session thread only. */
     private val watchOrigins = HashMap<String, WatchOrigin>()
 
     /** The saved state's sessionStorage not put back yet, by origin ([SessionStorageState]). Session thread only. */
     private val pendingSessionStorage: MutableMap<String, List<List<String>>> by lazy(LazyThreadSafetyMode.NONE) {
         options.storageState?.let { SessionStorageState.read(it).toMutableMap() } ?: mutableMapOf()
+    }
+
+    init {
+        if (options.blockedHosts.isNotEmpty()) answering.start()
     }
 
     override val label: String get() = options.label
@@ -232,7 +246,9 @@ internal class PlaywrightBrowserSession private constructor(
         perform("snapshot") {
             val snapshot =
                 surviveNavigation {
-                    SnapshotParser.parse(page.evaluate(BundledScripts.pageIndexer, SnapshotLimits().asScriptArgument()))
+                    val limits = SnapshotLimits()
+                    val own = SnapshotParser.parse(page.evaluate(BundledScripts.pageIndexer, limits.asScriptArgument()))
+                    own.copy(frames = frames.read(own.elements.size, limits))
                 }
             SecretRedactor.redactSnapshot(snapshot, masked())
         }
@@ -290,6 +306,7 @@ internal class PlaywrightBrowserSession private constructor(
                 },
             )
         }
+        answering.start()
     }
 
     override suspend fun takeKeptOff(): String? = perform("ask what was closed") { keptOff.also { keptOff = null } }
@@ -319,10 +336,11 @@ internal class PlaywrightBrowserSession private constructor(
             if (held == null) {
                 kept = KeptState.of(page)
                 held = HeldWrites(page.context()).also { it.hold(page) }
+                answering.start()
             }
             typed.forEach { (field, text) ->
                 val box = firstVisible(field)
-                if (box.evaluate("(el) => el.tagName === 'SELECT'") == true) selectOption(box, text) else fillInto(box, text)
+                if (box.evaluate(ElementQuestions.IS_CHOICE) == true) selectOption(box, text) else fillInto(box, text)
             }
             firstVisible(selector).click()
         }
@@ -331,17 +349,23 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun endLookBehind(): List<String> =
         perform("end the look") {
             val writes = held ?: return@perform emptyList()
-            // The page goes first: what it would still send must not get through after all.
-            writes.endOn(page)
+            var stopped = emptyList<String>()
             try {
-                kept?.putBack(page)
-            } catch (e: PlaywrightException) {
-                logger.debug { "What the site kept before the look was not put back: ${e.message}" }
+                // The page goes first: what it would still send must not get through after all.
+                writes.endOn(page)
+                try {
+                    kept?.putBack(page)
+                } catch (e: PlaywrightException) {
+                    logger.debug { "What the site kept before the look was not put back: ${e.message}" }
+                }
+                page.navigate("about:blank")
+            } finally {
+                // Also when the page could not be left: the session would never write again.
+                kept = null
+                held = null
+                stopped = writes.release()
             }
-            kept = null
-            page.navigate("about:blank")
-            held = null
-            writes.release()
+            stopped
         }
 
     override suspend fun press(
@@ -389,7 +413,7 @@ internal class PlaywrightBrowserSession private constructor(
         element: Locator,
         file: Path,
     ) {
-        if (element.evaluate(IS_FILE_FIELD) == true) {
+        if (element.evaluate(ElementQuestions.IS_FILE_FIELD) == true) {
             element.setInputFiles(file)
         } else {
             page.waitForFileChooser { element.click() }.setFiles(file)
@@ -408,7 +432,7 @@ internal class PlaywrightBrowserSession private constructor(
             if (matches.count() == 0) {
                 null
             } else {
-                (matches.first().evaluate(FIELD_VALUE) as? String)?.let { SecretRedactor.redactText(it.trim(), masked()) }
+                (matches.first().evaluate(ElementQuestions.FIELD_VALUE) as? String)?.let { SecretRedactor.redactText(it.trim(), masked()) }
             }
         }
 
@@ -420,7 +444,7 @@ internal class PlaywrightBrowserSession private constructor(
             val matches = located(selector)
             when {
                 matches.count() == 0 -> null
-                attribute == "checked" -> shownOrFirst(matches).evaluate(CHECKED) as? String
+                attribute == "checked" -> shownOrFirst(matches).evaluate(ElementQuestions.CHECKED) as? String
                 else -> shownOrFirst(matches).getAttribute(attribute)
             }
         }
@@ -429,7 +453,7 @@ internal class PlaywrightBrowserSession private constructor(
         text: String,
         timeout: Duration,
         exact: Boolean,
-    ): WaitOutcome = perform("wait for text \"$text\"") { awaitProbe(textProbe(text, exact), timeout) }
+    ): WaitOutcome = perform("wait for text \"$text\"") { awaitText(textProbe(text, exact), timeout) }
 
     override suspend fun waitForSelector(
         selector: String,
@@ -446,7 +470,11 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun isTextVisible(
         text: String,
         exact: Boolean,
-    ): Boolean = perform("check text \"$text\"") { probe(textProbe(text, exact)) }
+    ): Boolean =
+        perform("check text \"$text\"") {
+            val target = textProbe(text, exact)
+            probe(target) || inFrames(target)
+        }
 
     override suspend fun watchText(
         key: String,
@@ -468,8 +496,10 @@ internal class PlaywrightBrowserSession private constructor(
             val after = clock.now()
             val armedAt = (armed?.get("armedAt") as? Number)?.toDouble() ?: return@perform TextWatch.Lost
             // The page took its time somewhere inside this round trip: its middle is the harness time closest to it.
-            watchOrigins[key] = WatchOrigin(armedAt, before + before.elapsedUntil(after) / 2)
-            if (armed["before"] == true) TextWatch.WasThere else TextWatch.NotYet
+            watchOrigins[key] = WatchOrigin(textProbe(text, exact), armedAt, before + before.elapsedUntil(after) / 2)
+            // The watch does not see into frames, but what one shows already must not pass for news later.
+            val there = armed["before"] == true || inFrames(textProbe(text, exact))
+            if (there) TextWatch.WasThere else TextWatch.NotYet
         }
 
     override suspend fun stopTextWatch(key: String): TextWatch =
@@ -477,9 +507,19 @@ internal class PlaywrightBrowserSession private constructor(
             val origin = watchOrigins.remove(key)
             val state = surviveNavigation { page.evaluate(BundledScripts.textWatchRead, mapOf("key" to key)) } as? Map<*, *>
             when {
-                origin == null || state == null -> TextWatch.Lost
-                state["before"] == true -> TextWatch.WasThere
-                else -> (state["seenAt"] as? Number)?.let { TextWatch.Seen(origin.harnessTime(it.toDouble())) } ?: TextWatch.NotYet
+                origin == null || state == null -> {
+                    TextWatch.Lost
+                }
+
+                state["before"] == true -> {
+                    TextWatch.WasThere
+                }
+
+                else -> {
+                    (state["seenAt"] as? Number)?.let { TextWatch.Seen(origin.harnessTime(it.toDouble())) }
+                        // It came into a frame, which is not watched: that it is there now does not say since when.
+                        ?: if (inFrames(origin.target)) TextWatch.Lost else TextWatch.NotYet
+                }
             }
         }
 
@@ -592,7 +632,12 @@ internal class PlaywrightBrowserSession private constructor(
                     throw PlaywrightFailures.describe("${method.uppercase()} $path", e, null, masked() + own.values, keepCause = false)
                 }
             try {
-                HttpProbeResult(response.status(), SecretRedactor.redactText(response.text(), masked()), own.keys)
+                HttpProbeResult(
+                    response.status(),
+                    SecretRedactor.redactText(response.text(), masked()),
+                    own.keys,
+                    response.headers()["location"],
+                )
             } finally {
                 response.dispose()
             }
@@ -617,6 +662,17 @@ internal class PlaywrightBrowserSession private constructor(
             // As above: the round trip dispatches answers already received, so they are recorded (and timed) first.
             runCatching { page.title() }
             mutations.since(since)
+        }
+
+    override suspend fun downloads(
+        since: HarnessTimestamp,
+        patience: Duration,
+        named: Regex?,
+    ): List<DownloadedFile> =
+        perform("read the downloaded files") {
+            // As above: the round trip dispatches a download already begun, so it is noted first.
+            runCatching { page.title() }.onFailure { if (PlaywrightFailures.isLostContext(it.message.orEmpty())) throw it }
+            downloads.since(since, patience, named).map(::redacted)
         }
 
     override suspend fun health(
@@ -651,58 +707,47 @@ internal class PlaywrightBrowserSession private constructor(
         }
 
     override suspend fun pageFacts(): PageFacts? =
-        perform("read the page's facts") {
-            surviveNavigation {
-                (page.evaluate(BundledScripts.pageFacts) as? Map<*, *>)?.let {
-                    PageFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
-                }
-            }
-        }
+        perform("read the page's facts") { facts(BundledScripts.pageFacts, PageFactsReading::of) }
 
     override suspend fun accessFacts(): AccessFacts? =
-        perform("read who can use the page") {
-            surviveNavigation {
-                (page.evaluate(BundledScripts.accessFacts) as? Map<*, *>)?.let {
-                    AccessFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
-                }
-            }
-        }
+        perform("read who can use the page") { facts(BundledScripts.accessFacts, AccessFactsReading::of) }
 
     override suspend fun basketFacts(): BasketFacts? =
-        perform("read the basket") {
-            surviveNavigation {
-                (page.evaluate(BundledScripts.basketFacts) as? Map<*, *>)?.let {
-                    BasketFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
-                }
-            }
+        perform("read the basket") { facts(BundledScripts.basketFacts, BasketFactsReading::of) }
+
+    /** What [script], given [asked], read on the page, turned by [reading] into facts whose texts carry no secret. */
+    private fun <T> facts(
+        script: String,
+        reading: (Map<*, *>, (String) -> String) -> T,
+        asked: Any? = null,
+    ): T? =
+        surviveNavigation {
+            (page.evaluate(script, asked) as? Map<*, *>)?.let { reading(it) { text -> SecretRedactor.redactText(text, masked()) } }
         }
 
     override suspend fun layersOutside(): List<LayerFact> =
-        perform("open the page's menus") {
-            // A control that leaves the page after all ends the look.
-            val raw =
-                try {
-                    page.evaluate(BundledScripts.openLayers) as? List<*>
-                } catch (e: PlaywrightException) {
-                    if (e.message?.contains(CONTEXT_DESTROYED) != true) throw e
-                    null
-                }
-            raw.orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { layer ->
-                val name = SecretRedactor.redactText(layer["name"] as? String ?: return@mapNotNull null, masked())
-                LayerFact(name, layer["side"] as? String ?: return@mapNotNull null, (layer["px"] as? Number)?.toInt() ?: 0)
-            }
-        }
+        perform("open the page's menus") { LayersReading.of(page) { SecretRedactor.redactText(it, masked()) } }
 
+    // A list may stand in a frame of the site, where the text itself is looked for too: both must look at the same places.
     override suspend fun rowsWith(text: String): TextRows? =
         perform("look for a text in the page's lists") {
+            fun number(
+                raw: Any?,
+                key: String,
+            ) = ((raw as? Map<*, *>)?.get(key) as? Number)?.toInt() ?: 0
             surviveNavigation {
-                (page.evaluate(BundledScripts.textRows, text) as? Map<*, *>)?.let { raw ->
+                val own = page.evaluate(BundledScripts.textRows, text)
+                val framed = frames.ofSameHost(BundledScripts.textRows, text).maxByOrNull { number(it, "alike") }
+                // The page's own list speaks for itself; a frame's adds only that something stands there twice.
+                val found = if (number(own, "rows") > 0 || number(framed, "rows") == 0) own else framed
+                (found as? Map<*, *>)?.let { raw ->
                     TextRows(
-                        rows = (raw["rows"] as? Number)?.toInt() ?: 0,
-                        alike = (raw["alike"] as? Number)?.toInt() ?: 0,
+                        rows = number(raw, "rows"),
+                        alike = maxOf(number(own, "alike"), number(framed, "alike")),
                         view = SecretRedactor.redactText(raw["view"] as? String ?: "", masked()),
                         partial = raw["partial"] as? Boolean ?: false,
                         keeps = raw["keeps"] as? Boolean ?: true,
+                        inFrame = found !== own,
                         links =
                             (raw["links"] as? List<*>).orEmpty().filterIsInstance<String>().map {
                                 SecretRedactor.redactText(
@@ -716,26 +761,49 @@ internal class PlaywrightBrowserSession private constructor(
         }
 
     override suspend fun listFacts(wanted: String?): ListFacts? =
-        perform("read the page's list") {
-            surviveNavigation {
-                (page.evaluate(BundledScripts.listFacts, wanted) as? Map<*, *>)?.let { raw ->
-                    ListFactsReading { SecretRedactor.redactText(it, masked()) }.of(raw)
-                }
-            }
-        }
+        perform("read the page's list") { facts(BundledScripts.listFacts, { raw, redact -> ListFactsReading(redact).of(raw) }, wanted) }
 
     override suspend fun holdWrites(asked: Set<String>): Boolean =
         perform("let nothing out that could change the site") {
-            // What a service worker sends is not seen here.
             if (page.evaluate(SERVED_BY_WORKER) == true) return@perform false
             readingOnly?.release()
+            readingOnly = null
             val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
             val passing = asked.map { it.replace(" /", " $own/") }.toSet()
-            readingOnly = HeldWrites(page.context(), passing).also { it.hold() }
-            true
+            val opening = writes.all()
+            // What goes through a socket that is open already is seen by nobody: leaving the page closes it.
+            val address = page.url().takeIf { writes.hasOpenSocket }
+            if (address != null) {
+                page.navigate(EMPTY_PAGE)
+                writes.left()
+            }
+            val holding = HeldWrites(page.context(), passing, opening)
+            var held = false
+            try {
+                holding.hold()
+                answering.start()
+                val closed = holding.holdSockets(page)
+                if (address != null) page.navigate(address)
+                held = closed && !writesPastUs()
+            } finally {
+                if (!held) holding.release()
+            }
+            readingOnly = holding.takeIf { held }
+            held
         }
 
-    override suspend fun stoppedWrites(): List<String> = perform("read what was stopped") { readingOnly?.take().orEmpty() }
+    /** What a service worker sends, or a socket that is open already, is not seen here. */
+    private fun writesPastUs(): Boolean = writes.hasOpenSocket || page.evaluate(SERVED_BY_WORKER) == true
+
+    override suspend fun stillHoldsWrites(): Boolean =
+        perform("see whether anything could still get past") { readingOnly != null && !writesPastUs() }
+
+    override suspend fun stoppedWrites(): List<String> =
+        perform("read what was stopped") {
+            // A question to the page brings in what it told before.
+            runCatching { page.evaluate("() => 0") }
+            readingOnly?.take().orEmpty()
+        }
 
     override suspend fun releaseWrites() {
         perform("let requests out again") {
@@ -1123,6 +1191,9 @@ internal class PlaywrightBrowserSession private constructor(
                         coveredBy = (it["coveredBy"] as? String)?.let { by -> SecretRedactor.redactText(by, masked()) },
                     )
                 }
+            }?.takeUnless {
+                // The page's own script cannot tell where a frame's text stands in the window.
+                !it.visible && selector == null && text != null && inFrames(textProbe(text, exact = false))
             }
         }
 
@@ -1132,6 +1203,7 @@ internal class PlaywrightBrowserSession private constructor(
      */
     override suspend fun close() {
         if (!closed.compareAndSet(false, true)) return
+        answering.stop()
         try {
             thread.runToCompletion { handles.release() }
         } finally {
@@ -1272,17 +1344,22 @@ internal class PlaywrightBrowserSession private constructor(
         }
     }
 
+    /** The site names the file, maybe after what the tester typed or signed in with. */
+    private fun redacted(file: DownloadedFile): DownloadedFile =
+        file.copy(
+            name = SecretRedactor.redactText(file.name, masked()),
+            failure = file.failure?.let { SecretRedactor.redactText(it, masked()) },
+        )
+
     private fun rememberDownload(download: Download): String {
-        val name = download.suggestedFilename().ifBlank { "download" }
-        val path = Files.createTempFile("petek-", "-$name")
-        download.saveAs(path)
-        // The type is guessed from the file name; an unknown one is left out rather than made up.
-        val type = runCatching { Files.probeContentType(path) }.getOrNull()?.let { ", $it" }.orEmpty()
-        return "downloaded $name (${Files.size(path)} bytes$type)"
+        val file = redacted(downloads.read(download, clock.now()))
+        if (file.failure != null) throw BrowserActionException("the file ${file.name} did not arrive: ${file.failure}")
+        return "downloaded ${file.describe()}"
     }
 
     private fun elementByRef(ref: Int): Locator {
-        val element = page.locator("[$REF_ATTRIBUTE=\"$ref\"]")
+        val selector = "[$REF_ATTRIBUTE=\"$ref\"]"
+        val element = frames.locator(ref, selector) ?: page.locator(selector)
         if (element.count() == 0) throw BrowserActionException("element $ref not found, take a new snapshot")
         return element.first()
     }
@@ -1329,6 +1406,8 @@ internal class PlaywrightBrowserSession private constructor(
             val available = (resolution["available"] as? List<*>).orEmpty().joinToString(", ") { "\"$it\"" }
             throw BrowserActionException("option \"$option\" not found; available options, those containing it first: $available")
         }
+        // Setting a choice does not move the focus, and a page may read the field only when the visitor leaves it.
+        element.focus()
         element.selectOption(SelectOption().setIndex(index))
         return SecretRedactor.redactText(resolution["label"] as? String ?: option, masked())
     }
@@ -1353,7 +1432,7 @@ internal class PlaywrightBrowserSession private constructor(
             try {
                 return evaluation()
             } catch (e: PlaywrightException) {
-                if (e.message?.contains(CONTEXT_DESTROYED) != true || attempt >= NAVIGATION_ATTEMPTS) throw e
+                if (!PlaywrightFailures.isNavigation(e.message.orEmpty()) || attempt >= NAVIGATION_ATTEMPTS) throw e
                 attempt++
                 page.waitForLoadState()
             }
@@ -1382,6 +1461,28 @@ internal class PlaywrightBrowserSession private constructor(
             WaitOutcome(false, null)
         }
     }
+
+    /**
+     * [awaitProbe] for a text, which may also be in a frame of the page. The wait inside the page does not see into frames,
+     * so on a page that has some it is broken off for a look there: soon after it began, then once a second.
+     */
+    private fun awaitText(
+        target: Map<String, Any>,
+        timeout: Duration,
+    ): WaitOutcome {
+        val began = TimeSource.Monotonic.markNow()
+        var slice = FIRST_FRAME_LOOK
+        while (true) {
+            val left = timeout - began.elapsedNow()
+            val outcome = awaitProbe(target, minOf(left, slice))
+            if (outcome.found) return outcome
+            if (inFrames(target)) return WaitOutcome(true, clock.now(), inFrame = true)
+            if (left <= slice) return outcome
+            slice = FRAME_LOOK_GAP
+        }
+    }
+
+    private fun inFrames(target: Map<String, Any>): Boolean = surviveNavigation { frames.any(BundledScripts.visibilityProbe, target) }
 
     /** Fallback for Playwright-only selector syntax; its precision follows Playwright's locator retry schedule. */
     private fun awaitLocator(
@@ -1414,6 +1515,8 @@ internal class PlaywrightBrowserSession private constructor(
 
     /** A text watch's start: the page's `performance.now()` then ([pageMillis]) and the harness time it matches. */
     private class WatchOrigin(
+        /** The text watched for, as [textProbe] asks for it. */
+        val target: Map<String, Any>,
         val pageMillis: Double,
         val harness: HarnessTimestamp,
     ) {
@@ -1422,11 +1525,12 @@ internal class PlaywrightBrowserSession private constructor(
     }
 
     companion object {
+        /** How long a wait for a text goes on before its first look into the page's frames, and between two looks. */
+        private val FIRST_FRAME_LOOK = 100.milliseconds
+        private val FRAME_LOOK_GAP = 1.seconds
+
         /** JPEG quality of a step's screenshot: text stays readable at a quarter or less of a PNG's size. */
         private const val SCREENSHOT_JPEG_QUALITY = 75
-
-        /** Whether an element is an `<input type="file">`, which takes a file without a chooser. */
-        private const val IS_FILE_FIELD = "e => e instanceof HTMLInputElement && e.type === 'file'"
 
         /** Methods whose request carries a body: a probe without data is sent with an empty form's content type. */
         private val FORM_METHODS = setOf("POST", "PUT", "PATCH")
@@ -1437,16 +1541,6 @@ internal class PlaywrightBrowserSession private constructor(
         /** Attribute the snapshot writes on every numbered element. */
         const val REF_ATTRIBUTE = "data-petek-ref"
 
-        /** Whether a box is ticked now; the attribute itself stays as the page was sent. */
-        private const val CHECKED =
-            "el => el.checked === undefined ? el.getAttribute('checked') : (el.checked ? '' : null)"
-
-        /** What stands in a field now, a choice by its words; null for anything else, and for a password. */
-        private const val FIELD_VALUE =
-            "el => el.tagName === 'SELECT' ? Array.from(el.selectedOptions, o => o.text.trim()).join(', ') : " +
-                "el.tagName === 'TEXTAREA' || " +
-                "(el.tagName === 'INPUT' && !['password', 'checkbox', 'radio', 'file'].includes(el.type)) ? el.value : null"
-
         /** How long a trial click waits to learn that another element covers the target. */
         private const val COVER_TRIAL_MS = 1_000.0
 
@@ -1456,6 +1550,9 @@ internal class PlaywrightBrowserSession private constructor(
         /** A page without a site of its own (`about:blank`, a `data:` address) has no storage and refuses to be asked. */
         private const val CLEAR_STORAGE = "() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) { /* none */ } }"
         private const val SLOW_ANSWER_MS = 500.0
+
+        /** How long the session listens to its page in one round of [RouteAnswering]. */
+        private const val ANSWERING_MS = 10.0
         private const val HOLD_STEP_MS = 20.0
         private val READING_METHODS = setOf("GET", "HEAD", "OPTIONS")
         private val RESPONSES: JsonObject =
@@ -1468,6 +1565,7 @@ internal class PlaywrightBrowserSession private constructor(
         /** How long the file of an aborted navigation may take to be announced; it comes within milliseconds. */
         private const val DOWNLOAD_NOTICE_MS = 1_000.0
 
+        private const val EMPTY_PAGE = "about:blank"
         private const val SERVED_BY_WORKER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"
 
         /** Chromium's reason for a navigation that did not open a page: the answer was a file, or empty. */
@@ -1552,9 +1650,6 @@ internal class PlaywrightBrowserSession private constructor(
         private const val HTTP_NO_CONTENT = 204
         private const val BLANK_PAGE = "about:blank"
 
-        /** Playwright's message when the document an evaluation ran in was replaced by a navigation. */
-        private const val CONTEXT_DESTROYED = "Execution context was destroyed"
-
         /** How many times an evaluation is tried while navigations keep replacing the document under it. */
         private const val NAVIGATION_ATTEMPTS = 4
 
@@ -1586,6 +1681,8 @@ internal class PlaywrightBrowserSession private constructor(
             val health = HealthRecorder(site)
             val others = OtherOriginRecorder(site)
             val pending = PendingCalls()
+            val downloads = DownloadRecorder()
+            val writes = PageWrites()
             val credentials = PageCredentials(options.baseUrl, options.apiOrigin)
             val handles =
                 try {
@@ -1601,6 +1698,8 @@ internal class PlaywrightBrowserSession private constructor(
                             credentials,
                             others,
                             pending,
+                            downloads,
+                            writes,
                         )
                     }
                 } catch (e: BrowserActionException) {
@@ -1624,6 +1723,8 @@ internal class PlaywrightBrowserSession private constructor(
                     credentials,
                     others,
                     pending,
+                    downloads,
+                    writes,
                     onClosed,
                 )
             try {

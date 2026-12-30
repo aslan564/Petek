@@ -15,6 +15,7 @@ import az.petek.core.ids.CorrelationId
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepRecord
 import az.petek.evidence.domain.StepStatus
+import java.time.Instant
 
 /**
  * Judges step records in the context of the run they belong to, for the outcomes a test expects although a record on
@@ -46,19 +47,30 @@ class ExpectedOutcomes(
     private val completed: Set<CorrelationId> =
         whole.filter { it.status == StepStatus.PASSED }.mapTo(HashSet()) { it.correlationId }
 
+    /** When the last completed action of each correlation id began: a whole action that ended before it was tried again. */
+    private val completedFrom: Map<CorrelationId, Instant> =
+        whole.filter { it.status == StepStatus.PASSED }.groupBy { it.correlationId }.mapValues { (_, done) -> done.maxOf { it.startedAt } }
+
+    private fun wasTriedAgain(step: StepRecord): Boolean =
+        isWholeAction(step) && step.status in FailureKeys.FAILING_STATUSES &&
+            completedFrom[step.correlationId]?.isAfter(step.endedAt) == true
+
     private val failedChecks: Set<CorrelationId> =
         whole
             .filter { it.kind == StepKind.RUN && FailureKeys.isSiteCheckKey(FailureKeys.of(it)) }
             .mapTo(HashSet()) { it.correlationId }
 
     /** [step] is one turn of an action whose own record, with its outcome, is in the run too. */
-    fun isPartOfAction(step: StepRecord): Boolean = step.kind in ACTION_KINDS && !isWholeAction(step) && step.correlationId in recorded
+    fun isPartOfAction(step: StepRecord): Boolean =
+        wasTriedAgain(step) || (step.kind in ACTION_KINDS && !isWholeAction(step) && step.correlationId in recorded)
 
     /**
      * [step] is one turn of an action that went on to complete: a tool call the agent recovered from, or a retried
-     * attempt of a run function. Not a failure of the step; the action's own PASSED record says what it did.
+     * attempt of a run function, also a whole one (a sign-in the runner tried again later). Not a failure of the step; the
+     * action's own PASSED record says what it did.
      */
-    fun isRecovered(step: StepRecord): Boolean = step.kind in ACTION_KINDS && !isWholeAction(step) && step.correlationId in completed
+    fun isRecovered(step: StepRecord): Boolean =
+        wasTriedAgain(step) || (step.kind in ACTION_KINDS && !isWholeAction(step) && step.correlationId in completed)
 
     /**
      * [step] is one part of a check of the site whose own record says what the site failed. The part repeats it in the

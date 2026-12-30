@@ -148,6 +148,13 @@ internal class ListAddressTrials(
                 .takeIf { it.size == 2 } ?: return emptyList()
         val first = driver.search(one, start)?.takeIf(::isHere) ?: return emptyList()
         val key = keyOf(first.address, one) ?: return emptyList()
+        // Only a page that shows what it was searched by can show something else.
+        if (first.facts.search
+                ?.let { driver.typedIn(it.selector) }
+                ?.trim() != one
+        ) {
+            return emptyList()
+        }
         val second = driver.search(other, first)?.takeIf(::isHere) ?: return emptyList()
         if (valueOf(second.address, key) != other) return emptyList()
         val back = driver.back()?.takeIf { isHere(it) && valueOf(it.address, key) == one } ?: return emptyList()

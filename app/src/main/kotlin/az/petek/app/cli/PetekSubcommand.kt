@@ -24,6 +24,7 @@ import com.github.ajalt.clikt.core.terminal
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -51,6 +52,9 @@ abstract class PetekSubcommand(
                 ExitCodes.FAILURE
             }
         }
+
+    /** What else a command's JSON says about its failure, next to the `error`. */
+    protected open fun JsonObjectBuilder.describe(error: Exception) = Unit
 
     final override suspend fun run() {
         val status =
@@ -96,7 +100,14 @@ abstract class PetekSubcommand(
         echo("Error: $reason", err = true)
         if (session.verbose) echo(error.stackTraceToString(), err = true)
         // Scripts reading stdout get the failure there too, as a document with only an error.
-        if (session.json) emitJson(buildJsonObject { put("error", reason) })
+        if (session.json) {
+            emitJson(
+                buildJsonObject {
+                    put("error", reason)
+                    describe(error)
+                },
+            )
+        }
     }
 
     private companion object {

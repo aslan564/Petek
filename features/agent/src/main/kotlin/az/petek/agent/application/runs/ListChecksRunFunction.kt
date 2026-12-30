@@ -17,7 +17,6 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
-import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.StepStatus
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -37,8 +36,9 @@ import kotlin.time.Duration.Companion.minutes
  *
  * `list` may name the list by a CSS selector; without it the page's main list is taken.
  *
- * It only reads: while it works the browser lets no request out that could change something, except those the page sent by
- * only being opened, and what needed one is not judged. Every difference must show a second time on the list as it was at
+ * It only reads: while it works the browser lets no request out that could change something, except those that ask what the page
+ * asked by only being opened, and what needed one is not judged. A link or a button that reads like a deed is not pressed.
+ * Every difference must show a second time on the list as it was at
  * first; a list that is not the same on two plain loads is not judged. What the page's own words contradict fails with
  * `rule_broken`; what only looks wrong with `unexpected_result`, for a person to look at.
  */
@@ -81,8 +81,8 @@ internal class ListChecksRunFunction(
                     1
                 }
             if (base.facts.rows.size < least) return@execute notJudged("the list of ${addressOf(page)} has fewer than two rows")
-            if (!driver.hold()) return@execute notJudged("the browser cannot keep ${addressOf(page)} from changing something")
             try {
+                driver.hold()?.let { why -> return@execute notJudged(why) }
                 judge(driver, base, checks, minOf(timeLimit, step.timeout / 2))
             } finally {
                 driver.release()
@@ -161,7 +161,7 @@ internal class ListChecksRunFunction(
 
     private fun addressBarePath(address: String): String = ShownList.pathOf(address)
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the list: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the list", "$why.")
 
     companion object {
         const val COUNTS = "counts"

@@ -75,12 +75,15 @@ data class ScannedField(
 )
 
 /**
- * Where a field or button outside any `<form>` stands: [order] among the page's elements and the elements [around] it,
- * outermost first. [LooseForms] tells by it which button sends which fields.
+ * Where a field or button stands: [order] among the page's elements and the elements [around] it, outermost first;
+ * [section] counts the headings and lines before it. [LooseForms] tells by it which button sends which fields outside any
+ * `<form>`. [within] are the selectors of the elements around it that have a test id or an id, the nearest first.
  */
 data class DomPlace(
     val order: Int,
     val around: List<Int>,
+    val section: Int = 0,
+    val within: List<String> = emptyList(),
 )
 
 /**
@@ -102,7 +105,7 @@ data class ScannedButton(
     val chooses: Boolean = false,
     /** The id of the form the button sends, when it says one (`form="..."`). */
     val form: String? = null,
-    /** The page itself marks it as the main one (`class="btn-primary"`). */
+    /** The page itself marks it as the main button of its form, by a class or a variant called primary. */
     val primary: Boolean = false,
 )
 
@@ -115,6 +118,10 @@ data class ScannedButton(
 object HtmlScanner {
     const val REF_ATTRIBUTE = "data-petek-ref"
     private const val METHOD_OVERRIDE = "_method"
+    private val WHITE = Regex("\\s+")
+
+    /** `btn-primary`, `primary`, `bg-primary`; not `btn-outline-primary`, `text-primary` or `hover:bg-primary`. */
+    private val PRIMARY = Regex("(?!.*(?:outline|text|border|ring|non|not|link|secondary|ghost))[a-z0-9_-]*primary")
     private const val MIN_HEADINGS = 2
     private const val MIN_ROWS = 3
     private const val MIN_ENTRIES = 2
@@ -122,7 +129,6 @@ object HtmlScanner {
     private val ROW_TAGS = setOf("li", "article", "div", "section")
     private val HEADING_TAGS = setOf("h2", "h3", "h4", "h5", "h6")
     private val NO_ROWS_IN = setOf("nav", "header", "footer", "dialog", "select", "table")
-    private val PRIMARY = Regex("(?:^|[-_\\s])primary(?:$|[-_\\s])", RegexOption.IGNORE_CASE)
     private val CHOOSING_ROLES = setOf("tab", "switch", "menuitem", "option", "radio", "checkbox")
     private val SENDING = setOf("submit", "image")
     private val DIALOG_ROLES = setOf("dialog", "alertdialog")
@@ -134,9 +140,11 @@ object HtmlScanner {
     private val ATTRIBUTE = Regex("""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
     private val RAW_TEXT = setOf("script", "style", "template", "noscript")
     private val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr")
+    private val SECTION_STARTS = setOf("h1", "h2", "h3", "h4", "h5", "h6", "hr", "legend")
     private val BUTTON_INPUTS = setOf("submit", "button", "reset", "image")
     private val ENTITY = Regex("&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z]+);")
     private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+    private val PLAIN_ID = Regex("[A-Za-z][A-Za-z0-9_-]*")
     private val WHITESPACE = Regex("\\s+")
     private val PASSWORD =
         Regex("password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])", RegexOption.IGNORE_CASE)
@@ -231,8 +239,9 @@ object HtmlScanner {
     /** An element that is still open, with what was met in it so far. */
     private class OpenElement(
         val name: String,
-        val order: Int,
+        val number: Int,
         val kind: String,
+        val scope: String?,
     ) {
         var pressed = 0
         var headed = false
@@ -270,6 +279,7 @@ object HtmlScanner {
         private val around = ArrayDeque<OpenElement>()
         private var hasRows = false
         private var elements = 0
+        private var sections = 0
 
         /** The numbers of the elements that are dialogs. */
         private val dialogs = HashSet<Int>()
@@ -302,9 +312,10 @@ object HtmlScanner {
             if (name in HEADING_TAGS) around.lastOrNull()?.headed = true
             if (name !in VOID) {
                 val kind = "$name.${attributes["class"].orEmpty().trim().substringBefore(' ')}"
-                around.addLast(OpenElement(name, elements, kind))
+                around.addLast(OpenElement(name, elements, kind, scopeOf(attributes)))
             }
             if (isDialog(name, attributes)) dialogs += elements
+            if (name in SECTION_STARTS) sections++
             table(name, attributes["role"])
             when (name) {
                 "form" -> {
@@ -430,14 +441,20 @@ object HtmlScanner {
 
         private fun addField(field: FieldBuilder) {
             label?.third?.add(field)
-            form?.fields?.add(field) ?: looseFields.add(field.also { it.place = place() })
+            field.place = place()
+            (form?.fields ?: looseFields).add(field)
         }
 
         private fun addButton(scanned: ScannedButton) {
-            form?.buttons?.add(scanned) ?: looseButtons.add(scanned.copy(place = place()))
+            (form?.buttons ?: looseButtons).add(scanned.copy(place = place()))
         }
 
-        private fun place() = DomPlace(elements, around.map { it.order })
+        private fun place() = DomPlace(elements, around.map { it.number }, sections, around.mapNotNull { it.scope }.asReversed().toList())
+
+        /** An id is written as `#id` here: before another selector `[id="…"]` would read as the element itself. */
+        private fun scopeOf(attributes: Map<String, String>): String? =
+            attributes["data-testid"]?.takeIf { it.isNotBlank() }?.let(Selectors::testId)
+                ?: attributes["id"]?.takeIf(PLAIN_ID::matches)?.let { "#$it" }
 
         private fun button(
             tag: String,
@@ -456,7 +473,9 @@ object HtmlScanner {
             formAction = attributes["formaction"]?.trim()?.takeIf { it.isNotEmpty() },
             formMethod = attributes["formmethod"]?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
             chooses = attributes["role"]?.trim()?.lowercase() in CHOOSING_ROLES || CHOOSING_STATES.any { it in attributes },
-            primary = attributes["class"]?.let(PRIMARY::containsMatchIn) == true,
+            primary =
+                listOfNotNull(attributes["class"], attributes["data-variant"], attributes["data-type"], attributes["variant"])
+                    .any { words -> words.lowercase().split(WHITE).any { PRIMARY.matches(it) } },
         )
 
         private fun closeForm() {

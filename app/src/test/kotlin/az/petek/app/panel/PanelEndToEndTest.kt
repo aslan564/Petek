@@ -15,6 +15,7 @@ import az.petek.app.config.ConfigLoader
 import az.petek.app.config.EnvFile
 import az.petek.app.config.IdentitySecretSource
 import az.petek.app.di.AppContainer
+import az.petek.app.testing.Machines
 import az.petek.app.testing.PanelLlm
 import az.petek.capacity.application.RecommendCapacityUseCase
 import az.petek.capacity.infrastructure.SystemHostResourceProbe
@@ -92,7 +93,7 @@ class PanelEndToEndTest {
             panel =
                 WebPanel.start(
                     config = config,
-                    containers = { cfg, overrides -> AppContainer(cfg, overrides.copy(llm = llm.client)) },
+                    containers = { cfg, overrides -> AppContainer(cfg, overrides.copy(llm = llm.client, hostResources = Machines.ROOMY)) },
                     workingDirectory = dir,
                     capacityAdvice = RecommendCapacityUseCase(SystemHostResourceProbe()),
                     port = 0,
@@ -228,7 +229,7 @@ class PanelEndToEndTest {
             panel =
                 WebPanel.start(
                     config = config,
-                    containers = { cfg, overrides -> AppContainer(cfg, overrides.copy(llm = llm.client)) },
+                    containers = { cfg, overrides -> AppContainer(cfg, overrides.copy(llm = llm.client, hostResources = Machines.ROOMY)) },
                     workingDirectory = dir,
                     capacityAdvice = RecommendCapacityUseCase(SystemHostResourceProbe()),
                     port = 0,
@@ -286,7 +287,7 @@ class PanelEndToEndTest {
             panel =
                 WebPanel.start(
                     config = loader.load(file),
-                    containers = { cfg, overrides -> AppContainer(cfg, overrides.copy(llm = llm.client)) },
+                    containers = { cfg, overrides -> AppContainer(cfg, overrides.copy(llm = llm.client, hostResources = Machines.ROOMY)) },
                     workingDirectory = dir,
                     capacityAdvice = RecommendCapacityUseCase(SystemHostResourceProbe()),
                     port = 0,

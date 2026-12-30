@@ -18,15 +18,21 @@ internal object SiteNumbers {
     private val NUMBER =
         Regex("(?<![\\p{L}\\d.,])[-−+]?(?:\\d{1,3}(?:[ \\u00A0\\u202F'.,]\\d{3})+(?!\\d)(?:[.,]\\d{1,8})?|\\d+(?:[.,]\\d{1,8})?)")
     private val GROUPS = Regex("[ \\u00A0\\u202F']")
+    private val AFTER_WORD = Regex("\\p{L}[ \\u00A0\\u202F]$")
     private const val THOUSAND = 3
     private val CLOSE = BigDecimal("0.01")
 
-    /** Every number in [text], each as all it can mean: `1.234` is a thousand or a little more than one. */
+    /**
+     * Every number in [text], each as all it can mean: `1.234` is a thousand or a little more than one, and the `3 200` of
+     * "Room 3 200" may be two numbers.
+     */
     fun of(text: String): List<Set<BigDecimal>> =
         NUMBER
             .findAll(text)
-            .map { meanings(it.value) }
-            .filter { it.isNotEmpty() }
+            .map { number ->
+                meanings(number.value) +
+                    if (AFTER_WORD.containsMatchIn(text.take(number.range.first))) parts(number.value) else emptySet()
+            }.filter { it.isNotEmpty() }
             .toList()
 
     /** Whether [text] shows [wanted], whatever its sign and to the last cent, which sites round differently. */
@@ -41,6 +47,11 @@ internal object SiteNumbers {
         after: Set<BigDecimal>,
         by: BigDecimal,
     ): Boolean = before.any { from -> after.any { to -> ((to - from) - by).abs() <= CLOSE } }
+
+    private fun parts(written: String): Set<BigDecimal> {
+        val parts = GROUPS.split(written.trimStart('-', '−', '+'))
+        return if (parts.size > 1) parts.flatMap(::meanings).toSet() else emptySet()
+    }
 
     private fun meanings(written: String): Set<BigDecimal> {
         val plain = GROUPS.replace(written.replace('−', '-'), "").removePrefix("+")

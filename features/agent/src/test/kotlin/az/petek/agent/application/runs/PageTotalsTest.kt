@@ -64,4 +64,51 @@ class PageTotalsTest {
         PageTotals.problem("Tea 3 AZN\nTotal: 6 AZN\nSugar 4 AZN x 2\nTotal: 4 AZN").shouldBeNull()
         PageTotals.problem("Total: 6 AZN\nTea 2 x 3 AZN\nTotal: 4 AZN\nSugar 4 AZN x 1").shouldBeNull()
     }
+
+    /** What each amount of [text] can mean, smallest first. */
+    private fun read(text: String) = MoneyTexts.amounts(text).map { amount -> amount.readings.sorted().map { it.toPlainString() } }
+
+    @Test
+    fun `an amount is read as it is written`() {
+        read("15 900 AZN") shouldBe listOf(listOf("15900"))
+        read("Lamp\n1 250,50 AZN") shouldBe listOf(listOf("1250.50"))
+        read("Price: 15 900 AZN") shouldBe listOf(listOf("15900"))
+        read("Qiymət 15 900 AZN") shouldBe listOf(listOf("15900"))
+        read("Lamp $1,250") shouldBe listOf(listOf("1250"))
+        read("Model 3 $20") shouldBe listOf(listOf("20"))
+        read("Model 3\nAZN 20") shouldBe listOf(listOf("20"))
+        read("Phone 15\n900 AZN") shouldBe listOf(listOf("900"))
+        read("Phone 15\t900 AZN") shouldBe listOf(listOf("900"))
+        read("20 AZN 15 AZN") shouldBe listOf(listOf("20"), listOf("15"))
+        read("AZN 20 AZN 15") shouldBe listOf(listOf("20"), listOf("15"))
+        read("100 руб") shouldBe listOf(listOf("100"))
+        read("100 рублей, 50 РУБ.") shouldBe listOf(listOf("100"), listOf("50"))
+        read("15AZN") shouldBe listOf(listOf("15"))
+        read("0.459 USD") shouldBe listOf(listOf("0.459"))
+    }
+
+    @Test
+    fun `a number of the name before the price leaves both ways to read it`() {
+        read("Phone 15 900 AZN") shouldBe listOf(listOf("900", "15900"))
+        read("Model 3 200 AZN") shouldBe listOf(listOf("200", "3200"))
+        read("Model 3 20 AZN") shouldBe listOf(listOf("20"))
+        read("Set 10 15 900 AZN") shouldBe listOf(listOf("900", "15900"))
+        read("Case $20 128 pcs") shouldBe listOf(listOf("20", "20128"))
+    }
+
+    @Test
+    fun `what is no single price is not read as one`() {
+        for (text in listOf("10-15 AZN", "10 – 15 AZN", "A15 AZN", "12.34.56 AZN", "$1.5k", "Man 3", "3 man tent")) {
+            read(text).filter { it.isNotEmpty() } shouldBe emptyList()
+        }
+        read("Azerbaijan 3 azner 20").shouldBe(emptyList())
+    }
+
+    @Test
+    fun `a total in roubles is judged, and a line that can be read in two ways is not`() {
+        PageTotals.problem("Чай 2 x 100 руб\nИтого: 300 руб") shouldBe
+            "shows \"Итого: 300 руб\", but its 1 line(s) add up to 200 (Чай 2 x 100 руб)"
+        PageTotals.problem("Phone 15 900 AZN x 2\nTotal: 1 800 AZN").shouldBeNull()
+        PageTotals.problem("Phone 15 2 x 3 900 AZN\nTotal 7 800 AZN").shouldBeNull()
+    }
 }

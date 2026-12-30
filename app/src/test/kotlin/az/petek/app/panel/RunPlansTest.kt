@@ -24,6 +24,7 @@ import az.petek.identity.domain.HmacPasswordDeriver
 import az.petek.identity.domain.Identity
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.net.URI
@@ -133,6 +134,7 @@ class RunPlansTest {
         RunPlans.describe(StepAction.Run("seed_company", mapOf("departments" to "IT"))) shouldBe "seed_company(departments=IT)"
         RunPlans.describe(StepAction.None) shouldBe "yalnız gözləyir və yoxlayır"
         RunPlans.describe(AssertionSpec.SavedOnce("x", 2.seconds)) shouldBe "saved_once 'x' within 2s"
+        RunPlans.describe(AssertionSpec.Download("x$", 1, 2.seconds)) shouldContain "x$"
         RunPlans.describe(AssertionSpec.Count("[data-testid=item]", 1)) shouldBe "count [data-testid=item] = 1"
         RunPlans.describe(AssertionSpec.NotVisible("Təsdiqlə", null)) shouldBe "not_visible 'Təsdiqlə'"
         RunPlans.describe(AssertionSpec.Oracle("/test/x", null, null, "a@b")) shouldBe "oracle /test/x contains 'a@b'"

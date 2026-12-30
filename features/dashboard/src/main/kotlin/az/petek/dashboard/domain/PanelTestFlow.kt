@@ -74,4 +74,8 @@ data class TestFlowView(
     val nextScenarioId: String? = null,
     /** The run did not pass only because some checks could not be decided; nothing failed (`petek test` exits with 3). */
     val undecided: Boolean = false,
+    /** How many testers it goes with: fewer than asked for when this machine carries no more; null when not known. */
+    val testers: Int? = null,
+    /** The run stopped before a browser opened: this machine's memory does not carry it (`petek test` exits with 4). */
+    val machineLimit: Boolean = false,
 )
