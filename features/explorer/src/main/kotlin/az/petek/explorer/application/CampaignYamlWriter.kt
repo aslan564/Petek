@@ -225,6 +225,11 @@ internal object CampaignYamlWriter {
                 "saved_once: {text: ${quote(spec.text)}, within_s: ${seconds(spec.within)}}"
             }
 
+            is AssertionSpec.Download -> {
+                val name = spec.nameMatches?.let { "name_matches: ${quote(it)}, " }.orEmpty()
+                "download: {${name}min_bytes: ${spec.minBytes}, within_s: ${seconds(spec.within)}}"
+            }
+
             is AssertionSpec.Count -> {
                 "count: {selector: ${quote(spec.selector)}, equals: ${spec.equals}}"
             }

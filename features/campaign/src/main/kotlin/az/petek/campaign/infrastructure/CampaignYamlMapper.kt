@@ -625,6 +625,7 @@ internal class CampaignYamlMapper(
                 "http_status" -> httpStatus(body, path)
                 "count" -> count(body, path)
                 "saved_once" -> savedOnce(body, path)
+                "download" -> download(body, path)
                 "latency_max" -> latencyMax(body, path)
                 "only_one_succeeds" -> onlyOneSucceeds(body, path)
                 "sql" -> sql(body, path)
@@ -713,6 +714,16 @@ internal class CampaignYamlMapper(
             val text = fields.text("text", required = true)
             val within = fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN
             return text?.let { AssertionSpec.SavedOnce(it, within) }
+        }
+
+        private fun download(
+            node: YamlNode?,
+            path: String,
+        ): AssertionSpec? {
+            val fields = body(node, path, DOWNLOAD_KEYS) ?: return null
+            val name = fields.text("name_matches")
+            val bytes = fields.int("min_bytes", required = false) ?: 1
+            return AssertionSpec.Download(name, bytes, fields.seconds("within_s") ?: DEFAULT_VISIBLE_WITHIN)
         }
 
         private fun latencyMax(
@@ -828,6 +839,7 @@ internal class CampaignYamlMapper(
                 "http_status",
                 "count",
                 "saved_once",
+                "download",
                 "latency_max",
                 "only_one_succeeds",
                 "sql",
@@ -838,6 +850,7 @@ internal class CampaignYamlMapper(
         val ORACLE_KEYS = linkedSetOf("path", "field", "equals", "contains")
         val HTTP_STATUS_KEYS = linkedSetOf("path", "method", "equals")
         val SAVED_ONCE_KEYS = linkedSetOf("text", "within_s")
+        val DOWNLOAD_KEYS = linkedSetOf("name_matches", "min_bytes", "within_s")
         val COUNT_KEYS = linkedSetOf("selector", "equals")
         val LATENCY_KEYS = linkedSetOf("ms")
         val ONLY_ONE_SUCCEEDS_KEYS = linkedSetOf("request", "oracle")

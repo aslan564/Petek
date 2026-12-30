@@ -54,7 +54,7 @@ private fun element(
     snapshot: PageSnapshot?,
     named: Boolean = true,
 ): String {
-    val element = snapshot?.elements?.firstOrNull { it.ref == ref }
+    val element = snapshot?.reachable?.firstOrNull { it.ref == ref }
     return when {
         element == null -> "[$ref]"
         named && element.name.isNotBlank() -> "[$ref] ${quote(element.name)}"

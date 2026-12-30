@@ -85,6 +85,13 @@ class SnapshotParserTest {
     @Test
     fun `the indexer receives the snapshot limits`() {
         SnapshotLimits().asScriptArgument() shouldBe
-            mapOf("maxElements" to 1000, "maxNameChars" to 80, "maxValueChars" to 200, "maxTextChars" to 200_000, "maxDialogChars" to 1500)
+            mapOf(
+                "firstRef" to 1,
+                "maxElements" to 3000,
+                "maxNameChars" to 80,
+                "maxValueChars" to 200,
+                "maxTextChars" to 200_000,
+                "maxDialogChars" to 1500,
+            )
     }
 }

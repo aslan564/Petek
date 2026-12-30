@@ -788,6 +788,23 @@ class DefaultCampaignValidator(
                         )
                     }
 
+                    is AssertionSpec.Download -> {
+                        listOfNotNull(
+                            "needs a do or run in the same step: it looks at the files that step brought"
+                                .takeIf { step.action == StepAction.None },
+                            assertion.nameMatches?.let { name ->
+                                "name_matches is not a valid pattern: $name".takeIf {
+                                    name.isBlank() ||
+                                        runCatching { Regex(name) }.isFailure
+                                }
+                            },
+                            "within_s must be at most ${AssertionSpec.Download.MAX_WITHIN.inWholeSeconds}: a file is given up after that"
+                                .takeIf { assertion.within > AssertionSpec.Download.MAX_WITHIN && assertion.within.isFinite() },
+                            "min_bytes must not be negative, was ${assertion.minBytes}".takeIf { assertion.minBytes < 0 },
+                            durationProblem(assertion.within)?.let { "within_s $it" },
+                        )
+                    }
+
                     is AssertionSpec.NotVisible -> {
                         val given = listOfNotNull(assertion.text, assertion.selector).count { it.isNotBlank() }
                         listOfNotNull("needs exactly one of text or selector".takeIf { given != 1 })
@@ -897,7 +914,7 @@ class DefaultCampaignValidator(
                 is AssertionSpec.Oracle -> listOfNotNull(assertion.path, assertion.equals, assertion.contains)
                 is AssertionSpec.HttpStatus -> listOf(assertion.path)
                 is AssertionSpec.Count -> listOf(assertion.selector)
-                is AssertionSpec.LatencyMax -> emptyList()
+                is AssertionSpec.LatencyMax, is AssertionSpec.Download -> emptyList()
                 is AssertionSpec.Sql -> listOf(assertion.query, assertion.equals)
                 is AssertionSpec.Db -> DbQuery.templates(assertion)
                 is AssertionSpec.OnlyOneSucceeds -> listOfNotNull(assertion.oracle?.path, assertion.oracle?.equals)

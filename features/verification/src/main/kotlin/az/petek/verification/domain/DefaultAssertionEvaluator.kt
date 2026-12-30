@@ -72,6 +72,7 @@ class DefaultAssertionEvaluator(
     private val matcher = OracleMatcher(fields)
     private val db = DbAssertion(dbProbe, clock)
     private val savedOnce = SavedOnceCheck()
+    private val download = DownloadCheck()
 
     override suspend fun evaluate(
         specs: List<AssertionSpec>,
@@ -98,6 +99,13 @@ class DefaultAssertionEvaluator(
 
                 is AssertionSpec.SavedOnce -> {
                     guarded(spec, input) { savedOnce.check(spec, spec.rendered(input), input, lastVisibleText?.result) }
+                }
+
+                is AssertionSpec.Download -> {
+                    guarded(spec, input) {
+                        val found = download.check(spec, input)
+                        result(spec, found.verdict, observed = found.observed, note = found.note)
+                    }
                 }
 
                 is AssertionSpec.Oracle -> {
@@ -265,7 +273,8 @@ class DefaultAssertionEvaluator(
             return if (reading == TextWatch.NotYet) checkNow(session, wanted).observedAt?.let { Sighting(it, appeared = true) } else null
         }
         val outcome = session.waitForText(wanted.text, remaining, wanted.exact)
-        return if (outcome.found) Sighting(outcome.observedAt ?: clock.now(), appeared = true) else null
+        // A frame is not watched all the time, so the moment its text is found is only an upper bound.
+        return if (outcome.found) Sighting(outcome.observedAt ?: clock.now(), appeared = !outcome.inFrame) else null
     }
 
     private fun latencyRange(
@@ -612,7 +621,7 @@ class DefaultAssertionEvaluator(
                     is AssertionSpec.HttpStatus -> spec.rendered(input)
                     is AssertionSpec.Sql -> spec.rendered(input)
                     is AssertionSpec.Db -> spec.copy(equals = spec.equals.mapValues { template(it.value, input) })
-                    is AssertionSpec.LatencyMax, is AssertionSpec.OnlyOneSucceeds -> spec
+                    is AssertionSpec.LatencyMax, is AssertionSpec.OnlyOneSucceeds, is AssertionSpec.Download -> spec
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -768,7 +777,7 @@ class DefaultAssertionEvaluator(
     private fun sourceOf(spec: AssertionSpec): EvidenceSource =
         when (spec) {
             is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count,
-            is AssertionSpec.SavedOnce,
+            is AssertionSpec.SavedOnce, is AssertionSpec.Download,
             -> EvidenceSource.RECEIVER
 
             is AssertionSpec.Oracle, is AssertionSpec.HttpStatus, is AssertionSpec.Sql, is AssertionSpec.Db -> EvidenceSource.ORACLE

@@ -83,7 +83,7 @@ campaign you write yourself runs the same way (`petek run scenarios/<campaign>.y
    as data; `do` steps ask the AI for one whitelisted action at a time, with a numbered snapshot of the page. After an
    action the tester waits for the site's answer (2 s at most), so the AI decides on what the site said. `emits`
    stamps t0 on the harness clock; `wait_for` in every receiver measures t1 in the DOM.
-4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `saved_once`, `latency_max`,
+4. **Verification.** Typed assertions (`visible_text`, `not_visible`, `count`, `saved_once`, `download`, `latency_max`,
    `http_status`, `only_one_succeeds`, `oracle`) are evaluated by code. The three-source judge compares what the sender did (A), what
    the receiver saw (B) and what the target's test API says (C) and classifies findings as backend, delivery/UI or
    investigate.
@@ -429,7 +429,8 @@ one line, and a page without a meta description is advice that fails no run), `s
 model, and the evidence tiers, to send around; `petek report <run> --share-full` puts every screenshot in), `junit.xml` (one test case per tester and step) and `findings.sarif` (findings for code
 scanning). The report as a PDF (`report.pdf`) is printed when you ask for it, by the same Chromium the testers use (no
 extra library): **PDF** on the panel's Reports screen or **PDF yüklə** in `index.html` (the panel prints it on the spot;
-a report opened from the disk has it once `petek report <run|latest> --pdf` printed it). Releases are compared too:
+a report opened from the disk has it once `petek report <run|latest> --pdf` printed it). Runs of two evidence folders go into one report with
+`petek report <run|latest> --with <folder>`. Releases are compared too:
 name the site's release when a run starts (`petek run --release v1.4.2`, or the panel's "Saytın versiyası"), then
 `petek compare <run|latest>` (or **Müqayisə** on the Reports screen) sets the run against the previous run of its
 scenario, a named run or a release (`--baseline`) and writes `compare-<baseline run>.html` and `.md`: what the site broke, fixed

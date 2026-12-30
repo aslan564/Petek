@@ -12,7 +12,8 @@
 // Numbers the visible interactive elements of the page for the agent (see SnapshotParser for the result shape).
 // Refs from earlier snapshots are removed first, so `[data-petek-ref="N"]` always means "N in the latest snapshot".
 // Secret fields never leave the page: a password value is reported as "******".
-({ maxElements, maxNameChars, maxValueChars, maxTextChars, maxDialogChars }) => {
+// A frame of the page is read by the same script with its numbers going on from `firstRef` (see FrameReader).
+({ maxElements, maxNameChars, maxValueChars, maxTextChars, maxDialogChars, firstRef = 1 }) => {
   const REF = 'data-petek-ref';
   const INTERACTIVE = [
     'a[href]',
@@ -20,6 +21,7 @@
     'input:not([type="hidden" i])',
     'select',
     'textarea',
+    'details > summary:first-of-type',
     '[role~="button" i]',
     '[role~="link" i]',
     '[role~="checkbox" i]',
@@ -38,12 +40,35 @@
 
   const collapse = (text) => (text == null ? '' : String(text)).replace(/\s+/g, ' ').trim();
   const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
-  const textOf = (el) => collapse(el.innerText !== undefined ? el.innerText : el.textContent);
+  // A part of the page the browser has not drawn yet (`content-visibility: auto`, far below) has no innerText, but its
+  // elements are there: a click scrolls to them. Its text is put together from what would be shown.
+  const parentOf = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host || null;
+  const undrawn = (el) => {
+    let node = el;
+    while (node && getComputedStyle(node).display === 'contents') node = parentOf(node);
+    if (!node || typeof node.checkVisibility !== 'function' || !node.checkVisibility()) return false;
+    if (node !== el && getComputedStyle(node).contentVisibility === 'auto' && !node.innerText.trim()) return true;
+    return !node.checkVisibility({ contentVisibilityAuto: true });
+  };
+  const UNSPOKEN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+  const textToCome = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+    if (node.nodeType !== Node.ELEMENT_NODE || UNSPOKEN.has(node.tagName)) return '';
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility !== 'visible') return '';
+    const inside = Array.from(node.childNodes).map(textToCome).join('');
+    return style.display.startsWith('inline') ? inside : ` ${inside} `;
+  };
+  const textOf = (el) => {
+    if (el.innerText === undefined) return collapse(el.textContent);
+    const shown = collapse(el.innerText);
+    if (shown || !el.textContent.trim()) return shown;
+    return getComputedStyle(el).contentVisibility === 'auto' || undrawn(el) ? collapse(textToCome(el)) : '';
+  };
 
   // Sites also make a row or a card clickable from their script, which leaves no mark in the page but the hand cursor
   // they give it (the testers' P14). The outermost element with that cursor is listed, unless it only wraps, or stands
   // in, an element listed already. The cursor passes through shadow roots and slots, so the parent is looked up there.
-  const parentOf = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host || null;
   const NOT_BY_CURSOR = new Set(['HTML', 'BODY', 'LABEL', 'OPTION']);
   const hasHand = (el) => getComputedStyle(el).cursor === 'pointer';
   const clickableByCursor = (el) => {
@@ -87,7 +112,21 @@
   };
   if (document.documentElement) walk(document.documentElement);
 
+  const hasArea = (rects) => Array.from(rects).some((rect) => rect.width > 0 && rect.height > 0);
+  // `display: contents` takes away the element's own box, not what is in it, and a person clicks on that.
+  const contentsShown = (el) =>
+    Array.from(el.childNodes).some((node) => {
+      if (node.nodeType === Node.ELEMENT_NODE) return isVisible(node);
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) return false;
+      if (getComputedStyle(el).visibility !== 'visible') return false;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return hasArea(range.getClientRects());
+    });
+
   const isVisible = (el) => {
+    if (undrawn(el)) return textToCome(el).trim() !== '' || (el.checkVisibility() && getComputedStyle(el).visibility === 'visible');
+    if (getComputedStyle(el).display === 'contents') return contentsShown(el);
     if (typeof el.checkVisibility === 'function' &&
         !el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })) {
       return false;
@@ -169,6 +208,7 @@
     switch (el.tagName) {
       case 'A': return 'link';
       case 'BUTTON': return 'button';
+      case 'SUMMARY': return 'disclosure';
       case 'TEXTAREA': return 'textbox';
       case 'SELECT': return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
       case 'INPUT':
@@ -198,6 +238,7 @@
     if (el.tagName === 'SELECT') {
       return clip(Array.from(el.selectedOptions).map((o) => collapse(o.label || o.text)).join(', '), maxValueChars);
     }
+    if (el.tagName === 'SUMMARY' && el.parentElement?.tagName === 'DETAILS') return el.parentElement.open ? 'expanded' : 'collapsed';
     const checked = el.getAttribute('aria-checked');
     if (checked !== null) return checked === 'true' ? 'checked' : 'unchecked';
     return null;
@@ -224,7 +265,7 @@
 
   const elements = [];
   for (const { el, dialog } of kept) {
-    const ref = elements.length + 1;
+    const ref = firstRef + elements.length;
     el.setAttribute(REF, String(ref));
     const { source, name } = named(el);
     const heading = sections.get(el);
@@ -282,5 +323,6 @@
     .join('\n')
     .slice(0, maxDialogChars);
 
-  return { url: location.href, title: document.title, elements, visibleText, dialogText };
+  const unlisted = visible.length - kept.length;
+  return { url: location.href, title: document.title, elements, unlisted, visibleText, dialogText };
 }

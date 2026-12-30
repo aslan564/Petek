@@ -38,6 +38,8 @@ class FileSystemEvidenceFoldersTest {
             artifacts.label(RunId("run_a"), "Shop checkout")
             artifacts.write(RunId("run_b"), StepId("stp_1"), "a01", ArtifactType.SCREENSHOT, ByteArray(500))
             Files.createDirectories(root.resolve("logs"))
+            Files.writeString(Files.createDirectories(root.resolve("joined/run_a")).resolve("index.html"), "both")
+            Files.createDirectories(root.resolve("joined/run_b"))
             val folders = FileSystemEvidenceFolders(root, store)
 
             folders.keep(RunId("run_b"), kept = true)
@@ -54,7 +56,9 @@ class FileSystemEvidenceFoldersTest {
 
             Files.exists(root.resolve("run_a")) shouldBe false
             Files.list(root).use { entries -> entries.map { it.fileName.toString() }.sorted().toList() } shouldContainExactly
-                listOf("logs", "run_b")
+                listOf("joined", "logs", "run_b")
+            Files.exists(root.resolve("joined/run_a")) shouldBe false
+            Files.exists(root.resolve("joined/run_b")) shouldBe true
             store.find(RunId("run_a")) shouldBe run(RunId("run_a"))
         }
 

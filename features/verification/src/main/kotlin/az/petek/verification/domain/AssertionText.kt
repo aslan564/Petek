@@ -36,12 +36,18 @@ internal object AssertionText {
             is AssertionSpec.Oracle -> describeOracle(spec)
             is AssertionSpec.HttpStatus -> "${spec.method} ${spec.path} -> ${spec.equals}"
             is AssertionSpec.SavedOnce -> "${quote(spec.text)} kept once, within ${ms(spec.within)} and after a reload"
+            is AssertionSpec.Download -> describeDownload(spec)
             is AssertionSpec.Count -> "count of `${spec.selector}` = ${spec.equals}"
             is AssertionSpec.LatencyMax -> "latency <= ${ms(spec.max)}"
             is AssertionSpec.Sql -> "sql `${spec.query}` = ${quote(spec.equals)}"
             is AssertionSpec.Db -> DbQuery.describe(spec)
             is AssertionSpec.OnlyOneSucceeds -> describeRace(spec)
         }
+
+    private fun describeDownload(spec: AssertionSpec.Download): String {
+        val name = spec.nameMatches?.let { " with a name like `$it`" }.orEmpty()
+        return "a downloaded file$name of at least ${spec.minBytes} bytes, within ${ms(spec.within)}"
+    }
 
     fun ms(duration: Duration): String = "${duration.inWholeMilliseconds} ms"
 

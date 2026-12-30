@@ -56,6 +56,8 @@ class KnownIssueYamlTest {
                 "http_status: {path: /x, equals: 200}",
                 "count: {selector: li, equals: 1}",
                 "saved_once: {text: x, within_s: 5}",
+                "download: {name_matches: 'x$', min_bytes: 1}",
+                "download: {}",
                 "latency_max: {ms: 100}",
                 "only_one_succeeds: {request: \"POST /x\"}",
                 "sql: {query: \"select 1\", equals: 1}",

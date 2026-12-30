@@ -33,6 +33,20 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Köhnə mətn şablonları:** `FormValues.kt`, `PageDrawn.kt`, `PageTotals.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında
   işlədir (məsələn `100 руб` valyuta sayılmır). `CodeRulesTest` onları hələlik buraxır (`OLD_PATTERNS`); düzələn fayl
   siyahıdan çıxır.
+- **Bağlı səhifə çərçivədə:** `robots.txt` ilə testerlərə bağlı səhifə açıq səhifənin çərçivəsində olanda içi göstərilmir, amma
+  `wait_text` və `visible_text` oradakı mətni tapa bilər, çərçivədəki linkin kliki onu bağlı səhifəyə aparanda isə klik
+  geri qaytarılmır (`ClosedPathsBrowserSession` yalnız səhifənin öz ünvanına baxır).
+- **Oxunmayan çərçivə və `not_visible: {text}`:** yüklənməmiş çərçivədə axtarmaq olmur, yoxlama isə bunu demədən keçir.
+- **Cavab verməyən çərçivə skripti:** başqa saytın çərçivəsi (və ya səhifənin özü) sonsuz dövrə girsə, brauzerə verilən sual
+  qayıtmır; Playwright-ın `evaluate`-inin vaxt həddi yoxdur.
+- **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
+  gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
+- **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not
+  attached" deyir və oxuma təkrarlanmır, tester bir gediş itirir (`FrameReader.framesOf`).
+- **İki dəfə yazılan qeyd çərçivədə:** `double_click` sətir sayını səhifədən, eyni sətirləri çərçivədən götürə bilər; siyahı həm
+  səhifədə, həm saytın çərçivəsində olanda ikiqat yazı görünməyə bilər (`PlaywrightBrowserSession.rowsWith`).
+- **`java.net.URI`-nin qəbul etmədiyi ünvanlar:** sorğusunda `{`, `}`, `|` olan səhifəni agent saytdan kənar sayır, `links()` isə
+  xəta verir. `ProductionHosts.hostOf` kimi dözümlü oxuma lazımdır (`DefaultAgentLoop.hostOf`, `StepEvidence`).
 - **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
   dondura bilər. Xətti axtarış lazımdır.
 - **Qapının xırdaları:** `gate.sh review` "docs/TECH_DEBT" sözündən sonrakı mətni oxumur; `pre-push` sonu `/` ilə bitən

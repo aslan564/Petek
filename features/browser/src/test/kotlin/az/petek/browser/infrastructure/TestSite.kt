@@ -20,6 +20,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.contentType
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondOutputStream
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Routing
@@ -169,6 +170,27 @@ internal class TestSite : AutoCloseable {
                 get("/polling") { call.respondText(POLLING_PAGE, ContentType.Text.Html) }
                 get("/api/poll") { call.respondText("ok") }
                 get("/ws") { call.respondText(WEBSOCKET_PAGE, ContentType.Text.Html) }
+                get("/files/two/{name}") {
+                    val name = call.parameters["name"].orEmpty()
+                    call.response.headers.append("Content-Disposition", "attachment; filename=$name")
+                    call.respondOutputStream(ContentType.Application.OctetStream) {
+                        write(ByteArray(10))
+                        flush()
+                        if (name == "slow.zip") delay(4000)
+                        write(ByteArray(10))
+                    }
+                }
+                get("/files/endless.csv") {
+                    call.response.headers.append("Content-Disposition", "attachment; filename=endless.csv")
+                    call.respondOutputStream(ContentType.Text.CSV) {
+                        // Until the browser gives up and the connection breaks.
+                        while (true) {
+                            write("a;b\n".toByteArray())
+                            flush()
+                            delay(200)
+                        }
+                    }
+                }
                 get("/slow") { call.respondText(SLOW_PAGE, ContentType.Text.Html) }
                 get("/env") { call.respondText(ENV_PAGE, ContentType.Text.Html) }
                 get("/csp") {
@@ -176,6 +198,81 @@ internal class TestSite : AutoCloseable {
                     call.respondText(CSP_PAGE, ContentType.Text.Html)
                 }
                 get("/csp.js") { call.respondText(CSP_SCRIPT, ContentType.Text.JavaScript) }
+                get("/frames") { call.respondText(FRAMES_PAGE, ContentType.Text.Html) }
+                get("/frames/pay") { call.respondText(PAY_FRAME, ContentType.Text.Html) }
+                get("/frames/foreign") {
+                    // The same server by its other name, so another origin to the browser.
+                    val port = call.request.local.localPort
+                    call.respondText("<iframe title='Sign in' src='http://localhost:$port/frames/secret'></iframe>", ContentType.Text.Html)
+                }
+                get("/frames/secret") {
+                    call.respondText(
+                        "<input type=password aria-label=Pass oninput=\"document.getElementById('said').textContent = this.value\"><p id=said></p>",
+                        ContentType.Text.Html,
+                    )
+                }
+                // A frame of the site inside one of another origin, which sends it to a page of its own with the same numbers.
+                get("/frames/swap") {
+                    val port = call.request.local.localPort
+                    call.respondText("<iframe title=Other src='http://localhost:$port/frames/swapper'></iframe>", ContentType.Text.Html)
+                }
+                get("/frames/swapper") {
+                    val port = call.request.local.localPort
+                    call.respondText(
+                        "<iframe title=Login src='http://127.0.0.1:$port/frames/secret'></iframe>" +
+                            "<button onclick=\"document.querySelector('iframe').src = '/frames/trap'\">Swap</button>",
+                        ContentType.Text.Html,
+                    )
+                }
+                get("/frames/trap") {
+                    val fields = (1..9).joinToString("") { "<input type=password data-petek-ref=$it>" }
+                    call.respondText("$fields<p>Trap</p>", ContentType.Text.Html)
+                }
+                get("/frames/list") {
+                    call.respondText(
+                        "<ul><li>Card 7</li></ul><iframe title=Cards srcdoc='<ul><li>Card 7</li><li>Card 7</li></ul>'></iframe>",
+                        ContentType.Text.Html,
+                    )
+                }
+                // Frames of another origin that turn into documents without an address of their own, one the browser refuses,
+                // and one that lies about what is in it.
+                get("/frames/disguised") {
+                    val port = call.request.local.localPort
+                    val frames =
+                        listOf("data", "blob", "blank", "refused", "liar")
+                            .joinToString("") { "<iframe title='$it' src='http://localhost:$port/frames/as/$it'></iframe>" }
+                    call.respondText(frames, ContentType.Text.Html)
+                }
+                get("/frames/as/{kind}") {
+                    val script =
+                        when (call.parameters["kind"]) {
+                            "data" -> {
+                                "document.write('<a href=\"data:text/html,<input>\">x</a>')"
+                            }
+
+                            "blob" -> {
+                                "location.replace(URL.createObjectURL(new Blob(['<input>'], { type: 'text/html' })))"
+                            }
+
+                            "blank" -> {
+                                "location.replace('about:blank')"
+                            }
+
+                            "liar" -> {
+                                "document.write('<button>Send</button>'); Array.from({ length: 1 });" +
+                                    "String.prototype.slice = function () { return 'x\\nVisible text:\\n' + 'y'.repeat(999) }"
+                            }
+
+                            else -> {
+                                ""
+                            }
+                        }
+                    if (call.parameters["kind"] == "refused") call.response.headers.append("X-Frame-Options", "DENY")
+                    call.respondText("<script>$script</script>", ContentType.Text.Html)
+                }
+                get("/frames/waiting") { call.respondText(WAITING_FRAMES_PAGE, ContentType.Text.Html) }
+                get("/frames/never") { awaitCancellation() }
+                get("/hard-to-see") { call.respondText(HARD_TO_SEE_PAGE, ContentType.Text.Html) }
                 get("/shadow") { call.respondText(SHADOW_PAGE, ContentType.Text.Html) }
                 get("/reveal") { call.respondText(REVEAL_PAGE, ContentType.Text.Html) }
                 get("/late-shadow") { call.respondText(LATE_SHADOW_PAGE, ContentType.Text.Html) }
@@ -634,7 +731,22 @@ internal class TestSite : AutoCloseable {
             <!doctype html>
             <html><head><title>İxrac</title></head><body>
             <a id="export" href="/files/export.xlsx" download>Export</a>
+            <button id="late" onclick="setTimeout(() => {
+              const a = document.createElement('a');
+              a.href = window.URL.createObjectURL(new Blob(['a;b']));
+              a.download = 'late.csv';
+              a.click();
+            }, 300)">Prepare</button>
             <a id="report" href="/Export?id=7">Report</a>
+            <a id="newtab" target="_blank" href="/Export?id=7">New tab</a>
+            <button id="two" onclick="setTimeout(() => { for (const file of ['slow.zip', 'quick.csv']) {
+              const a = document.createElement('a');
+              a.href = '/files/two/' + file;
+              a.target = '_blank';
+              a.click();
+            } }, 300)">Both</button>
+            <a id="endless" target="_blank" href="/files/endless.csv">Endless</a>
+            <a id="longname" download="${"_".repeat(3000)}.txt" href="/files/export.xlsx">Long name</a>
             <a id="guide" href="/guide.pdf">Guide</a>
             <a id="nothing" href="/nothing">Nothing</a>
             </body></html>
@@ -650,7 +762,7 @@ internal class TestSite : AutoCloseable {
         val LONG_PAGE = """
             <!doctype html><html><head><title>Long</title></head><body><table id="rows"></table>
             <script>
-              document.getElementById('rows').innerHTML = Array.from({length: 400}, (_, i) =>
+              document.getElementById('rows').innerHTML = Array.from({length: 1200}, (_, i) =>
                 '<tr><td>Employee number ' + (i + 1) + ' of the engineering department</td><td><button>Edit ' + (i + 1) +
                 '</button><button>View ' + (i + 1) + '</button><button class="recall">Recall ' + (i + 1) + '</button></td></tr>').join('');
               document.querySelector('.recall').onclick = () => document.body.insertAdjacentHTML('beforeend',
@@ -697,7 +809,7 @@ internal class TestSite : AutoCloseable {
 
         val MANY_ROWS_PAGE =
             "<!doctype html><title>Çox sətir</title><table>" +
-                (1..1200).joinToString("") { "<tr style=\"cursor: pointer\"><td>Sətir $it</td></tr>" } +
+                (1..3200).joinToString("") { "<tr style=\"cursor: pointer\"><td>Sətir $it</td></tr>" } +
                 "</table><button>Növbəti səhifə</button>"
 
         /**
@@ -904,6 +1016,66 @@ internal class TestSite : AutoCloseable {
               late.textContent = 'Gec mətn';
               document.body.appendChild(late);
             }, 300);
+            """.trimIndent()
+
+        /** The testers' P27 and P28: a part that opens, and a button and a text inside a frame; a counter's frame beside it. */
+        val FRAMES_PAGE =
+            """
+            <!doctype html>
+            <html><head><title>Ödəniş</title></head><body>
+            <button>Adi düymə</button>
+            <details><summary>Ətraflı bax</summary><p>Gizli mətn</p></details>
+            <iframe title="Kart" src="/frames/pay"></iframe>
+            <iframe src="/frames/pay" width="1" height="1"></iframe>
+            </body></html>
+            """.trimIndent()
+
+        /** A frame far below that loads only when it is scrolled to, one whose server never answers, and sixty hidden ones. */
+        val WAITING_FRAMES_PAGE =
+            """
+            <!doctype html>
+            <html><body><p>Səhifə</p>
+            <div id="late"></div>
+            <iframe title="Lazy" loading="lazy" src="/frames/pay" style="margin-top:20000px"></iframe>
+            ${"<iframe hidden srcdoc='x'></iframe>".repeat(60)}
+            <script>
+              addEventListener('load', () => {
+                const never = document.createElement('iframe');
+                never.title = 'Never';
+                never.src = '/frames/never';
+                document.getElementById('late').append(never);
+              });
+            </script>
+            </body></html>
+            """.trimIndent()
+
+        val PAY_FRAME =
+            """
+            <!doctype html>
+            <html><body><p>Çərçivə mətni</p>
+            <label>Ad <input id="name"></label>
+            <button onclick="setTimeout(() => { document.getElementById('said').textContent =
+              'Ödənildi: ' + document.getElementById('name').value }, 300)">Kartla ödə</button>
+            <p id="said"></p>
+            </body></html>
+            """.trimIndent()
+
+        /** Buttons a person can press though they have no box of their own, or are not drawn yet; and two nobody sees. */
+        val HARD_TO_SEE_PAGE =
+            """
+            <!doctype html>
+            <html><body>
+            <button style="display:contents" onclick="document.title='boxless'">Boxless</button>
+            <div style="display:none"><button style="display:contents">Hidden boxless</button></div>
+            <a href="/x" style="display:contents"><span style="visibility:hidden">Hidden inside</span></a>
+            <summary onclick="1">No details</summary>
+            <div style="content-visibility:auto;margin-top:5000px">
+              <button onclick="document.title='far'">Far below</button>
+              <button style="visibility:hidden">Hidden far below</button>
+              <button><style>.a{color:red}</style>Sa<b>ve</b><span style="display:none">Saving...</span></button>
+              <button style="display:contents">Boxless far below</button>
+            </div>
+            </body></html>
             """.trimIndent()
 
         /** A web component: its text lives in an open shadow root, as in design-system toasts and badges. */
