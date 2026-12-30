@@ -33,6 +33,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Köhnə mətn şablonları:** `FormValues.kt`, `PageTotals.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında
   işlədir (məsələn `100 руб` valyuta sayılmır). `CodeRulesTest` onları hələlik buraxır (`OLD_PATTERNS`); düzələn fayl
   siyahıdan çıxır.
+- **Dörd dil, qalan yerlər:** rus, türk və azərbaycan saytında tək «Təsdiqlə» düyməsi adi sahələrin yanında bilərəkdən
+  basılmır (`Confirmations`), ona görə belə forma yoxlanmamış qalır; ünvanda latın hərfləri ilə yazılmış rus sözlərinin
+  yalnız bir hissəsi tanınır; brauzerin dili əl ilə seçilir (`PETEK_BROWSER_LOCALE`), saytın öz dilindən
+  götürən `auto` yoxdur; qəsdən qoyulmuş eyni səhvlərin dörd dildə müqayisəsi yazılmayıb.
 - **Bağlı səhifə çərçivədə:** `robots.txt` ilə testerlərə bağlı səhifə açıq səhifənin çərçivəsində olanda içi göstərilmir, amma
   `wait_text` və `visible_text` oradakı mətni tapa bilər, çərçivədəki linkin kliki onu bağlı səhifəyə aparanda isə klik
   geri qaytarılmır (`ClosedPathsBrowserSession` yalnız səhifənin öz ünvanına baxır).
