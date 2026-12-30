@@ -51,4 +51,30 @@ class FormValuesTest {
         typed(field("Amount")) shouldBe "1"
         typed(field("Webhook secret", type = "password")) shouldBe "Petek-secret-7"
     }
+
+    @Test
+    fun `a word that only holds a count's letters is no count`() {
+        val texts =
+            listOf("Yaşayış ünvanı", "Essay title", "Names of guests", "Say hello", "Message", "Оценка", "Price note", "Sayt")
+        texts.filter { FormValues.counted(listOf(field(it))) != null } shouldBe emptyList()
+        texts.filter { typed(field(it)) != "TEXT" } shouldBe emptyList()
+    }
+
+    @Test
+    fun `a count, a price and an age are told in every language under test`() {
+        val numbers =
+            listOf("Number of guests", "Guests", "Say", "Otaq sayı", "Bilet sayı *", "Neçə nəfər", "Yaş", "Yaşınız", "Qiyməti", "Age") +
+                listOf("Количество", "Цена", "Возраст", "Kişi sayısı", "Fiyat", "Sum", "Suma")
+        numbers.filter { FormValues.counted(listOf(field(it))) == null } shouldBe emptyList()
+        typed(field("", names = "unitPrice")) shouldBe "1"
+    }
+
+    @Test
+    fun `a personal number and a postal code are known in Cyrillic, too`() {
+        typed(field("ИНН")) shouldBe "1234567890"
+        typed(field("Длинный текст")) shouldBe "TEXT"
+        typed(field("Почтовый индекс")) shouldBe "TEXT"
+        typed(field("Почта")) shouldBe identity.email
+        typed(field("Automobile")) shouldBe "TEXT"
+    }
 }

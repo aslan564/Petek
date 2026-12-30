@@ -91,6 +91,14 @@ class DefaultTemplateRendererTest {
     }
 
     @Test
+    fun `a name in two pairs of braces is the text itself, and other braces need no escape`() {
+        renderer.render("{{url}} for {self.role}, {{self.email}}, {{{name}}}, {{ first name }}", context) shouldBe
+            "{url} for employee, {self.email}, {{name}}, {{ first name }}"
+        renderer.render("""{"a":{"id":{last_id}}}, {{7*7}}, a{2}}""", context) shouldBe """{"a":{"id":42}}, {{7*7}}, a{2}}"""
+        renderer.placeholders("{{url}} {pass} {{{last_id}}}") shouldBe setOf("pass")
+    }
+
+    @Test
     fun `text without braces is returned unchanged`() {
         val text = "Sabah 10:00 ümumi iclas"
         renderer.render(text, context) shouldBe text

@@ -24,6 +24,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.seconds
 
 /** `double_click`: one double click that saves two things (2026-12-29). */
 class DoubleClickRunFunctionTest {
@@ -116,12 +117,55 @@ class DoubleClickRunFunctionTest {
         }
 
     @Test
+    fun `rows of another page that nobody looked at before are not taken for saved ones`() =
+        runTest {
+            browser.forms[SEND] = listOf(FormField("#mail", "email", "To", optional = false))
+            browser.onAction = { action ->
+                if (action == "doubleClickSelector $SEND") browser.url = "https://site.test/people"
+                val there = "people" in browser.url && !action.startsWith("navigate")
+                browser.rows[AgentTestData.itEmployee.email] = TextRows(if (there) 3 else 0, alike = 3, view = "")
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "no list shows what was sent"
+        }
+
+    @Test
+    fun `every step types a text of its own`() =
+        runTest {
+            site(TextRows(rows = 1, alike = 1, view = ""))
+            run()
+            val first = text
+            fixture.clock.advance(1.seconds)
+            run()
+
+            (first == text) shouldBe false
+            text shouldContain "Pətək iki klik"
+        }
+
+    @Test
     fun `a button that stays disabled is not pressed for its whole timeout`() =
         runTest {
             site(TextRows(rows = 1, alike = 1, view = ""))
             browser.attributes[SEND to "disabled"] = ""
 
             run().summary shouldContain "stays disabled"
+            browser.actions.none { it.startsWith("doubleClick") } shouldBe true
+        }
+
+    @Test
+    fun `a button that goes away while the form is filled in is not waited for`() =
+        runTest {
+            site(TextRows(rows = 1, alike = 1, view = ""))
+            val before = browser.onAction
+            browser.onAction = { action ->
+                before(action)
+                if (action.startsWith("fillSelector #title=")) browser.visibleSelectors -= SEND
+            }
+
+            run().summary shouldContain "went away when the form was filled in"
             browser.actions.none { it.startsWith("doubleClick") } shouldBe true
         }
 

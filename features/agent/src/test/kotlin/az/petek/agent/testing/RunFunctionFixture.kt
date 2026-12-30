@@ -31,6 +31,7 @@ import az.petek.identity.domain.Identity
 import az.petek.oracle.domain.TargetOracle
 import az.petek.oracle.testing.FakeTargetOracle
 import io.kotest.matchers.string.shouldNotContain
+import java.nio.file.Path
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -54,6 +55,8 @@ class RunFunctionFixture(
     session: (FakeBrowserSession) -> BrowserSession = { it },
     /** The store the run functions write artifacts to, around [artifacts], e.g. one that refuses some writes. */
     artifactStore: (InMemoryArtifactStore) -> ArtifactStore = { it },
+    /** Where the session is saved; a file there says that the agent signed in. */
+    savedSession: Path? = null,
 ) {
     val clock = FakeHarnessClock()
     val verification = FakeVerification()
@@ -63,7 +66,10 @@ class RunFunctionFixture(
     val shared = InMemorySharedRunState()
     val evidence = InMemoryEvidence()
     val artifacts = InMemoryArtifactStore()
-    val runtime = AgentTestData.runtime(if (contractSite) site else session(browser), identity, roster, shared, target = target)
+    val runtime =
+        AgentTestData.runtime(if (contractSite) site else session(browser), identity, roster, shared, target = target).let {
+            it.copy(storageStatePath = savedSession ?: it.storageStatePath)
+        }
     val registry =
         RunFunctions.standard(
             oracle = oracleOverride?.invoke(oracle) ?: oracle,

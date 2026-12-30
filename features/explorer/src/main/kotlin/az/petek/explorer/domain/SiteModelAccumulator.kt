@@ -30,6 +30,9 @@ data class PageObservation(
     val evidence: List<ArtifactId>,
     /** Object pages the page lists, with how many objects: recorded for the anonymous viewpoint only ([PageModel.lists]). */
     val lists: Map<String, Int> = emptyMap(),
+    val table: Boolean = false,
+    /** The address with its query it was opened by ([PageModel.example]). */
+    val example: String? = null,
 )
 
 /**
@@ -49,6 +52,9 @@ class SiteModelAccumulator(
     private val realtime = LinkedHashMap<RealtimeTransport, RealtimeBuilder>()
     private val unknowns = mutableListOf<Unknown>()
     private val examples = LinkedHashMap<Pair<String, String>, URI>()
+
+    /** Patterns of the pages somebody was shown a link to without a query: they open without one. */
+    private val opensPlainly = HashSet<String>()
 
     /** Patterns of the pages a seed brought ([seed]). */
     private val seededPatterns = HashSet<String>()
@@ -109,10 +115,10 @@ class SiteModelAccumulator(
     /** The page id a pattern has (or will get) in this model. */
     fun pageIdOf(urlPattern: String): String = pages[urlPattern]?.id ?: uniquePageId(urlPattern)
 
-    fun page(urlPattern: String): PageModel? = pages[urlPattern]?.build()
+    fun page(urlPattern: String): PageModel? = pages[urlPattern]?.let(::built)
 
     /** Pages as they stand, in discovery order. */
-    fun pages(): List<PageModel> = pages.values.map { it.build() }
+    fun pages(): List<PageModel> = pages.values.map(::built)
 
     /** A concrete address at which [role] loaded the page with [urlPattern], to go back to it later. */
     fun exampleUrl(
@@ -120,12 +126,18 @@ class SiteModelAccumulator(
         role: String,
     ): URI? = examples[urlPattern to role]
 
-    /** Adds [forms] a known page showed only after a button of it was pressed. */
+    /** Adds [forms] a known page showed to [role] only after a button of it was pressed. */
     fun recordForms(
+        role: String,
         pageId: String,
         forms: List<FormModel>,
     ) {
-        pages.values.firstOrNull { it.id == pageId }?.add(forms)
+        pages.values.firstOrNull { it.id == pageId }?.add(role, forms)
+    }
+
+    /** A page of the site links to [url]. */
+    fun recordLink(url: URI) {
+        if (url.rawQuery == null && '?' !in url.rawFragment.orEmpty()) opensPlainly += UrlPatterns.of(url)
     }
 
     /** Merges one page load; returns the page as it stands now. */
@@ -137,8 +149,10 @@ class SiteModelAccumulator(
             pageIds += page.id
             evidence.addCapped(observation.evidence)
         }
-        return page.build()
+        return built(page)
     }
+
+    private fun built(page: PageBuilder): PageModel = page.build().let { if (page.pattern in opensPlainly) it.copy(example = null) else it }
 
     /** [role] asked for a page with [urlPattern] and was refused (401/403 or sent elsewhere). */
     fun recordDenied(
@@ -167,6 +181,21 @@ class SiteModelAccumulator(
         actions[id] = builder
         return builder.build(emptySet())
     }
+
+    /** The button [selector] of page [pageId] was pressed for a look and changed only what the page shows ([ActionModel.onlyShows]). */
+    fun recordOnlyShows(
+        pageId: String,
+        selector: String,
+    ) {
+        val identity = Selectors.testIdOf(selector)?.let { "testid:$it" } ?: "$pageId|$selector"
+        actionIdsByIdentity[identity]?.let(actions::get)?.onlyShows = true
+    }
+
+    /** The actions of page [pageId] of [kind], by their selectors. */
+    fun selectorsOf(
+        pageId: String,
+        kind: ActionKind,
+    ): Set<String> = actions.values.filter { it.pageId == pageId && it.isA(kind) }.mapTo(LinkedHashSet()) { it.selector }
 
     fun recordTrial(
         actionId: String,
@@ -234,7 +263,7 @@ class SiteModelAccumulator(
             explorationId = explorationId,
             target = target,
             createdAt = createdAt,
-            pages = pages.values.map { it.build() },
+            pages = pages.values.map(::built),
             actions = actions(),
             roles = roles.values.map { it.build() },
             realtime = realtime.values.map { it.build() },
@@ -296,6 +325,8 @@ class SiteModelAccumulator(
         private var loadMs: Long? = null
         private val evidence = LinkedHashSet<ArtifactId>()
         private val lists = LinkedHashMap<String, Int>()
+        private var table = false
+        private var example: String? = null
 
         val formCount: Int get() = forms.size
 
@@ -310,28 +341,36 @@ class SiteModelAccumulator(
             loadMs = page.loadMs
             evidence.addCapped(page.evidence)
             lists.putAll(page.lists)
+            table = page.table
+            example = page.example
         }
 
         fun merge(observation: PageObservation) {
             if (title.isBlank()) title = observation.title
             if (purpose.isBlank()) purpose = observation.purpose.orEmpty()
             reachableBy += observation.role
-            add(observation.forms)
+            add(observation.role, observation.forms)
             testIds.addAll(observation.testIds.take(MAX_TEST_IDS - testIds.size.coerceAtMost(MAX_TEST_IDS)))
             linkCount = maxOf(linkCount, observation.linkCount)
             if (loadMs == null) loadMs = observation.loadMs
             evidence.addCapped(observation.evidence)
+            table = table || observation.table
+            example = example ?: observation.example
             observation.lists.forEach { (pattern, count) -> lists.merge(pattern, count, ::maxOf) }
         }
 
-        fun add(found: List<FormModel>) {
-            found.forEach { form ->
+        fun add(
+            role: String,
+            found: List<FormModel>,
+        ) {
+            found.map { it.copy(seenBy = it.seenBy + role) }.forEach { form ->
                 forms.merge(form.key, form) { old, new ->
                     val known = old.fields.map { it.key }.toSet()
                     old.copy(
                         fields = old.fields + new.fields.filter { it.key !in known },
                         evidence = (old.evidence + new.evidence).distinct().take(MAX_EVIDENCE),
                         trials = old.trials ?: new.trials,
+                        seenBy = old.seenBy + new.seenBy,
                     )
                 }
             }
@@ -351,6 +390,8 @@ class SiteModelAccumulator(
                 provenance = Provenance.OBSERVED,
                 evidence = evidence.toList(),
                 lists = lists.toMap(),
+                table = table,
+                example = example,
             )
     }
 
@@ -366,6 +407,11 @@ class SiteModelAccumulator(
         private val evidence = LinkedHashSet<ArtifactId>().apply { addCapped(evidence) }
         var triggersRealtime: Boolean? = null
         var trial: TrialTouch? = null
+        var onlyShows = false
+
+        val selector: String get() = candidate.selector
+
+        fun isA(kind: ActionKind): Boolean = candidate.kind == kind
 
         fun merge(
             role: String,
@@ -392,6 +438,7 @@ class SiteModelAccumulator(
                 trial = trial,
                 provenance = candidate.provenance,
                 evidence = evidence.toList(),
+                onlyShows = onlyShows,
             )
     }
 

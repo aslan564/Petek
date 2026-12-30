@@ -121,6 +121,41 @@ class WrongLoginRunFunctionTest {
             run(fields = listOf(mail)) { _, _ -> null }.summary shouldContain "asks for no password"
         }
 
+    @Test
+    fun `a button that stays disabled for empty and wrong data is the site refusing it, told at once`() =
+        runTest {
+            fixture = RunFunctionFixture(AgentTestData.itEmployee.copy(registration = RegistrationMode.GUEST), contractSite = false)
+            fixture.browser.forms[SEND] = listOf(mail, password)
+            fixture.browser.visibleSelectors += listOf(SEND, "#password")
+            fixture.browser.attributes[SEND to "disabled"] = ""
+            // A browser waits its whole time for a disabled button and gives up.
+            fixture.browser.failOn = { it == "clickSelector $SEND" }
+
+            val outcome = fixture.run("wrong_login", mapOf("page" to "/login", "submit" to SEND))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.judged shouldBe true
+            outcome.summary shouldContain "let nobody in with nothing typed or a wrong password"
+        }
+
+    @Test
+    fun `a tester whose check broke is signed in again all the same, and the broken check is no verdict`() =
+        runTest {
+            fixture = RunFunctionFixture(AgentTestData.itEmployee)
+            fixture.site.existingAccount(AgentTestData.itEmployee)
+            fixture.run("login")
+            val send = AgentTestData.sel("login.submit")
+            fixture.browser.forms[send] = listOf(mail, password)
+            var clicks = 0
+            fixture.browser.failOn = { it == "clickSelector $send" && ++clicks == 1 }
+
+            val outcome = fixture.run("wrong_login", mapOf("page" to "/login", "submit" to send))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.judged shouldBe false
+            fixture.site.signedIn?.email shouldBe AgentTestData.itEmployee.email.lowercase()
+        }
+
     private companion object {
         const val SEND = "#send"
     }

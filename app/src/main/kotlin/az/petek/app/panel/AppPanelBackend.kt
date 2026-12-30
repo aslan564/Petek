@@ -171,7 +171,8 @@ internal class AppPanelBackend(
             val scenarios = PanelScenariosAdapter(container, explorer, workingDirectory.resolve(SCENARIO_DIRECTORY), scope)
             runs = PanelRunsAdapter(container, scenarios, RunTargets(container, derive), watch, board, scope)
             val manual = container.manualCodes.takeIf { container.config.mailSource == MailSource.MANUAL }
-            val testFlow = PanelTestFlowAdapter(explorer, scenarios, runs, scope, container.clock, ExplorerNotes(container))
+            val testFlow =
+                PanelTestFlowAdapter(explorer, scenarios, runs, scope, container.clock, ExplorerNotes(container), TesterLimit(container))
             val readiness =
                 PanelReadinessAdapter(container, envFile, reloadConfig) { testFlow.busy() || explorer.busy() || runs.busy() }
             return AppPanelBackend(

@@ -32,6 +32,14 @@ page content or the model steer the tool.
   `browser`: secret-field and dialog masking tests; `PageCredentialsTest` (only the page's own calls to the target
   teach, nothing goes to another site) and the real-browser token probe (`PlaywrightBrowserSessionTest`). `scenarios`: redactor tests.
 
+## Limits to know
+
+- `names_user: false` in a target profile (no element with only the user's name is known) means that a sign-in is
+  recognised by the sign-in form going away. Whose session it is cannot be checked then, so name `session.user_name`
+  whenever the site shows it: only that proves that no tester works as somebody else.
+- The flow steps `hover` and `back` go through the same browser session as every other step, so the rules for allowed
+  and production hosts hold for the pages they lead to.
+
 ## Hardening roadmap
 
 See `SECURITY.md` "Planned hardening": provider-neutral key redaction (Faza 9), owner accounts as `.env` references

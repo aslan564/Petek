@@ -553,9 +553,10 @@ class BuildReportUseCaseTest {
         runTest {
             evidence.create(run())
             val said = "could not judge the double click: no list shows what was sent."
-            evidence.step(step("twice", "a01", kind = StepKind.RUN, detail = said))
-            evidence.step(step("twice", "a02", kind = StepKind.RUN, detail = said))
+            evidence.step(step("twice", "a01", kind = StepKind.RUN, detail = said).copy(judged = false))
+            evidence.step(step("twice", "a02", kind = StepKind.RUN, detail = said).copy(judged = false))
             evidence.step(step("empty", "a01", kind = StepKind.RUN, detail = "/orders did not take its form."))
+            evidence.step(step("words", "a01", kind = StepKind.RUN, detail = "could not judge, says the page itself"))
 
             useCase.build(RUN_ID).coverage shouldContainExactly listOf("twice: $said")
         }
@@ -650,6 +651,24 @@ class BuildReportUseCaseTest {
 
             rows.single { it.agentId == "a01" }.site shouldBe true
             rows.single { it.agentId == "a02" }.site shouldBe false
+        }
+
+    @Test
+    fun `the words of a failed site check's own note are no failure of the tester`() =
+        runTest {
+            evidence.create(run())
+            val told = "/: console error: Refused to run an inline handler. The action has been blocked."
+            val whole = "unhealthy_page: 1 problem(s): $told"
+            evidence.step(
+                step("pages", "a01", StepStatus.FAILED, StepKind.RUN, told, "site_health: problems found", "h1", correlation = "cor_h"),
+            )
+            evidence.step(step("pages", "a01", StepStatus.FAILED, StepKind.RUN, whole, "run site_health", "h2", correlation = "cor_h"))
+
+            useCase
+                .build(RUN_ID)
+                .failedAgents
+                .single()
+                .site shouldBe true
         }
 
     @Test

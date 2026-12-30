@@ -1,0 +1,79 @@
+/*
+ * Pətək — multi-agent AI test platform. https://github.com/aslan564/Petek
+ * Copyright (c) 2026 Kodcraft. Author: Aslan Aslanov.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+ * compliance with the License. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is
+ * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and limitations under the License.
+ */
+
+package az.petek.browser.infrastructure
+
+import com.google.gson.JsonObject
+import com.microsoft.playwright.CDPSession
+import com.microsoft.playwright.Frame
+import com.microsoft.playwright.Page
+import com.microsoft.playwright.PlaywrightException
+
+/**
+ * Keeps every page the tab [page] shows from opening a WebSocket until [release]: what goes through one is seen by nobody
+ * here. A page that wants one gets the browser's own refusal, and [wanted] is told its address. Session thread only.
+ */
+internal class HeldSockets private constructor(
+    private val page: Page,
+    private val browser: CDPSession,
+    private val script: String,
+) {
+    fun release() {
+        runCatching { browser.send("Page.removeScriptToEvaluateOnNewDocument", JsonObject().apply { addProperty("identifier", script) }) }
+        runCatching { browser.detach() }
+        page.frames().forEach { frame -> runCatching { frame.evaluate(FREE) } }
+    }
+
+    companion object {
+        private const val TELL = "__petekSocketWanted"
+        private const val HOLD =
+            "(() => { if (window.__petekFreeSockets) return; const real = window.WebSocket; " +
+                "window.WebSocket = class extends real { constructor(url) { " +
+                "try { window.$TELL(String(url).split('?')[0]); } catch (e) {} " +
+                "throw new DOMException('not opened', 'SecurityError'); } }; " +
+                "window.__petekFreeSockets = () => { window.WebSocket = real; delete window.__petekFreeSockets; }; })()"
+        private const val FREE = "() => { if (window.__petekFreeSockets) window.__petekFreeSockets(); }"
+
+        /** Null when the browser cannot promise it (not Chromium). */
+        fun of(
+            page: Page,
+            wanted: (String) -> Unit,
+        ): HeldSockets? {
+            val browser = runCatching { page.context().newCDPSession(page) }.getOrNull() ?: return null
+            var held: HeldSockets? = null
+            return try {
+                browser.on("Runtime.bindingCalled") { event ->
+                    if (event.get("name")?.asString == TELL) wanted(event.get("payload")?.asString.orEmpty())
+                }
+                browser.send("Runtime.enable")
+                browser.send("Runtime.addBinding", JsonObject().apply { addProperty("name", TELL) })
+                browser.send("Page.enable")
+                val script = browser.send("Page.addScriptToEvaluateOnNewDocument", JsonObject().apply { addProperty("source", HOLD) })
+                HeldSockets(page, browser, script.get("identifier").asString).also {
+                    held = it
+                    page.frames().forEach(::holdIn)
+                }
+            } catch (_: PlaywrightException) {
+                held?.release() ?: runCatching { browser.detach() }
+                null
+            }
+        }
+
+        /** A frame that went away meanwhile opens nothing any more. */
+        private fun holdIn(frame: Frame) {
+            try {
+                frame.evaluate(HOLD)
+            } catch (e: PlaywrightException) {
+                if (!frame.isDetached) throw e
+            }
+        }
+    }
+}

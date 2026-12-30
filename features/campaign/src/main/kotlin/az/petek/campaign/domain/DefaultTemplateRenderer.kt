@@ -13,7 +13,7 @@ package az.petek.campaign.domain
 
 /**
  * Renders `{placeholder}` templates (see [Placeholder]). Only `{` + [Placeholder.NAME_PATTERN] + `}` is a placeholder,
- * so regex quantifiers like `\d{3}` or JSON braces stay literal. Substituted values are inserted verbatim and never
+ * so regex quantifiers like `\d{3}` or JSON braces stay literal; `{{name}}` is the text `{name}` ([Placeholder.ESCAPED]). Substituted values are inserted verbatim and never
  * rendered again, so a value containing braces cannot inject another placeholder. A blank value counts as missing:
  * `/test/tickets/{last_id}` must fail rather than become `/test/tickets/`.
  */
@@ -26,7 +26,7 @@ class DefaultTemplateRenderer : TemplateRenderer {
         val problems = mutableListOf<String>()
         var objectsOnly = true
         val rendered =
-            PLACEHOLDER.replace(template) { match ->
+            Placeholder.render(template, PLACEHOLDER) { match ->
                 val name = match.groupValues[1]
                 resolve(name, context) ?: match.value.also {
                     problems += problem(name, context)
@@ -39,7 +39,11 @@ class DefaultTemplateRenderer : TemplateRenderer {
     }
 
     override fun placeholders(template: String): Set<String> =
-        if ('{' !in template) emptySet() else PLACEHOLDER.findAll(template).mapTo(LinkedHashSet()) { it.groupValues[1] }
+        if ('{' !in template) {
+            emptySet()
+        } else {
+            PLACEHOLDER.findAll(Placeholder.withoutEscaped(template)).mapTo(LinkedHashSet()) { it.groupValues[1] }
+        }
 
     private fun resolve(
         name: String,

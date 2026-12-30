@@ -423,6 +423,8 @@ data class HttpProbeResult(
      * `authorization`); never their values. Empty: only the session's cookies went.
      */
     val credentials: Set<String> = emptySet(),
+    /** Where the answer sends to, as its `Location` header says it; the probe does not go there. */
+    val location: String? = null,
 )
 
 enum class RealtimeTransport { WEBSOCKET, SSE, POLLING }
@@ -644,6 +646,18 @@ data class PageFacts(
      * consent bar and a wall over the whole screen are not told, since a visitor closes those first.
      */
     val coveredButtons: List<String> = emptyList(),
+    /**
+     * On a phone's screen: controls (buttons, links, fields) that another control of the page's own flow lies over, so a
+     * press in the middle reaches the other one. Bars fixed to the screen are [coveredButtons]'s; layers made on purpose
+     * (slides, tabs, menus, dialogs) are not told.
+     */
+    val overlaps: List<OverlapFact> = emptyList(),
+)
+
+/** The control [name] lies under the control [over]. */
+data class OverlapFact(
+    val name: String,
+    val over: String,
 )
 
 /** A language version of a page: its `hreflang` (`az`, `en-GB`, `x-default`) and its absolute address. */
@@ -715,7 +729,32 @@ data class FormField(
     val example: String = "",
     /** The most characters the field takes; 0 when it does not say. */
     val length: Int = 0,
+    /** Whether [value] is all that stands there; false for a long text or one of several lines, which is shown shortened. */
+    val exact: Boolean = true,
+    /** What the page shows in the field's own row, card or form, with what stands in its fields: which thing it belongs to. */
+    val beside: String = "",
 )
+
+/** Where an element stands in the browser window ([BrowserSession.windowPlace]), without scrolling. */
+data class WindowPlace(
+    /** The page shows it at all, in the window or not. */
+    val visible: Boolean,
+    /** Its whole box is within the window. */
+    val inside: Boolean = false,
+    /** What lies over it, in a few words; null when nothing does. */
+    val coveredBy: String? = null,
+) {
+    /** A visitor sees it as the window stands now. */
+    val seen: Boolean get() = visible && inside && coveredBy == null
+
+    fun describe(): String =
+        when {
+            !visible -> "not on the page"
+            !inside -> "on the page, but not wholly in the window"
+            coveredBy != null -> "in the window, but covered by $coveredBy"
+            else -> "in the window"
+        }
+}
 
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */
 data class SlowResponse(
@@ -790,6 +829,19 @@ interface BrowserSession {
         throw BrowserActionException("a double click is not implemented for this session")
 
     /**
+     * From now on a page of [host] whose path (with its query) is [closed] is not even asked for, whatever leads there: a
+     * click, a form, a script, the back button. The page stays where it is and [takeKeptOff] names the path. Adapters that
+     * cannot keep the default.
+     */
+    suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {}
+
+    /** The closed path the page wanted to open since this was last asked; null for none. */
+    suspend fun takeKeptOff(): String? = null
+
+    /**
      * Presses [selector] to see what it opens while nothing the page writes leaves the browser: until [endLookBehind] every
      * request that could change something is stopped. Refused on a page that could write past that (a WebSocket, a service
      * worker). Adapters that cannot keep the default.
@@ -797,7 +849,10 @@ interface BrowserSession {
     suspend fun lookBehind(selector: String): Unit =
         throw BrowserActionException("looking behind a button is not implemented for this session")
 
-    /** Leaves the page [lookBehind] was used on for an empty one, lets requests through again and tells which were stopped. */
+    /**
+     * Leaves the page [lookBehind] was used on for an empty one, puts back what the site had kept in the browser before the
+     * press (a language, an opened guide), lets requests through again and tells which were stopped.
+     */
     suspend fun endLookBehind(): List<String> = emptyList()
 
     /** Presses [key] on the element [selector] names. Adapters that cannot press keep the default. */
@@ -983,11 +1038,42 @@ interface BrowserSession {
         height: Int,
     ): Viewport? = null
 
+    /**
+     * Where the element [selector] names, or the text [text] (any case), stands in the window now; of several the one a
+     * visitor sees best. Exactly one of the two is given. Null when the session cannot tell.
+     */
+    suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? = null
+
     /** What a visitor can check on the current page without acting on it ([PageFacts]); null when the session cannot read it. */
     suspend fun pageFacts(): PageFacts? = null
 
     /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */
     suspend fun rowsWith(text: String): TextRows? = null
+
+    /**
+     * The main list of the current page with what sorts, filters and pages it; [wanted] is the [ListFacts.mark] of the list to
+     * read again, or a CSS selector of the list. Null when the page has none, or the session cannot read it.
+     */
+    suspend fun listFacts(wanted: String? = null): ListFacts? = null
+
+    /**
+     * From now on every request that could change something on a server is stopped in the browser, until [releaseWrites];
+     * those in [asked] (`POST /search`, as [ObservedMutation] names them) pass when they ask what the page now shown asked by
+     * only being opened. No WebSocket is opened either: a page that holds one open is left and opened anew without it. False
+     * when the session, or the page it shows (a service worker), cannot be held so.
+     */
+    suspend fun holdWrites(asked: Set<String> = emptySet()): Boolean = false
+
+    /** Whether [holdWrites] still keeps everything: a page opened since may be served by a service worker by now. */
+    suspend fun stillHoldsWrites(): Boolean = false
+
+    /** What [holdWrites] stopped since this was last asked (`POST https://site.example/save`). */
+    suspend fun stoppedWrites(): List<String> = emptyList()
+
+    suspend fun releaseWrites() {}
 
     /**
      * The visible, editable fields of the form the button [submitSelector] belongs to (its `<form>`, or the nearest part of

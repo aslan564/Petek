@@ -72,6 +72,7 @@ internal data class BudgetDto(
     val maxPages: Int,
     val maxMinutes: Int,
     val maxDepth: Int,
+    val wholeRun: Boolean = false,
 )
 
 @Serializable
@@ -153,6 +154,7 @@ internal data class FormDto(
     val evidence: List<String>,
     val trials: FormTrialsDto? = null,
     val opener: String? = null,
+    val seenBy: List<String> = emptyList(),
 )
 
 @Serializable
@@ -169,6 +171,8 @@ internal data class PageDto(
     val provenance: String,
     val evidence: List<String>,
     val lists: Map<String, Int> = emptyMap(),
+    val table: Boolean = false,
+    val example: String? = null,
 )
 
 @Serializable
@@ -199,6 +203,7 @@ internal data class ActionDto(
     val trial: TrialDto?,
     val provenance: String,
     val evidence: List<String>,
+    val onlyShows: Boolean = false,
 )
 
 @Serializable
@@ -254,6 +259,7 @@ internal data class FindingDto(
     val detail: String,
     val role: String,
     val evidence: List<String>,
+    val otherPages: List<String> = emptyList(),
 )
 
 @Serializable
@@ -417,13 +423,17 @@ internal object ExplorationJsonMapper {
 
     fun encodeIds(ids: List<ArtifactId>): String = explorationJson.encodeToString(stringList, ids.map { it.value })
 
+    fun encodePages(pages: List<String>): String = explorationJson.encodeToString(stringList, pages)
+
+    fun decodePages(text: String): List<String> = explorationJson.decodeFromString(stringList, text)
+
     fun decodeIds(text: String): List<ArtifactId> = explorationJson.decodeFromString(stringList, text).map(::ArtifactId)
 
     // ---- requests and summaries ----
 
-    private fun ExplorationBudget.toDto() = BudgetDto(maxPages, maxMinutes, maxDepth)
+    private fun ExplorationBudget.toDto() = BudgetDto(maxPages, maxMinutes, maxDepth, wholeRun)
 
-    private fun BudgetDto.toDomain() = ExplorationBudget(maxPages, maxMinutes, maxDepth)
+    private fun BudgetDto.toDomain() = ExplorationBudget(maxPages, maxMinutes, maxDepth, wholeRun)
 
     private fun ExplorationRequest.toDto() =
         RequestDto(
@@ -501,6 +511,7 @@ internal object ExplorationJsonMapper {
             evidence.ids(),
             trials?.toDto(),
             opener,
+            seenBy.sorted(),
         )
 
     private fun FormDto.toDomain() =
@@ -515,6 +526,7 @@ internal object ExplorationJsonMapper {
             evidence.artifacts(),
             trials?.toDomain(),
             opener,
+            seenBy.toSet(),
         )
 
     private fun FormTrials.toDto() =
@@ -549,6 +561,8 @@ internal object ExplorationJsonMapper {
             provenance.name,
             evidence.ids(),
             lists,
+            table,
+            example,
         )
 
     private fun PageDto.toDomain() =
@@ -565,6 +579,8 @@ internal object ExplorationJsonMapper {
             enumValueOf<Provenance>(provenance),
             evidence.artifacts(),
             lists,
+            table,
+            example,
         )
 
     private fun TrialTouch.toDto() =
@@ -597,6 +613,7 @@ internal object ExplorationJsonMapper {
             trial?.toDto(),
             provenance.name,
             evidence.ids(),
+            onlyShows,
         )
 
     private fun ActionDto.toDomain() =
@@ -614,6 +631,7 @@ internal object ExplorationJsonMapper {
             trial?.toDomain(),
             enumValueOf<Provenance>(provenance),
             evidence.artifacts(),
+            onlyShows,
         )
 
     private fun RoleModel.toDto() = RoleDto(name, anonymous, pageIds.toList(), deniedPatterns.toList(), provenance.name, evidence.ids())
@@ -666,7 +684,8 @@ internal object ExplorationJsonMapper {
             partial,
         )
 
-    private fun ExplorationFinding.toDto() = FindingDto(id.value, kind.name, severity.name, pageUrl, detail, role, evidence.ids())
+    private fun ExplorationFinding.toDto() =
+        FindingDto(id.value, kind.name, severity.name, pageUrl, detail, role, evidence.ids(), otherPages)
 
     private fun FindingDto.toDomain() =
         ExplorationFinding(
@@ -677,6 +696,7 @@ internal object ExplorationJsonMapper {
             detail,
             role,
             evidence.artifacts(),
+            otherPages,
         )
 
     private fun TestIdea.toDto() = IdeaDto(pattern.name, actionId, rationale, priority, roles)

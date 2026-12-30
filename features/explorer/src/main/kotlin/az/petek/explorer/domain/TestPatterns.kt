@@ -86,7 +86,8 @@ enum class TestPattern(
 
 /**
  * A test worth writing for action [actionId]. [priority] is 0..100 (higher first); [roles] are the roles the idea is
- * about: for PERMISSION the roles that must be refused, otherwise the roles seen using the action.
+ * about: for PERMISSION the roles that must be refused, otherwise the roles seen using the action. [asked] is true when
+ * the owner's instructions name the action or its page.
  */
 data class TestIdea(
     val pattern: TestPattern,
@@ -94,6 +95,7 @@ data class TestIdea(
     val rationale: String,
     val priority: Int,
     val roles: List<String>,
+    val asked: Boolean = false,
 )
 
 /**
@@ -111,7 +113,12 @@ data class TestIdea(
  * Every site also gets the site-wide blind checks ([TestPattern.siteWide], action id [SITE]), even with an empty model.
  * Any action some logged-in role was not offered also gets PERMISSION (with a higher priority, because the model saw
  * the difference). Owner instructions raise the priority of actions whose name matches them (+25) or, failing that,
- * whose page matches them (+15), using [Keywords]. Ideas are ordered by priority, then action id, then pattern.
+ * whose page matches them (+15), using [Keywords]. Ideas are ordered by priority, then
+ * action id, then pattern; of several buttons of a page that say the same, all but the first come after the others.
+ *
+ * A button that only puts something out of the way ("Close this message", [Dismissals]) gets no idea whatever its kind,
+ * and a form that is on many pages (a newsletter in the footer) gets its ideas once: on the page the owner asked about,
+ * else on the first.
  */
 class TestPatternLibrary {
     fun ideas(
@@ -119,8 +126,27 @@ class TestPatternLibrary {
         instructions: String? = null,
     ): List<TestIdea> {
         val keywords = Keywords.of(instructions)
-        return (model.actions.flatMap { action -> ideasFor(action, model.page(action.pageId), keywords) } + siteWide(model))
-            .sortedWith(compareByDescending<TestIdea> { it.priority }.thenBy { it.actionId }.thenBy { it.pattern.ordinal })
+        val actions =
+            model.actions
+                .filterNot { Dismissals.isOne(it.name) }
+                .map { action -> action to model.page(action.pageId) }
+                .groupBy { (action, page) -> sameForm(action, page) ?: action.id }
+                .values
+                .map { same -> same.maxBy { (action, page) -> boost(action, page, keywords) } }
+        // "Add" beside every dish is one thing to try before the order itself; the others of its name come last.
+        val repeated =
+            actions
+                .groupBy { (action) -> action.pageId to action.name }
+                .values
+                .flatMap { same -> same.map { it.first.id }.sorted().drop(1) }
+                .toSet()
+        return (actions.flatMap { (action, page) -> ideasFor(action, page, keywords) } + siteWide(model))
+            .sortedWith(
+                compareByDescending<TestIdea> { it.priority }
+                    .thenBy { it.actionId in repeated }
+                    .thenBy { it.actionId }
+                    .thenBy { it.pattern.ordinal },
+            )
     }
 
     /**
@@ -153,6 +179,28 @@ class TestPatternLibrary {
             model.actions.any { it.kind in SIGN_IN_KINDS } ||
             model.pages.any { page -> page.forms.any { it.kind in SIGN_IN_KINDS } }
 
+    /** What makes [action]'s form the same one wherever it stands: its button, its fields and the address it goes to; null when unknown. */
+    private fun sameForm(
+        action: ActionModel,
+        page: PageModel?,
+    ): Any? {
+        val form = page?.forms?.firstOrNull { it.submitSelector == action.selector } ?: return null
+        val address = action.httpPath ?: return null
+        return listOf(action.kind, action.name, action.selector, address, form.fields.map { it.key })
+    }
+
+    /** How much the owner's instructions raise the ideas about [action]. */
+    private fun boost(
+        action: ActionModel,
+        page: PageModel?,
+        keywords: Set<String>,
+    ): Int =
+        when {
+            Keywords.score(keywords, "${action.name} ${action.id}") > 0 -> NAME_BOOST
+            page != null && Keywords.score(keywords, "${page.purpose} ${page.title} ${page.urlPattern}") > 0 -> PAGE_BOOST
+            else -> 0
+        }
+
     private fun ideasFor(
         action: ActionModel,
         page: PageModel?,
@@ -167,12 +215,7 @@ class TestPatternLibrary {
         if (action.kind == ActionKind.UPDATE && page?.let { asksNumbers(action, it) } == true) patterns += TestPattern.BOUNDARY
         val loggedInDifference = action.forbiddenRoles.isNotEmpty()
         if (loggedInDifference && action.kind !in NO_IDEAS) patterns += TestPattern.PERMISSION
-        val boost =
-            when {
-                Keywords.score(keywords, "${action.name} ${action.id}") > 0 -> NAME_BOOST
-                page != null && Keywords.score(keywords, "${page.purpose} ${page.title} ${page.urlPattern}") > 0 -> PAGE_BOOST
-                else -> 0
-            }
+        val boost = boost(action, page, keywords)
         return patterns.map { pattern ->
             val observedBonus = if (pattern == TestPattern.PERMISSION && loggedInDifference) OBSERVED_DIFFERENCE_BONUS else 0
             TestIdea(
@@ -181,6 +224,7 @@ class TestPatternLibrary {
                 rationale = rationale(pattern, action, page, boost),
                 priority = (BASE_PRIORITY.getValue(pattern) + observedBonus + boost).coerceAtMost(MAX_PRIORITY),
                 roles = if (pattern == TestPattern.PERMISSION) action.forbiddenRoles.sorted() else action.allowedRoles.sorted(),
+                asked = boost > 0,
             )
         }
     }

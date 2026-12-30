@@ -12,6 +12,7 @@
 package az.petek.app.cli
 
 import az.petek.app.panel.PanelCore
+import az.petek.app.panel.TooManyTestersException
 import az.petek.capacity.application.RecommendCapacityUseCase
 import az.petek.capacity.infrastructure.SystemHostResourceProbe
 import az.petek.dashboard.domain.PanelBackend
@@ -28,6 +29,7 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URI
@@ -46,36 +48,55 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 class TestCommand : PetekSubcommand(NAME) {
     private val target by option("--target", help = "the site to test (default: PETEK_TARGET)", metavar = "URL")
-    private val testers by option("--testers", help = "tester agents that run the drafted scenario (default 6)", metavar = "N")
-        .int()
+    private val testers by option(
+        "--testers",
+        help = "tester agents that run the drafted scenario (default 6, or as many as this machine carries)",
+        metavar = "N",
+    ).int()
         .restrictTo(min = 1, max = PanelInstructions.MAX_TESTERS)
-        .default(DEFAULT_TESTERS)
     private val instructions by option("--instructions", help = "what to test, what matters, what to avoid (free text)").default("")
     private val trialTouch by option(
         "--allow-writes",
         help = "let the explorer submit each create form once, so the draft can check what the site's test API saw (test data only)",
     ).flag()
-    private val maxPages by option("--max-pages", help = "the explorer's page budget (default 40)", metavar = "N")
-        .int()
+    private val maxPages by option(
+        "--max-pages",
+        help =
+            "how many pages the explorer may read in the whole test, whoever looks; the pages under the target's own path " +
+                "come first (default: up to 40 as a visitor and as each role)",
+        metavar = "N",
+    ).int()
         .restrictTo(min = 1, max = PanelBudget.MAX_PAGES)
-        .default(DEFAULT_PAGES)
     private val maxMinutes by option("--max-minutes", help = "the explorer's time budget in minutes (default 10)", metavar = "N")
         .int()
         .restrictTo(min = 1, max = PanelBudget.MAX_MINUTES)
         .default(DEFAULT_MINUTES)
 
+    private val overCapacity by option(
+        "--over-capacity",
+        help =
+            "start even with more testers than this machine's memory is advised to carry (petek capacity); " +
+                "PETEK_OVER_CAPACITY=true allows it always",
+    ).flag()
+
     override fun help(context: Context): String =
         "Test the site in one go: explore it, draft the scenario from what was found, approve and run it."
 
-    /** Nothing a test command fails with is a test finding: a test that could not start counts as aborted. */
-    override fun exitCodeFor(error: Exception): Int = ExitCodes.CONFIG_OR_ABORTED
+    /** Nothing a test command fails with is a test finding: a test that could not start counts as aborted, or as too much for this machine. */
+    override fun exitCodeFor(error: Exception): Int =
+        if (error is TooManyTestersException) ExitCodes.MACHINE_LIMIT else ExitCodes.CONFIG_OR_ABORTED
+
+    override fun JsonObjectBuilder.describe(error: Exception) {
+        put("exitCode", exitCodeFor(error))
+        put("machineLimit", error is TooManyTestersException)
+    }
 
     override suspend fun execute(): Int {
         if (!session.namesSite) {
             echo(PanelCommand.NO_TARGET, err = true)
             return ExitCodes.CONFIG_OR_ABORTED
         }
-        val config = loadConfig()
+        val config = loadConfig().let { if (overCapacity) it.copy(overCapacity = true) else it }
         session.configureLogging(config, interactive = terminal.terminalInfo.outputInteractive)
         val site = target?.trim()?.takeIf { it.isNotEmpty() } ?: config.target.toString()
         TargetGuard.requireAllowed(config.targetPolicy, parse(site))
@@ -97,12 +118,24 @@ class TestCommand : PetekSubcommand(NAME) {
             PanelInstructions(
                 target = site,
                 instructions = instructions,
-                testers = testers,
-                budget = PanelBudget(maxMinutes = maxMinutes, maxStepsPerAgent = DEFAULT_STEPS, maxPages = maxPages),
+                testers = testers ?: DEFAULT_TESTERS,
+                testersChosen = testers != null,
+                budget =
+                    PanelBudget(
+                        maxMinutes = maxMinutes,
+                        maxStepsPerAgent = DEFAULT_STEPS,
+                        maxPages = maxPages ?: DEFAULT_PAGES,
+                        wholeTest = maxPages != null,
+                    ),
                 allowWrites = trialTouch,
             )
         var shown = backend.startTest(form)
-        say("Testing $site with $testers tester(s): the explorer learns the site first (at most $maxPages pages, $maxMinutes min).")
+        val going = shown.testers ?: form.testers
+        if (going < form.testers) {
+            say("$going tester(s) instead of ${form.testers}: this machine's memory carries no more (petek capacity).")
+        }
+        val pages = maxPages?.let { "at most $it pages in all" } ?: "at most $DEFAULT_PAGES pages as a visitor and as each role"
+        say("Testing $site with $going tester(s): the explorer learns the site first ($pages, $maxMinutes min).")
         while (!shown.stage.isFinal) {
             delay(POLL)
             val now = backend.testFlow() ?: break
@@ -151,7 +184,7 @@ class TestCommand : PetekSubcommand(NAME) {
             say("Scenario ${now.scenarioId} drafted from what the explorer found.")
         }
         if (now.runId != null && now.runId != before.runId) {
-            say("Run ${now.runId} is going with $testers tester(s); the report follows when it ends.")
+            say("Run ${now.runId} is going with ${now.testers} tester(s); the report follows when it ends.")
         }
     }
 

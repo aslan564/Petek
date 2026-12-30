@@ -15,7 +15,7 @@
 // A row is what a list keeps. Messages (role status/alert, aria-live, toasts), dialogs, headings and navigation are not:
 // a text there says nothing about what was saved.
 (text) => {
-  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307/g, 'i');
+  const collapse = (value) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/i\u0307|ı/g, 'i');
   const withoutNumbers = (value) => value.replace(/\d+/g, '#').trim();
   const visible = (el) => {
     if (typeof el.checkVisibility === 'function' &&
@@ -77,9 +77,11 @@
   const view = headings.concat(chosen).map((el) => withoutNumbers(collapse(el.innerText).split(wanted).join('')));
   if (Array.from(document.querySelectorAll('input[type="password"]')).some(visible)) view.push('(password)');
 
-  const MORE = /^(next( page)?|load more|show more|növbəti( səhifə)?|daha çox( göstər)?|sonrakı|следующая|показать ещё|ещё|›|»|>)$/i;
+  const MORE = new RegExp('^(next( page)?|load more|show more|növbəti( səhifə)?|daha çox( göstər| yüklə)?|sonrakı( səhifə)?|irəli|' +
+    'следующая( страница)?|далее|впер[её]д|(показать|загрузить) (ещ[её]|больше)|ещ[её]|больше|sonraki( sayfa)?|ileri|daha fazla( göster| yükle)?|›|»|>)$', 'i');
+  const says = (value) => MORE.test(value.trim().replace(/İ/g, 'i'));
   const partial = Array.from(document.querySelectorAll('a, button, [role="button"]')).some((el) => visible(el) &&
-    (el.getAttribute('rel') === 'next' || MORE.test((el.innerText || '').trim()) || MORE.test(el.getAttribute('aria-label') || '')));
+    (el.getAttribute('rel') === 'next' || says(el.innerText || '') || says(el.getAttribute('aria-label') || '')));
 
   // A page that asked its server for nothing by script and keeps nothing in the browser has no place to keep a thing in.
   const ASKED = ['fetch', 'xmlhttprequest', 'beacon', 'eventsource'];

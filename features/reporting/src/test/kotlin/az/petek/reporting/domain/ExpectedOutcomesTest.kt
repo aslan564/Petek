@@ -51,6 +51,23 @@ class ExpectedOutcomesTest {
             action("a02", StepStatus.PASSED, "Approved; request: POST /tickets/t2/approve -> 303", "a02_summary"),
         )
 
+    @Test
+    fun `a whole action that failed and was tried again with success is recovered, one the harness overruled is not`() {
+        val tried = action("a04", StepStatus.FAILED, "login_failed: no form", "s1", StepKind.RUN, "run register_and_login")
+        val again =
+            action("a04", StepStatus.PASSED, "Logged in", "s2", StepKind.RUN, "run login")
+                .let { it.copy(startedAt = tried.endedAt.plusSeconds(5), endedAt = tried.endedAt.plusSeconds(6)) }
+        val claimed = action("a05", StepStatus.PASSED, "Approved", "s3", StepKind.RUN, "run login")
+        val overruled = action("a05", StepStatus.FAILED, "rate_limited: 429", "s4", StepKind.RUN, "run login")
+        val expected = ExpectedOutcomes(listOf(tried, again, claimed, overruled))
+
+        expected.isFailure(tried) shouldBe false
+        expected.failureKey(tried).shouldBeNull()
+        expected.isPartOfAction(tried) shouldBe true
+        expected.isPartOfAction(again) shouldBe false
+        expected.isFailure(overruled) shouldBe true
+    }
+
     /** Run 2: the loser's agent reported the ticket as already decided. */
     private val reportedLoser =
         listOf(

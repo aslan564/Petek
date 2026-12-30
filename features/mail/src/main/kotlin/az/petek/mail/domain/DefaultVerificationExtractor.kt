@@ -17,17 +17,17 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 /**
- * Heuristic extraction tuned for verification and invitation mails in Azerbaijani and English.
+ * Heuristic extraction tuned for verification and invitation mails in English, Azerbaijani, Russian and Turkish.
  *
  * **Code**: a standalone 4–8 digit number. Never a code: numbers glued to words (`PTK-4821`, `user1234`), decimals,
  * digits inside URLs or e-mail addresses, obvious years (4-digit 19xx/20xx) and phone numbers (`+994 50 1234567`,
  * `012 437 12 34`). Among the remaining candidates the winner is, in order: on the same line as one of
- * `kod|code|OTP|şifrə|təsdiq` (case-insensitive), else within [NEAR_CHARS] of one; then a 6-digit one; then the one
+ * the words of [KEYWORD] (`code`, `kod`, `код`, …), else within [NEAR_CHARS] of one; then a 6-digit one; then the one
  * closest to a keyword (codes usually follow it); then the first. The subject is scanned with the body; the text part
  * is preferred and the HTML part only used when the text yields nothing.
  *
- * **Link**: the first http(s) URL whose (percent-decoded) text matches `/invite/|verify|confirm|activate|dəvət`
- * (case-insensitive): `<a href>`s of the HTML part in document order first, then URLs written in the text.
+ * **Link**: the first http(s) URL whose (percent-decoded) text matches [LINK_HINT]
+ * (`/invite/`, `verify`, `təsdiq`, `подтверд`, `doğrula`, …): `<a href>`s of the HTML part in document order first, then URLs written in the text.
  *
  * The purpose decides whether the result counts: CODE needs a code, LINK a link, ANY either; everything found is
  * returned. Null when the purpose is not satisfied.
@@ -248,14 +248,19 @@ class DefaultVerificationExtractor : VerificationExtractor {
 
         val DIGITS = Regex("""(?<!\d)\d{4,8}(?!\d)""")
         val DIGIT_GROUP = Regex("""\d+""")
-        val KEYWORD = Regex("kod|code|otp|şifrə|təsdiq", RegexOption.IGNORE_CASE)
+        val KEYWORD = Regex("code|otp|kod|şifrə|təsdiq|код|пароль|şifre", RegexOption.IGNORE_CASE)
         val PHONE_RUN = Regex("""(?<![\p{L}\p{N}_])(\+\s?)?\(?\d+\)?(?:[ .\-]\(?\d+\)?)*""")
         val ANY_URL = Regex("""(?:https?://|www\.)[^\s<>"]+""", RegexOption.IGNORE_CASE)
         val HTTP_URL = Regex("""https?://[^\s<>"'`]+""", RegexOption.IGNORE_CASE)
 
         /** Starts only where a run of address characters starts and never backtracks, so long runs stay linear. */
         val EMAIL = Regex("""(?<![\p{L}\p{N}._%+\-])[\p{L}\p{N}._%+\-]++@[\p{L}\p{N}\-]++(?:\.[\p{L}\p{N}\-]++)+""")
-        val LINK_HINT = Regex("/invite/|verify|confirm|activate|dəvət", RegexOption.IGNORE_CASE)
+        val LINK_HINT =
+            Regex(
+                "/invite/|verify|confirm|activate|dəvət|təsdiq|tesdiq|aktivləşdir|" +
+                    "подтверд|podtverd|активац|приглаш|doğrula|dogrula|onayla|aktivasyon|davet",
+                RegexOption.IGNORE_CASE,
+            )
 
         val JOINERS = setOf('-', '_', '/', '#')
         val DECIMAL_MARKS = setOf('.', ',')

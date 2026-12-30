@@ -30,9 +30,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Adi prioritet
 
-- **Köhnə mətn şablonları:** `FormValues.kt`, `PageDrawn.kt`, `PageTotals.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında
-  işlədir (məsələn `100 руб` valyuta sayılmır). `CodeRulesTest` onları hələlik buraxır (`OLD_PATTERNS`); düzələn fayl
-  siyahıdan çıxır.
+- **Dörd dil, qalan yerlər:** rus, türk və azərbaycan saytında tək «Təsdiqlə» düyməsi adi sahələrin yanında bilərəkdən
+  basılmır (`Confirmations`), ona görə belə forma yoxlanmamış qalır; ünvanda latın hərfləri ilə yazılmış rus sözlərinin
+  yalnız bir hissəsi tanınır; brauzerin dili əl ilə seçilir (`PETEK_BROWSER_LOCALE`), saytın öz dilindən
+  götürən `auto` yoxdur; qəsdən qoyulmuş eyni səhvlərin dörd dildə müqayisəsi yazılmayıb.
 - **Bağlı səhifə çərçivədə:** `robots.txt` ilə testerlərə bağlı səhifə açıq səhifənin çərçivəsində olanda içi göstərilmir, amma
   `wait_text` və `visible_text` oradakı mətni tapa bilər, çərçivədəki linkin kliki onu bağlı səhifəyə aparanda isə klik
   geri qaytarılmır (`ClosedPathsBrowserSession` yalnız səhifənin öz ünvanına baxır).
@@ -47,8 +48,17 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   səhifədə, həm saytın çərçivəsində olanda ikiqat yazı görünməyə bilər (`PlaywrightBrowserSession.rowsWith`).
 - **`java.net.URI`-nin qəbul etmədiyi ünvanlar:** sorğusunda `{`, `}`, `|` olan səhifəni agent saytdan kənar sayır, `links()` isə
   xəta verir. `ProductionHosts.hostOf` kimi dözümlü oxuma lazımdır (`DefaultAgentLoop.hostOf`, `StepEvidence`).
-- **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
-  dondura bilər. Xətti axtarış lazımdır.
+- **Brauzerin saxladığı forma:** heç nə göndərilməyibsə, `saved_once`-dan əvvəlki yoxlamanın qeydi bunu və saxlayan sahənin
+  adını deyir, amma brauzerin öz sözünü (`validationMessage`) yazmır: onu oxumaq üçün `BrowserSession`-a yeni metod lazımdır.
+- **`do` mətni sahəyə sığmayanda:** layihənin nişanı ("Pətək yoxlaması … {pass}") sahənin `maxlength`-indən uzun ola bilər, brauzer
+  onu kəsir və addım öz mətnini tapmır. Kəşfiyyat sahənin uzunluğunu yadda saxlamır (`FieldModel`), ona görə nişan qısaldılmır.
+- **Siyahı və qeyd yoxlamalarının xırdaları:** şərh yazılan forma siyahılı səhifədə qeyd sayılır; «Check-in/Check-out» və «End date
+  (optional)» dövr kimi oxunmur; ilk sahə «Yer/Место» ad kimi götürülür; «Günel», «Sabahat» kimi adlar vaxt sözü sayılıb sütun
+  yoxlanmır; «Shipping cost: low to high» qiymətə görə yoxlanır; «Sent EUR 2000» tarix kimi oxunur; «Downgrade», «Void invoice»,
+  «Aboneliği bitir» ləğv sayılmır; «Reply & close», «Müdirə göndər», «Ответить и решить», «Yöneticiye gönder» qeydi dəyişən düymə
+  kimi tanınmır, «Fayl yüklə», «Прикрепить файл» isə tanınmadığı üçün basılmır (`MaySend`); yaratma sözləri iki siyahıdadır (`AboutOthers.MAKING`, `Resources.VERB_SEGMENTS`).
+- **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
+  deyə bilər; hakim onları birləşdirmir.
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
   (`DiskGuard` yalnız `RunCommand.checkDisk`-dən çağırılır); ortaq başlanğıc yoluna keçməlidir.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və

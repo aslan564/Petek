@@ -58,6 +58,7 @@ internal class HarnessEvidence(
         stepId: StepId = ids.stepId(),
         /** When the recorded work ended; now by default. Given when the record is written later than that. */
         endedAt: HarnessTimestamp = clock.now(),
+        judged: Boolean = true,
     ): StepId {
         recorder.step(
             StepRecord(
@@ -74,6 +75,7 @@ internal class HarnessEvidence(
                 status = status,
                 detail = detail,
                 correlationId = correlationId,
+                judged = judged,
             ),
         )
         run.tally.step(tally, agentId)
@@ -202,6 +204,10 @@ internal class HarnessEvidence(
 
                 is AssertionSpec.Download -> {
                     "download ${spec.nameMatches ?: "of any name"}, at least ${spec.minBytes} bytes, within ${spec.within}"
+                }
+
+                is AssertionSpec.InView -> {
+                    "in_view ${spec.target}"
                 }
 
                 is AssertionSpec.Count -> {

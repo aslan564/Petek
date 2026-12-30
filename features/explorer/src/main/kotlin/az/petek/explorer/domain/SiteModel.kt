@@ -89,7 +89,17 @@ data class PageModel(
      * objects it showed: a list everyone sees, whose emptiness is the showcase card "empty list" (Faza 19).
      */
     val lists: Map<String, Int> = emptyMap(),
-)
+    /** A table of things was seen on the page, by whoever loaded it ([ListPages]). */
+    val table: Boolean = false,
+    /**
+     * A concrete address of the page with its query (`/product?item=1`), when every link seen to it had one: without it such a
+     * page has nothing to show.
+     */
+    val example: String? = null,
+) {
+    /** The address to open the page by; the pattern stays what the page is known under. */
+    val address: String get() = example ?: urlPattern
+}
 
 /**
  * A form found in the page's DOM. [kind] and [purpose] are classified by code from its fields, buttons, test ids and
@@ -108,6 +118,8 @@ data class FormModel(
     val trials: FormTrials? = null,
     /** Selector of the button that shows the form, when the page shows it only then. */
     val opener: String? = null,
+    /** Who was shown the form: `anonymous` or role names. One may find it open on the page, another behind [opener]. */
+    val seenBy: Set<String> = emptySet(),
 ) {
     /** Identity of the form within its page across versions: its submit button, else its purpose. */
     val key: String get() = listOfNotNull(opener, submitSelector ?: purpose).joinToString(" ")
@@ -136,6 +148,8 @@ enum class ActionKind { REGISTER, LOGIN, CREATE, UPDATE, DELETE, APPROVE, REJECT
  * [forbiddenRoles] is always inferred: logged-in roles that loaded the action's page, or were refused it, without being
  * offered the action. [triggersRealtime] is true only when the trial touch saw another role receive the result live,
  * null when that was not observed. [httpMethod]/[httpPath] come from the form the action submits, when there is one.
+ * [onlyShows] is true when pressing it, while no request that writes could leave, asked for none, led nowhere and offered
+ * nothing new to press: it changes only what the page shows (a refreshed rate, a direction turned round).
  */
 data class ActionModel(
     val id: String,
@@ -151,6 +165,7 @@ data class ActionModel(
     val trial: TrialTouch?,
     val provenance: Provenance,
     val evidence: List<ArtifactId>,
+    val onlyShows: Boolean = false,
 )
 
 enum class TrialOutcome {

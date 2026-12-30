@@ -12,6 +12,7 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.VisitCounters
 import az.petek.core.time.HarnessTimestamp
 
 /**
@@ -45,7 +46,7 @@ internal class MutationRecorder(
         val verb = method.uppercase()
         if (verb !in ObservedMutation.METHODS) return
         val place = site.place(url) ?: return
-        if (TELEMETRY.containsMatchIn(place.path)) return
+        if (VisitCounters.covers(place.path)) return
         val mutation = ObservedMutation(verb, place.path, status, at, place.origin)
         synchronized(lock) {
             recorded.addLast(mutation)
@@ -59,9 +60,5 @@ internal class MutationRecorder(
 
     private companion object {
         const val DEFAULT_CAPACITY = 500
-
-        /** A path segment of a visit counter a site serves itself: it says what the visitor did, not what the site saved. */
-        val TELEMETRY =
-            Regex("(?i)/(track-?_?events?|analytics|telemetry|beacon|page-?_?views?|web-?vitals|g/collect|rum)(/|$)")
     }
 }

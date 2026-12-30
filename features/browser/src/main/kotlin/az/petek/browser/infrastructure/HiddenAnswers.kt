@@ -20,7 +20,9 @@ package az.petek.browser.infrastructure
  * - every preflight (the `OPTIONS` question the browser asks first) that was answered with an error,
  *
  * and nothing Playwright reports by itself. The status of a call may arrive before or after the call itself and its
- * failure, so each event only fills in what is known; an answer is handed on once. At most [capacity] calls are
+ * failure, so each event only fills in what is known; an answer is handed on once. The status even comes after the end of a
+ * preflight on a busy machine (the browser reports the two on different ways), so an ended one is kept until it is known.
+ * At most [capacity] calls are
  * remembered. Not thread-safe: the browser's events arrive on the session's thread.
  */
 internal class HiddenAnswers(
@@ -66,12 +68,14 @@ internal class HiddenAnswers(
         id: String,
         byCors: Boolean,
     ) {
-        if (byCors) update(id) { it.hidden = true } else calls.remove(id)
+        if (byCors) update(id) { it.hidden = true } else ended(id)
     }
 
-    /** Request [id] ended well, so the page read its answer itself. */
-    fun finished(id: String) {
-        calls.remove(id)
+    /** Request [id] ended well, so the page read its answer itself; a preflight's answer no page ever reads. */
+    fun finished(id: String) = ended(id)
+
+    private fun ended(id: String) {
+        if (calls[id]?.preflight != true) calls.remove(id)
     }
 
     private fun update(

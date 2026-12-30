@@ -25,7 +25,28 @@ object PromptRedaction {
     const val REDACTED = "[redacted]"
 
     private val SECRET_WORDS =
-        setOf("password", "passwd", "parol", "secret", "token", "otp", "code", "kod", "pin", "cvv", "cvc", "card", "iban")
+        setOf(
+            "password",
+            "passwd",
+            "secret",
+            "token",
+            "otp",
+            "code",
+            "pin",
+            "cvv",
+            "cvc",
+            "card",
+            "iban",
+            "parol",
+            "şifr",
+            "kod",
+            "kart",
+            "парол",
+            "код",
+            "карт",
+            "секрет",
+            "şifre",
+        )
     private val TOKEN =
         Regex("(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}(?![A-Za-z0-9_-])")
     private val URL_QUERY = Regex("(https?://[^\\s?#]+)\\?[^\\s#]*")
@@ -51,7 +72,7 @@ object PromptRedaction {
     fun isSecretField(element: PageElement): Boolean =
         element.value == MASK ||
             Keywords.words(listOfNotNull(element.testId, element.name).joinToString(" ")).any { word ->
-                SECRET_WORDS.any { secret -> word == secret || word.startsWith(secret) }
+                SECRET_WORDS.any { secret -> Keywords.fold(word).startsWith(Keywords.fold(secret)) }
             }
 
     private fun element(element: PageElement): PageElement =

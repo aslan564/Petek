@@ -22,7 +22,6 @@ class RobotsRules private constructor(
     private data class Rule(
         val allow: Boolean,
         val path: String,
-        val regex: Regex,
     )
 
     /** Number of disallow rules in effect (for the owner: "robots.txt kept N paths out"). */
@@ -30,16 +29,19 @@ class RobotsRules private constructor(
 
     /** Whether the explorer may visit [path] (a raw path, optionally with query). */
     fun allows(path: String): Boolean {
-        val target = path.ifEmpty { "/" }
+        val target = escaped(path.ifEmpty { "/" })
         val winner =
             rules
-                .filter { it.regex.matchesAt(target, 0) }
+                .filter { covers(it.path, target) }
                 .maxWithOrNull(compareBy<Rule> { it.path.length }.thenBy { it.allow })
         return winner?.allow ?: true
     }
 
     companion object {
         val NONE: RobotsRules = RobotsRules(emptyList())
+
+        /** Nothing may be visited: what is kept to while nobody knows the site's rules. */
+        val ALL_CLOSED: RobotsRules = RobotsRules(listOf(Rule(allow = false, path = "/")))
 
         const val AGENT = "petek"
 
@@ -62,7 +64,8 @@ class RobotsRules private constructor(
             val groups = mutableListOf<Group>()
             var current: Group? = null
             var readingAgents = false
-            text.lineSequence().map { it.substringBefore('#').trim() }.filter { it.contains(':') }.forEach { line ->
+            val lines = text.removePrefix(BYTE_ORDER_MARK).lineSequence().map { it.substringBefore('#').trim() }
+            lines.filter { it.contains(':') }.forEach { line ->
                 val key = line.substringBefore(':').trim().lowercase()
                 val value = line.substringAfter(':').trim()
                 when (key) {
@@ -75,7 +78,7 @@ class RobotsRules private constructor(
 
                     "allow", "disallow" -> {
                         readingAgents = false
-                        if (value.isNotEmpty()) current?.rules?.add(Rule(key == "allow", value, toRegex(value)))
+                        if (value.isNotEmpty()) current?.rules?.add(Rule(key == "allow", escaped(value)))
                     }
 
                     else -> {
@@ -86,11 +89,60 @@ class RobotsRules private constructor(
             return groups
         }
 
-        private fun toRegex(path: String): Regex {
-            val anchored = path.endsWith("$")
-            val body = if (anchored) path.dropLast(1) else path
-            val pattern = body.split('*').joinToString(".*") { Regex.escape(it) }
-            return Regex(if (anchored) "$pattern$" else pattern)
+        /** What some editors put before the first line. */
+        private const val BYTE_ORDER_MARK = "\uFEFF"
+        private const val ESCAPE_LENGTH = 3
+        private const val HEX = 16
+
+        /**
+         * [path] in the one form an address has: letters outside ASCII as the escapes of their UTF-8 bytes, escapes with capitals,
+         * and none where the sign itself says the same. A rule may be written either way, and so may a link (RFC 9309, 2.2.2).
+         */
+        private fun escaped(path: String): String =
+            buildString {
+                var at = 0
+                while (at < path.length) {
+                    val code = if (path[at] == '%') path.substring(at + 1, minOf(at + ESCAPE_LENGTH, path.length)) else ""
+                    val byte = code.takeIf { it.length == 2 && it.all { sign -> sign.digitToIntOrNull(HEX) != null } }?.toInt(HEX)
+                    val sign = path.codePointAt(at)
+                    when {
+                        byte != null && byte < ASCII && (byte.toChar().isLetterOrDigit() || byte.toChar() in "-._~") -> {
+                            append(byte.toChar())
+                        }
+
+                        byte != null -> {
+                            append('%').append(code.uppercase())
+                        }
+
+                        sign < ASCII -> {
+                            append(path[at])
+                        }
+
+                        else -> {
+                            String(Character.toChars(sign)).toByteArray(Charsets.UTF_8).forEach { append("%%%02X".format(it)) }
+                        }
+                    }
+                    at += if (byte != null) ESCAPE_LENGTH else Character.charCount(sign)
+                }
+            }
+
+        private const val ASCII = 0x80
+
+        /** Each part between two `*` is looked for once, from left to right, so no rule of a site can keep this busy. */
+        private fun covers(
+            rule: String,
+            path: String,
+        ): Boolean {
+            val anchored = rule.endsWith("$")
+            val parts = rule.removeSuffix("$").split('*')
+            if (!path.startsWith(parts.first())) return false
+            var at = parts.first().length
+            for (part in parts.drop(1).dropLast(1)) {
+                at = path.indexOf(part, at).takeIf { it >= 0 }?.plus(part.length) ?: return false
+            }
+            if (parts.size == 1) return !anchored || at == path.length
+            val last = parts.last()
+            return if (anchored) path.length - last.length >= at && path.endsWith(last) else path.indexOf(last, at) >= 0
         }
     }
 }

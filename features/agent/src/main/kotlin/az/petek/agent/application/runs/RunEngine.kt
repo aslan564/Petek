@@ -18,6 +18,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.mail.domain.MailTimeoutException
 import az.petek.mail.domain.MailboxException
 import az.petek.oracle.domain.OracleException
@@ -86,6 +87,12 @@ internal fun succeeded(
     summary: String,
     objectId: String? = null,
 ) = ActionOutcome(ActionStatus.SUCCEEDED, summary, objectId)
+
+/** A check that did its work but could not tell whether [what] is right, and [why]: neither passed nor failed. */
+internal fun couldNotJudge(
+    what: String,
+    why: String,
+) = ActionOutcome(ActionStatus.SUCCEEDED, "$NOT_JUDGED $what: $why", judged = false)
 
 internal fun failed(
     reason: FailureReason,

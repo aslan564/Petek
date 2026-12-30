@@ -104,6 +104,7 @@ object VisitorRun {
 
                     is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count, is AssertionSpec.SavedOnce,
                     is AssertionSpec.LatencyMax, is AssertionSpec.Download,
+                    is AssertionSpec.InView,
                     -> false
                 }
             if (writesOrAsksTheTestApi) problems += Problem.WritingCheck(step.id, assertion.type)

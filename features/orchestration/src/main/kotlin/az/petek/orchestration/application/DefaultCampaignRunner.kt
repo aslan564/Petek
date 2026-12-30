@@ -116,7 +116,7 @@ private val logger = KotlinLogging.logger {}
  *    the report.
  *
  * Setup semantics: an actor that fails a setup step is marked FAILED with the failure key and skipped (with a
- * SKIPPED record) in every later step; a successful sign-up/login step marks it ACTIVE
+ * SKIPPED record) in every later step, after one more try when it was lost at the sign-in ([SignInAgain]); a successful sign-up/login step marks it ACTIVE
  * ([RunnerSettings.activatingRunFunctions], or any setup `do` step). If the admin fails a setup step nothing else
  * can work, so the run is ABORTED. `on_fail: abort` (step or campaign level) aborts after a failed step.
  *
@@ -603,7 +603,7 @@ class DefaultCampaignRunner(
         val factory = browser.start(browserConfig)
         val closed = run.options.closedPaths
         if (closed === ClosedPaths.NONE) return factory
-        return BrowserSessionFactory { ClosedPathsBrowserSession(factory.open(it), run.campaign.settings.target, closed) }
+        return BrowserSessionFactory { ClosedPathsBrowserSession.over(factory.open(it), run.campaign.settings.target, closed) }
     }
 
     /** Opens the browsers and agents of [identities]; the n-th of them goes out through proxy [firstProxy] + n, if any. */
@@ -769,6 +769,9 @@ class DefaultCampaignRunner(
             if (failureKey in FailureReason.SITE_DEFECT_KEYS) {
                 // A check found a defect of the site (a page checked before signing in): a finding, and the tester goes on.
                 board.message("$agentId found a defect of the site in setup step '${step.id}'; it stays in the run")
+            } else if (failureKey != null && checksOnly(step)) {
+                // Nothing later builds on a look at the pages: one that opened slowly must not take every tester out.
+                board.message("$agentId could not finish the check '${step.id}' ($failureKey); it stays in the run")
             } else if (failureKey != null) {
                 markFailed(run, agentId, failureKey)
                 board.update(agentId, AgentState.FAILED, step.id, "failed setup: $failureKey")
@@ -785,6 +788,8 @@ class DefaultCampaignRunner(
             }
         }
     }
+
+    private fun checksOnly(step: ScenarioStep): Boolean = (step.action as? StepAction.Run)?.function in settings.checkingRunFunctions
 
     private fun activates(step: ScenarioStep): Boolean =
         when (val action = step.action) {

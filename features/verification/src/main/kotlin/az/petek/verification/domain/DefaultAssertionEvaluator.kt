@@ -27,6 +27,7 @@ import az.petek.evidence.domain.Verdict
 import az.petek.oracle.domain.JsonFieldSelector
 import az.petek.oracle.domain.TargetOracle
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
@@ -82,7 +83,12 @@ class DefaultAssertionEvaluator(
         return specs.map { spec ->
             when (spec) {
                 is AssertionSpec.VisibleText -> {
-                    visibleText(spec, input).also { lastVisibleText = it }.result
+                    val check = visibleText(spec, input).also { lastVisibleText = it }
+                    // What a step was to save, and never sent, is not a thing the site lost.
+                    val unsaved =
+                        check.result.verdict == Verdict.FAILED && specs.any { it is AssertionSpec.SavedOnce && it.text == spec.text }
+                    val why = if (unsaved) savedOnce.nothingSent(input) else null
+                    if (why == null) check.result else check.result.copy(note = listOfNotNull(check.result.note, why).joinToString("; "))
                 }
 
                 is AssertionSpec.LatencyMax -> {
@@ -106,6 +112,10 @@ class DefaultAssertionEvaluator(
                         val found = download.check(spec, input)
                         result(spec, found.verdict, observed = found.observed, note = found.note)
                     }
+                }
+
+                is AssertionSpec.InView -> {
+                    guarded(spec, input) { inView(spec, input) }
                 }
 
                 is AssertionSpec.Oracle -> {
@@ -481,6 +491,36 @@ class DefaultAssertionEvaluator(
         )
     }
 
+    /** Looks until the element stands in the window or the time is up: a page still moving is given its moment. */
+    private suspend fun inView(
+        spec: AssertionSpec.InView,
+        input: AssertionInput,
+    ): AssertionResult {
+        val rendered = spec.rendered(input)
+        val session = input.session ?: return noSession(spec, rendered)
+        var place = session.windowPlace(rendered.selector, rendered.text)
+        var looks = (spec.within / LOOK_GAP).toInt()
+        while (place != null && !place.seen && looks-- > 0) {
+            delay(LOOK_GAP)
+            place = session.windowPlace(rendered.selector, rendered.text)
+        }
+        val verdict =
+            if (place == null) {
+                Verdict.INCONCLUSIVE
+            } else if (place.seen) {
+                Verdict.PASSED
+            } else {
+                Verdict.FAILED
+            }
+        return result(
+            spec,
+            verdict,
+            expected = AssertionText.describe(rendered),
+            observed = place?.describe(),
+            note = if (place == null) "this session cannot tell where an element stands" else null,
+        )
+    }
+
     private suspend fun count(
         spec: AssertionSpec.Count,
         input: AssertionInput,
@@ -591,6 +631,9 @@ class DefaultAssertionEvaluator(
 
     private fun AssertionSpec.SavedOnce.rendered(input: AssertionInput) = copy(text = template(text, input))
 
+    private fun AssertionSpec.InView.rendered(input: AssertionInput) =
+        copy(text = text?.let { template(it, input) }, selector = selector?.let { template(it, input) })
+
     private fun AssertionSpec.Count.rendered(input: AssertionInput) = copy(selector = template(selector, input))
 
     private fun AssertionSpec.Oracle.rendered(input: AssertionInput) =
@@ -617,6 +660,7 @@ class DefaultAssertionEvaluator(
                     is AssertionSpec.NotVisible -> spec.rendered(input)
                     is AssertionSpec.Count -> spec.rendered(input)
                     is AssertionSpec.SavedOnce -> spec.rendered(input)
+                    is AssertionSpec.InView -> spec.rendered(input)
                     is AssertionSpec.Oracle -> spec.rendered(input)
                     is AssertionSpec.HttpStatus -> spec.rendered(input)
                     is AssertionSpec.Sql -> spec.rendered(input)
@@ -777,7 +821,7 @@ class DefaultAssertionEvaluator(
     private fun sourceOf(spec: AssertionSpec): EvidenceSource =
         when (spec) {
             is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count,
-            is AssertionSpec.SavedOnce, is AssertionSpec.Download,
+            is AssertionSpec.SavedOnce, is AssertionSpec.Download, is AssertionSpec.InView,
             -> EvidenceSource.RECEIVER
 
             is AssertionSpec.Oracle, is AssertionSpec.HttpStatus, is AssertionSpec.Sql, is AssertionSpec.Db -> EvidenceSource.ORACLE
@@ -788,6 +832,9 @@ class DefaultAssertionEvaluator(
         }
 
     private companion object {
+        /** Between two looks at where an element stands. */
+        val LOOK_GAP = 200.milliseconds
+
         /**
          * Leads the note of a `visible_text` whose receiver saw the text before the change was written (Faza 24.10): the
          * check proves nothing about this delivery.

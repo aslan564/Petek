@@ -1722,6 +1722,54 @@ class DefaultAgentLoopTest {
         }
 
     @Test
+    fun `a bot check is waited for without asking the model, and one that stays ends the step as such`() =
+        runTest {
+            val box = PageElement(1, "checkbox", "Verify you are human", "input", null, null, true)
+
+            fun page(text: String) = PageSnapshot("https://staging.portal.test/", "Just a moment...", listOf(box), text)
+            var looks = 0
+            browser.snapshotProvider = { if (++looks < 5) page("Verify you are human") else page("Orders").copy(title = "Orders") }
+            val passed = scripted(DONE_ANSWER)
+            execute(passed).status shouldBe ActionStatus.SUCCEEDED
+            passed.userTurn(0) shouldNotContain "Verify you are human by"
+
+            browser.snapshotProvider = { page("Verify you are human") }
+            val stuck = scripted()
+            val outcome = execute(stuck)
+
+            outcome.failureReason?.key shouldBe "bot_check"
+            stuck.requests.size shouldBe 0
+            browser.actions.shouldBeEmpty()
+        }
+
+    @Test
+    fun `find_element and read_text wait for a page that is not drawn yet`() =
+        runTest {
+            var looks = 0
+            val menu = PageElement(1, "link", "Menu", "a", null, null, true)
+            val confirm = PageElement(2, "button", "Confirm", "button", null, null, true)
+            browser.snapshotProvider = {
+                // The first look is the decision's; the page draws the rest while the model thinks and a moment after.
+                val drawn = ++looks > 3
+                if (drawn) browser.selectorTexts["#total"] = "12"
+                PageSnapshot("https://staging.portal.test/order", "Order", listOfNotNull(menu, confirm.takeIf { drawn }), "Order")
+            }
+            browser.observation = NetworkObservation(emptySet(), emptyList(), pendingCalls = 1)
+
+            execute(scripted(decision("find_element", "\"text\": \"confirm\""), DONE_ANSWER)).status shouldBe ActionStatus.SUCCEEDED
+
+            evidence.stepList
+                .first()
+                .detail
+                .orEmpty() shouldContain "OK: 1 matching"
+
+            looks = 0
+            browser.selectorTexts.clear()
+            execute(scripted(decision("read_text", "\"selector\": \"#total\""), DONE_ANSWER)).status shouldBe ActionStatus.SUCCEEDED
+            evidence.stepList.count { "text is \"12\"" in it.detail.orEmpty() } shouldBe 1
+        }
+
+    @Test
     fun `looking for what is not there tells the model so, and doing it again and again is a loop`() =
         runTest {
             longPage()

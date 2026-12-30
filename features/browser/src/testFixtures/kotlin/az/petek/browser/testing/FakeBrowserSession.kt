@@ -31,6 +31,7 @@ import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
+import az.petek.browser.domain.WindowPlace
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import java.nio.file.Path
@@ -118,6 +119,22 @@ class FakeBrowserSession(
     override suspend fun doubleClickSelector(selector: String) = record("doubleClickSelector $selector")
 
     override suspend fun lookBehind(selector: String) = record("lookBehind $selector")
+
+    /** What [keepOff] was asked for: the host and which of its paths. */
+    val keptOff = CopyOnWriteArrayList<Pair<String, (String) -> Boolean>>()
+
+    /** The closed path the page "wanted to open"; [takeKeptOff] gives it once. */
+    @Volatile
+    var wantedClosed: String? = null
+
+    override suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {
+        keptOff += host to closed
+    }
+
+    override suspend fun takeKeptOff(): String? = wantedClosed.also { wantedClosed = null }
 
     override suspend fun upload(
         ref: Int,
@@ -377,6 +394,14 @@ class FakeBrowserSession(
         viewport = Viewport(width, height)
         return before
     }
+
+    /** What [windowPlace] answers, one after another and then the last again; empty plays a session that cannot tell. */
+    val places = CopyOnWriteArrayList<WindowPlace>()
+
+    override suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? = if (places.size > 1) places.removeFirst() else places.firstOrNull()
 
     override suspend fun horizontalOverflow(
         width: Int,

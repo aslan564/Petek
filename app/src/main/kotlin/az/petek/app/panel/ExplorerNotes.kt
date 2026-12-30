@@ -20,6 +20,7 @@ import az.petek.evidence.domain.StepRecord
 import az.petek.evidence.domain.StepStatus
 import az.petek.explorer.domain.ExplorationFinding
 import az.petek.explorer.domain.ExplorationId
+import az.petek.explorer.domain.FindingKind
 import az.petek.explorer.domain.UrlPatterns
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -87,6 +88,9 @@ internal class ExplorerNotes(
         private const val MAX_LINES = 30
         private const val MAX_PAGES = 3
         private const val MAX_DETAIL = 200
+
+        /** Messages of the browser are one finding each already; a number in one is its answer (403, 500). */
+        private val MESSAGES = setOf(FindingKind.CONSOLE_ERROR, FindingKind.FAILED_REQUEST)
         private val NUMBERS = Regex("\\d+")
         private val SPACES = Regex("\\s+")
 
@@ -97,7 +101,7 @@ internal class ExplorerNotes(
         fun lines(findings: List<ExplorationFinding>): List<String> {
             val groups =
                 findings
-                    .groupBy { it.kind to it.detail.replace(NUMBERS, "#") }
+                    .groupBy { it.kind to if (it.kind in MESSAGES) it.detail else it.detail.replace(NUMBERS, "#") }
                     .values
                     .sortedWith(compareByDescending<List<ExplorationFinding>> { it.first().severity }.thenByDescending { pages(it).size })
             val shown =
@@ -116,7 +120,7 @@ internal class ExplorerNotes(
             return if (groups.size > MAX_LINES) shown + "Daha ${groups.size - MAX_LINES} qeyd panelin kəşfiyyat bölməsindədir." else shown
         }
 
-        private fun pages(group: List<ExplorationFinding>): List<String> = group.map { pathOf(it.pageUrl) }.distinct()
+        private fun pages(group: List<ExplorationFinding>): List<String> = group.flatMap { it.pages }.map(::pathOf).distinct()
 
         private fun pathOf(url: String): String = runCatching { UrlPatterns.pathOf(URI(url)) }.getOrDefault(url)
     }

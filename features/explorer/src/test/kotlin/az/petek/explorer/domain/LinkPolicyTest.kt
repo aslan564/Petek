@@ -12,8 +12,10 @@
 package az.petek.explorer.domain
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import java.net.URI
+import java.time.Duration
 
 class LinkPolicyTest {
     private val policy = LinkPolicy(SiteOrigin.of(URI("https://site.test")))
@@ -150,6 +152,58 @@ class RobotsRulesTest {
 
         rules.allows("/tickets") shouldBe true
         rules.allows("/admin/users") shouldBe false
+    }
+
+    private fun closedBy(rule: String) = { path: String -> !RobotsRules.parse("User-agent: *\nDisallow: $rule").allows(path) }
+
+    @Test
+    fun `a star stands for anything and a dollar for the end`() {
+        val between = closedBy("/a*b$")
+        listOf("/ab", "/a/x/b", "/abb", "/ab/ab").map(between) shouldBe List(4) { true }
+        listOf("/abc", "/a", "/b", "/xab", "/ab?x=1").map(between) shouldBe List(5) { false }
+
+        val whole = closedBy("/cart$")
+        listOf("/cart", "/cart/1", "/carts").map(whole) shouldBe listOf(true, false, false)
+
+        val inside = closedBy("/*/edit")
+        listOf("/items/7/edit", "/items/7/edit/now", "/edit").map(inside) shouldBe listOf(true, true, false)
+
+        // One letter is not both the end of the beginning and the end.
+        closedBy("/aba*ba$")("/aba") shouldBe false
+        closedBy("/*")("/anything") shouldBe true
+        closedBy("/a**b")("/a/b") shouldBe true
+    }
+
+    @Test
+    fun `a rule of many stars on a long path is answered at once`() {
+        val rule = "/" + "*a".repeat(200) + "*b"
+        val path = "/" + "a".repeat(50_000)
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            closedBy(rule)(path) shouldBe false
+            closedBy("$rule$")(path) shouldBe false
+            closedBy(rule)(path + "b") shouldBe true
+        }
+    }
+
+    @Test
+    fun `a file that begins with a byte order mark keeps its first group`() {
+        RobotsRules.parse("\uFEFFUser-agent: *\nDisallow: /private").allows("/private/x") shouldBe false
+    }
+
+    @Test
+    fun `letters and their escapes are one address, whichever of them the rule is written with`() {
+        val escaped = "/%D0%BA%D0%B0%D0%B1%D0%B8%D0%BD%D0%B5%D1%82"
+        for (rule in listOf("/кабинет", escaped, escaped.lowercase())) {
+            for (path in listOf("/кабинет/1", "$escaped/1", "${escaped.lowercase()}/1")) closedBy(rule)(path) shouldBe true
+            closedBy(rule)("/касса") shouldBe false
+        }
+        closedBy("/%7Euser")("/~user") shouldBe true
+        closedBy("/*кабинет$")("/x/$escaped".replace("//", "/")) shouldBe true
+        // An escaped slash or star is no slash and no star.
+        closedBy("/a%2Fb")("/a/b") shouldBe false
+        closedBy("/a%2Ab")("/axb") shouldBe false
+        closedBy("/50%")("/50%/x") shouldBe true
     }
 
     @Test

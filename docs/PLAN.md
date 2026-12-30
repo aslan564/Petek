@@ -255,6 +255,7 @@ steps:
 | `parallel` | Aktorlar eyni anda başlayır (yarış testləri üçün) |
 | `assert` | Bir və ya bir neçə typed yoxlama; hamısı keçməlidir |
 | `on_fail` | `continue` (default) və ya `abort` |
+| `screen` | `<en>x<hündürlük>` (`390x844`, hər tərəf 200–5000): brauzer pəncərəsinin ölçüsü, yalnız bu addım üçün (2026-12-30) |
 
 **Assert növləri (MVP)**
 
@@ -267,6 +268,7 @@ steps:
 | `count` | `selector`, `equals` | elementlərin sayı |
 | `saved_once` | `text`, `within_s` | addımın yaratdığı şey saxlanıb və bir dəfə saxlanıb (2026-12-29): mətn görünür, bir siyahıda rəqəmlərindən başqa eyni olan iki sətir yoxdur, səhifə yenidən açılanda sətir qalır. Mətn yalnız bu addımın yazdığı olmalıdır (`{pass}`). Tester özü formanı iki dəfə göndəribsə `INCONCLUSIVE`; mətn siyahıda deyildisə, səhifə başqa görünüşlə açılıbsa və ya siyahının yalnız bir hissəsi görünürsə, yenidən açma hökm vermir və qeyd bunu deyir. Səhifəni yenidən açdığı üçün addımın son yoxlaması kimi yazın |
 | `download` | `name_matches` (ad üçün regex), `min_bytes` (default 1), `within_s` | addımın hərəkəti başlayandan sonra səhifə testerə belə fayl verib (2026-12-30): serverin göndərdiyi, skriptin özünün yaratdığı və ya ayrı vərəqdə açılan. Eyni addımda `do` və ya `run` tələb edir; bitməyən fayl gözlənib buraxılır, brauzer itibsə `INCONCLUSIVE` |
+| `in_view` | mətn və ya selektor, uzun formada `text` və ya `selector`, `within_s` (default 5) | element və ya mətn səhifəni sürüşdürmədən bütövlükdə pəncərədə görünür və üstünü heç nə örtmür (2026-12-30) |
 | `latency_max` | `ms` | `wait_for` sonrası ölçülən gecikmə həddi; eyni addımda bir `visible_text`-dən sonra gəlməlidir (onun ölçdüyü gecikmədir) |
 | `only_one_succeeds` | `{request: "<METHOD> <path regex>", oracle: {path, field, equals}}` (`request` məcburidir, Faza 24.5) | paralel aktorlardan yalnız birinin sorğusunu hədəf qəbul edib: brauzerin gördüyü uyğun sorğulardan biri `< 400`, heç biri 403/409/422 deyil (agentin `done(success)` sözü nəzərə alınmır); `oracle` verilibsə, test API-nin son vəziyyəti də yoxlanır. Yarışı uduzan aktor (409/422 və ya obyekt artıq qərarlaşdırılıb) gözlənilən nəticədir: addımı `lost_race` ilə keçir |
 | `sql` | `query`, `equals` | yalnız `select` (və ya `with`); birinci sətrin birinci xanası `equals` ilə müqayisə olunur. Bağlantı `PETEK_SQL_URL` (sirr). Yalnız loopback/özəl hədəf; sorğu və nəticə sübutdur, bağlantı sətri deyil. `{last_id}` kimi yer tutucu SQL mətninə yapışdırılmır, parametr kimi bağlanır (`'{last_id}'` və `{last_id}` hər ikisi `?` olur); uzun mətnin içində (`'%{last_id}%'`) qəbul olunmur, `'%' \|\| {last_id} \|\| '%'` yazılır. Dırnaq içindəki söz (`'update'`) yazma sayılmır. Server bazası yalnız oxuma tranzaksiyasında soruşulur və geri qaytarılır |
@@ -1309,8 +1311,8 @@ etmir, yanlış parol mesajda görünmür.
   testerdə boş ola bilər, bu xəta deyil), yalnız masaüstü ekranda (telefon düzümü siyahını gizlədə bilər). Obyekt linkini
   sözdən ayıran qayda (`/posts/17` obyekt, `/posts/archive` deyil) kəşfiyyatçı ilə testerlərin ortaq qaydasıdır
   (`core` `PathSegments`). Vitrinin üç naxışı beləcə tamdır: ölü link (`BROKEN_LINKS`, `OUTBOUND_LINKS`), dil
-  güzgüləri (`LANGUAGE_MIRRORS`), boş siyahı (`EMPTY_LISTS`); "ölü düymə" isə hələ yox: klik etmədən düymənin heç nə
-  etmədiyini kod bilə bilmir.
+  güzgüləri (`LANGUAGE_MIRRORS`), boş siyahı (`EMPTY_LISTS`).
+- [ ] "Ölü düymə" kodla: klik etmədən düymənin heç nə etmədiyini kod bilə bilmir (yuxarıdakı bənddən ayrılıb).
 - [x] Müqayisə sınağının qaçırdıqları kodla (2026-12-29): `page_checks`-in `leaks` yoxlaması (dəyər yerinə `undefined`,
   `NaN`, `[object X]`, `{{ad}}`; proqramlaşdırmadan danışan səhifə qiymətləndirilmir), `empty_form` səhv e-poçtu da
   göndərir (`wrong_email_accepted`), yeni `search_form` axtarışı yoxlayır (`search_ignored`); `BOUNDARY` naxışı axtarış
@@ -1328,8 +1330,9 @@ etmir, yanlış parol mesajda görünmür.
   və qalan saydan böyük ədəd göndərir (`wrong_number_accepted`, `left_unchanged`), `search_form` süzgəc və qiymətə görə
   sıralamanı yoxlayır (`filter_ignored`, `wrong_sorting`), yeni `edit_form` düzəlişin saxlandığını (`edit_lost`),
   `page_checks` növbəti səhifəni, siyahı ilə obyekt səhifəsinin qiymət və tarixini, `site_health` telefonda örtülmüş
-  düyməni. Ləğv etmə (silmə) xətaları qalır: draftlar heç vaxt silmir. `PageDrawnTest`, `PageReadingTest`,
+  düyməni. `PageDrawnTest`, `PageReadingTest`,
   `EditFormRunFunctionTest`, `EmptyFormRunFunctionTest`, `SearchFormRunFunctionTest`, `GenerateScenarioUseCaseTest`.
+- [ ] Ləğv etmə (silmə) xətaları: draftlar heç vaxt silmir, ona görə bu xətalar tapılmır (yuxarıdakı bənddən ayrılıb).
 - [x] Giriş, qeydiyyat və ödəniş formaları ssenarisiz (2026-12-29): `<form>` olmayan səhifədə hər düymə öz hissəsinin
   sahələrini göndərir (`LooseForms`); yeni `wrong_login` boş giriş və səhv şifrəni (`wrong_login_accepted`), `empty_form`
   fərqli təkrar şifrəni (`password_mismatch_accepted`), sahənin `max`-ından və balansdan böyük ədədi yoxlayır. Kodun
@@ -1354,8 +1357,8 @@ etmir, yanlış parol mesajda görünmür.
   toxunuşu toxunur (`LinkPolicy.isAdminPage`), sayt bazasını boşaldan düymələr heç yerdə basılmır; `/#/yol` ayrıca səhifədir
   (`UrlPatterns.routeOf`); sahibin hesabları qeydiyyatı olan saytda da işlədilir; AI-nin səhifədə gördüyü səhv sitatı kodla
   yoxlanıb qeydlərə düşür (`AI_NOTICED`); xəta cavablı səhifə adı ilə deyilir; `read` uyğunsuzluğu `wrong_text`; statistika
-  sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. Qalır: `site_health`-in eyni problemi iki sinifdə yazması,
-  siyahıdakı eyni adlı düymələrə `double_click`, `--max-pages`-in iki gedişin hər birinə ayrıca tətbiqi.
+  sorğusu formanın qəbulu, yavaş şəkil xarab şəkil sayılmır. 2026-12-30-da tamamlanıb: `site_health` eyni problemi iki sinifdə
+  yazmır, `double_click` siyahıdakı eyni adlı düymələrdə işləyir, `--max-pages` bütün testin həddidir.
 - [x] Testerlərin P20–P26 problemləri (2026-12-29): boş səhifə `blank_page` yazılır və AI-ya deyilir; xəta cavablı səhifə
   saytın uğursuzluğudur (`error_page`, `PageHealth.lastPage`); uğursuz addımın səbəbində kəsilən sorğular, keçən addımda
   `5xx` ayrıca qeyd; `select` yalnız istənilən variantı seçir; `find_element` böyük dialoqda da tapdığını göstərir;
@@ -1375,13 +1378,14 @@ etmir, yanlış parol mesajda görünmür.
   draftda yoxlanır (hansı addımlarla, hansı səviyyədə, "qismən" varsa nəyi buraxır), bu saytda çağıran bir şey yoxdur
   (səbəbi ilə, məs. "sayt təsdiq linki göndərmir"), və ya hələ kodla yox. Ümumi 14 kartdan: iki klik
   (`IDEMPOTENCY`), təsdiq linkinin ilk istifadəsi (setup-dakı hər qeydiyyat, sayt link göndərirsə), bildiriş sayı
-  (qismən: `REALTIME` məzmunun çatmasını ölçür), iki tab (qismən: `SESSION_EXPIRY`) yoxlanır; qalan 10-u hələ yox:
+  (qismən: `REALTIME` məzmunun çatmasını ölçür), iki tab (qismən: `SESSION_EXPIRY`) yoxlanır. `GenerateScenarioUseCaseTest`.
+  Yol üstündə: `IDEMPOTENCY` siyahı elementini formanın yaratdığı obyektlə axtarır (məqalə səhifəsindəki forma şərh
+  yaradır, "şərh" elementləri sayılır, məqalələr yox).
+- [ ] Ümumi kataloqun hələ kodla yoxlanmayan 10 kartı (yuxarıdakı bənddən ayrılıb):
   geri düyməsi ilə təkrar göndərmə, yenilənəndə itən xəta, mobil klaviatura (brauzer göstərə bilmir), OTP boşluq/defis,
   girişdən sonra dərin link (giriş axınları giriş səhifəsini özü açır), `https`/`www` sessiyası, silinmiş obyektin
   boş 200-ü (draftlar heç vaxt silmir), "yadda saxla" sahəni itirir, e-poçtun hərf böyüklüyü ilə ikinci hesab,
-  şifrə menecerinin doldurduğu sahə — hər birinin səbəbi kartın öz sətrindədir. `GenerateScenarioUseCaseTest`.
-  Yol üstündə: `IDEMPOTENCY` siyahı elementini formanın yaratdığı obyektlə axtarır (məqalə səhifəsindəki forma şərh
-  yaradır, "şərh" elementləri sayılır, məqalələr yox).
+  şifrə menecerinin doldurduğu sahə — hər birinin səbəbi kartın öz sətrindədir.
 - [ ] Sayt növünə görə ilk üç naxış: mağaza (stok yarışı, səbət və login, kupon), xəbər (dərc, qaralama, şərh),
   vitrin (ölü link, dil güzgüsü, boş siyahı).
   **Vəziyyət:** vitrin tamdır (ölü link, dil güzgüsü, boş siyahı yuxarıda; "ölü düymə" hələ yox). Xəbər: qaralama

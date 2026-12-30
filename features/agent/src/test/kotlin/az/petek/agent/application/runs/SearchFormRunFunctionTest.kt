@@ -121,7 +121,10 @@ class SearchFormRunFunctionTest {
     private val kinds = mapOf("Lamp" to "Light", "Door" to "Wood", "Desk" to "Wood", "Mat" to "Cloth")
 
     /** A shop whose form has nothing but choices: [answer] gets the chosen values and says what is listed. */
-    private suspend fun choices(answer: (kind: String, sort: String) -> List<String>): ActionOutcome {
+    private suspend fun choices(
+        sorting: String = "Price: low to high",
+        answer: (kind: String, sort: String) -> List<String>,
+    ): ActionOutcome {
         browser.forms[FIND] =
             listOf(
                 FormField(
@@ -138,7 +141,7 @@ class SearchFormRunFunctionTest {
                     "Sort",
                     optional = false,
                     options = listOf("new", "price"),
-                    optionLabels = listOf("Newest", "Price: low to high"),
+                    optionLabels = listOf("Newest", sorting),
                     value = "new",
                 ),
             )
@@ -207,6 +210,20 @@ class SearchFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "follows 'Light', 'Price: low to high'"
+        }
+
+    @Test
+    fun `a sorting by rating is not held to the prices, and the least expensive first rises`() =
+        runTest {
+            val filtered = { kind: String -> prices.keys.filter { kind.isEmpty() || kinds[it].equals(kind, ignoreCase = true) } }
+
+            choices("Rating: high to low") { kind, _ -> filtered(kind) }.status shouldBe ActionStatus.SUCCEEDED
+            choices("Least expensive first") { kind, sort ->
+                filtered(kind).let { shown -> if (sort == "price") shown.sortedBy { prices[it] } else shown }
+            }.let {
+                it.status shouldBe ActionStatus.SUCCEEDED
+                it.summary shouldContain "'Least expensive first'"
+            }
         }
 
     private companion object {

@@ -11,6 +11,7 @@
 
 package az.petek.explorer.support
 
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.HttpProbeResult
@@ -73,6 +74,12 @@ class FakeSite(
     /** Served on `GET /robots.txt` when set. */
     var robotsTxt: String? = null
 
+    /** The path [robotsTxt] is served at, when `/robots.txt` only sends there. */
+    var robotsAt: String = "/robots.txt"
+
+    /** Paths whose request never gets an answer. */
+    val silent = HashSet<String>()
+
     /** Called on every navigation (after the clock advanced), e.g. to cancel the exploring coroutine. */
     var onNavigate: (String) -> Unit = {}
 
@@ -129,6 +136,25 @@ class FakeSite(
         lateRenders[path] = emptySnapshots
     }
 
+    /** The route [path] of a page built in the browser goes on showing the page before it for [looks] looks. */
+    fun keepsShowing(
+        path: String,
+        looks: Int,
+    ) {
+        lateRoutes[path] = looks
+    }
+
+    private val lateRoutes = HashMap<String, Int>()
+
+    /** The page at [path] stands behind a guard's bot check, which passes by itself after [looks] looks at it. */
+    fun botCheck(
+        path: String,
+        looks: Int = Int.MAX_VALUE,
+    ) {
+        checks[path] = looks
+    }
+
+    private val checks = HashMap<String, Int>()
     private val lateRenders = HashMap<String, Int>()
     private val pendingEmptySnapshots = HashMap<String, Int>()
 
@@ -168,6 +194,8 @@ class FakeSite(
                 val next = lookup(redirects, target.rawPath.orEmpty().ifEmpty { "/" }, view) ?: break
                 target = resolve(next)
             }
+            if (looksLeft <= 0) shownBefore = currentPage()
+            looksLeft = lateRoutes[pathOf(target)] ?: 0
             current = target
             clock.advance(lookup(pages, pathOf(target), view)?.loadTime ?: 50.milliseconds)
             lateRenders[pathOf(target)]?.let { pendingEmptySnapshots[pathOf(target)] = it }
@@ -177,6 +205,8 @@ class FakeSite(
         private fun pathOf(uri: URI): String = UrlPatterns.pathOf(uri)
 
         private var behind: String? = null
+        private var shownBefore: Page? = null
+        private var looksLeft = 0
         private val stopped = mutableListOf<String>()
 
         private fun currentPage(): Page? = lookup(pages, behind ?: pathOf(current), view)
@@ -202,7 +232,11 @@ class FakeSite(
                 clock.advance(EMPTY_SNAPSHOT)
                 return PageSnapshot(current.toString(), "", emptyList(), "")
             }
-            val page = currentPage()
+            checks[pathOf(current)]?.takeIf { it > 0 }?.let {
+                checks[pathOf(current)] = it - 1
+                return PageSnapshot(current.toString(), CHECK, emptyList(), "Please wait while your request is being verified...")
+            }
+            val page = if (looksLeft-- > 0) shownBefore else currentPage()
             val text = (listOf(page?.text ?: "Səhifə tapılmadı.") + liveTexts).joinToString("\n")
             return PageSnapshot(current.toString(), page?.title ?: "Not found", page?.elements.orEmpty(), text)
         }
@@ -220,9 +254,11 @@ class FakeSite(
             requests += "$method $path"
             val uri = resolve(path)
             val key = pathOf(uri)
-            if (key == "/robots.txt") robotsTxt?.let { return HttpProbeResult(200, it) }
+            if (key in silent) throw BrowserActionException("GET $path timed out")
+            if (key == robotsAt) robotsTxt?.let { return HttpProbeResult(200, it) }
+            if ((checks[key] ?: 0) > 0) return HttpProbeResult(403, "<!DOCTYPE html><title>$CHECK</title><body>Verify you are human</body>")
             lookup(statuses, key, view)?.let { return HttpProbeResult(it, "status $it for $key") }
-            if (lookup(redirects, key, view) != null) return HttpProbeResult(303, "")
+            lookup(redirects, key, view)?.let { return HttpProbeResult(303, "", location = it) }
             val page = lookup(pages, key, view) ?: return HttpProbeResult(404, "Səhifə tapılmadı.")
             return HttpProbeResult(200, page.html)
         }
@@ -466,5 +502,6 @@ class FakeSite(
         /** How much time each look at a page that has not drawn anything yet takes (the explorer's poll). */
         val EMPTY_SNAPSHOT = 250.milliseconds
         const val MAX_REDIRECTS = 5
+        const val CHECK = "Just a moment..."
     }
 }

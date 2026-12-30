@@ -70,6 +70,12 @@ interface ExplorationFindings {
         finding: ExplorationFinding,
     )
 
+    /** Replaces the stored finding with [finding]'s id: more pages showed it since. */
+    suspend fun updateFinding(
+        explorationId: ExplorationId,
+        finding: ExplorationFinding,
+    )
+
     /** In recording order. */
     suspend fun findings(explorationId: ExplorationId): List<ExplorationFinding>
 }

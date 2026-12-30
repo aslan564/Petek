@@ -36,12 +36,16 @@ data class SetupFunctions(
     /** A form sent with its text fields empty, compared with the filled one (2026-12-29). */
     val emptyForm: String = "empty_form",
     val searchForm: String = "search_form",
+    /** A list sorted, filtered, searched and paged, compared with what the page says about it. */
+    val listChecks: String = "list_checks",
     val doubleClick: String = "double_click",
     val editForm: String = "edit_form",
     /** The sign-in form with nothing and with a wrong password (2026-12-29). */
     val wrongLogin: String = "wrong_login",
     /** A form filled in as the page's own rules suggest, each time with what must follow (2026-12-29). */
     val formTrials: String = "form_trials",
+    /** Makes a record of its own with a form and follows it through the site ([az.petek.explorer.domain.NewRecordForms]). */
+    val recordChecks: String = "record_checks",
 )
 
 /**
@@ -81,9 +85,16 @@ data class ScenarioSettings(
         }
     }
 
-    /** The time a run may take grows with its [steps], so a big site's draft is not cut off in the middle; never less than [budget]. */
-    fun forSteps(steps: Int): ScenarioSettings {
-        val needed = minOf(steps * MINUTES_PER_STEP, MOST_MINUTES)
+    /**
+     * The time a run may take grows with its [steps], so a big site's draft is not cut off in the middle; never less than
+     * [budget]. A check of a list or of a record works for minutes on its own, so [longMinutes] of those come on top and never
+     * take the time of the other steps.
+     */
+    fun forSteps(
+        steps: Int,
+        longMinutes: Int = 0,
+    ): ScenarioSettings {
+        val needed = minOf(steps * MINUTES_PER_STEP, MOST_MINUTES) + longMinutes
         return if (needed <= budget.maxMinutes) this else copy(budget = budget.copy(maxMinutes = needed))
     }
 
@@ -207,6 +218,14 @@ data class ScenarioSettings(
         /** What [forSteps] gives a step, and the most it gives a run. */
         private const val MINUTES_PER_STEP = 2
         private const val MOST_MINUTES = 60
+
+        /** The most minutes a run with checks of lists and records gets, and what one such check may take. */
+        const val LONGEST_RUN = 90
+        const val LIST_MINUTES = 5
+        const val RECORD_MINUTES = 4
+
+        /** How many minutes the long checks may take in a run of [steps] others. */
+        fun longMinutesBeside(steps: Int): Int = LONGEST_RUN - minOf(steps * MINUTES_PER_STEP, MOST_MINUTES)
 
         /** Employees of a company draft by default: enough for a message to reach several at once. */
         const val FAN_OUT = 3

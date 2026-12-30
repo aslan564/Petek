@@ -12,12 +12,12 @@
 package az.petek.app.panel
 
 import az.petek.app.testing.FakeBrowserEngine
+import az.petek.app.testing.Machines
 import az.petek.app.testing.PanelHarness
 import az.petek.app.testing.PanelWaits
 import az.petek.app.testing.PanelWaits.ended
 import az.petek.app.testing.PanelWaits.exploration
 import az.petek.capacity.domain.HostResourceProbe
-import az.petek.capacity.domain.HostResources
 import az.petek.dashboard.domain.ExplorationStatus
 import az.petek.dashboard.domain.PanelConflictException
 import az.petek.dashboard.domain.PanelInstructions
@@ -184,6 +184,26 @@ class PanelTestFlowTest {
         }
 
     @Test
+    fun `a page limit of the whole test holds for the visitor, the roles and the exploration that would go on`() =
+        runBlocking<Unit> {
+            val site =
+                PanelWaits.site().apply {
+                    page("/", "Portal") { (1..9).forEach { link("Yazı $it", "/post-$it") } }
+                    (1..9).forEach { page("/post-$it", "Yazı $it") }
+                }
+            val panel = PanelHarness(dir, site = site, runs = FakeBrowserEngine()).also { open += it }
+            val form = panel.form()
+
+            panel.backend.startTest(form.copy(budget = form.budget.copy(maxPages = 3, wholeTest = true)))
+            val ended = panel.ended()
+
+            ended.stage shouldBe TestStage.FINISHED
+            val explorations = panel.panel.container.explorations
+            explorations.latestModel(site.base)!!.pages.size shouldBe 3
+            explorations.list(site.base, 10).size shouldBe 1
+        }
+
+    @Test
     fun `a test whose exploration is stopped writes no scenario and starts no run`() =
         runBlocking<Unit> {
             val panel = harness()
@@ -274,10 +294,16 @@ class PanelTestFlowTest {
     @Test
     fun `a test whose run this machine's memory does not carry says so, and is told apart from one stopped otherwise`() =
         runBlocking<Unit> {
-            val small = HostResourceProbe { HostResources(2L shl 30, 256L shl 20, 1) }
+            // Roomy when the test starts, or it would be refused at once; short of memory when its run does.
+            var machine = Machines.ROOMY
+            val changing = HostResourceProbe { machine.probe() }
             val panel =
-                PanelHarness(dir, site = PanelWaits.site(), decorate = { it.copy(hostResources = small) }).also { open += it }
+                PanelHarness(dir, site = PanelWaits.site(), decorate = { it.copy(hostResources = changing) }).also { open += it }
+            val gate = CompletableDeferred<Unit>()
+            panel.llm.explorerGate = gate
             panel.backend.startTest(panel.form(testers = 40))
+            machine = Machines.SMALL
+            gate.complete(Unit)
 
             val ended = panel.ended()
 

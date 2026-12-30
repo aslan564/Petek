@@ -55,7 +55,7 @@
     const wall = box.width >= innerWidth * 0.95 && box.height >= innerHeight * 0.95;
     return wall || over.matches('dialog, [role*="dialog"], [aria-modal="true"]') ||
       over.querySelector('dialog, [role*="dialog"], [aria-modal="true"]') !== null ||
-      /cookie|consent|kuki/i.test(`${over.id} ${over.className} ${over.innerText || ''}`);
+      /cookie|consent|kuki|куки|çerez/i.test(`${over.id} ${over.className} ${over.innerText || ''}`);
   };
   const coveredButtons = () => {
     const from = [scrollX, scrollY];
@@ -75,6 +75,74 @@
     scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
     return found.slice(0, 10);
   };
+  // Controls that lie over each other on a phone's screen, so that the middle of one answers with the other. Told only
+  // when both stand still in the page's own flow and a part of the lower one is still seen: a layer, a closed menu, a
+  // stack of cards, pins on a map or anything placed by script is meant to lie like that, or nobody can tell.
+  const CONTROL = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"]';
+  const LAYER = 'dialog, [role*="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"], [role="tooltip"], [popover]';
+  const TALLEST_BUTTON = 100;
+  const up = (el) => {
+    const chain = [];
+    for (let at = el; at && at !== document.body && at !== document.documentElement; at = at.parentElement) chain.push(at);
+    return chain;
+  };
+  const standsStill = (el, moving) => {
+    if (el.disabled || el.matches('[tabindex="-1"], [type="file"], [type="range"]')) return false;
+    if (el.closest(`svg, map, [inert], [aria-hidden="true"], ${LAYER}`)) return false;
+    return up(el).every((at) => {
+      const style = getComputedStyle(at);
+      const byScript = ['left', 'top', 'right', 'bottom', 'transform', 'translate'].some((name) => at.style.getPropertyValue(name));
+      return !byScript && style.position !== 'fixed' && style.position !== 'sticky' && Number(style.opacity) > 0.1 &&
+        style.pointerEvents !== 'none' && !(Number(style.zIndex) < 0) && !moving.some((it) => it === at || el.contains(it));
+    });
+  };
+  // Inside a part that scrolls or cuts off its content, where another place of it may show the control freely.
+  const cutOff = (el, other) => up(el).some((at) => {
+    if (at === el || at.contains(other)) return false;
+    const style = getComputedStyle(at);
+    return style.overflowX !== 'visible' || style.overflowY !== 'visible' || style.clipPath !== 'none';
+  });
+  const nameOf = (el) => (text(el) || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder') ||
+    (el.matches('[type="submit"], [type="button"], [type="reset"]') ? el.value : '') || el.getAttribute('name') ||
+    el.tagName.toLowerCase()).slice(0, 80);
+  const shared = (a, b) =>
+    Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  const overlaps = () => {
+    if (innerWidth > 480) return [];
+    const moving = document.getAnimations().filter((it) => it.playState === 'running' && it.effect && it.effect.target)
+      .map((it) => it.effect.target);
+    const controls = Array.from(document.querySelectorAll(CONTROL)).slice(0, 400)
+      // A link broken over two lines has a box that others share without touching it.
+      .filter((el) => visible(el) && el.getClientRects().length === 1)
+      .map((el) => ({ el, box: el.getBoundingClientRect() }))
+      .filter((it) => it.box.height <= TALLEST_BUTTON);
+    const over = (low, high) => {
+      const common = shared(low.box, high.box);
+      const lowArea = low.box.width * low.box.height;
+      const both = lowArea + high.box.width * high.box.height - common;
+      return common >= lowArea / 2 && common / both <= 0.8;
+    };
+    const from = [scrollX, scrollY];
+    const found = [];
+    for (const low of controls) {
+      const near = controls.filter((it) => it !== low && !it.el.contains(low.el) && !low.el.contains(it.el) && over(low, it));
+      if (near.length === 0 || !standsStill(low.el, moving)) continue;
+      scrollTo({ left: from[0], top: Math.max(0, from[1] + low.box.top - innerHeight / 2), behavior: 'instant' });
+      const box = low.el.getBoundingClientRect();
+      const at = (x, y) => document.elementFromPoint(box.left + x, box.top + y);
+      const hit = at(box.width / 2, box.height / 2);
+      const high = near.find((it) => hit && it.el === hit.closest(CONTROL));
+      if (!high || !standsStill(high.el, moving) || cutOff(low.el, high.el) || cutOff(high.el, low.el)) continue;
+      if (low.el.href && low.el.href === high.el.href) continue;
+      const seen = [3, box.width / 2, box.width - 3].some((x) => [3, box.height / 2, box.height - 3].some((y) => {
+        const there = at(x, y);
+        return there && low.el.contains(there);
+      }));
+      if (seen) found.push({ name: nameOf(low.el), over: nameOf(high.el) });
+    }
+    scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
+    return found.slice(0, 10);
+  };
   const missing = new Set();
   for (const a of document.querySelectorAll('a[href^="#"]')) {
     let id = a.getAttribute('href').slice(1);
@@ -86,6 +154,7 @@
   }
   return {
     coveredButtons: coveredButtons(),
+    overlaps: overlaps(),
     title: document.title || '',
     headings: Array.from(document.querySelectorAll('h1')).filter(visible).map(text).filter((t) => t.length > 0),
     description: meta ? (meta.getAttribute('content') || '') : null,

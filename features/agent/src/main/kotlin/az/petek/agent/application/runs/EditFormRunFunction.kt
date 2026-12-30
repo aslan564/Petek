@@ -16,9 +16,13 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
-import az.petek.evidence.domain.NOT_JUDGED
+import az.petek.evidence.domain.StepStatus
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -28,7 +32,8 @@ import kotlin.time.Duration.Companion.seconds
  * change must still be there (2026-12-29). Fails with `edit_lost` when the site took the change (it answered 2xx) and the
  * page then is exactly what it was before it. A number goes up by one, a text gets a word more; what was changed is changed
  * back afterwards, whatever came of the check, and read again; a value that could not be put back is named in the summary.
- * With `fields: numbers` a text is never touched. A page without such a field, a change the site turned down and a page that
+ * With `fields: numbers` a text is never touched; with `fields: own` only what stands beside a text of Pətək's own is
+ * ([OwnTexts]), so nothing that was there before the run is changed, not even for a moment. A page without such a field, a change the site turned down and a page that
  * lists its things in another order now are not judged, and the summary says so. It writes to the site, so it never runs in a
  * visitor run.
  */
@@ -49,50 +54,89 @@ internal class EditFormRunFunction(
             val submit =
                 args["submit"]?.trim()?.ifEmpty { null }
                     ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "edit_form needs a submit argument, the button that saves")
-            val numbers = args["fields"]?.trim() == NUMBERS
+            val which = args["fields"]?.trim().orEmpty()
 
             val field =
-                editable(page, submit, numbers)
-                    ?: return@execute notJudged("$page shows no field with a number${if (numbers) "" else " or a text"} beside $submit")
+                editable(page, submit, which)
+                    ?: return@execute notJudged("$page shows no field with ${described(which)} beside $submit")
             // A value no other field has, so that the changed field is known again wherever the page puts it.
             val taken = fields(submit).map { it.value }
             val changed =
                 field.value.toLongOrNull()?.let { old -> (1..taken.size + 1).map { "${old + it}" }.first { it !in taken } }
                     ?: "${field.value} Pətək"
             val before = text()
-            val said = save(submit, field, changed)
-            captureScreenshot()
+            var settled = false
+            try {
+                val said = save(submit, field, changed)
+                captureScreenshot()
 
-            val kept = editable(page, submit, numbers, FORM_WAIT)
-            val after = text()
-            val left = putBack(page, submit, field, changed, other = said != null && after != before)
-            when {
-                left != null -> {
-                    notJudged(left)
-                }
+                val kept = editable(page, submit, which, FORM_WAIT)
+                val after = text()
+                val left = putBack(page, submit, field, changed, other = said != null && after != before)
+                settled = true
+                judge(page, field, changed, said, kept, unchanged = after == before, left)
+            } finally {
+                if (!settled) putBackAnyway(page, submit, field, changed)
+            }
+        }
 
-                said == null -> {
-                    notJudged("the site did not take '$changed' for '${label(field)}'")
-                }
+    /** The step broke off or ran out of time with the change on the site: the old value goes back all the same. */
+    private suspend fun RunTrace.putBackAnyway(
+        page: String,
+        submit: String,
+        field: FormField,
+        changed: String,
+    ) = withContext(NonCancellable) {
+        val left =
+            try {
+                withTimeoutOrNull(PUT_BACK_WAIT) { putBack(page, submit, field, changed, other = true) ?: DONE }
+            } catch (e: BrowserActionException) {
+                e.message
+            }
+        if (left != DONE) {
+            note(
+                "put '${field.value}' back in '${label(field)}' on $page",
+                StepStatus.ERROR,
+                "it may still be '$changed', please look at it by hand" + left?.let { ": $it" }.orEmpty(),
+            )
+        }
+    }
 
-                kept == null -> {
-                    notJudged("$page no longer shows '${label(field)}' after the change")
-                }
+    private fun judge(
+        page: String,
+        field: FormField,
+        changed: String,
+        said: String?,
+        kept: FormField?,
+        unchanged: Boolean,
+        left: String?,
+    ): ActionOutcome =
+        when {
+            left != null -> {
+                notJudged(left)
+            }
 
-                kept.value == changed -> {
-                    succeeded("$page kept '$changed' in '${label(field)}' after it was opened again.")
-                }
+            said == null -> {
+                notJudged("the site did not take '$changed' for '${label(field)}'")
+            }
 
-                kept.value == field.value && kept.selector == field.selector && after == before -> {
-                    failed(
-                        FailureReason.EDIT_LOST,
-                        "$page took '$changed' for '${label(field)}' ($said), but shows '${kept.value}' again after it was opened anew.",
-                    )
-                }
+            kept == null -> {
+                notJudged("$page no longer shows '${label(field)}' after the change")
+            }
 
-                else -> {
-                    notJudged("$page shows its things in another order after the change")
-                }
+            kept.value == changed -> {
+                succeeded("$page kept '$changed' in '${label(field)}' after it was opened again.")
+            }
+
+            kept.value == field.value && kept.selector == field.selector && unchanged -> {
+                failed(
+                    FailureReason.EDIT_LOST,
+                    "$page took '$changed' for '${label(field)}' ($said), but shows '${kept.value}' again after it was opened anew.",
+                )
+            }
+
+            else -> {
+                notJudged("$page shows its things in another order after the change")
             }
         }
 
@@ -100,18 +144,26 @@ internal class EditFormRunFunction(
     private suspend fun RunTrace.editable(
         page: String,
         submit: String,
-        numbers: Boolean,
+        which: String,
         wait: Duration = FIRST_LOOK,
     ): FormField? {
         open(page)
         if (!waitFor(submit, FORM_WAIT)) return null
-        return filled(submit, wait) { fields ->
+        return filled(submit, wait) { all ->
+            val fields = if (which == OWN) all.filter { OwnTexts.isOwn(it, runtime.identity) } else all
             fields.firstOrNull { it.type == "number" && it.value.toLongOrNull() != null }
                 ?: fields
-                    .takeUnless { numbers }
+                    .takeUnless { which == NUMBERS }
                     ?.firstOrNull { it.type in TEXT_TYPES && FormValues.kindOf(it) == it.type && it.value.toLongOrNull() == null }
         }
     }
+
+    private fun described(which: String): String =
+        when (which) {
+            NUMBERS -> "a number"
+            OWN -> "something this run wrote"
+            else -> "a number or a text"
+        }
 
     /** What [choose] finds among the fields with something in them; a page may fill them a while after it shows them. */
     private suspend fun RunTrace.filled(
@@ -122,7 +174,7 @@ internal class EditFormRunFunction(
         repeat((wait / LOOK_GAP).toInt()) {
             choose(
                 fields(submit).filter { field ->
-                    field.value.isNotBlank() && field.value.length <= MAX_VALUE + ADDED
+                    field.exact && field.value.isNotBlank() && field.value.length <= MAX_VALUE + ADDED
                 },
             )?.let { return it }
             delay(LOOK_GAP)
@@ -186,11 +238,14 @@ internal class EditFormRunFunction(
 
     private fun label(field: FormField): String = field.label.ifEmpty { field.type }
 
-    private fun notJudged(why: String) = succeeded("$NOT_JUDGED the change: $why.")
+    private fun notJudged(why: String) = couldNotJudge("the change", "$why.")
 
     private companion object {
         const val NUMBERS = "numbers"
+        const val OWN = "own"
         const val PUT_BACK_TRIES = 3
+        const val DONE = ""
+        val PUT_BACK_WAIT = 90.seconds
         val FIRST_LOOK = 3.seconds
         val LOOK_GAP = 500.milliseconds
         const val ADDED = 10

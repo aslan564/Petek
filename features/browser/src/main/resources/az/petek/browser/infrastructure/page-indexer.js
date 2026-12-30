@@ -112,6 +112,14 @@
   };
   if (document.documentElement) walk(document.documentElement);
 
+  // An element with `display: contents` has no box of its own; what it holds has.
+  const boxOf = (el) => {
+    if (getComputedStyle(el).display !== 'contents') return el.getBoundingClientRect();
+    const inside = document.createRange();
+    inside.selectNodeContents(el);
+    return inside.getBoundingClientRect();
+  };
+
   const hasArea = (rects) => Array.from(rects).some((rect) => rect.width > 0 && rect.height > 0);
   // `display: contents` takes away the element's own box, not what is in it, and a person clicks on that.
   const contentsShown = (el) =>
@@ -131,7 +139,7 @@
         !el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })) {
       return false;
     }
-    const rect = el.getBoundingClientRect();
+    const rect = boxOf(el);
     return rect.width > 0 && rect.height > 0;
   };
 
@@ -252,7 +260,7 @@
     return false;
   };
   const inView = (el) => {
-    const rect = el.getBoundingClientRect();
+    const rect = boxOf(el);
     return rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
   };
 

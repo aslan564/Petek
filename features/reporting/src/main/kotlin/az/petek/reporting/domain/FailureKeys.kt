@@ -11,6 +11,7 @@
 
 package az.petek.reporting.domain
 
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.NOT_COVERED
 import az.petek.evidence.domain.NotReached
 import az.petek.evidence.domain.StepRecord
@@ -44,6 +45,9 @@ object FailureKeys {
      */
     const val PERMISSION_DENIED = "permission_denied"
 
+    /** The tester itself told of a problem while doing its step. */
+    const val PROBLEM_REPORTED = "problem_reported"
+
     /**
      * The orchestrator records an actor that lost a race (`only_one_succeeds`) PASSED with this key: refused as
      * already decided, or it found the object decided by the winner. Like [PERMISSION_DENIED] it is the outcome the
@@ -64,8 +68,11 @@ object FailureKeys {
      */
     const val RATE_LIMITED = "rate_limited"
 
+    /** The site's guard showed a bot check that did not pass by itself: nothing behind it was tested, so nothing is said of it. */
+    const val BOT_CHECK = "bot_check"
+
     /** `site_health` saw a page go wrong (a script error, a failed request, a page wider than a phone): the site's defect. */
-    const val UNHEALTHY_PAGE = "unhealthy_page"
+    const val UNHEALTHY_PAGE = FailureKeyGroups.UNHEALTHY_PAGE
 
     /** `direct_url` opened another tester's object and the site showed it: a page open to someone who must not see it. */
     const val ACCESS_NOT_REFUSED = "access_not_refused"
@@ -118,6 +125,9 @@ object FailureKeys {
     /** `double_click` left the same thing in the list more than once. */
     const val SAVED_TWICE = "saved_twice"
 
+    /** `record_checks`: a record the run made is not shown, kept or changed as it was typed. */
+    const val RECORD_WRONG = "record_wrong"
+
     /**
      * In a step whose `http_status` expects the site to refuse (401/403), the tester's own page sent the forbidden
      * request during the action and the site accepted it (status < 400), whatever the agent said (Faza 24.2): the
@@ -142,7 +152,7 @@ object FailureKeys {
             "before_run",
             "after_run",
             "timeout",
-            "problem_reported",
+            PROBLEM_REPORTED,
             PERMISSION_DENIED,
             "invalid_decision",
             "llm_unavailable",
@@ -153,6 +163,7 @@ object FailureKeys {
             LOST_RACE,
             REQUEST_FAILED,
             RATE_LIMITED,
+            BOT_CHECK,
             UNHEALTHY_PAGE,
             ACCESS_NOT_REFUSED,
             EMPTY_FORM_ACCEPTED,
@@ -168,6 +179,7 @@ object FailureKeys {
             WRONG_SORTING,
             EDIT_LOST,
             SAVED_TWICE,
+            RECORD_WRONG,
             WRONG_TEXT,
             ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
@@ -181,29 +193,7 @@ object FailureKeys {
      * target turning down a racer's own request.
      */
     private val SITE_KEYS: Set<String> =
-        setOf(
-            UNHEALTHY_PAGE,
-            ACCESS_NOT_REFUSED,
-            EMPTY_FORM_ACCEPTED,
-            WRONG_EMAIL_ACCEPTED,
-            SEARCH_IGNORED,
-            WRONG_NUMBER_ACCEPTED,
-            LEFT_UNCHANGED,
-            WRONG_LOGIN_ACCEPTED,
-            RULE_BROKEN,
-            UNEXPECTED_RESULT,
-            PASSWORD_MISMATCH_ACCEPTED,
-            FILTER_IGNORED,
-            WRONG_SORTING,
-            EDIT_LOST,
-            SAVED_TWICE,
-            WRONG_TEXT,
-            ERROR_PAGE,
-            FORBIDDEN_ACCEPTED,
-            MAIL_TIMEOUT,
-            REQUEST_FAILED,
-            "after_run",
-        )
+        FailureKeyGroups.SITE_CHECKS + setOf(WRONG_TEXT, ERROR_PAGE, MAIL_TIMEOUT, REQUEST_FAILED, "after_run")
 
     /**
      * Keys of the run's surroundings rather than of the site or the tester's agent: the test inbox, a shared IP, the AI
@@ -211,44 +201,21 @@ object FailureKeys {
      * emit.
      */
     private val ENVIRONMENT_KEYS: Set<String> =
-        setOf(
-            MAIL_UNAVAILABLE,
-            RATE_LIMITED,
-            "llm_unavailable",
-            BROWSER_ERROR,
-            NOT_COVERED,
-            "emitter_absent",
-            // A tester the run went on without: a gap of Pətək itself, never of the site or the tester's agent.
-            NotReached.NEVER_REACHED,
-            "before_run",
-        )
-
-    /** Keys of a check that code made on the site and the site failed, while the tester did all of its own work. */
-    private val SITE_CHECK_KEYS: Set<String> =
-        setOf(
-            UNHEALTHY_PAGE,
-            ACCESS_NOT_REFUSED,
-            EMPTY_FORM_ACCEPTED,
-            WRONG_EMAIL_ACCEPTED,
-            SEARCH_IGNORED,
-            WRONG_NUMBER_ACCEPTED,
-            LEFT_UNCHANGED,
-            WRONG_LOGIN_ACCEPTED,
-            RULE_BROKEN,
-            UNEXPECTED_RESULT,
-            PASSWORD_MISMATCH_ACCEPTED,
-            FILTER_IGNORED,
-            WRONG_SORTING,
-            EDIT_LOST,
-            SAVED_TWICE,
-            FORBIDDEN_ACCEPTED,
-        )
+        FailureKeyGroups.SURROUNDINGS.keys +
+            setOf(
+                BROWSER_ERROR,
+                NOT_COVERED,
+                "emitter_absent",
+                // A tester the run went on without: a gap of Pətək itself, never of the site or the tester's agent.
+                NotReached.NEVER_REACHED,
+                "before_run",
+            )
 
     /**
      * Whether [key] is a failed check of the site itself (a page check, an access that was not refused), as opposed to
      * a tester that could not go on: `mail_timeout` is the site's fault too, but its tester did not finish.
      */
-    fun isSiteCheckKey(key: String?): Boolean = key in SITE_CHECK_KEYS
+    fun isSiteCheckKey(key: String?): Boolean = key in FailureKeyGroups.SITE_CHECKS
 
     /**
      * Who a failure with [key] is on (Faza 24.13): [FailureCause.SITE] for the site's own defects, [FailureCause.ENVIRONMENT]
@@ -262,13 +229,6 @@ object FailureKeys {
             in ENVIRONMENT_KEYS -> FailureCause.ENVIRONMENT
             else -> FailureCause.AGENT
         }
-
-    /** Keys caused by the test environment rather than by the target or the agent, with what went wrong. */
-    private val ENVIRONMENT_PROBLEMS: Map<String, String> =
-        mapOf(
-            MAIL_UNAVAILABLE to "test inbox unreachable",
-            RATE_LIMITED to "the site limited requests from one IP; give each tester its own (PETEK_PROXIES) or exempt the test IP",
-        )
 
     /** Statuses that mean an action did not complete. */
     val FAILING_STATUSES: Set<StepStatus> = setOf(StepStatus.FAILED, StepStatus.ERROR, StepStatus.BLOCKED)
@@ -319,7 +279,7 @@ object FailureKeys {
      * What went wrong in the test environment when [key] names such a problem (`mail_unavailable` -> "test inbox
      * unreachable"), or null for keys that are about the target or the agent. The report must not read those as bugs.
      */
-    fun environmentProblem(key: String): String? = ENVIRONMENT_PROBLEMS[key]
+    fun environmentProblem(key: String): String? = FailureKeyGroups.SURROUNDINGS[key]
 
     /** The failure key of a failed step; null for completed steps, expected refusals and failures without a key. */
     fun of(step: StepRecord): String? {

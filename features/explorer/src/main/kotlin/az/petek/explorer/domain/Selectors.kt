@@ -33,6 +33,12 @@ object Selectors {
         name: String,
     ): String = "role=$role[name=\"${escape(name)}\"]"
 
+    /** [selector] of an element inside the one that the CSS selector [scope] names. */
+    fun within(
+        scope: String,
+        selector: String,
+    ): String = if (selector.startsWith("role=")) "$scope >> $selector" else "$scope $selector"
+
     /** The test id a selector made by [testId] addresses, or null for any other selector. */
     fun testIdOf(selector: String): String? =
         TEST_ID_SELECTOR

@@ -22,6 +22,7 @@ import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.domain.Tenant
+import az.petek.campaign.domain.TrialValue
 import az.petek.campaign.domain.WaitForSpec
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
@@ -35,6 +36,9 @@ import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.ListPages
+import az.petek.explorer.domain.MaySend
+import az.petek.explorer.domain.NewRecordForms
 import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
@@ -45,6 +49,7 @@ import az.petek.explorer.domain.SkippedIdea
 import az.petek.explorer.domain.Slugs
 import az.petek.explorer.domain.TestIdea
 import az.petek.explorer.domain.TestPattern
+import az.petek.explorer.domain.TrialOutcome
 import az.petek.explorer.domain.UrlPatterns
 
 /**
@@ -80,6 +85,8 @@ internal class ScenarioComposer(
     private val templates: TemplateRenderer,
     private val actors: ActorExpressionParser,
     private val readOnly: Boolean = false,
+    /** The words of the owner's instructions: the forms they name are tried first. */
+    private val keywords: Set<String> = emptySet(),
 ) {
     private sealed interface Outcome {
         data class Covered(
@@ -121,10 +128,40 @@ internal class ScenarioComposer(
     /** The sign-in and sign-up forms sent wrongly before anyone signs in; they write, so the pages are looked at first. */
     private val gateChecks = mutableListOf<ScenarioStep>()
 
+    /** Changes of what earlier steps wrote ([ownOnly]). */
+    private val edits = mutableListOf<ScenarioStep>()
+
     /** Steps that sign their tester out on the way: they come after everything else. */
     private val last = mutableListOf<ScenarioStep>()
 
-    val mainSteps: List<ScenarioStep> get() = steps + last
+    /** The lists of the site, worked before the scenario writes anything into them. */
+    private val listed = mutableListOf<ScenarioStep>()
+
+    val mainSteps: List<ScenarioStep> get() = listed + steps + edits + last
+
+    private val leftAside = LinkedHashMap<String, MutableList<String>>()
+
+    /** What no step tries, by the reason: forms nobody may send or tell apart, and checks there is no time for. */
+    val leftOut: Map<String, List<String>> get() = leftAside
+
+    /** The steps that take a minute or two, and the minutes the checks of lists and records may take beside them. */
+    val shortSteps: Int get() = setupSteps().size + mainSteps.size - mainSteps.count { minutesOf(it) > 0 }
+    val longMinutes: Int get() = mainSteps.sumOf(::minutesOf)
+
+    private fun minutesOf(step: ScenarioStep): Int =
+        when ((step.action as? StepAction.Run)?.function) {
+            settings.setup.listChecks -> ScenarioSettings.LIST_MINUTES
+            settings.setup.recordChecks -> ScenarioSettings.RECORD_MINUTES
+            else -> 0
+        }
+
+    private fun leaveOut(
+        reason: String,
+        what: String,
+    ) {
+        val named = leftAside.getOrPut(reason) { mutableListOf() }
+        if (what !in named) named += what
+    }
 
     /**
      * The main steps of [ideas]: first the steps of each action idea, in the ideas' order, then the site-wide checks of
@@ -135,13 +172,18 @@ internal class ScenarioComposer(
         val covered = mutableListOf<CoveredIdea>()
         val skipped = mutableListOf<SkippedIdea>()
         val (siteWide, actions) = ideas.partition { it.pattern.siteWide }
-        val outcomes =
+        val ofActions =
             actions.map { idea ->
                 val action = model.action(idea.actionId)
                 idea to
                     if (action == null) Outcome.Skipped("the action is not in site model v${model.version}") else ideaSteps(idea, action)
-            } + siteChecks(siteWide)
+            }
+        // Before the checks of the pages, which end the run: following a record is more telling than one more look.
+        recordChecks()
+        val outcomes = ofActions + siteChecks(siteWide)
         formTrials()
+        listChecks()
+        fitLongChecks()
         outcomes.forEach { (idea, outcome) ->
             when (outcome) {
                 is Outcome.Covered -> covered += CoveredIdea(idea, outcome.stepIds)
@@ -182,7 +224,17 @@ internal class ScenarioComposer(
                 "${page.urlPattern} is an administration page open to everybody; its forms change the site for all, so they are only looked at",
             )
         }
-        if (idea.pattern != TestPattern.PERMISSION && action.kind in DECIDES && endsWhatWasThere(action, page)) {
+        if (idea.pattern !in REFUSED_PATTERNS && cancels(action, page) && !isOwnObject(page)) {
+            if (page.forms.none { it.submitSelector == action.selector && it.fields.isNotEmpty() }) {
+                leaveOut(MaySend.CANCELS, "'${site(action.name)}' of ${page.urlPattern}")
+            }
+            return Outcome.Skipped("'${site(action.name)}' is pressed by no step of a draft: ${MaySend.CANCELS}")
+        }
+        // On the page of an object no step makes, some checks take the first one the site lists.
+        if (idea.pattern !in REFUSED_PATTERNS && decides(action, page) && UrlPatterns.ID in page.urlPattern && !isOwnObject(page)) {
+            return noCreator(action, page)
+        }
+        if (idea.pattern != TestPattern.PERMISSION && decides(action, page) && endsWhatWasThere(action, page)) {
             return Outcome.Skipped(
                 "'${site(action.name)}' decides about something that was there before the run; write the step by hand if it may",
             )
@@ -197,9 +249,9 @@ internal class ScenarioComposer(
             forms.firstNotNullOfOrNull { NotOurs.reason(it, page.urlPattern) }?.let {
                 return Outcome.Skipped("'${site(action.name)}' is sent by no step of a draft: $it; write the step by hand if it may")
             }
-            if (forms.ifEmpty { listOf(null) }.any { rewritesText(action.kind, it, page) }) {
+            if (!action.onlyShows && forms.ifEmpty { listOf(null) }.any { rewritesText(action.kind, it, page) }) {
                 return if (idea.pattern == TestPattern.HAPPY_PATH) {
-                    numbersOnly(action, page)
+                    ownOnly(action, page)
                 } else {
                     Outcome.Skipped(
                         "'${site(action.name)}' may write over a text that was there before the run; write the step by hand if it may",
@@ -219,6 +271,41 @@ internal class ScenarioComposer(
         }
     }
 
+    /** One `record_checks` step per kind of record the site lets a tester make ([NewRecordForms]), whatever the ideas. */
+    private fun recordChecks() {
+        if (readOnly) return
+        NewRecordForms.leftAlone(model).forEach { (candidate, reason) ->
+            leaveOut("no record is made with it: $reason", named(candidate.form, candidate.page))
+        }
+        NewRecordForms
+            .of(model)
+            .sortedByDescending {
+                Keywords.score(keywords, "${it.form.purpose} ${it.page.purpose} ${it.page.title} ${it.page.urlPattern}") >
+                    0
+            }.filter { literal(it.submit) && literal(it.form.opener.orEmpty()) && maySend(it.form, it.page) }
+            .take(MAX_RECORDS)
+            .forEach { (page, form, submit, list) ->
+                val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
+                val role = roleOf(form, action, page) ?: return@forEach
+                val (address, _) = objectPage(page) ?: return@forEach
+                val open = form.opener?.let { "$address press $it" } ?: address
+                val sentEmpty =
+                    steps.any {
+                        val run = it.action as? StepAction.Run
+                        run?.function == settings.setup.emptyForm && run.args["submit"] == submit && run.args["page"] == open
+                    }
+                val args =
+                    listOfNotNull(
+                        "page" to open,
+                        "submit" to submit,
+                        list?.let { "list" to it },
+                        ("leave_out" to "below_zero").takeIf { sentEmpty },
+                    )
+                val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-record") { it !in stepIds }
+                steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.recordChecks, args.toMap()))
+            }
+    }
+
     /**
      * One `form_trials` step per form the explorer wrote trials for, whatever the ideas: they need none of their own, as
      * the page itself says what must hold. A visitor's sign-up form is tried before anyone signs in.
@@ -226,25 +313,27 @@ internal class ScenarioComposer(
     private fun formTrials() {
         if (readOnly) return
         model.pages
-            .filterNot(::openAdminPage)
-            .flatMap { page ->
-                page.forms.filter { it.trials != null || it.opener != null }.map { page to it }
-            }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null || rewritesText(form.kind, form, page) }
-            .take(MAX_TRIED_FORMS)
+            .flatMap { page -> page.forms.map { page to it.withTrialsOf(page) } }
+            .filter { (page, form) -> maySend(form, page) && (form.trials != null || form.opener != null) }
+            .sortedByDescending { (page, form) ->
+                Keywords.score(keywords, "${form.purpose} ${page.purpose} ${page.title} ${page.urlPattern}") > 0
+            }.also { forms ->
+                forms.drop(MAX_TRIED_FORMS).forEach { (page, form) ->
+                    leaveOut("a draft tries the rules of at most $MAX_TRIED_FORMS forms", named(form, page))
+                }
+            }.take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
                 val args = form.trials?.let(::trialArgs).orEmpty()
                 val opener = form.opener
                 if ((args.size < 2 && opener == null) || (opener != null && !literal(opener))) return@forEach
                 val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
-                if (action != null && irreversible(action, page)) return@forEach
                 val signsUp = form.kind == ActionKind.REGISTER
                 val role =
                     if (signsUp) {
                         settings.team.roles.first()
                     } else {
-                        action?.let(::actorRole) ?: campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
-                            ?: return@forEach
+                        roleOf(form, action, page) ?: return@forEach
                     }
                 val (address, _) = formPage(page) ?: return@forEach
                 val open = if (opener == null) address else "$address press $opener"
@@ -265,9 +354,96 @@ internal class ScenarioComposer(
             }
     }
 
+    /** Whether [form] may be tried; one that may not is named with the reason, unless there is nothing to try. */
+    private fun maySend(
+        form: FormModel,
+        page: PageModel,
+    ): Boolean {
+        val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == form.submitSelector }
+        val reason =
+            MaySend.refusal(form, page.urlPattern, page.reachableBy, action?.name.orEmpty(), action?.httpPath.orEmpty())
+                ?: "it may write over a text that was there before the run".takeIf { rewritesText(form.kind, form, page) }
+                ?: "it decides about something that was there before the run".takeIf { decidesOnOthers(form, action, page) }
+                ?: MaySend.mixUp(form, page)
+        if (reason != null && form.submitSelector != null && form.fields.isNotEmpty()) leaveOut(reason, named(form, page))
+        return reason == null
+    }
+
+    /** Whether [form] approves, rejects, hands on or closes something no step of the draft made. */
+    private fun decidesOnOthers(
+        form: FormModel,
+        action: ActionModel?,
+        page: PageModel,
+    ): Boolean {
+        val name = action?.name?.takeIf { it.isNotBlank() } ?: form.purpose
+        if (!MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), action?.name.orEmpty()) &&
+            !MaySend.mayChangeTheThing(form.kind, page.urlPattern, name)
+        ) {
+            return false
+        }
+        if (UrlPatterns.ID !in page.urlPattern) return true
+        // Without anything to try, no object is made for it.
+        return (form.trials != null || form.opener != null) && !isOwnObject(page)
+    }
+
+    private fun named(
+        form: FormModel,
+        page: PageModel,
+    ): String = "${site(form.purpose)} of ${page.urlPattern}"
+
+    /** One role may find a form open on the page and another behind a button: the rules the page says hold for both. */
+    private fun FormModel.withTrialsOf(page: PageModel): FormModel =
+        if (trials !=
+            null
+        ) {
+            this
+        } else {
+            copy(trials = page.forms.firstOrNull { it.submitSelector == submitSelector && it.trials != null }?.trials)
+        }
+
+    /** Who sends [form]: somebody it was shown to. */
+    private fun roleOf(
+        form: FormModel,
+        action: ActionModel?,
+        page: PageModel,
+    ): Role? {
+        val seen = campaignRoles(form.seenBy).firstOrNull { settings.team.count(it) > 0 }
+        return seen ?: action?.let(::actorRole) ?: campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
+    }
+
+    /** One `list_checks` step per page with a list ([ListPages]), whatever the ideas: what must hold is said by the page itself. */
+    private fun listChecks() {
+        if (readOnly) return
+        ListPages.of(model).forEach { page ->
+            val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
+            val open = page.open.takeIf(::literal) ?: return@forEach
+            val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-list") { it !in stepIds }
+            listed += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
+        }
+    }
+
+    /**
+     * Checks of records and lists by turns, the most telling first, as many as a run has time for beside its other steps: the
+     * others keep their time whatever a site lists. What does not fit is named.
+     */
+    private fun fitLongChecks() {
+        val records = steps.filter { minutesOf(it) > 0 }
+        val byTurns = (0 until maxOf(records.size, listed.size)).flatMap { listOfNotNull(records.getOrNull(it), listed.getOrNull(it)) }
+        var left = ScenarioSettings.longMinutesBeside(shortSteps)
+        val dropped =
+            byTurns.filter { step ->
+                val fits = minutesOf(step) <= left
+                if (fits) left -= minutesOf(step)
+                !fits
+            }
+        steps.removeAll(dropped)
+        listed.removeAll(dropped)
+        dropped.forEach { leaveOut("a run takes at most ${ScenarioSettings.LONGEST_RUN} minutes", it.id) }
+    }
+
     /** `valid` and `trial_1`, … as the run function reads them; a trial with braces is left out ([literal]). */
     private fun trialArgs(trials: FormTrials): Map<String, String> {
-        fun values(values: Map<String, String>) = values.map { (selector, value) -> "$selector = $value" }
+        fun values(values: Map<String, String>) = values.map { (selector, value) -> "$selector = ${TrialValue.write(value)}" }
         val valid = values(trials.valid).joinToString(TRIAL_PARTS)
         if (!literal(valid)) return emptyMap()
         val written =
@@ -281,21 +457,37 @@ internal class ScenarioComposer(
         return mapOf("valid" to valid) + written.mapIndexed { index, trial -> "trial_${index + 1}" to trial }
     }
 
-    private fun openAdminPage(page: PageModel): Boolean =
-        SiteModelAccumulator.ANONYMOUS in page.reachableBy && LinkPolicy.isAdminPage(page.urlPattern)
+    private fun openAdminPage(page: PageModel): Boolean = MaySend.isOpenAdminPage(page.urlPattern, page.reachableBy)
 
     /** Whether the action's button, its form or the address it sends to says that something is gone for good. */
     private fun irreversible(
         action: ActionModel,
         page: PageModel,
-    ): Boolean {
-        val purpose =
-            page.forms
-                .firstOrNull { it.submitSelector == action.selector }
-                ?.purpose
-                .orEmpty()
-        return LinkPolicy.looksIrreversible(action.name, action.selector, action.httpPath.orEmpty(), purpose)
-    }
+    ): Boolean = LinkPolicy.looksIrreversible(action.name, action.selector, action.httpPath.orEmpty(), purposeOf(action, page))
+
+    private fun purposeOf(
+        action: ActionModel,
+        page: PageModel,
+    ): String =
+        page.forms
+            .firstOrNull { it.submitSelector == action.selector }
+            ?.purpose
+            .orEmpty()
+
+    private fun cancels(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean = MaySend.cancels(action.name, action.selector, action.httpPath.orEmpty(), purposeOf(action, page))
+
+    private fun decides(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean =
+        MaySend.decides(action.kind, action.name, action.httpPath.orEmpty(), purposeOf(action, page)) ||
+            MaySend.mayChangeTheThing(action.kind, page.urlPattern, action.name)
+
+    /** Whether [page] is that of one object a step of this draft makes ([objectPage]). */
+    private fun isOwnObject(page: PageModel): Boolean = UrlPatterns.ID in page.urlPattern && objectPage(page) != null
 
     /**
      * The site-wide checks (Faza 13, 19) of [ideas], done by code: `site_health` for what a visitor meets while a page
@@ -335,7 +527,7 @@ internal class ScenarioComposer(
         val content =
             patterns
                 .mapNotNull { PAGE_CHECKS[it] }
-                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS + LIST_CHECKS }
+                .let { if (it.isEmpty()) it else it + LEAKS + TOTALS + PLURAL + LIST_CHECKS }
                 .sortedBy { CHECK_ORDER.indexOf(it) }
         val signIn = settings.tenant == Tenant.COMPANY || settings.team.roles.any { it != ScenarioSettings.VISITOR }
         val stepsOf = mutableMapOf<String, MutableList<String>>()
@@ -434,7 +626,7 @@ internal class ScenarioComposer(
                     function,
                     mapOf(
                         "checks" to checks.joinToString(","),
-                        "pages" to pages.joinToString(","),
+                        "pages" to pages.joinToString(",", transform = ::addressOf),
                         SHARE to SHARE_WORK,
                         DEVICES to ALL_DEVICES,
                     ) + (if (lists.isEmpty()) emptyMap() else mapOf(LISTS to lists)),
@@ -449,7 +641,7 @@ internal class ScenarioComposer(
         pages
             .flatMap { page ->
                 model.pageByPattern(page)?.lists.orEmpty().toSortedMap().map { (objects, seen) ->
-                    "$page>${objects.replace(UrlPatterns.ID, "*")}>$seen"
+                    "${addressOf(page)}>${objects.replace(UrlPatterns.ID, "*")}>$seen"
                 }
             }.filter { literal(it.substringBefore('>')) }
             .joinToString(",")
@@ -532,10 +724,13 @@ internal class ScenarioComposer(
     ): Boolean =
         kind == ActionKind.UPDATE &&
             (form == null || form.fields.any { it.type in WRITTEN }) &&
-            !(UrlPatterns.ID in page.urlPattern && objectPage(page) != null)
+            !isOwnObject(page)
 
-    /** The one step for a form that [rewritesText]: a number goes up by one and is put back; a text is never touched. */
-    private fun numbersOnly(
+    /**
+     * The one step for a form that [rewritesText]: only what the run itself wrote is changed there and put back, so it comes
+     * after the steps that write.
+     */
+    private fun ownOnly(
         action: ActionModel,
         page: PageModel,
     ): Outcome {
@@ -543,8 +738,8 @@ internal class ScenarioComposer(
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         if (!literal(action.selector)) return braces(action.selector)
         val id = stepId(action, "edit")
-        val args = mapOf("page" to open, "submit" to action.selector, "fields" to "numbers")
-        steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.editForm, args))
+        val args = mapOf("page" to open, "submit" to action.selector, "fields" to "own")
+        edits += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.editForm, args))
         return Outcome.Covered(prerequisites + id)
     }
 
@@ -556,16 +751,21 @@ internal class ScenarioComposer(
             return Outcome.Skipped("sign-up and sign-in are done by the setup run functions of every generated campaign")
         }
         val role = actorRole(action) ?: return noRole(action)
-        val form = page.forms.firstOrNull { it.submitSelector == action.selector }
         // Nothing typed into choices, numbers and dates can be looked for afterwards, so such a form is only used.
-        if (action.kind == ActionKind.CREATE && (form == null || form.fields.isEmpty() || form.fields.any(::takesText))) {
+        if (action.kind == ActionKind.CREATE && writesText(action, page)) {
             val creator = creator(action, page, role) ?: return noCreator(action, page)
             return Outcome.Covered(creator.steps)
         }
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         val id = stepId(action, "happy")
-        steps += step(id, StepPhase.MAIN, single(role), StepAction.Do("$open səhifəsini aç və '${site(action.name)}' əməliyyatını icra et"))
-        if (action.kind != ActionKind.UPDATE || !literal(action.selector)) return Outcome.Covered(prerequisites + id)
+        steps +=
+            step(
+                id,
+                StepPhase.MAIN,
+                single(role),
+                StepAction.Do("$open səhifəsini aç və '${site(action.name)}' əməliyyatını icra et${which(action, page)}"),
+            )
+        if (action.kind != ActionKind.UPDATE || action.onlyShows || !literal(action.selector)) return Outcome.Covered(prerequisites + id)
         // Whether a change is kept is told by code: the AI sees the page say so, not what is left of it after a reload.
         val edit = stepId(action, "edit")
         val args = mapOf("page" to open, "submit" to action.selector)
@@ -649,7 +849,7 @@ internal class ScenarioComposer(
         page: PageModel,
     ): Boolean =
         UrlPatterns.ID !in page.urlPattern &&
-            (action.kind in CHANGES || irreversible(action, page))
+            (action.kind in CHANGES || irreversible(action, page) || cancels(action, page) || decides(action, page))
 
     private fun race(
         action: ActionModel,
@@ -693,7 +893,7 @@ internal class ScenarioComposer(
         // What the form creates, not what the page shows: a comment form on a post's page makes comments.
         val resource = Resources.created(action, page)
         val item =
-            itemOf(page, resource) ?: return doubleClick(action, page, role)
+            itemOf(page, resource)?.takeIf { writesText(action, page) } ?: return doubleClick(action, page, role)
         if (!literal(item)) return braces(Selectors.testId(item))
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         // `{pass}`: every wave and the account swap submit their own text, so each count sees only its own pass.
@@ -785,7 +985,7 @@ internal class ScenarioComposer(
         val signsIn = action.kind == ActionKind.LOGIN
         val id = stepId(action, if (signsIn) "wrong-login" else "empty-form")
         val function = if (signsIn) settings.setup.wrongLogin else settings.setup.emptyForm
-        val run = StepAction.Run(function, mapOf("page" to page.urlPattern, "submit" to action.selector))
+        val run = StepAction.Run(function, mapOf("page" to page.address, "submit" to action.selector))
         val owner = settings.team.roles.firstOrNull { settings.tenant == Tenant.COMPANY || settings.gateOf(it) == RegistrationMode.SELF }
         if (signsIn && owner != null) {
             last += step(id, StepPhase.MAIN, single(owner), run)
@@ -794,6 +994,17 @@ internal class ScenarioComposer(
         }
         return Outcome.Covered(listOf(id))
     }
+
+    /**
+     * Whether [action] saves a text of the tester's own, so that it can be looked for afterwards: its form, or the one behind
+     * its button, was seen with a field for one, or a trial of it was. A button nobody saw such a field for shows no text.
+     */
+    private fun writesText(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean =
+        action.trial?.outcome == TrialOutcome.ACCEPTED ||
+            page.forms.any { (it.submitSelector == action.selector || it.opener == action.selector) && it.fields.any(::takesText) }
 
     /** Whether a text of the tester's own fits the field: no amount, date, phone number, code or address of one kind. */
     private fun takesText(field: FieldModel): Boolean =
@@ -811,8 +1022,7 @@ internal class ScenarioComposer(
         creators[action.id]?.let { return it }
         if (!composing.add(action.id)) return null
         try {
-            val form = page.forms.firstOrNull { it.submitSelector == action.selector }
-            if (form != null && form.fields.isNotEmpty() && form.fields.none(::takesText)) return null
+            if (!writesText(action, page)) return null
             val own = objectPage(page)
             val (open, prerequisites) = own ?: formPage(page) ?: return null
             val resource = Resources.created(action, page)
@@ -904,7 +1114,7 @@ internal class ScenarioComposer(
      */
     private fun objectPage(page: PageModel): Pair<String, List<String>>? =
         when (page.urlPattern.split('/').count { it == UrlPatterns.ID }) {
-            0 -> page.urlPattern to emptyList()
+            0 -> page.address to emptyList()
             1 -> creatorFor(Resources.objectOf(page.urlPattern))?.let { withObject(page.urlPattern, it.event) to it.steps }
             else -> null
         }
@@ -923,7 +1133,10 @@ internal class ScenarioComposer(
     private fun example(
         page: String,
         objects: String,
-    ): String = "$page>${objects.replace(UrlPatterns.ID, "*")}"
+    ): String = "${addressOf(page)}>${objects.replace(UrlPatterns.ID, "*")}"
+
+    /** How the page known under [pattern] is opened ([PageModel.address]); anything else stays as it is. */
+    private fun addressOf(pattern: String): String = model.pageByPattern(pattern)?.address ?: pattern
 
     /** How a step tells the tester to open [page], an address or an [example]. */
     private fun opening(page: String): String =
@@ -991,6 +1204,15 @@ internal class ScenarioComposer(
     /** Campaign templates read braces as placeholders: a selector with braces would make the whole draft invalid. */
     private fun literal(selector: String): Boolean = '{' !in selector && '}' !in selector
 
+    /** Which one is meant when several buttons of [page] say the same ("Add" beside every dish). */
+    private fun which(
+        action: ActionModel,
+        page: PageModel,
+    ): String {
+        val alike = model.actions.count { it.pageId == page.id && it.name == action.name }
+        return if (alike > 1 && literal(action.selector)) " (düymə: ${action.selector})" else ""
+    }
+
     private fun braces(selector: String): Outcome =
         Outcome.Skipped("its selector ${site(selector)} contains braces, which campaign templates would read as a placeholder")
 
@@ -1019,6 +1241,8 @@ internal class ScenarioComposer(
     ): Outcome =
         if (page.urlPattern.split('/').count { it == UrlPatterns.ID } > 1) {
             Outcome.Skipped("'${site(action.name)}' works on nested objects of ${page.urlPattern}; a draft can refer to one object only")
+        } else if (UrlPatterns.ID !in page.urlPattern) {
+            Outcome.Skipped("'${site(action.name)}' was seen with no field for a text, so what it makes could not be found again")
         } else {
             Outcome.Skipped(
                 "'${site(action.name)}' works on one object of ${page.urlPattern}, but no observed action creates such an object",
@@ -1083,8 +1307,8 @@ internal class ScenarioComposer(
 
     private companion object {
         /** Forms whose empty and wrong values are tried although no idea names them. */
-        val DECIDES = setOf(ActionKind.ASSIGN, ActionKind.APPROVE, ActionKind.REJECT)
-        val CHANGES = DECIDES + setOf(ActionKind.UPDATE, ActionKind.DELETE, ActionKind.OTHER)
+        val CHANGES =
+            setOf(ActionKind.ASSIGN, ActionKind.APPROVE, ActionKind.REJECT) + setOf(ActionKind.UPDATE, ActionKind.DELETE, ActionKind.OTHER)
         val WRITTEN = setOf("text", "textarea")
         val SENT_EMPTY = setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT)
 
@@ -1096,7 +1320,7 @@ internal class ScenarioComposer(
             Regex(
                 "amount|\\bsuma?\\b|price|quantity|\\bqty\\b|\\bage\\b|income|salary|\\bdate\\b|e-?mail|phone|\\biban\\b|" +
                     "card ?(no|number)|\\bcvv|\\bcvc|\\bzip\\b|postcode|\\bcnp\\b|\\bssn\\b|məbləğ|qiymət|miqdar|tarix|telefon|e-?poçt|" +
-                    "сумма|цена|количеств|дата|почта|телефон",
+                    "сумма|цена|количеств|дата|почта|телефон|возраст|tutar|fiyat|miktar|tarih|e-?posta|posta kodu",
                 RegexOption.IGNORE_CASE,
             )
 
@@ -1148,7 +1372,11 @@ internal class ScenarioComposer(
         /** What stands between the parts of a trial, as `form_trials` reads them. */
         const val TRIAL_PARTS = " | "
         const val MAX_TRIED_FORMS = 8
+
+        /** Following one record through the site takes a tester about a minute. */
+        const val MAX_RECORDS = 5
         const val TOTALS = "totals"
+        const val PLURAL = "plural"
         const val LEAKS = "leaks"
         val LIST_CHECKS = listOf("counts", "order", "objects", "next")
 
@@ -1187,6 +1415,7 @@ internal class ScenarioComposer(
                 "meta",
                 LEAKS,
                 TOTALS,
+                PLURAL,
                 "counts",
                 "order",
                 "objects",

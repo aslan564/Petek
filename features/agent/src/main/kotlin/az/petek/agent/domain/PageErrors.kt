@@ -18,7 +18,7 @@ object PageErrors {
     private const val MAX_CHARS = 200
 
     /** The words an error message starts with, in the languages the target sites are written in. */
-    private const val WORDS = "error|failed|xəta|səhv|hata|ошибка|сбой"
+    private const val WORDS = "error|failed|xəta|səhv|ошибка|сбой|hata(?!y(?!\\p{L}))"
 
     /** `Error: payment failed`, `Xəta! ...`: a word alone (a menu entry "Errors") is no message. */
     private val MESSAGE = Regex("^[^\\p{L}\\p{N}]{0,3}($WORDS)\\s*[:!–-]\\s*\\S.*", RegexOption.IGNORE_CASE)

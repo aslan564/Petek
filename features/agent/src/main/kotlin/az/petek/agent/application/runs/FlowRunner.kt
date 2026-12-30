@@ -56,9 +56,12 @@ internal class FlowRunner(
     private val flows: TargetFlows,
     private val settings: RunFunctionSettings,
 ) {
+    private val openSession = OpenSession(flows)
+
     /**
      * Runs the profile's flow [name]. [defaultReason] files a failing step that names no reason of its own;
-     * [company] is `{campaign.company}`; [args] are a brick's `{args.<param>}`.
+     * [company] is `{campaign.company}`; [args] are a brick's `{args.<param>}`. The `login` flow gets past a session
+     * that was still open ([signInAfresh]); with [ownSessionCounts] the tester's own open session is a sign-in.
      */
     suspend fun run(
         trace: RunTrace,
@@ -67,19 +70,38 @@ internal class FlowRunner(
         defaultReason: FailureReason,
         company: String = RegisterOwnerRunFunction.DEFAULT_COMPANY,
         args: Map<String, String> = emptyMap(),
+        ownSessionCounts: Boolean = true,
     ) {
         val flow =
             trace.runtime.target.flow(name)
                 ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "The target profile has no flow '$name'.")
         val execution = Execution(trace, name, progress, defaultReason, company, args)
+        val typedBefore = trace.typed
+        val doneBefore = trace.subActions
         try {
-            execution.steps(flow.steps)
+            try {
+                execution.steps(flow.steps)
+            } catch (e: Exception) {
+                val beforeTheForm = trace.typed == typedBefore && trace.subActions > doneBefore
+                if (name != FlowNames.LOGIN || !beforeTheForm || !openSession.hidesForm(trace, e)) throw e
+                if (!ownSessionCounts || !openSession.isOwn(trace)) signInAfresh(trace, execution, flow)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             trace.captureScreenshot()
             throw e
         }
+    }
+
+    private suspend fun signInAfresh(
+        trace: RunTrace,
+        execution: Execution,
+        flow: Flow,
+    ) {
+        trace.signedInAfresh = true
+        trace.act("forget the open session: ${trace.currentUrl()} shows no sign-in form") { trace.runtime.session.forgetSignIn() }
+        execution.steps(flow.steps)
     }
 
     /**
@@ -325,11 +347,17 @@ internal class FlowRunner(
         }
 
         private suspend fun clickIfVisible(selector: String) {
-            if (trace.isVisible(selector)) {
+            if (shownOnceDrawn(selector)) {
                 trace.click(selector)
             } else {
                 trace.note("click ${trace.describe(selector)} if visible", StepStatus.PASSED, "not visible, skipped")
             }
+        }
+
+        /** Whether [selector] is shown: at once when it is there, else once the page the last action opened has drawn itself. */
+        private suspend fun shownOnceDrawn(selector: String): Boolean {
+            if (trace.isVisible(selector)) return true
+            return trace.awaitDrawnAfterAction() && trace.isVisible(selector)
         }
 
         private suspend fun waitFor(step: FlowStep.WaitFor) {
@@ -540,7 +568,7 @@ internal class FlowRunner(
             calling: Set<String>,
         ) {
             val selector = ref(step.selector)
-            val visible = step.timeout?.let { anyVisibleWithin(listOf(selector), it) } ?: trace.isVisible(selector)
+            val visible = step.timeout?.let { anyVisibleWithin(listOf(selector), it) } ?: shownOnceDrawn(selector)
             trace.note("if ${trace.describe(selector)} is visible", StepStatus.PASSED, if (visible) "visible" else "not visible, skipped")
             if (visible) steps(step.then, calling)
         }

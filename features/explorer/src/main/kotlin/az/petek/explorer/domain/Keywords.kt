@@ -11,8 +11,7 @@
 
 package az.petek.explorer.domain
 
-import java.text.Normalizer
-import java.util.Locale
+import az.petek.browser.domain.WordMatching
 
 /**
  * Word matching shared by the explorer's rules (link safety, form classification, instruction grounding).
@@ -23,10 +22,6 @@ import java.util.Locale
  */
 object Keywords {
     const val MIN_STEM = 3
-
-    /** Combining marks belong to their word (`İ` lower-cases to `i` + U+0307), so they never split one. */
-    private val SEPARATORS = Regex("[^\\p{L}\\p{M}\\p{N}]+")
-    private val MARKS = Regex("\\p{M}+")
 
     /** Words that carry no meaning for grounding, in English and Azerbaijani. */
     private val STOP_WORDS =
@@ -72,18 +67,30 @@ object Keywords {
             "yoxla",
         )
 
-    /** Every word of [text], lower-cased, in order (duplicates kept). */
-    fun words(text: String): List<String> = text.lowercase(Locale.ROOT).split(SEPARATORS).filter { it.isNotEmpty() }
-
     /** The meaningful words of owner instructions: at least [MIN_STEM] characters, no stop words, distinct. */
     fun of(text: String?): Set<String> =
         if (text == null) emptySet() else words(text).filter { it.length >= MIN_STEM && it !in STOP_WORDS }.toCollection(LinkedHashSet())
 
-    /** [word] lower-cased without diacritics, `ı` as `i` and `ə` as `e`: `Çıxış` -> `cixis`, `ƏLAVƏ` -> `elave`. */
-    fun fold(word: String): String {
-        val lower = word.lowercase(Locale.ROOT).replace('ı', 'i').replace('ə', 'e')
-        return MARKS.replace(Normalizer.normalize(lower, Normalizer.Form.NFD), "")
-    }
+    /** See [WordMatching.readable]. */
+    fun readable(text: String): String = WordMatching.readable(text)
+
+    /** See [WordMatching.words]. */
+    fun words(text: String): List<String> = WordMatching.words(text)
+
+    /** See [WordMatching.fold]. */
+    fun fold(word: String): String = WordMatching.fold(word)
+
+    /** See [WordMatching.containsStem]. */
+    fun containsStem(
+        text: String,
+        stems: Collection<String>,
+    ): Boolean = WordMatching.containsStem(text, stems)
+
+    /** See [WordMatching.containsPhrase]. */
+    fun containsPhrase(
+        text: String,
+        phrase: String,
+    ): Boolean = WordMatching.containsPhrase(text, phrase)
 
     fun matches(
         a: String,
@@ -105,28 +112,4 @@ object Keywords {
         val candidates = words(text)
         return keywords.count { keyword -> candidates.any { matches(keyword, it) } }
     }
-
-    /**
-     * True when a word of [text] is one of [stems], or starts with a stem of at least [MIN_PREFIX_STEM] characters.
-     * Short stems must match whole words, so `sil` (delete) does not match `silver` and `drop` not `dropdown`.
-     */
-    fun containsStem(
-        text: String,
-        stems: Collection<String>,
-    ): Boolean {
-        val folded = stems.map(::fold)
-        return words(text).map(::fold).any { word -> folded.any { word == it || (it.length >= MIN_PREFIX_STEM && word.startsWith(it)) } }
-    }
-
-    /** True when the words of [phrase] occur in [text] one right after the other (`log in`, `daxil ol`), folded. */
-    fun containsPhrase(
-        text: String,
-        phrase: String,
-    ): Boolean {
-        val wanted = words(phrase).map(::fold)
-        if (wanted.isEmpty()) return false
-        return words(text).map(::fold).windowed(wanted.size).any { it == wanted }
-    }
-
-    const val MIN_PREFIX_STEM = 5
 }

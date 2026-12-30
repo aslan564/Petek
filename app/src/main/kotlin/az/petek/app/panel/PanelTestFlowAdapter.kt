@@ -22,6 +22,7 @@ import az.petek.dashboard.domain.ExplorationStatus
 import az.petek.dashboard.domain.PanelConflictException
 import az.petek.dashboard.domain.PanelException
 import az.petek.dashboard.domain.PanelInstructions
+import az.petek.dashboard.domain.PanelRequestException
 import az.petek.dashboard.domain.PanelTestFlow
 import az.petek.dashboard.domain.RunRequest
 import az.petek.dashboard.domain.RunSummaryView
@@ -65,6 +66,7 @@ internal class PanelTestFlowAdapter(
     private val scope: CoroutineScope,
     private val clock: HarnessClock,
     private val notes: ExplorerNotes,
+    private val limit: TesterLimit,
 ) : PanelTestFlow {
     private val lock = Any()
     private val starting = Mutex()
@@ -73,21 +75,33 @@ internal class PanelTestFlowAdapter(
 
     override fun testFlow(): TestFlowView? = synchronized(lock) { view }
 
-    override suspend fun startTest(instructions: PanelInstructions): TestFlowView =
+    override suspend fun startTest(instructions: PanelInstructions): TestFlowView = start(instructions)
+
+    /** Before the site is explored: a run that this machine cannot carry must not be refused only minutes later. */
+    private suspend fun start(asked: PanelInstructions): TestFlowView =
         starting.withLock {
             if (synchronized(lock) { job?.isActive == true }) {
                 throw PanelConflictException("Artıq bir test gedir. Bitməsini gözləyin və ya dayandırın.")
             }
+            if (asked.problems().isNotEmpty()) throw PanelRequestException(asked.problems())
+            val instructions = limit.fitting(asked)
             val exploration = explorer.begin(instructions)
             synchronized(lock) {
-                val started = TestFlowView(instructions.target.trim(), TestStage.EXPLORING, clock.now().wall)
+                val started =
+                    TestFlowView(
+                        instructions.target.trim(),
+                        TestStage.EXPLORING,
+                        clock.now().wall,
+                        note = lowered(asked, instructions),
+                        testers = instructions.testers,
+                    )
                 view = started
                 val entered = AtomicBoolean(false)
                 job =
                     scope
                         .launch {
                             entered.set(true)
-                            proceed(instructions, exploration)
+                            proceed(instructions, exploration, lowered(asked, instructions))
                         }.also { launched ->
                             // A test stopped before its body ran never reaches proceed's own clean-up: stop it here.
                             launched.invokeOnCompletion {
@@ -101,6 +115,13 @@ internal class PanelTestFlowAdapter(
             }
         }
 
+    private fun lowered(
+        asked: PanelInstructions,
+        taken: PanelInstructions,
+    ): String? =
+        "Bu maşının yaddaşı ${asked.testers} testeri daşımır; test ${taken.testers} testerlə gedir."
+            .takeIf { taken.testers < asked.testers }
+
     /** Whether a test ("Test et") is going. */
     fun busy(): Boolean = synchronized(lock) { job?.isActive == true }
 
@@ -113,6 +134,7 @@ internal class PanelTestFlowAdapter(
     private suspend fun proceed(
         instructions: PanelInstructions,
         exploration: StartedExploration,
+        fewer: String?,
     ) {
         var run: LaunchedRun? = null
         var continuing: StartedExploration? = null
@@ -129,7 +151,7 @@ internal class PanelTestFlowAdapter(
                     "DİQQƏT: verdiyiniz hesablardan heç biri sayta daxil ola bilmədi ($it); girişdən sonrakı səhifələr öyrənilməyib."
                 }
             val scouted =
-                listOfNotNull(unseen, "Kəşfiyyatın vaxtı bitdi; ssenari onun gördüklərindən yazıldı.".takeIf { timedOut })
+                listOfNotNull(fewer, unseen, "Kəşfiyyatın vaxtı bitdi; ssenari onun gördüklərindən yazıldı.".takeIf { timedOut })
                     .joinToString(" ")
                     .ifEmpty { null }
             update { it.copy(stage = TestStage.DRAFTING, note = scouted) }
@@ -137,11 +159,14 @@ internal class PanelTestFlowAdapter(
             update { it.copy(scenarioId = draft.version.id) }
             val approved = scenarios.approve(draft.version.id)
             update { it.copy(scenarioId = approved.id, stage = TestStage.RUNNING) }
+            // The machine may carry fewer by now; nobody asked for a number, so the run takes what fits.
+            val fitting = if (instructions.testersChosen) instructions else limit.fitting(instructions)
+            update { it.copy(testers = fitting.testers) }
             // Started without a cancellation point: a run whose caller is cancelled while it starts goes on unseen,
             // so a test stopped at that moment stops the run once it is known (at the join below).
             val launched =
                 withContext(NonCancellable) {
-                    runs.launch(RunRequest(scenarioId = approved.id, testers = instructions.testers, target = instructions.target.trim()))
+                    runs.launch(RunRequest(scenarioId = approved.id, testers = fitting.testers, target = instructions.target.trim()))
                 }
             run = launched
             update { it.copy(runId = launched.view.runId) }
@@ -181,13 +206,21 @@ internal class PanelTestFlowAdapter(
     private suspend fun goOn(
         instructions: PanelInstructions,
         from: ExplorationId,
-    ): StartedExploration? =
-        try {
-            explorer.begin(instructions, continueFrom = from)
+    ): StartedExploration? {
+        val budget = instructions.budget
+        // A limit of the whole test counts what the exploration before the run read.
+        val left = if (budget.wholeTest) budget.maxPages - (explorer.model(from)?.pages?.size ?: 0) else budget.maxPages
+        if (left <= 0) {
+            logger.info { "The explorer does not go on during the run: the limit of ${budget.maxPages} page(s) is used up" }
+            return null
+        }
+        return try {
+            explorer.begin(instructions.copy(budget = budget.copy(maxPages = left)), continueFrom = from)
         } catch (e: PanelException) {
             logger.info { "The explorer could not go on during the run: ${e.message}" }
             null
         }
+    }
 
     /**
      * Stops the exploration that went on during the run, now that the run ended, and drafts the next run's scenario from
