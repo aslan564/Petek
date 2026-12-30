@@ -26,7 +26,8 @@ cannot produce them; thirty humans with thirty devices cannot repeat them every 
 - **Resilience.** An inactivity watchdog marks a stuck agent `blocked` and lets the others continue; waiting in the
   shared AI queue or for the provider's answer is never inactivity (2026-10-01), so the number of testers never blocks
   one; a crashed context is recreated from the same identity and the `storage_state` saved since (the restore record
-  says whether one was loaded); `on_fail: continue | abort` is the campaign's choice.
+  says whether one was loaded), and so is one whose page never answers (after 150 s; a call that acts on the page is then
+  not made again, as it may have been taken); `on_fail: continue | abort` is the campaign's choice.
 - **Nobody left out (2026-10-01).** Every run records its roster and, at its end, a `not_reached` record for every
   planned tester × step without a result (why: aborted, wave not started, failed earlier, never reached) and an
   `uncovered` record (FAILED) for a step nobody ran (not for one a wave the run stopped before would have run: its

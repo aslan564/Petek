@@ -173,6 +173,8 @@ data class ExplorationSummary(
     val notes: List<String>,
     /** Pages that were found and that nobody opened, as the page limit was reached. */
     val pagesUnread: Int = 0,
+    /** Pages that were found and that nobody opened, as the browser that was to open them was lost. */
+    val pagesLost: Int = 0,
 )
 
 /** One exploration as stored: its request, lifecycle and, once finished, its summary and site model version. */

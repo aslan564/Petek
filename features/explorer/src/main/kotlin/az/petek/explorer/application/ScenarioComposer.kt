@@ -495,7 +495,7 @@ internal class ScenarioComposer(
 
     /**
      * Checks of records and lists by turns, the most telling first, as many as a run has time for beside its other steps: the
-     * others keep their time whatever a site lists. What does not fit is named.
+     * others keep their time whatever a site lists. What does not fit is named, and a list among it is a spare one ([SpareLists]).
      */
     private fun fitLongChecks() {
         val records = steps.filter { minutesOf(it) > 0 && it !in lists }
@@ -507,8 +507,8 @@ internal class ScenarioComposer(
                 if (fits) left -= minutesOf(step)
                 !fits
             }
-        steps.removeAll(dropped)
-        listed.removeAll(dropped)
+        listOf(steps, listed).forEach { it.removeAll(dropped) }
+        SpareLists(settings.setup.listChecks, model, area, recorded).give(listed, steps)
         dropped.forEach { leaveOut("a run takes at most ${ScenarioSettings.LONGEST_RUN} minutes", it.id) }
     }
 

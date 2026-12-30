@@ -74,7 +74,8 @@ class ListChecksRunFunctionTest {
         page: String,
         checks: String = "",
         vararg defects: String,
-    ): ActionOutcome = within(site, page, checks, *defects)!!
+        others: String = "",
+    ): ActionOutcome = within(site, page, checks, *defects, others = others)!!
 
     private fun checkWithin(
         page: String,
@@ -91,6 +92,8 @@ class ListChecksRunFunctionTest {
         vararg defects: String,
         around: (BrowserSession) -> BrowserSession = { it },
         within: Duration = 5.minutes,
+        others: String = "",
+        timeout: Duration = 30.minutes,
         list: String = "",
     ): ActionOutcome? =
         runBlocking {
@@ -99,12 +102,129 @@ class ListChecksRunFunctionTest {
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { around(session) })
-                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks, "list" to list)) }
+                val args = mapOf("page" to page, "checks" to checks, "instead" to others, "list" to list)
+                withTimeoutOrNull(within) { fixture.run("list_checks", args, timeout) }
             } finally {
                 session.close()
                 site.close()
             }
         }
+
+    @Test
+    fun `a list that cannot be judged gives its place to the next one that can, and the outcome says so`() {
+        val site = ListSite()
+        val outcome = on(site, "/plain", "counts", others = "/plain,/mail-none,/issues")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.judged shouldBe true
+        outcome.summary shouldContain "The list of /issues does what it says: its count"
+        outcome.summary shouldContain "It was looked at instead of /plain: /plain shows no list."
+    }
+
+    @Test
+    fun `a defect of the list looked at instead fails the step, and a list that can be judged is not left`() {
+        val broken = on(ListSite(), "/plain", "counts,paging", "wrong total", others = "/issues")
+        val kept = on(ListSite(), "/issues", "counts", others = "/plain")
+
+        withClue(broken.summary) { broken.status shouldBe ActionStatus.FAILED }
+        broken.summary shouldContain "The list of /issues, seen twice each: "
+        // The reports read what follows a problem as a part of it.
+        broken.summary shouldNotContain "instead"
+        kept.summary shouldNotContain "instead"
+    }
+
+    @Test
+    fun `a bot check before another list ends the step as one, and nothing more is opened behind it`() {
+        val opened = CopyOnWriteArrayList<String>()
+        val guarded: (BrowserSession) -> BrowserSession = { real ->
+            object : BrowserSession by real {
+                override suspend fun navigate(pathOrUrl: String) {
+                    opened += pathOrUrl
+                    if ("guarded" in pathOrUrl) throw RunFailure(FailureReason.BOT_CHECK, "a bot check stays")
+                    real.navigate(pathOrUrl)
+                }
+            }
+        }
+        val outcome = within(ListSite(), "/plain", "counts", around = guarded, others = "/guarded,/issues")!!
+
+        outcome.failureReason shouldBe FailureReason.BOT_CHECK
+        opened.none { "issues" in it } shouldBe true
+    }
+
+    @Test
+    fun `what was found before a bot check stays is told, and alone`() {
+        val opened =
+            java.util.concurrent.atomic
+                .AtomicInteger()
+
+        fun guarded(after: Int): (BrowserSession) -> BrowserSession =
+            { real ->
+                object : BrowserSession by real {
+                    override suspend fun navigate(pathOrUrl: String) {
+                        if (opened.incrementAndGet() > after) throw RunFailure(FailureReason.BOT_CHECK, "a bot check stays")
+                        real.navigate(pathOrUrl)
+                    }
+                }
+            }
+        val alone = on(ListSite(), "/issues", "counts,paging", "wrong total")
+        val whole = within(ListSite(), "/issues", "counts,paging", "wrong total", around = guarded(Int.MAX_VALUE))!!
+        val openings = opened.getAndSet(0)
+        val cut = within(ListSite(), "/issues", "counts,paging,search,state", "wrong total", around = guarded(openings))!!
+        opened.set(0)
+        val before = within(ListSite(), "/issues", "counts", "wrong total", around = guarded(1))!!
+
+        whole.summary shouldBe alone.summary
+        cut.failureReason shouldBe FailureReason.RULE_BROKEN
+        cut.summary shouldBe alone.summary
+        before.failureReason shouldBe FailureReason.BOT_CHECK
+    }
+
+    @Test
+    fun `a trial that cannot go on does not end those after it`() {
+        val stuck: (BrowserSession) -> BrowserSession = { real ->
+            object : BrowserSession by real {
+                override suspend fun goBack(): Boolean = false
+            }
+        }
+        val outcome =
+            within(ListSite(), "/notes", "state,paging", "blank past the end", around = stuck)!!
+
+        outcome.summary shouldContain "page 999 of it is blank"
+    }
+
+    @Test
+    fun `an address that a browser reads as another site is no page of this one`() {
+        for (address in listOf("//other.test/x", "/\\other.test/x", "/\t/other.test/x")) {
+            on(ListSite(), address).failureReason shouldBe FailureReason.MISSING_PREREQUISITE
+            on(ListSite(), "/plain", "counts", others = address).summary shouldBe "could not judge the list: /plain shows no list."
+        }
+    }
+
+    @Test
+    fun `another list that does not open is passed over, and none is begun without time for it`() {
+        val broken: (BrowserSession) -> BrowserSession = { real ->
+            object : BrowserSession by real {
+                override suspend fun navigate(pathOrUrl: String) {
+                    if ("broken" in pathOrUrl) throw BrowserActionException("the connection was reset")
+                    real.navigate(pathOrUrl)
+                }
+            }
+        }
+        val passed = within(ListSite(), "/plain", "counts", around = broken, others = "/broken,/issues")!!
+        val late = within(ListSite(), "/plain", "counts", others = "/issues", timeout = 90.seconds)!!
+
+        passed.summary shouldContain "/broken could not be worked with"
+        passed.judged shouldBe true
+        late.summary shouldBe "could not judge the list: /plain shows no list."
+    }
+
+    @Test
+    fun `when none of the lists can be judged each says why`() {
+        val outcome = on(ListSite(), "/plain", "counts", others = "/plain?second=1")
+
+        outcome.judged shouldBe false
+        outcome.summary shouldContain "/plain shows no list. /plain?second=1 shows no list."
+    }
 
     @Test
     fun `a healthy list made on the server has nothing wrong, and everything about it is judged`() {
@@ -301,6 +421,19 @@ class ListChecksRunFunctionTest {
                 site.typed.toList() shouldBe emptyList()
             }
         }
+    }
+
+    @Test
+    fun `where only a search can be asked, a right one leads on to another list and a wrong one stands alone`() {
+        val healthy = on(ListSite(), "/marks", "", others = "/notes")
+        withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
+        healthy.summary shouldContain "The list of /notes does what it says"
+        healthy.summary shouldContain "instead of /marks: /marks shows no list that can be read"
+
+        val broken = on(ListSite(), "/marks", "", "remembers the last word", others = "/notes")
+        broken.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+        broken.summary shouldContain "The search of /marks"
+        broken.summary shouldNotContain "/notes"
     }
 
     @Test

@@ -40,8 +40,16 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `wait_text` və `visible_text` oradakı mətni tapa bilər, çərçivədəki linkin kliki onu bağlı səhifəyə aparanda isə klik
   geri qaytarılmır (`ClosedPathsBrowserSession` yalnız səhifənin öz ünvanına baxır).
 - **Oxunmayan çərçivə və `not_visible: {text}`:** yüklənməmiş çərçivədə axtarmaq olmur, yoxlama isə bunu demədən keçir.
-- **Cavab verməyən çərçivə skripti:** başqa saytın çərçivəsi (və ya səhifənin özü) sonsuz dövrə girsə, brauzerə verilən sual
-  qayıtmır; Playwright-ın `evaluate`-inin vaxt həddi yoxdur.
+- **Cavab verməyən səhifə kəşfiyyatda:** sonsuz dövrəyə girən səhifənin brauzeri 150 saniyədən sonra bağlanır
+  (`ConfinedThread`). Run-da tester yeni brauzerdə davam edir, kəşfiyyatçının sessiyası isə yenidən açılmır: o rolun gəzintisi
+  orada bitir. Playwright-ın sürücü prosesi onun daxili sahəsindən oxunur, ona görə Playwright yenilənəndə `FrozenPageTest` keçməlidir.
+  İki kiçik boşluq: (1) sürücü bağlananda Playwright yazma qoruyucularını səhifədən bir an tez götürür, bu anda səhifənin
+  taymerlə göndərdiyi yazı keçə bilər; (2) basış anında brauzer çöksə (donmasa), basış yeni brauzerdə təkrar edilir.
+  Qeydiyyat düyməsi basılan anda səhifə donsa, `register_and_login` ikinci cəhddə formanı yenə göndərir: sayt birincini
+  qəbul edibsə, «ünvan tutulub» deyir və bu, qeydiyyat xətası kimi yazılır.
+- **`verify_identity` və parolsuz giriş:** `session.user_name` girişin öz e-poçt sahəsini göstərirsə və səhifədə nə parol, nə kod
+  sahəsi varsa, rədd edilmiş formada qalan ünvan giriş sayılır. Hesab səhifəsində e-poçtun yanında cari parol
+  və ya profilin `register.password` seçicisinə uyğun sahə varsa, əksinə, girmiş tester «girməyib» sayılır. Hər iki halda profildə adı göstərən element yazılmalıdır.
 - **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
   gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
 - **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not
@@ -88,6 +96,21 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   qaytarır.
 - **Saxlanan sorğuların xırdaları:** `HeldSockets` çərçivələri növbə ilə soruşur: 30 boş çərçivəli səhifədə saxlamaq və
   buraxmaq təxminən 9 saniyə çəkə bilər (ümumi hədd lazımdır); `site_health` menyunu açanda çıxan skript xətası deyilmir.
+- **`list_checks` başqa siyahıya keçəndə müqayisə:** `petek compare` addımları yalnız adına görə tutuşdurur. Bir işləmədə bir siyahı,
+  o birində onun əvəzinə (`instead`) başqası yoxlanıbsa, addım səhvən "ləngiyib" və ya "yeni xəta" görünə bilər.
+- **`list_checks` və yazıların saxlanması:** `ListDriver.visit` yazıların hələ də saxlandığını yenidən yoxlamır (`start` və `reload`
+  yoxlayır); service worker-li səhifədə ünvanla açılan sınaq bunu bilməyə bilər. Obyekt səhifəsinin siyahıdan götürülən linki
+  `//` ilə başlaya bilər (`RunTrace.open`), belə link açılmamalıdır.
+- **`list_checks`-də yarıda qalan sınaq:** sınaq xəta ilə bitəndə onun saxlanan sorğuları növbəti sınağın hesabına yazıla bilər, onda
+  növbəti sınaq səhvən "qiymətləndirilmədi" sayılır (`ListChecksRunFunction.judge`, `ListDriver.stopped`).
+- **`list_checks` və başqa sayta aparan səhifə:** ünvan açılandan sonra səhifə başqa sayta yönəldirsə, `ListDriver.first` bunu görmür və
+  axtarış sözləri o sayta yazıla bilər (yazan sorğular onsuz da saxlanır). Açılan ünvan yoxlanan saytla tutuşdurulmalıdır.
+- **`list_checks`, bir dəfə görünən fərq:** fərq yalnız ilk dəfə görünübsə, sınağın adı yenə də düzgün işləyənlərin arasında qala bilər
+  (`ListChecksRunFunction.attempt`, `journal.keep`).
+- **`ListPages.listPageOf`:** obyekt səhifəsinə aparan ilk siyahını yalnız başqa rol görübsə, hamıya açıq ikinci siyahı seçilmir. İndiki
+  kəşfiyyatda belə model yaranmır, çünki siyahılar yalnız qonağın gəzintisində yazılır.
+- **Səhifənin proqram xətasından sonra nə dayanır:** hesabat xətanın oxuyan üçün mənasını yazır, amma dayanan hissəni (məsələn,
+  yenilənməyən sayğacı) özü tapmır. Bunun üçün səhifə dəyişəndən sonra yenidən yüklənib əvvəlki hal ilə tutuşdurulmalıdır.
 - **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
   doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
 - **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud

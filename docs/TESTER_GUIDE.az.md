@@ -180,7 +180,8 @@ sonrakıların hamısını sındırır.
   və ya boşaldan linkə basmır. Sətri yalnız öz adı və ya "Bax" linki ilə açır; canlı bağlantısı olan səhifəni bağlantısız
   yoxlayır. Səhifədə bir neçə siyahı varsa,
   özünüzünkünü göstərin: `list: "#orders"`; yalnız bəzilərini yoxlamaq üçün: `checks: "sort,filter"` (həmçinin `counts`,
-  `search`, `paging`, `state`).
+  `search`, `paging`, `state`). Bu siyahını qiymətləndirmək olmayanda (məsələn, boşdur) başqasına keçmək üçün:
+  `instead: "/invoices,/customers"`.
   Nəsə yaradan forma üçün
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
   şey saxlanırsa, keçmir. Düymə bir-birinə bənzər sətirlərin siyahısındadırsa və onun sətrində sahə yoxdursa, addım qərar

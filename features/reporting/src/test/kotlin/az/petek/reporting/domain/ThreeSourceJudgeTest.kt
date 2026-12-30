@@ -584,6 +584,7 @@ class ThreeSourceJudgeTest {
 
             finding.findingClass shouldBe FindingClass.INVESTIGATE
             finding.b shouldBe "the page's own code failed: x"
+            finding.note shouldContain "may keep showing old data"
             finding.note shouldContain "The step passed"
         }
 

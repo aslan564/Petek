@@ -198,6 +198,8 @@ class PanelTestFlowTest {
             val ended = panel.ended()
 
             ended.stage shouldBe TestStage.FINISHED
+            // More kinds of pages were found than read: the result of the test says so, not only the exploration's own view.
+            ended.note.orEmpty() shouldContain "Run-dan əvvəlki kəşfiyyat: Səhifə limiti (3) doldu; tapılan 1 səhifəyə baxılmadı."
             val explorations = panel.panel.container.explorations
             explorations.latestModel(site.base)!!.pages.size shouldBe 3
             explorations.list(site.base, 10).size shouldBe 1

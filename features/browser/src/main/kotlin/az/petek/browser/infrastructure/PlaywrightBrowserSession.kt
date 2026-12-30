@@ -76,8 +76,6 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import kotlin.io.path.exists
 import kotlin.math.max
@@ -146,7 +144,7 @@ internal class PlaywrightBrowserSession private constructor(
     private val writes: PageWrites,
     private val onClosed: (PlaywrightBrowserSession) -> Unit,
 ) : BrowserSession {
-    private val closed = AtomicBoolean(false)
+    private val calls = SessionCalls(options.label, thread, handles::breakOff)
     private val page: Page get() = handles.page
 
     /** Text this session typed into secret fields; masked in everything read back later. Session thread only. */
@@ -177,7 +175,7 @@ internal class PlaywrightBrowserSession private constructor(
     private var keptOff: String? = null
 
     /** Lets the page's requests through between the calls of a tester that pauses, once this session stands between them and the site. */
-    private val answering = RouteAnswering({ thread.run { if (!closed.get()) page.waitForTimeout(ANSWERING_MS) } })
+    private val answering = RouteAnswering({ thread.run { if (!calls.closed) page.waitForTimeout(ANSWERING_MS) } })
 
     /** Where each running text watch began, to turn the page's times into harness times. Session thread only. */
     private val watchOrigins = HashMap<String, WatchOrigin>()
@@ -455,13 +453,13 @@ internal class PlaywrightBrowserSession private constructor(
         text: String,
         timeout: Duration,
         exact: Boolean,
-    ): WaitOutcome = perform("wait for text \"$text\"") { awaitText(textProbe(text, exact), timeout) }
+    ): WaitOutcome = perform("wait for text \"$text\"", waits = timeout) { awaitText(textProbe(text, exact), timeout) }
 
     override suspend fun waitForSelector(
         selector: String,
         timeout: Duration,
     ): WaitOutcome =
-        perform("wait for $selector") {
+        perform("wait for $selector", waits = timeout) {
             if (surviveNavigation { page.evaluate(BundledScripts.isCssSelector, selector) } == true) {
                 awaitProbe(mapOf("selector" to selector), timeout)
             } else {
@@ -671,7 +669,7 @@ internal class PlaywrightBrowserSession private constructor(
         patience: Duration,
         named: Regex?,
     ): List<DownloadedFile> =
-        perform("read the downloaded files") {
+        perform("read the downloaded files", waits = patience) {
             // As above: the round trip dispatches a download already begun, so it is noted first.
             runCatching { page.title() }.onFailure { if (PlaywrightFailures.isLostContext(it.message.orEmpty())) throw it }
             downloads.since(since, patience, named).map(::redacted)
@@ -1211,7 +1209,7 @@ internal class PlaywrightBrowserSession private constructor(
      * call already running on the session thread (if any) has finished; calls still queued fail as closed.
      */
     override suspend fun close() {
-        if (!closed.compareAndSet(false, true)) return
+        if (!calls.close()) return
         answering.stop()
         try {
             thread.runToCompletion { handles.release() }
@@ -1225,21 +1223,9 @@ internal class PlaywrightBrowserSession private constructor(
     private suspend fun <T> perform(
         action: String,
         typedText: String? = null,
+        waits: Duration = Duration.ZERO,
         block: () -> T,
-    ): T {
-        if (closed.get()) throw closedFailure()
-        return try {
-            thread.run {
-                // Queued before close() but reached only after it: the handles are being released.
-                if (closed.get()) throw closedFailure()
-                translatingFailures(action, typedText, block)
-            }
-        } catch (e: RejectedExecutionException) {
-            throw closedFailure()
-        }
-    }
-
-    private fun closedFailure() = BrowserActionException("browser session '$label' is closed")
+    ): T = calls.perform(action, typedText, waits, block)
 
     /**
      * Refuses addresses that are not web pages. A `file:` (or `chrome:`, `view-source:`, …) address would put local
@@ -1677,12 +1663,14 @@ internal class PlaywrightBrowserSession private constructor(
             options: SessionOptions,
             connector: BrowserConnector,
             clock: HarnessClock,
+            hungAfter: Duration = Duration.INFINITE,
             onClosed: (PlaywrightBrowserSession) -> Unit = {},
         ): PlaywrightBrowserSession {
             options.storageState?.let { state ->
                 if (!state.exists()) throw BrowserActionException("storage state file $state does not exist")
             }
-            val thread = ConfinedThread("browser-${options.label}")
+            val thread = ConfinedThread("browser-${options.label}", hungAfter)
+            thread.breakOff = { logger.warn { "browser session '${options.label}' does not open, and there is no driver to end yet" } }
             val traffic = RealtimeTrafficRecorder()
             val dialogs = DialogRecorder()
             val site = SiteOrigins(options.baseUrl, options.observedApi)
@@ -1709,6 +1697,7 @@ internal class PlaywrightBrowserSession private constructor(
                             pending,
                             downloads,
                             writes,
+                            started = { driver -> thread.breakOff = { driver.destroyForcibly() } },
                         )
                     }
                 } catch (e: BrowserActionException) {

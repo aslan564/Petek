@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import kotlinx.coroutines.delay
@@ -97,6 +98,10 @@ internal class RecordCheck(
             check()
         } catch (_: ClosedPageException) {
             findings.untried += name
+        } catch (e: BrowserActionException) {
+            // What the other parts found stands, whatever lies over a field of this one.
+            if (!RunTrace.isCovered(e)) throw e
+            findings.untried += "$name (something lay over what is to be pressed)"
         }
     }
 

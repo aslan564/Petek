@@ -95,6 +95,7 @@ class RecordChecksRunFunctionTest {
     private val runsTags = check(things, Defect.RUNS_TAGS)
     private val gone = check(things, Defect.OWN_PAGE_GONE)
     private val otherValues = check(things, Defect.KEEPS_ANOTHER_NUMBER, Defect.SHOWS_ANOTHER_CHOICE)
+    private val coversEdits = check(things, Defect.KEEPS_ANOTHER_NUMBER, Defect.COVERS_EDITS)
     private val losesEdits = check(things, Defect.LOSES_EDITS)
     private val losesEditsLate = check(notes, Defect.LOSES_EDITS)
     private val staysOldLate = check(notes, Defect.LIST_STAYS_OLD)
@@ -403,6 +404,13 @@ class RecordChecksRunFunctionTest {
         outcome.failureReason shouldBe FailureReason.RECORD_WRONG
         outcome.summary shouldContain "its edit form holds '1207' in 'Amount' where '1207.5' was typed"
         outcome.summary shouldContain "shows 'Oak wood' for 'Kind' where 'Cold steel' was chosen"
+    }
+
+    @Test
+    fun `what was found stays told when the form that changes the record is covered`() {
+        val outcome = outcomeOf(coversEdits)
+        outcome.failureReason shouldBe FailureReason.RECORD_WRONG
+        outcome.summary shouldContain "something lay over what is to be pressed"
     }
 
     @Test

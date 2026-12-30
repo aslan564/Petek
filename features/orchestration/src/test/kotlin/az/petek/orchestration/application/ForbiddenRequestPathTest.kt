@@ -13,6 +13,9 @@ package az.petek.orchestration.application
 
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
+import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.StepAction
 import az.petek.evidence.domain.StepKind
@@ -22,7 +25,9 @@ import az.petek.orchestration.testing.admin
 import az.petek.orchestration.testing.campaign
 import az.petek.orchestration.testing.employees
 import az.petek.orchestration.testing.step
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -69,5 +74,69 @@ class ForbiddenRequestPathTest {
             f.evidence.stepList
                 .filter { it.kind == StepKind.DO && it.detail?.startsWith("forbidden_accepted") == true }
                 .map { it.scenarioStep to it.agentId?.value } shouldBe listOf("forbidden" to "a02")
+        }
+
+    private suspend fun forbiddenAfterRestore(
+        f: RunnerFixture,
+        seen: List<ObservedMutation>,
+        ended: ActionOutcome = ActionOutcome(ActionStatus.FAILED, "I could not delete it", failureReason = FailureReason.PROBLEM_REPORTED),
+    ): String? {
+        f.agents.script = { call, _ ->
+            f.browser.session(call.agentId.value).mutationsFailure =
+                RequestsUnknownException("the browser was opened again meanwhile", seen)
+            ended
+        }
+        val forbidden =
+            step(
+                "forbidden",
+                employees(),
+                StepAction.Do("Try to delete it"),
+                assertions = listOf(AssertionSpec.HttpStatus("/api/orders/7", "DELETE", 403)),
+                emits = "deleted",
+            )
+        f.runner().run(campaign(managers = 0, employees = 1, steps = listOf(forbidden)))
+        return f.evidence.stepList
+            .first { it.kind == StepKind.DO && it.scenarioStep == "forbidden" }
+            .detail
+    }
+
+    @Test
+    fun `a forbidden write the new browser saw is told although the browser was replaced meanwhile`() =
+        runTest {
+            val f = RunnerFixture(VirtualClock(testScheduler))
+            val sent = ObservedMutation("DELETE", "/api/orders/7", 200, f.clock.now())
+
+            forbiddenAfterRestore(f, listOf(sent)).orEmpty() shouldStartWith "forbidden_accepted"
+        }
+
+    @Test
+    fun `an agent that gave up after the browser was replaced is no refusal by the site`() =
+        runTest {
+            val f = RunnerFixture(VirtualClock(testScheduler))
+
+            forbiddenAfterRestore(f, emptyList()).orEmpty() shouldStartWith "Could not judge whether the site refuses it"
+            f.evidence.eventList.shouldBeEmpty()
+        }
+
+    @Test
+    fun `a success after the browser was replaced keeps its event and says what is not known`() =
+        runTest {
+            val f = RunnerFixture(VirtualClock(testScheduler))
+
+            val detail = forbiddenAfterRestore(f, emptyList(), ActionOutcome(ActionStatus.SUCCEEDED, "ok"))
+
+            detail shouldBe "ok (the browser was opened again meanwhile)"
+            f.evidence.eventList.map { it.name } shouldBe listOf("deleted")
+        }
+
+    @Test
+    fun `a stop that is no answer of the site stays what it is after the browser was replaced`() =
+        runTest {
+            for (reason in listOf(FailureReason.TIMEOUT, FailureReason.LLM_UNAVAILABLE, FailureReason.BROWSER_ERROR)) {
+                val f = RunnerFixture(VirtualClock(testScheduler))
+                val ended = ActionOutcome(ActionStatus.ERROR, "stopped", failureReason = reason)
+
+                forbiddenAfterRestore(f, emptyList(), ended).orEmpty() shouldStartWith reason.key
+            }
         }
 }

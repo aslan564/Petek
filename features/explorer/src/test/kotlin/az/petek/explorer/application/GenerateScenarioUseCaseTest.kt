@@ -1448,6 +1448,13 @@ class GenerateScenarioUseCaseTest {
         (minutes <= 90) shouldBe true
         (minutes >= minOf(others * 2, 60) + listed * 5 + followed * 4) shouldBe true
         (listed > 0 && followed > 0) shouldBe true
+        // A list there was no time for takes the place of one that cannot be judged, each once.
+        val checks = campaign.steps.mapNotNull { it.action as? StepAction.Run }.filter { it.function == "list_checks" }
+        val instead = checks.flatMap { it.args["instead"].orEmpty().split(',') }.filter { it.isNotEmpty() }
+        instead.shouldNotBeEmpty()
+        instead.forEach { it shouldStartWith "/list-" }
+        instead.distinct() shouldBe instead
+        instead.intersect(checks.mapNotNull { it.args["page"] }.toSet()) shouldBe emptySet()
         composed.covered.isEmpty() shouldBe false
         campaign.coverage.any { "takes at most 90 minutes" in it } shouldBe (listed + followed < 13)
     }
