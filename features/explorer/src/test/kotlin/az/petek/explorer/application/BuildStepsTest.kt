@@ -123,7 +123,18 @@ class BuildStepsTest {
             listOf("New", "+ New", "New question", "Create new Company", "Create a board", "Add view", "Yeni panel", "Panel yarat") +
                 listOf("Yeni gösterge paneli", "Pano oluştur", "Создать", "Создать отчёт", "Новая доска")
         val others =
-            listOf("New messages (3)", "What's new", "Add to favorites", "Add filter", "Add column", "Create account", "Newsletter") +
+            listOf(
+                "New group",
+                "New conversation",
+                "Yeni qrup",
+                "New messages (3)",
+                "What's new",
+                "Add to favorites",
+                "Add filter",
+                "Add column",
+                "Create account",
+                "Newsletter",
+            ) +
                 listOf("Yeni mesajlar", "Süzgəc əlavə et", "Добавить фильтр", "Save", "Settings", "Add your data")
         for (name in starts) withClue(name) { Makers.startsSomethingNew(name) shouldBe true }
         for (name in others) withClue(name) { Makers.startsSomethingNew(name) shouldBe false }

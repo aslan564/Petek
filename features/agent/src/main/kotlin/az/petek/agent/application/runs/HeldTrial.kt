@@ -80,14 +80,14 @@ internal class HeldPage(
 internal class OwnGuard(
     private val trace: RunTrace,
     private val work: OwnWork,
-    /** What the page sent when it was opened before anything was held. */
-    asked: Set<String>,
+    /** What was answered when the page was opened before anything was held. */
+    asked: List<ObservedMutation>,
 ) {
     private val session get() = trace.runtime.session
 
     /** What was let out since [begin], and what is asked for by only opening the page. */
     private val out = CopyOnWriteArrayList<StoppedWrite>()
-    private var opening: Set<String> = asked
+    private var opening: Set<String> = asked.map(work::kindOf).toSet()
 
     /** Learns what the page wants to send by only being opened, which says nothing about a press. */
     suspend fun learn() {
@@ -107,13 +107,14 @@ internal class OwnGuard(
 
     /** Whether [answers] say that the site took what was typed: every request like the one that carried it was answered so. */
     fun took(answers: List<ObservedMutation>): Boolean =
-        out.filter { it.says.isNotEmpty() }.map { it.name }.distinct().any { name ->
-            val told = answers.filter { work.requestOf(it) == name }
-            told.isNotEmpty() && told.all(work::isTaken) && told.size >= out.count { it.name == name }
+        // Where one address takes all orders, only the name of an order tells its answer from that of a question.
+        out.filter { it.says.isNotEmpty() && (!it.byBody || it.order.isNotEmpty()) }.map { it.kind }.distinct().any { kind ->
+            val told = answers.filter { work.kindOf(it) == kind }
+            told.isNotEmpty() && told.all(work::isTaken) && told.size >= out.count { it.kind == kind }
         }
 
     /** Whether [answers] say that the site took a change of the thing which the page does not send by itself. */
-    fun tookSome(answers: List<ObservedMutation>): Boolean = answers.any { work.tookNow(it) && work.requestOf(it) !in opening }
+    fun tookSome(answers: List<ObservedMutation>): Boolean = answers.any { work.tookNow(it) && work.kindOf(it) !in opening }
 
     /** What went out and carried what was typed. */
     fun carried(): List<StoppedWrite> = out.filter { it.says.isNotEmpty() }
@@ -125,7 +126,7 @@ internal class OwnGuard(
     suspend fun heldBack(): Boolean {
         delay(FOLLOWS)
         return session.stoppedRequests().any {
-            it.kind !in opening && !BuildWords.asks(it.name)
+            (it.kind !in opening || (it.byBody && it.order.isEmpty())) && !BuildWords.asks(it.name)
         }
     }
 
@@ -168,21 +169,18 @@ internal suspend fun RunTrace.onlyOwn(
     act: suspend (OwnGuard) -> Unit,
 ): Boolean {
     val asked = openingOf(work) ?: return false
-    return whileNothingIsSent(asked) {
+    return whileNothingIsSent(asked.map(::requestOf).toSet()) {
         act(OwnGuard(this, work, asked).also { it.learn() })
         true
     } == true
 }
 
-/** What the page of [work] sends by only being opened, as `PUT /api/board/3`; null when it does not open. */
-internal suspend fun RunTrace.openingOf(work: OwnWork): Set<String>? {
+/** What is answered to the page of [work] when it is only opened; null when it does not open. */
+internal suspend fun RunTrace.openingOf(work: OwnWork): List<ObservedMutation>? {
     runtime.session.mutations(now())
     val before = now()
     if (!work.open()) return null
-    return runtime.session
-        .mutations(before)
-        .map(::requestOf)
-        .toSet()
+    return runtime.session.mutations(before)
 }
 
 /** Why nothing is said of the site where [OwnGuard.heldBack]. */

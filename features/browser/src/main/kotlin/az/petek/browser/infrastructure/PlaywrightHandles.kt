@@ -322,7 +322,7 @@ internal class PlaywrightHandles private constructor(
         ) {
             page.onResponse { response ->
                 val request = response.request()
-                mutations.responded(request.method(), request.url(), response.status(), clock.now())
+                mutations.responded(request.method(), request.url(), response.status(), clock.now(), HeldWrites.orderOf(request))
             }
         }
 

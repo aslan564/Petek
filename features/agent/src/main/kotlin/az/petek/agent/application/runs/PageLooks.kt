@@ -37,13 +37,21 @@ internal suspend fun BrowserSession.submits(field: PageElement): List<String> {
     return said
 }
 
-/** How often the page says that something is wrong. */
-internal suspend fun BrowserSession.refusals(): Int = SiteWords.REFUSAL.findAll(snapshot().visibleText).count()
+/** The words by which the page says that something is wrong, and how often it says each. */
+internal suspend fun BrowserSession.refusals(): Map<String, Int> =
+    SiteWords.REFUSAL
+        .findAll(snapshot().visibleText)
+        .groupingBy { it.value.lowercase() }
+        .eachCount()
 
-/** Whether the page tells soon that something is wrong, or marks it, which it said only [before] times until now. */
-internal suspend fun BrowserSession.isRefused(before: Int): Boolean {
+/** Whether the page marks something as wrong now, or says so more often than [before]. */
+internal suspend fun BrowserSession.saysWrong(before: Map<String, Int>): Boolean =
+    isSelectorVisible(REFUSED) || refusals().any { (word, times) -> times > (before[word] ?: 0) }
+
+/** Whether the page tells soon that something is wrong, or marks it, beyond what it said [before]. */
+internal suspend fun BrowserSession.isRefused(before: Map<String, Int>): Boolean {
     repeat(SAID_LOOKS) {
-        if (isSelectorVisible(REFUSED) || refusals() > before) return true
+        if (saysWrong(before)) return true
         delay(SAID_GAP)
     }
     return false

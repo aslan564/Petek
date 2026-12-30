@@ -38,6 +38,7 @@ internal object NamedIds {
     /** `updateCard(id: 77)`; `$id: ID!` only says what kind of value comes. */
     private val INLINE = Regex("(?<![\\w$])\\w{0,40}?(?i:ids?)\\s{0,3}:\\s{0,3}\\[?\"?([\\w-]{1,64})")
     private val WORD = Regex("[\\p{L}\\p{N}_:=.@+-]+")
+    private val PATH = Regex("(?:/[\\p{L}\\p{N}_~.@-]*){2,}")
     private val DAY = Regex("\\d{4}-\\d{2}-\\d{2}(?:T.*)?")
     private val NOTHING = setOf("", "0", "null", "true", "false", "undefined")
 
@@ -99,12 +100,32 @@ internal object NamedIds {
         val said = value.trim()
         when {
             said in NOTHING || DAY.matches(said) -> Unit
-            said.first() in setOf('{', '[') && '(' !in said -> collect(key, Json.parseToJsonElement(said), into)
+
+            said.first() in setOf('{', '[') -> within(key, said, into)
+
             '(' in said && '{' in said -> INLINE.findAll(said).forEach { into += it.groupValues[1].lowercase() }
+
+            // `{"op": "replace", "path": "/rows/77/title"}`
+            PATH.matches(said) -> said.split('/').forEach { take("", it, into) }
+
             ID_KEY.matches(key) -> said.split(',').forEach { into += it.trim().lowercase() }
+
             RECORD_KEY.matches(key) && WORD.matches(said) -> into += said.lowercase()
+
             said.length <= LONGEST && said.any(Char::isDigit) && WORD.matches(said) -> into += said.lowercase()
         }
+    }
+
+    /** JSON written into a value, or a GraphQL query, which begins with a brace as well. */
+    private fun within(
+        key: String,
+        said: String,
+        into: MutableSet<String>,
+    ) {
+        val inner = runCatching { Json.parseToJsonElement(said) }.getOrNull()
+        if (inner != null) return collect(key, inner, into)
+        require('(' in said) { "neither JSON nor a query" }
+        INLINE.findAll(said).forEach { into += it.groupValues[1].lowercase() }
     }
 
     private val KEY_PARTS = Regex("[\\[\\].]+")

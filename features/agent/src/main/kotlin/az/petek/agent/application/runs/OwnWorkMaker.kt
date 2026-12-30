@@ -65,6 +65,9 @@ internal class OwnWorkMaker(
     /** The words of all that was pressed on the way, the button first: what they lead to is about what they say. */
     private val way = mutableListOf<String>()
 
+    /** Something was chosen on another page than that of the button: what is open now may be what others have. */
+    private var choseElsewhere = false
+
     /** The button was pressed and nothing after it. */
     private var begun = false
 
@@ -74,8 +77,9 @@ internal class OwnWorkMaker(
     /** Which of [SOMEBODY] the page of the button had before it was pressed. */
     private var asksAnyway: Set<String> = emptySet()
 
-    /** What the button itself says. */
+    /** What the button itself says, and the entry of its menu that was pressed. */
     private var words = ""
+    private var chosenKind = ""
 
     /** A name of the run's own that no page has yet. */
     fun name(word: String = "iş"): RecordText = RecordText.plain(RecordText.code(start.toEpochMilli() * CODES_APART + codes++), word)
@@ -176,6 +180,8 @@ internal class OwnWorkMaker(
                 .toSet()
         pressed.clear()
         way.clear()
+        choseElsewhere = false
+        chosenKind = ""
         known =
             (
                 session
@@ -252,6 +258,7 @@ internal class OwnWorkMaker(
         refusal(save?.name ?: "create", fresh)?.let { return Built.Not(it) }
         // Enter presses whatever button the form has.
         if (save == null) {
+            if (choseElsewhere) return Built.Not("its name stands on another page, which may be about something chosen there")
             fresh.firstOrNull { BuildWords.doesMore(it) || (it.role == "button" && refusal(it.name, fresh) != null) }?.let {
                 return Built.Not("beside its name stands '${it.name}', which may do more than keep it")
             }
@@ -281,7 +288,8 @@ internal class OwnWorkMaker(
         if (taken.isEmpty()) {
             val told = answers.joinToString { it.describe() }
             // Another refusal beside it may be the answer, and the error that of something else.
-            return if (answers.isNotEmpty() && answers.all { it.status >= SERVER_ERROR }) {
+            val open = session.networkObservation().pendingCalls > 0
+            return if (answers.isNotEmpty() && !open && answers.all { it.status >= SERVER_ERROR }) {
                 Built.Not("the site answered $told", broke = true)
             } else {
                 Built.Not(if (told.isEmpty()) "no answer was seen, so '${name.whole}' may have been made" else "nothing was saved ($told)")
@@ -391,6 +399,8 @@ internal class OwnWorkMaker(
     }
 
     private suspend fun press(element: PageElement) {
+        if (element.role == "menuitem") chosenKind = element.name
+        if (BuildWords.isChoice(element) && !isThere()) choseElsewhere = true
         pressed += keyOf(element)
         way += element.name.trim()
         trace.paced("press '${element.name}'") { session.click(element.ref) }
@@ -417,6 +427,8 @@ internal class OwnWorkMaker(
                     BuildWords::isText,
                 ).map { RecordCandidate.Asked("${it.name} ${it.description.orEmpty()}", "text", it.name) }
         if (asked.any { RecordForm.isNotForTrials(it.words) }) return "its form asks for a card, a connection or permissions"
+        val made = listOf(words, chosenKind, next?.takeIf { it.role == "menuitem" }?.name.orEmpty())
+        if (made.any(BuildWords::gathersPeople)) return "it brings people together, who hear of it"
         val special = if (among.isEmpty()) emptyList() else SOMEBODY.filter { it !in asksAnyway && session.isSelectorVisible(it) }
         if (PASSWORD in special) return "its form asks for a password"
         // An entry of a menu says what is made; what a list offers (a table called "Orders") is only what it is made from.

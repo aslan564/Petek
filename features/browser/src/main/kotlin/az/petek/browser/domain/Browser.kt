@@ -485,6 +485,8 @@ data class ObservedMutation(
     val at: HarnessTimestamp,
     /** The API's origin (`https://api.example.com`) for a request that went there; null for the target's own origin. */
     val origin: String? = null,
+    /** What a GraphQL request calls its order; empty for any other, and where it does not say. */
+    val order: String = "",
 ) {
     /** `POST /tickets/t2/approve -> 303`, the form used in verdicts and reports; the API's address is written in full. */
     fun describe(): String = "$method ${origin.orEmpty()}$path -> $status"

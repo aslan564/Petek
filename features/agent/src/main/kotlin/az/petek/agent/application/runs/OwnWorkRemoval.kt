@@ -31,6 +31,9 @@ internal class OwnWorkRemoval(
 ) {
     private val session get() = trace.runtime.session
 
+    /** The page said that something is wrong since the last press. */
+    private var wrong = false
+
     suspend fun check() {
         var way: List<String>? = null
         val changes =
@@ -54,7 +57,8 @@ internal class OwnWorkRemoval(
         val said = BuildWords.goneIn(session.snapshot().visibleText)
         val refusals = session.refusals()
         val since = guard.begin()
-        pressDelete(tried) ?: return untried("its page offered another way than before")
+        wrong = false
+        pressDelete(tried, refusals) ?: return untried("its page offered another way than before")
         var answers = emptyList<ObservedMutation>()
         for (look in 0..ANSWER_LOOKS) {
             answers = session.mutations(since).filter { work.isAbout(it) && work.requestOf(it) in sent }
@@ -64,15 +68,20 @@ internal class OwnWorkRemoval(
         // A word of refusal may be the page's answer to what was held back.
         if (guard.heldBack()) return untried(HELD)
         // "The last one cannot be deleted", said beside an answer that all is well.
-        if (session.isRefused(refusals)) return untried("the page says that something is wrong")
+        if (wrong || session.isRefused(refusals)) return untried("the page says that something is wrong")
         val told = answers.joinToString { it.describe() }.ifEmpty { "no answer was seen" }
         if (answers.none(work::tookNow)) return untried(told)
-        findings.judged++
         for (wait in LOOKS) {
             delay(wait)
+            val shown = work.open()
             // A page of the bin that says so, and offers to put it back, is how many sites keep what was deleted.
-            if (!work.open() || !work.isHere() || saysGone(said)) return
+            if (!work.isHere() || saysGone(said)) {
+                findings.judged++
+                return
+            }
+            if (!shown) return untried("its page does not show it any more and does not say why")
         }
+        findings.judged++
         findings.found(
             FailureReason.RECORD_WRONG,
             "the site took the deletion of ${work.kind} ($told), but its page still shows it as before",
@@ -86,7 +95,10 @@ internal class OwnWorkRemoval(
      * Presses "Delete" of the open page, in its menu when it stands there, and says yes when it asks; what was pressed on the way, or null
      * when there is none. With [known], what a trial pressed, nothing else is: a list that loads late may bring a "Delete" of its own.
      */
-    private suspend fun pressDelete(known: List<String>?): List<String>? {
+    private suspend fun pressDelete(
+        known: List<String>?,
+        refusals: Map<String, Int>? = null,
+    ): List<String>? {
         val way = mutableListOf<String>()
 
         fun isKnown(step: String): Boolean {
@@ -112,7 +124,11 @@ internal class OwnWorkRemoval(
             val one = yes.singleOrNull()?.takeUnless { leads(it) } ?: return null
             if (!isKnown("yes ${one.role} '${one.name}'")) return null
             trace.paced("press '${one.name}'") { session.click(one.ref) }
-            delay(ANSWERED)
+        }
+        // A word that goes again after a moment was said all the same.
+        repeat(ANSWERED_LOOKS) {
+            delay(ANSWERED / ANSWERED_LOOKS)
+            wrong = wrong || (refusals != null && session.saysWrong(refusals))
         }
         return way
     }
@@ -127,6 +143,7 @@ internal class OwnWorkRemoval(
 
     private companion object {
         const val ANSWER_LOOKS = 4
+        const val ANSWERED_LOOKS = 5
         val ANSWERED = 1500.milliseconds
         val LOOKS = listOf(0.seconds, 2.seconds, 4.seconds)
     }

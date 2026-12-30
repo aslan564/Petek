@@ -13,11 +13,23 @@ package az.petek.browser.domain
 
 /** What an order says where one address takes them all (GraphQL). */
 object OrdersByBody {
-    /** `mutation { createComment(…) }`; `createdAt` is a field. */
-    private val MAKES = Regex("\\b(?i:create|add|send|invite|comment|notify|share|post|publish)[A-Z_]?\\w{0,80}\\s{0,5}\\(")
+    /** `createComment(…)`, `cardAddMember(…)`; `createdAt(…)`, `comments(…)` and `addresses(…)` only ask for what is there. */
+    private val MAKES =
+        Regex(
+            "\\b(?:(?i:create|add|send|invite|comment|notify|share|post|publish)|" +
+                "\\w{1,80}(?:Create|Add|Send|Invite|Comment|Notify|Share|Post|Publish))(?:[A-Z_]\\w{0,80})?\\s{0,5}\\(",
+        )
+    private val GRAPHQL = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
+    private val CALLS = Regex("/(?:rpc|trpc)(?:/|$)", RegexOption.IGNORE_CASE)
 
     private val NAMED = Regex("\"operationName\"\\s{0,5}:\\s{0,5}\"(\\w{1,100})\"")
     private val ORDERS = Regex("\\b(?:mutation|subscription)\\s{1,5}(\\w{1,100})")
+
+    /** Whether [address], without its query, is one GraphQL is spoken at. */
+    fun isGraphQl(address: String): Boolean = GRAPHQL.containsMatchIn(address)
+
+    /** Whether [address], without its query, takes all orders, whatever they are. */
+    fun takesAll(address: String): Boolean = isGraphQl(address) || CALLS.containsMatchIn(address)
 
     /** What [body] calls its order; empty when it does not say. */
     fun nameOf(body: String): String = (NAMED.find(body) ?: ORDERS.find(body))?.groupValues?.get(1).orEmpty()

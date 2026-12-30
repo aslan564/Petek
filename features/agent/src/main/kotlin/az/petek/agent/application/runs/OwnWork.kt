@@ -85,7 +85,8 @@ internal class OwnWork(
 
     /**
      * Whether [write], sent when its name was typed into the field that held it, is about this thing. It need not be readable: the field
-     * held a name nothing else has, so nothing else was changed there.
+     * held a name nothing else has, so nothing else was changed there. That holds for one order; a page that sends several in one request
+     * sends only its own with them.
      */
     fun names(write: StoppedWrite): Boolean = isTo(address, write, called)
 
@@ -103,6 +104,9 @@ internal class OwnWork(
 
     /** The request [answer] is to, as [StoppedWrite.name] has it. */
     fun requestOf(answer: ObservedMutation): String = "${answer.method} ${answer.origin ?: originOf(address)}${answer.path}"
+
+    /** The same as [StoppedWrite.kind] of the request [answer] is to. */
+    fun kindOf(answer: ObservedMutation): String = "${requestOf(answer)} ${answer.order}".trim()
 
     /** Whether [answer] says that the site took a change of this thing now; 202 means later, or never. */
     fun tookNow(answer: ObservedMutation): Boolean = isTaken(answer) && isAbout(answer)
@@ -146,6 +150,9 @@ internal class OwnWork(
             if (parts.lastOrNull()?.equals(own, ignoreCase = true) != true) return false
             if (own.length >= LONG_ID) return true
             val kindOf = segments(address).let { at -> at.getOrNull(at.indexOfLast { numberOf(it) == own } - 1) } ?: return false
+            // `/projects/2/issues/3` is not the third issue of project 1.
+            val holders = thingsIn(address, within = true).associate { it.substringBeforeLast(' ') to it }
+            if (thingsIn(write.substringAfter(' ')).any { it != (holders[it.substringBeforeLast(' ')] ?: it) }) return false
             return parts.size > 1 && singular(parts[parts.lastIndex - 1]) == singular(called ?: kindOf)
         }
 

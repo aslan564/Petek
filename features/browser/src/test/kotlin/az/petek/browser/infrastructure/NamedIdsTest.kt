@@ -35,6 +35,8 @@ class NamedIdsTest {
                 """{"record":"rec_77"}""" to setOf("rec_77"),
                 """{"77":{"title":"Tea"}}""" to setOf("77"),
                 """{"body":"{\"boardId\":\"b-9\"}"}""" to setOf("b-9"),
+                """[{"op":"replace","path":"/rows/77/title","value":"Tea"}]""" to setOf("77"),
+                "data=%7B%22id%22%3A77%2C%22note%22%3A%22Acme+(old)%22%7D" to setOf("77"),
                 """{"record":"acme-ltd","value":"Tea"}""" to setOf("acme-ltd"),
                 """{"row":"ann@example.com"}""" to setOf("ann@example.com"),
                 """{"query":"mutation M(${'$'}id: ID!) { update(id: ${'$'}id) { id } drop(cardId: 77) { id } }"}""" to setOf("77"),

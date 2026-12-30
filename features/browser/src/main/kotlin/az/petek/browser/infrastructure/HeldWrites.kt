@@ -118,7 +118,7 @@ internal class HeldWrites(
             ids = asked.orEmpty() + named.orEmpty(),
             known = asked != null && named != null,
             byBody = byBody,
-            order = if (byBody) OrdersByBody.nameOf(said) else "",
+            order = orderOf(request),
             makes = byBody && OrdersByBody.makes(said),
             says = words.filter { said.contains(it, ignoreCase = true) || query.contains(it, ignoreCase = true) }.toSet(),
         )
@@ -151,14 +151,20 @@ internal class HeldWrites(
         private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
 
-        private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")
+
+        /** What [request] calls its order where one address takes them all; empty when it does not, or does not say. */
+        fun orderOf(request: Request): String {
+            if (request.method().uppercase() in READING) return ""
+            val body = PageWrites.bodyOf(request).orEmpty()
+            return if (isGraphQl(PageWrites.nameOf(request), body)) OrdersByBody.nameOf(body) else ""
+        }
 
         /** Whether [body], sent to [address], speaks GraphQL. */
         fun isGraphQl(
             address: String,
             body: String,
-        ): Boolean = GRAPHQL_ADDRESS.containsMatchIn(address) || GRAPHQL_BODY.containsMatchIn(body) || QUERY.containsMatchIn(body)
+        ): Boolean = OrdersByBody.isGraphQl(address) || GRAPHQL_BODY.containsMatchIn(body) || QUERY.containsMatchIn(body)
 
         /** Whether [body] asks a GraphQL service for data and nothing in it could change any. */
         fun isGraphQlQuery(body: String): Boolean {

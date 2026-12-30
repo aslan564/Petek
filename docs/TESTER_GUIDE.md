@@ -173,8 +173,9 @@ petek run suite.yaml
   Where people build things with a "New" button instead of a form (a board, a report, a view) write
   `run: {function: build_checks, args: {page: /home, button: "role=button[name='New']", about: "board"}}`: it makes one, opens it again,
   changes its name and its fields and deletes it, only when it is sure that nothing else would go. What it cannot delete stays on the
-  site, and its name starts with "Pətək"; where the site made something before a name was asked for, the result says that it may have
+  site (always where the site's pages talk to one GraphQL address), and its name starts with "Pətək"; where the site made something before a name was asked for, the result says that it may have
   stayed without one. Only a field that changes the new thing alone is filled in.
+  It never makes a group, a chat or a meeting and never picks people, as they would hear of it.
   For a form that shows only after a button is pressed write `page: "/bills press #pay"`.
   A draft never sends a form that would write over somebody's text, the settings of the whole site or your testers' own
   sign-in data, and never cancels, ends or refunds anything it did not make. It approves, rejects or closes only what it made itself; if such a form is to be tested, write its step yourself on a site you can restore.

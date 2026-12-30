@@ -127,6 +127,10 @@ class BuildChecksRunFunctionTest {
     private val landsOnList = check(new, WorkDefect.LANDS_ON_LIST)
     private val ownPage = check(new, WorkDefect.NEW_ON_OWN_PAGE)
     private val pageOfOthers = check(new, WorkDefect.NEW_ON_PAGE_OF_OTHERS)
+    private val membersFirst = check(new, WorkDefect.MEMBERS_FIRST)
+    private val groups = check(new, WorkDefect.MAKES_GROUPS)
+    private val drawnAnew = check(new, WorkDefect.BOX_DRAWN_ANEW, fields = true)
+    private val refusesBriefly = check(new, WorkDefect.REFUSES_TRASH_IN_WORDS, WorkDefect.REFUSES_TRASH_BRIEFLY)
     private val blanksBehind = check(new, WorkDefect.TAKES_BLANKS, WorkDefect.NAME_BEHIND_BUTTON)
 
     @BeforeAll
@@ -277,7 +281,7 @@ class BuildChecksRunFunctionTest {
     @Test
     fun `a name behind a button of the menu is changed too`() {
         outcomeOf(behindButton).outcome.shouldBeClean()
-        outcomeOf(behindButton).outcome.summary shouldNotContain "Not tried"
+        outcomeOf(behindButton).outcome.summary shouldNotContain "renaming"
     }
 
     @Test
@@ -510,6 +514,30 @@ class BuildChecksRunFunctionTest {
             .thrownAway shouldBe true
         outcomeOf(pageOfOthers).outcome.summary shouldContain "could not judge"
         outcomeOf(pageOfOthers).site.writes shouldBe emptyList()
+    }
+
+    @Test
+    fun `nobody is chosen or brought together for a new thing`() {
+        for (check in listOf(membersFirst, groups)) {
+            outcomeOf(check).outcome.summary shouldContain "could not judge"
+            outcomeOf(check).site.writes shouldBe emptyList()
+        }
+    }
+
+    @Test
+    fun `a box that is drawn anew while it is typed into is filled in like any other`() {
+        outcomeOf(drawnAnew).outcome.shouldBeClean()
+        outcomeOf(drawnAnew)
+            .site.things
+            .single { it.id > 1 }
+            .fields
+            .getValue("Website") shouldContain "http"
+    }
+
+    @Test
+    fun `a word of refusal that goes again after a moment was said`() {
+        outcomeOf(refusesBriefly).outcome.shouldBeClean()
+        outcomeOf(refusesBriefly).outcome.summary shouldContain "the page says that something is wrong"
     }
 
     @Test

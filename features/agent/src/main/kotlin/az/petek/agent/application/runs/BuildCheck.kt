@@ -49,7 +49,7 @@ internal class BuildCheck(
             }
             for (kind in kinds.take(MOST_KINDS).ifEmpty { listOf(null) }) {
                 if (late()) {
-                    findings.untried += "building '$kind'"
+                    findings.untried += "building ${kind?.let { "'$it'" } ?: "it"}"
                     continue
                 }
                 val work = build(kind) ?: continue
@@ -129,6 +129,8 @@ internal class BuildCheck(
         if (renames) {
             part("Escape in the name of ${work.kind}") { name.escaped() }
             part("a name of blanks for ${work.kind}") { name.blanked() }
+        } else {
+            findings.untried += "Escape and blanks in the name of ${work.kind} (it could not be renamed)"
         }
         part("the fields of ${work.kind}") { OwnFields(trace, work, guard, findings, ::late, maker::name).check() }
         part("deleting ${work.kind}") { OwnWorkRemoval(trace, work, guard, findings).check() }

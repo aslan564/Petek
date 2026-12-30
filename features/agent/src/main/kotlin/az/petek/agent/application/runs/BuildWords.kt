@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.OrdersByBody
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.UnsafeLinks
 import az.petek.browser.domain.VisitCounters
@@ -101,9 +102,20 @@ internal object BuildWords {
     /** Whom a list to choose from is about. */
     private val SOMEBODY =
         word(
-            "assign\\p{L}*|owner|members?|people|users?|person|recipients?|guests?|attendees?|participants?|reviewers?|collaborators?|" +
+            "contacts?|friends?|colleagues?|teammates?|əlaqə\\p{L}*|kontakt\\p{L}*|dost\\p{L}*|həmkar\\p{L}*|" +
+                "контакт\\p{L}*|друз\\p{L}*|коллег\\p{L}*|kişi\\p{L}*|arkadaş\\p{L}*|" +
+                "assign\\p{L}*|owner|members?|people|users?|person|recipients?|guests?|attendees?|participants?|" +
+                "reviewers?|collaborators?|" +
                 "məsul\\p{L}*|sahib\\p{L}*|üzv\\p{L}*|istifadəçi\\p{L}*|исполнител\\p{L}*|владелец|участник\\p{L}*|пользовател\\p{L}*|" +
                 "atanan\\p{L}*|üye\\p{L}*|kullanıcı\\p{L}*",
+        )
+
+    /** Brings people together, who hear of it at once. */
+    private val GATHERS =
+        word(
+            "chats?|conversations?|groups?|channels?|meetings?|calls?|threads?|qrup\\p{L}*|söhbət\\p{L}*|kanal\\p{L}*|" +
+                "görüş\\p{L}*|zəng\\p{L}*|" +
+                "чат\\p{L}*|групп\\p{L}*|бесед\\p{L}*|канал\\p{L}*|встреч\\p{L}*|звон\\p{L}*|sohbet\\p{L}*|grup\\p{L}*|toplantı\\p{L}*|arama",
         )
 
     private val NO_NAME = word("untitled|unnamed|no name|adsız|без названия|isimsiz|başlıqsız|başlıksız")
@@ -133,9 +145,12 @@ internal object BuildWords {
 
     fun doesMore(button: String): Boolean = DOES_MORE.containsMatchIn(button)
 
-    /** Asks for a person to be chosen or named. */
+    /** Asks for a person to be chosen or named, by what it is called or, of a list, by the heading over it. */
     fun asksForSomebody(element: PageElement): Boolean =
-        element.role in setOf("textbox", "combobox", "searchbox", "listbox") && SOMEBODY.containsMatchIn(element.name)
+        (element.role in setOf("textbox", "combobox", "searchbox", "listbox") && SOMEBODY.containsMatchIn(element.name)) ||
+            (element.role == "option" && SOMEBODY.containsMatchIn(element.section.orEmpty()))
+
+    fun gathersPeople(words: String): Boolean = GATHERS.containsMatchIn(words)
 
     fun opensMenu(element: PageElement): Boolean =
         element.role == "button" && element.enabled && (MORE.matches(element.name.trim()) || element.name.trim() in DOTS)
@@ -187,7 +202,7 @@ internal object BuildWords {
             request.substringAfter(' ').substringBefore('?').let { ASKS.containsMatchIn(it) || VisitCounters.covers(it) }
 
     /** Whether [answer] is to an address that takes all orders, whatever they are. */
-    fun takesAllOrders(answer: ObservedMutation): Boolean = BOTH.containsMatchIn(answer.path)
+    fun takesAllOrders(answer: ObservedMutation): Boolean = OrdersByBody.takesAll(answer.path)
 
     /**
      * Whether [answer] may be to a request that keeps something; an address for asking and writing alike may. [about] is the kind of thing
@@ -204,5 +219,4 @@ internal object BuildWords {
     /** Only as the last word of an address: `/api/search/7/delete` is an order. */
     private val ASKS = Regex("/(?:query|search|heartbeat|presence|ping)/?$", RegexOption.IGNORE_CASE)
     private const val OWN = "https://site"
-    private val BOTH = Regex("/(?:graphql|gql|rpc|trpc)(?:[/?]|$)")
 }

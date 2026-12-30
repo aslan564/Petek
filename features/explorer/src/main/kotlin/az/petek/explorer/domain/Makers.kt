@@ -86,11 +86,14 @@ object Makers {
             RegexOption.IGNORE_CASE,
         )
 
-    /** What is added to a thing or to how it is shown, what is only news, and what is somebody's rather than something. */
+    /** What is added to a thing or to how it is shown, what is only news, and what is somebody's rather than something or brings people together. */
     private val NO_THING =
         Regex(
             "(?<!\\p{L})(?:to|from|filters?|sort|columns?|fields?|reactions?|comments?|messages?|updates?|accounts?|orders?|payments?|" +
-                "passwords?|keys?|tokens?|version|releases? notes|what|your|my|" +
+                "passwords?|keys?|tokens?|chats?|conversations?|groups?|channels?|meetings?|calls?|threads?|" +
+                "qrup\\p{L}*|söhbət\\p{L}*|kanal\\p{L}*|görüş\\p{L}*|zəng\\p{L}*|чат\\p{L}*|групп\\p{L}*|бесед\\p{L}*|канал\\p{L}*|" +
+                "встреч\\p{L}*|звон\\p{L}*|sohbet\\p{L}*|grup\\p{L}*|toplantı\\p{L}*|" +
+                "version|releases? notes|what|your|my|" +
                 "süzgəc|sütun|sahə|şərh|mesaj\\p{L}*|hesab|sifariş|parol|фильтр|столбец|поле|комментарий|сообщени\\p{L}*|" +
                 "аккаунт|заказ|пароль|" +
                 "filtre|sütunu?|alan|yorum|hesap|sipariş|şifre)(?!\\p{L})",

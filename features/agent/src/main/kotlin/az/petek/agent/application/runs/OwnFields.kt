@@ -91,8 +91,14 @@ internal class OwnFields(
 
     private suspend fun find(): List<Field> {
         val fields = mutableListOf<Field>()
+        val noted = findings.untried.size
         val tried = guard.trial { page -> fields.also { look(page, it) } }
         if (tried == null) untried("the fields of ${work.kind}", "its page could not be tried without changing something")
+        if (tried?.isEmpty() == true &&
+            findings.untried.size == noted
+        ) {
+            untried("the fields of ${work.kind}", "none opened when it was pressed")
+        }
         return fields
     }
 
@@ -113,9 +119,11 @@ internal class OwnFields(
             // A page opened since may have found a way past what holds it.
             if (!session.stillHoldsWrites()) return untried(all, "the browser could no longer keep the page from changing something")
             var touched = true
+            var isField = false
             try {
                 val box = opened(place, part.name)
                 unreached = 0
+                isField = box != null
                 idle = if (box == null) idle + 1 else 0
                 val sent = page.wanted().isNotEmpty()
                 val offers = session.snapshot().elements.any { it.role == "option" }
@@ -144,7 +152,11 @@ internal class OwnFields(
             } catch (e: BrowserActionException) {
                 // Something lies over it, or it went away: no field a person could press.
                 logger.debug { "'${part.name}' could not be pressed: ${e.message}" }
-                if (++unreached >= MOST_UNREACHED) return untried(all, "something lies over them")
+                if (isField) {
+                    untried("'${shortOf(labelOf(part.name))}' of ${work.kind}", firstLine(e))
+                } else if (++unreached >= MOST_UNREACHED) {
+                    return untried(all, "something lies over them")
+                }
             }
             if (touched) {
                 page.wanted()
@@ -162,9 +174,11 @@ internal class OwnFields(
         kind: Kind,
     ): Typed? {
         for (value in values(label, kind)) {
-            val now = session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.name == box.name } ?: return null
+            val now = boxCalled(box.name) ?: return null
             trace.act("fill '${box.name}' '${value.whole}'") { session.fill(now.ref, value.whole) }
-            trace.paced("press Enter in '${box.name}'") { session.press(now.ref, "Enter") }
+            // A page may draw its box anew while it is typed into.
+            val filled = boxCalled(box.name) ?: return null
+            trace.paced("press Enter in '${box.name}'") { session.press(filled.ref, "Enter") }
             repeat(SENT_LOOKS) {
                 delay(LOOK_GAP)
                 val sent = page.wanted()
@@ -177,6 +191,9 @@ internal class OwnFields(
         }
         return null
     }
+
+    private suspend fun boxCalled(name: String): PageElement? =
+        session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.name == name }
 
     private suspend fun parts(): List<PageElement> =
         session.snapshot().elements.filter { it.role == "clickable" && it.enabled && !it.inDialog }
@@ -254,8 +271,8 @@ internal class OwnFields(
         )
     }
 
-    /** How often the page told that something is wrong before a value was typed into it. */
-    private var told = 0
+    /** What the page said is wrong before a value was typed into it. */
+    private var told: Map<String, Int> = emptyMap()
 
     /** Types [value] and presses Enter; what the site answered when the page took it: the box is gone and the value stands in its place. */
     private suspend fun enter(
@@ -268,7 +285,8 @@ internal class OwnFields(
         val since = guard.begin()
         trace.act("fill '${box.name}' '${value.whole}'") { session.fill(box.ref, value.whole) }
         delay(LOOK_GAP)
-        trace.paced("press Enter in '${box.name}'") { session.press(box.ref, "Enter") }
+        val filled = boxCalled(box.name) ?: return null
+        trace.paced("press Enter in '${box.name}'") { session.press(filled.ref, "Enter") }
         // What a page saves a while after the last key is not to be cut off by leaving it.
         var looks = 0
         while (looks++ < ANSWER_LOOKS && !guard.took(session.mutations(since))) delay(LOOK_GAP)

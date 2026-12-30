@@ -111,6 +111,16 @@ class OwnWorkTest {
     }
 
     @Test
+    fun `a thing of the same number in another project is another one`() {
+        val issue = "https://portal.example/projects/1/issues/3"
+        OwnWork.isAbout(issue, "PUT https://portal.example/api/projects/1/issues/3") shouldBe true
+        OwnWork.isAbout(issue, "PUT https://portal.example/api/v/2/issues/3") shouldBe true
+        OwnWork.isAbout(issue, "PUT https://portal.example/api/issues/3") shouldBe true
+        OwnWork.isAbout(issue, "PUT https://portal.example/api/projects/2/issues/3") shouldBe false
+        OwnWork.isAbout(issue, "POST https://portal.example/api/projects/2/issues/3/trash") shouldBe false
+    }
+
+    @Test
     fun `where one address takes all orders a change is known by the only long id it names`() {
         val work = "https://portal.example/record/company/$long"
         val address = "POST https://portal.example/graphql"

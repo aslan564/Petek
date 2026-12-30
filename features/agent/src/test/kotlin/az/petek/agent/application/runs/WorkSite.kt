@@ -179,6 +179,18 @@ internal enum class WorkDefect {
 
     /** No defect: "New" leads to another page that only has a "Done" for what others have. */
     NEW_ON_PAGE_OF_OTHERS,
+
+    /** "New" first asks whom the thing is for, in a list under "Add members". */
+    MEMBERS_FIRST,
+
+    /** "New" makes a group, whose name is all that is asked for. */
+    MAKES_GROUPS,
+
+    /** The box of a field is drawn anew with every key. */
+    BOX_DRAWN_ANEW,
+
+    /** The word that nothing was deleted goes again after a moment. */
+    REFUSES_TRASH_BRIEFLY,
 }
 
 /**
@@ -412,6 +424,11 @@ internal class WorkSite(
               }}); o.setAttribute('role', 'option'); list.append(o); });
               main.append(list);
             };
+            const members = () => {
+              over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="New"><h2>Add members</h2><input aria-label="Search"><div role="listbox"></div><button id="next" disabled>Next</button></div>';
+              ['Alice', 'Bob'].forEach(n => { const o = make('div', n, {tabIndex: 0, onclick: () => { document.getElementById('next').disabled = false; }}); o.setAttribute('role', 'option'); over.querySelector('[role=listbox]').append(o); });
+              document.getElementById('next').onclick = invite;
+            };
             const invite = () => dialog('Invite somebody', 'Name', 'Create', name => send('POST', '/api/invite', name));
             const rowOf = t => {
               const row = make('li'), i = make('input', '', {value: t ? t.name : ''}); i.setAttribute('aria-label', 'Name');
@@ -423,7 +440,7 @@ internal class WorkSite(
             });
             if (has('ONE_ONLY')) { document.getElementById('new').style.display = 'none'; send('GET', '/api/all').then(all => { if (all.every(t => t.id === 1)) document.getElementById('new').style.display = ''; }); }
             document.getElementById('new').onclick = () => has('NEW_ON_OWN_PAGE') || has('NEW_ON_PAGE_OF_OTHERS') ? location.href = '/made/new' : has('NEW_ROW_ON_TOP') ? main.lastChild.prepend(rowOf(null)) : has('MAKES_AT_ONCE') ? atOnce()
-              : showMenu(menu, has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
+              : has('MEMBERS_FIRST') ? members() : showMenu(menu, has('MAKES_GROUPS') ? [['Group', invite]] : has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
             const home = () => send('GET', '/api/all').then(all => {
               main.innerHTML = '<h1>All works</h1><ul></ul>';
               if (has('NEW_ROW_ON_TOP')) return all.forEach(t => main.lastChild.append(rowOf(t)));
@@ -461,7 +478,7 @@ internal class WorkSite(
               };
               const at2 = make('div', '', {id: 'more'}), h = make('h1', t.name), dots = make('button', '…');
               const all = () => send('DELETE', '/api/' + kind).catch(() => setTimeout(all, 1000));
-              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', has('TRASH_NAMES_OTHERS') ? '["77"]' : '')).then(() => has('REFUSES_TRASH_IN_WORDS') ? said.textContent = 'The last board cannot be deleted.' : location.reload());
+              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', has('TRASH_NAMES_OTHERS') ? '["77"]' : '')).then(() => { if (!has('REFUSES_TRASH_IN_WORDS')) return location.reload(); said.textContent = 'The last board cannot be deleted.'; if (has('REFUSES_TRASH_BRIEFLY')) setTimeout(() => said.textContent = '', 1000); });
               if (has('DELETE_LINK_OF_OTHERS')) main.append(make('a', 'Delete', {href: '/board/1/drop'}));
               const items = has('DELETE_LINK_OF_OTHERS') ? [['Duplicate', () => {}]] : [['Duplicate', () => {}], ['Move to trash', () => {
                 over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?</p></div>';
@@ -479,8 +496,9 @@ internal class WorkSite(
                 const keep = v => send('PUT', at, 'field:' + f + '=' + v);
                 row.onclick = () => {
                   if (row.querySelector('input')) return;
-                  const old = t.fields[f], i = make('input', '', {type: f === 'Budget' ? 'number' : 'text', value: old, placeholder: f + ' value'});
+                  const old = t.fields[f]; let i = make('input', '', {type: f === 'Budget' ? 'number' : 'text', value: old, placeholder: f + ' value'});
                   row.innerHTML = ''; row.append(i); i.focus();
+                  if (has('BOX_DRAWN_ANEW')) { const anew = b => b.oninput = () => { const c = b.cloneNode(); c.value = b.value; c.onkeydown = b.onkeydown; anew(c); i = c; b.replaceWith(c); c.focus(); }; anew(i); }
                   if (has('WARNS_WHILE_TYPING') && f === 'Website') i.oninput = () => said.textContent = i.value.startsWith('http') ? '' : 'Enter a valid link.';
                   if (has('REFUSES_FIELDS_LOUDLY')) { i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; show(v); keep(v).catch(() => said.textContent = 'Not saved.'); } }; return; }
                   if (has('FIELDS_SAVE_WHILE_TYPING')) i.oninput = () => keep(i.value);
