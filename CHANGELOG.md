@@ -57,7 +57,8 @@ really do, and defects of a list and a double click are found.
 - **A draft writes over nothing that was there before the run.** The normal use of an edit form renamed a page somebody had
   written and saved the settings of a whole site. Forms that open with somebody's text in them, forms of a site-wide settings page
   and forms that change the password, user name or e-mail address of the account in use are sent by no step of a draft now; the
-  draft says which and why, and the owner may write such a step by hand.
+  draft says which and why, and the owner may write such a step by hand. Nor does a draft delete, approve, reject or assign
+  something it did not create: whether a role may do so is told from the page, where the button must not be shown.
 - **A late answer is waited for.** A form that answers after a second or two, silently or with "Processing…", was read too early.
 - **A page closed to testers does not stop the test.** On a site open for testing the explorer learned closed pages as well,
   and the first step that went there stopped its tester. They are left out now, and a check of many pages goes on

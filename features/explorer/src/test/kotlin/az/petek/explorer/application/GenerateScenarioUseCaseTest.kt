@@ -56,6 +56,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
@@ -443,6 +444,50 @@ class GenerateScenarioUseCaseTest {
                     mapOf("page" to "/brands/wood", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"),
                 ),
             )
+    }
+
+    @Test
+    fun `whether a role may delete something that was there before the run is only looked at`() {
+        val allowed = setOf("manager")
+        val refused = setOf("employee")
+        val actions =
+            listOf(
+                Models.action(
+                    "drop",
+                    ActionKind.DELETE,
+                    "/kinds/default",
+                    allowed = allowed,
+                    forbidden = refused,
+                    httpPath = "/kinds/default",
+                ),
+                Models.action(
+                    "approve",
+                    ActionKind.APPROVE,
+                    "/kinds/default",
+                    allowed = allowed,
+                    forbidden = refused,
+                    httpPath = "/kinds/ok",
+                ),
+            )
+        val model =
+            Models.model(
+                pages = listOf(Models.page("/"), Models.page("/kinds/default", reachableBy = allowed + refused)),
+                actions = actions,
+            )
+
+        val steps =
+            useCase()
+                .compose(model, request(maxIdeas = 50))
+                .campaign.steps
+                .filter { "/kinds" in "${it.action}" }
+
+        listOf("drop-permission", "approve-permission").forEach { id ->
+            val step = steps.single { it.id == id }
+            (step.action as StepAction.Do).instruction shouldBe "/kinds/default səhifəsini aç"
+            step.assertions.map { it::class } shouldBe listOf(AssertionSpec.NotVisible::class)
+        }
+        steps.map { it.id }.filter { it.startsWith("drop") || it.startsWith("approve") } shouldContainExactlyInAnyOrder
+            listOf("drop-permission", "approve-permission")
     }
 
     @Test
