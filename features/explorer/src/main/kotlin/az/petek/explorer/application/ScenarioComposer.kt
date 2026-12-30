@@ -80,6 +80,8 @@ internal class ScenarioComposer(
     private val templates: TemplateRenderer,
     private val actors: ActorExpressionParser,
     private val readOnly: Boolean = false,
+    /** The words of the owner's instructions: the forms they name are tried first. */
+    private val keywords: Set<String> = emptySet(),
 ) {
     private sealed interface Outcome {
         data class Covered(
@@ -200,7 +202,7 @@ internal class ScenarioComposer(
             forms.firstNotNullOfOrNull { NotOurs.reason(it, page.urlPattern) }?.let {
                 return Outcome.Skipped("'${site(action.name)}' is sent by no step of a draft: $it; write the step by hand if it may")
             }
-            if (forms.ifEmpty { listOf(null) }.any { rewritesText(action.kind, it, page) }) {
+            if (!action.onlyShows && forms.ifEmpty { listOf(null) }.any { rewritesText(action.kind, it, page) }) {
                 return if (idea.pattern == TestPattern.HAPPY_PATH) {
                     ownOnly(action, page)
                 } else {
@@ -233,7 +235,9 @@ internal class ScenarioComposer(
             .flatMap { page ->
                 page.forms.filter { it.trials != null || it.opener != null }.map { page to it }
             }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null || rewritesText(form.kind, form, page) }
-            .take(MAX_TRIED_FORMS)
+            .sortedByDescending { (page, form) ->
+                Keywords.score(keywords, "${form.purpose} ${page.purpose} ${page.title} ${page.urlPattern}") > 0
+            }.take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
                 val args = form.trials?.let(::trialArgs).orEmpty()
@@ -241,6 +245,9 @@ internal class ScenarioComposer(
                 if ((args.size < 2 && opener == null) || (opener != null && !literal(opener))) return@forEach
                 val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
                 if (action != null && irreversible(action, page)) return@forEach
+                // A form behind a button is no action of the page, so its own words are asked too.
+                val says = arrayOf(form.purpose, submit, form.actionPath.orEmpty(), opener.orEmpty())
+                if (LinkPolicy.looksIrreversible(*says)) return@forEach
                 val signsUp = form.kind == ActionKind.REGISTER
                 val role =
                     if (signsUp) {
@@ -571,7 +578,7 @@ internal class ScenarioComposer(
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         val id = stepId(action, "happy")
         steps += step(id, StepPhase.MAIN, single(role), StepAction.Do("$open səhifəsini aç və '${site(action.name)}' əməliyyatını icra et"))
-        if (action.kind != ActionKind.UPDATE || !literal(action.selector)) return Outcome.Covered(prerequisites + id)
+        if (action.kind != ActionKind.UPDATE || action.onlyShows || !literal(action.selector)) return Outcome.Covered(prerequisites + id)
         // Whether a change is kept is told by code: the AI sees the page say so, not what is left of it after a reload.
         val edit = stepId(action, "edit")
         val args = mapOf("page" to open, "submit" to action.selector)

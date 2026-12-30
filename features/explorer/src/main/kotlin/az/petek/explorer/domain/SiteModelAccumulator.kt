@@ -168,6 +168,21 @@ class SiteModelAccumulator(
         return builder.build(emptySet())
     }
 
+    /** The button [selector] of page [pageId] was pressed for a look and changed only what the page shows ([ActionModel.onlyShows]). */
+    fun recordOnlyShows(
+        pageId: String,
+        selector: String,
+    ) {
+        val identity = Selectors.testIdOf(selector)?.let { "testid:$it" } ?: "$pageId|$selector"
+        actionIdsByIdentity[identity]?.let(actions::get)?.onlyShows = true
+    }
+
+    /** The actions of page [pageId] of [kind], by their selectors. */
+    fun selectorsOf(
+        pageId: String,
+        kind: ActionKind,
+    ): Set<String> = actions.values.filter { it.pageId == pageId && it.isA(kind) }.mapTo(LinkedHashSet()) { it.selector }
+
     fun recordTrial(
         actionId: String,
         trial: TrialTouch,
@@ -366,6 +381,11 @@ class SiteModelAccumulator(
         private val evidence = LinkedHashSet<ArtifactId>().apply { addCapped(evidence) }
         var triggersRealtime: Boolean? = null
         var trial: TrialTouch? = null
+        var onlyShows = false
+
+        val selector: String get() = candidate.selector
+
+        fun isA(kind: ActionKind): Boolean = candidate.kind == kind
 
         fun merge(
             role: String,
@@ -392,6 +412,7 @@ class SiteModelAccumulator(
                 trial = trial,
                 provenance = candidate.provenance,
                 evidence = evidence.toList(),
+                onlyShows = onlyShows,
             )
     }
 

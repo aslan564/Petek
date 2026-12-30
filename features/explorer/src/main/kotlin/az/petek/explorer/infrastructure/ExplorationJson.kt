@@ -199,6 +199,7 @@ internal data class ActionDto(
     val trial: TrialDto?,
     val provenance: String,
     val evidence: List<String>,
+    val onlyShows: Boolean = false,
 )
 
 @Serializable
@@ -597,6 +598,7 @@ internal object ExplorationJsonMapper {
             trial?.toDto(),
             provenance.name,
             evidence.ids(),
+            onlyShows,
         )
 
     private fun ActionDto.toDomain() =
@@ -614,6 +616,7 @@ internal object ExplorationJsonMapper {
             trial?.toDomain(),
             enumValueOf<Provenance>(provenance),
             evidence.artifacts(),
+            onlyShows,
         )
 
     private fun RoleModel.toDto() = RoleDto(name, anonymous, pageIds.toList(), deniedPatterns.toList(), provenance.name, evidence.ids())

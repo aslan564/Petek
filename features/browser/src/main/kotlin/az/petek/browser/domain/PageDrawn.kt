@@ -67,12 +67,11 @@ suspend fun BrowserSession.awaitDrawn(
 
 /** A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". */
 private val LOADING =
-    Regex(
-        "(?im)^\\W*(loading|please wait|yüklənir|yüklənilir|gözləyin|zəhmət olmasa gözləyin|yükleniyor|загрузка|подождите)\\W*$",
-    )
+    setOf("loading", "please wait", "yüklənir", "yüklənilir", "gözləyin", "zəhmət olmasa gözləyin", "yükleniyor", "загрузка", "подождите")
 
 /** Whether the page itself says that a part of it is still loading. */
-val PageSnapshot.saysLoading: Boolean get() = LOADING.containsMatchIn(visibleText)
+val PageSnapshot.saysLoading: Boolean
+    get() = visibleText.lineSequence().any { line -> line.trim { !it.isLetterOrDigit() }.lowercase() in LOADING }
 
 private val PageSnapshot.showsSomething: Boolean get() = elements.isNotEmpty() || visibleText.isNotBlank()
 

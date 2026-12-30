@@ -12,6 +12,7 @@
 package az.petek.browser.infrastructure
 
 import com.microsoft.playwright.BrowserContext
+import com.microsoft.playwright.Page
 import com.microsoft.playwright.Request
 import com.microsoft.playwright.Route
 import java.util.function.Consumer
@@ -45,7 +46,19 @@ internal class HeldWrites(
             }
         }
 
-    fun hold() = context.route(EVERYTHING, handler)
+    private val tabs = context.pages().toSet()
+
+    /** Also keeps [page], as it stands, from opening a WebSocket: what goes through one is seen by nobody here. */
+    fun hold(page: Page) {
+        context.route(EVERYTHING, handler)
+        page.evaluate(NO_SOCKETS)
+    }
+
+    /** Notes the sockets [page] wanted and closes the tabs that were opened meanwhile, before the page is left. */
+    fun endOn(page: Page) {
+        (runCatching { page.evaluate(SOCKETS) }.getOrNull() as? List<*>).orEmpty().forEach { stopped += "WEBSOCKET $it" }
+        context.pages().filterNot { it in tabs }.forEach { it.close() }
+    }
 
     /** Lets writes through again; what was stopped meanwhile. */
     fun release(): List<String> {
@@ -60,14 +73,22 @@ internal class HeldWrites(
     internal companion object {
         private const val EVERYTHING = "**/*"
         private const val NO_CONTENT = 204
+        private const val NO_SOCKETS =
+            "() => { const wanted = window.__petekSockets = []; window.WebSocket = class { constructor(url) { " +
+                "wanted.push(String(url).split('?')[0]); throw new DOMException('not opened', 'SecurityError'); } }; }"
+        private const val SOCKETS = "() => window.__petekSockets || []"
         private const val BLOCKED_BY_CLIENT = "blockedbyclient"
         private val READING = setOf("GET", "HEAD", "OPTIONS")
 
-        // Only the start: a pattern over the whole text runs out of stack on a long query.
-        private val QUERY = Regex("\"query\"\\s*:\\s*\"")
+        // Only the start: a pattern over the whole text runs out of stack on a long query. What a search field sends as its
+        // "query" is a word, GraphQL's opens a brace or says that it is a query.
+        private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
 
         /** Whether [body] asks a GraphQL service for data and nothing in it could change any. */
-        fun isGraphQlQuery(body: String): Boolean = QUERY.containsMatchIn(body) && !WRITES.containsMatchIn(body)
+        fun isGraphQlQuery(body: String): Boolean {
+            val start = QUERY.find(body) ?: return false
+            return body.indexOf('{', start.range.last) >= 0 && !WRITES.containsMatchIn(body)
+        }
     }
 }

@@ -154,6 +154,35 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a button is found by the name the page shows, whatever an icon font and capitals make of it`() =
+        opened("/icons") { session ->
+            val shown = session.snapshot().elements.map { it.name }
+            shown.map { it.filter { char -> char.code !in 0xE000..0xF8FF }.trim() } shouldBe
+                listOf("ADD TO CART", "INİTİALİZE", "a/b (c)", "Add to cart now")
+
+            shown.forEach { session.count("role=button[name=\"$it\"]") shouldBe 1 }
+            session.count("role=button[name=\"Add to\"]") shouldBe 0
+            session.clickSelector("role=button[name=\"add to cart\"]")
+            session.waitForText("Taken", 2.seconds).found shouldBe true
+        }
+
+    @Test
+    fun `a button without a box of its own and one far down the page are listed by their names`() =
+        opened("/unboxed") { session ->
+            session.snapshot().elements.map { "${it.role} ${it.name}" } shouldBe
+                listOf("textbox Amount", "button Count", "button Count all")
+
+            session.click(
+                session
+                    .snapshot()
+                    .elements
+                    .first { it.name == "Count" }
+                    .ref,
+            )
+            session.waitForText("Counted", 2.seconds).found shouldBe true
+        }
+
+    @Test
     fun `a button shown only under the pointer can be pressed after a hover`() =
         opened("/hover") { session ->
             session.isSelectorVisible("#read") shouldBe false
@@ -225,6 +254,14 @@ class PageReadingTest {
                     "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
                     "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +
                     "<form><p>Tea <input name=n type=number value=2><p>Pətək <input name=n type=number value=3><button id=all>Save</button></form>",
+                "/icons" to
+                    "<html lang=az><style>.u{text-transform:uppercase}.i:before{content:'\\e547'}</style>" +
+                    "<button class=u onclick=\"o.textContent='Taken'\"><i>\uE547</i> Add to cart</button>" +
+                    "<button class='u i'>Initialize</button><button>a/b (c)</button><button>Add to cart now</button><p id=o></p>",
+                "/unboxed" to
+                    "<label>Amount <input></label>" +
+                    "<button style='display:contents' onclick=\"o.textContent='Counted'\">Count</button><p id=o></p>" +
+                    "<div style='height:9000px'></div><div style='content-visibility:auto'><button>Count all</button></div>",
                 "/fields" to
                     "<form><label>Kind <select name=k><option value=''>All" +
                     "<option value=l>Light<option value=w selected>Wood</select></label>" +

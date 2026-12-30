@@ -155,6 +155,12 @@ internal class PlaywrightBrowserSession private constructor(
     /** Set while a page is looked at behind a button ([lookBehind]). Session thread only. */
     private var held: HeldWrites? = null
 
+    /** What the site kept in the browser before the look began. Session thread only. */
+    private var kept: KeptState? = null
+
+    /** The closed page the site was not asked for ([keepOff]), until somebody takes it. Session thread only. */
+    private var keptOff: String? = null
+
     /** Where each running text watch began, to turn the page's times into harness times. Session thread only. */
     private val watchOrigins = HashMap<String, WatchOrigin>()
 
@@ -256,6 +262,40 @@ internal class PlaywrightBrowserSession private constructor(
         performAction("double-click $selector") { doubleClickElement(firstVisible(selector)) }
     }
 
+    override suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {
+        perform("keep off the closed pages") {
+            handles.context.route(
+                { url -> closedPathOf(url, host, closed) != null },
+                { route ->
+                    val request = route.request()
+                    // Only what a tester opens: a part of an open page the site fetches itself belongs to that page.
+                    val opens = request.isNavigationRequest && runCatching { request.frame().parentFrame() == null }.getOrDefault(true)
+                    if (opens) {
+                        keptOff = closedPathOf(request.url(), host, closed)
+                        route.fulfill(Route.FulfillOptions().setStatus(HTTP_NO_CONTENT))
+                    } else {
+                        route.fallback()
+                    }
+                },
+            )
+        }
+    }
+
+    override suspend fun takeKeptOff(): String? = perform("ask what was closed") { keptOff.also { keptOff = null } }
+
+    private fun closedPathOf(
+        url: String,
+        host: String,
+        closed: (String) -> Boolean,
+    ): String? {
+        val address = runCatching { URI(url) }.getOrNull()?.takeIf { it.host.equals(host, ignoreCase = true) } ?: return null
+        val path = address.rawPath.orEmpty().ifEmpty { "/" }
+        return path.takeIf { closed(path + address.rawQuery?.let { "?$it" }.orEmpty()) }
+    }
+
     override suspend fun lookBehind(selector: String) {
         performAction("look behind $selector") {
             val past =
@@ -265,7 +305,10 @@ internal class PlaywrightBrowserSession private constructor(
                     else -> null
                 }
             if (past != null) throw BrowserActionException("nothing is pressed only for a look on a page that could write through $past")
-            if (held == null) held = HeldWrites(page.context()).also { it.hold() }
+            if (held == null) {
+                kept = KeptState.of(page)
+                held = HeldWrites(page.context()).also { it.hold(page) }
+            }
             firstVisible(selector).click()
         }
     }
@@ -274,6 +317,13 @@ internal class PlaywrightBrowserSession private constructor(
         perform("end the look") {
             val writes = held ?: return@perform emptyList()
             // The page goes first: what it would still send must not get through after all.
+            writes.endOn(page)
+            try {
+                kept?.putBack(page)
+            } catch (e: PlaywrightException) {
+                logger.debug { "What the site kept before the look was not put back: ${e.message}" }
+            }
+            kept = null
             page.navigate("about:blank")
             held = null
             writes.release()
@@ -316,7 +366,7 @@ internal class PlaywrightBrowserSession private constructor(
         selector: String,
         file: Path,
     ) {
-        perform("upload ${file.fileName} to $selector") { attach(page.locator(selector).first(), file) }
+        perform("upload ${file.fileName} to $selector") { attach(located(selector).first(), file) }
     }
 
     /** A file field gets [file] directly; any other element is clicked and the file chooser it opens gets [file]. */
@@ -333,13 +383,13 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun readText(selector: String): String? =
         perform("read text of $selector") {
-            val matches = page.locator(selector)
+            val matches = located(selector)
             if (matches.count() == 0) null else SecretRedactor.redactText(matches.first().innerText().trim(), masked())
         }
 
     override suspend fun fieldValue(selector: String): String? =
         perform("read the field $selector") {
-            val matches = page.locator(selector)
+            val matches = located(selector)
             if (matches.count() == 0) {
                 null
             } else {
@@ -352,7 +402,7 @@ internal class PlaywrightBrowserSession private constructor(
         attribute: String,
     ): String? =
         perform("read $attribute of $selector") {
-            val matches = page.locator(selector)
+            val matches = located(selector)
             when {
                 matches.count() == 0 -> null
                 attribute == "checked" -> matches.first().evaluate(CHECKED) as? String
@@ -374,7 +424,7 @@ internal class PlaywrightBrowserSession private constructor(
             if (surviveNavigation { page.evaluate(BundledScripts.isCssSelector, selector) } == true) {
                 awaitProbe(mapOf("selector" to selector), timeout)
             } else {
-                awaitLocator(page.locator(selector), timeout)
+                awaitLocator(located(selector), timeout)
             }
         }
 
@@ -419,9 +469,9 @@ internal class PlaywrightBrowserSession private constructor(
         }
 
     override suspend fun isSelectorVisible(selector: String): Boolean =
-        perform("check $selector") { page.locator(selector).filter(visibleOnly()).count() > 0 }
+        perform("check $selector") { located(selector).filter(visibleOnly()).count() > 0 }
 
-    override suspend fun count(selector: String): Int = perform("count $selector") { page.locator(selector).count() }
+    override suspend fun count(selector: String): Int = perform("count $selector") { located(selector).count() }
 
     override suspend fun currentUrl(): String = perform("read the URL") { SecretRedactor.redactText(page.url(), masked()) }
 
@@ -614,7 +664,7 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun formFields(submitSelector: String): List<FormField>? =
         perform("read the fields beside $submitSelector") {
             surviveNavigation {
-                (page.locator(submitSelector).first().evaluate(BundledScripts.formFields) as? List<*>)
+                (located(submitSelector).first().evaluate(BundledScripts.formFields) as? List<*>)
                     ?.filterIsInstance<Map<*, *>>()
                     ?.mapNotNull { raw ->
                         FormField(
@@ -632,6 +682,7 @@ internal class PlaywrightBrowserSession private constructor(
                             names = raw["names"] as? String ?: "",
                             example = raw["example"] as? String ?: "",
                             length = (raw["length"] as? Number)?.toInt() ?: 0,
+                            exact = raw["exact"] as? Boolean ?: true,
                             beside = SecretRedactor.redactText(raw["beside"] as? String ?: "", masked()),
                         )
                     }
@@ -1135,7 +1186,9 @@ internal class PlaywrightBrowserSession private constructor(
         return element.first()
     }
 
-    private fun firstVisible(selector: String): Locator = page.locator(selector).filter(visibleOnly()).first()
+    private fun located(selector: String): Locator = page.locator(RoleNames.tolerant(selector))
+
+    private fun firstVisible(selector: String): Locator = located(selector).filter(visibleOnly()).first()
 
     /**
      * Fills [element], remembering [text] as a secret first when the element is a password field: once typed, a
@@ -1382,6 +1435,7 @@ internal class PlaywrightBrowserSession private constructor(
         private val URL_SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
         private val WEB_SCHEMES = setOf("http", "https")
         private const val HTTP_OK = 200
+        private const val HTTP_NO_CONTENT = 204
         private const val BLANK_PAGE = "about:blank"
 
         /** Playwright's message when the document an evaluation ran in was replaced by a navigation. */

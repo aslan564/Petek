@@ -38,7 +38,11 @@
 
   const collapse = (text) => (text == null ? '' : String(text)).replace(/\s+/g, ' ').trim();
   const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
-  const textOf = (el) => collapse(el.innerText !== undefined ? el.innerText : el.textContent);
+  // The browser does not lay out a far part of a page (`content-visibility: auto`): its innerText is empty until it comes near.
+  const notLaidOut = (el) =>
+    typeof el.checkVisibility === 'function' && el.checkVisibility() && !el.checkVisibility({ contentVisibilityAuto: true });
+  const textOf = (el) =>
+    collapse(el.innerText === undefined || (el.innerText.trim() === '' && notLaidOut(el)) ? el.textContent : el.innerText);
 
   // Sites also make a row or a card clickable from their script, which leaves no mark in the page but the hand cursor
   // they give it (the testers' P14). The outermost element with that cursor is listed, unless it only wraps, or stands
@@ -87,12 +91,22 @@
   };
   if (document.documentElement) walk(document.documentElement);
 
+  // An element with `display: contents` has no box of its own; what it holds has.
+  const boxOf = (el) => {
+    if (getComputedStyle(el).display !== 'contents') return el.getBoundingClientRect();
+    const inside = document.createRange();
+    inside.selectNodeContents(el);
+    return inside.getBoundingClientRect();
+  };
+
   const isVisible = (el) => {
-    if (typeof el.checkVisibility === 'function' &&
-        !el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })) {
+    let boxed = el;
+    while (boxed && getComputedStyle(boxed).display === 'contents') boxed = parentOf(boxed);
+    if (boxed && typeof boxed.checkVisibility === 'function' &&
+        !boxed.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })) {
       return false;
     }
-    const rect = el.getBoundingClientRect();
+    const rect = boxOf(el);
     return rect.width > 0 && rect.height > 0;
   };
 
@@ -211,7 +225,7 @@
     return false;
   };
   const inView = (el) => {
-    const rect = el.getBoundingClientRect();
+    const rect = boxOf(el);
     return rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
   };
 

@@ -575,6 +575,8 @@ data class FormField(
     val example: String = "",
     /** The most characters the field takes; 0 when it does not say. */
     val length: Int = 0,
+    /** Whether [value] is all that stands there; false for a long text or one of several lines, which is shown shortened. */
+    val exact: Boolean = true,
     /** What the page shows in the field's own row, card or form, with what stands in its fields: which thing it belongs to. */
     val beside: String = "",
 )
@@ -639,6 +641,19 @@ interface BrowserSession {
         throw BrowserActionException("a double click is not implemented for this session")
 
     /**
+     * From now on a page of [host] whose path (with its query) is [closed] is not even asked for, whatever leads there: a
+     * click, a form, a script, the back button. The page stays where it is and [takeKeptOff] names the path. Adapters that
+     * cannot keep the default.
+     */
+    suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {}
+
+    /** The closed path the page wanted to open since this was last asked; null for none. */
+    suspend fun takeKeptOff(): String? = null
+
+    /**
      * Presses [selector] to see what it opens while nothing the page writes leaves the browser: until [endLookBehind] every
      * request that could change something is stopped. Refused on a page that could write past that (a WebSocket, a service
      * worker). Adapters that cannot keep the default.
@@ -646,7 +661,10 @@ interface BrowserSession {
     suspend fun lookBehind(selector: String): Unit =
         throw BrowserActionException("looking behind a button is not implemented for this session")
 
-    /** Leaves the page [lookBehind] was used on for an empty one, lets requests through again and tells which were stopped. */
+    /**
+     * Leaves the page [lookBehind] was used on for an empty one, puts back what the site had kept in the browser before the
+     * press (a language, an opened guide), lets requests through again and tells which were stopped.
+     */
     suspend fun endLookBehind(): List<String> = emptyList()
 
     /** Presses [key] on the element [selector] names. Adapters that cannot press keep the default. */

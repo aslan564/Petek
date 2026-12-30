@@ -357,7 +357,7 @@ internal class PanelExplorerAdapter(
         sessions: BrowserSessionFactory,
     ): BrowserSessionFactory {
         val closed = closedPaths(ownership, target) ?: return sessions
-        return BrowserSessionFactory { ClosedPathsBrowserSession(sessions.open(it), target, closed) }
+        return BrowserSessionFactory { ClosedPathsBrowserSession.over(sessions.open(it), target, closed) }
     }
 
     private suspend fun explore(run: Current) {

@@ -374,11 +374,12 @@ internal class CrawlPass(
         page: CapturedPage,
         known: List<FormModel>,
     ) {
-        val opened =
-            openedForms.of(url, page, known) { button, on ->
+        val looked =
+            openedForms.of(url, page, known, context.accumulator.selectorsOf(pageId, ActionKind.UPDATE)) { button, on ->
                 candidateOf(button.ref, button.name, ActionKind.OTHER, on.snapshot, on.document)?.selector ?: byText(button)
             }
-        opened.forEach {
+        looked.onlyShow.forEach { context.accumulator.recordOnlyShows(pageId, it) }
+        looked.opened.forEach {
             val asked = context.analyst.withTrials(it.page.snapshot, pattern, context.request.grounding, it.forms)
             context.accumulator.recordForms(pageId, asked)
         }

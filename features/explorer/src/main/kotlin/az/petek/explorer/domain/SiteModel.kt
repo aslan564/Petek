@@ -136,6 +136,8 @@ enum class ActionKind { REGISTER, LOGIN, CREATE, UPDATE, DELETE, APPROVE, REJECT
  * [forbiddenRoles] is always inferred: logged-in roles that loaded the action's page, or were refused it, without being
  * offered the action. [triggersRealtime] is true only when the trial touch saw another role receive the result live,
  * null when that was not observed. [httpMethod]/[httpPath] come from the form the action submits, when there is one.
+ * [onlyShows] is true when pressing it, while no request that writes could leave, asked for none, led nowhere and offered
+ * nothing new to press: it changes only what the page shows (a refreshed rate, a direction turned round).
  */
 data class ActionModel(
     val id: String,
@@ -151,6 +153,7 @@ data class ActionModel(
     val trial: TrialTouch?,
     val provenance: Provenance,
     val evidence: List<ArtifactId>,
+    val onlyShows: Boolean = false,
 )
 
 enum class TrialOutcome {

@@ -406,6 +406,21 @@ class PageHeuristicsTest {
     }
 
     @Test
+    fun `an error's name in a service description or in documentation is no leaked error`() {
+        fun anomalies(text: String) =
+            PageHeuristics
+                .inspect(PageSnapshot("https://site.test/", "App", emptyList(), text), ScannedDocument.EMPTY, URI("https://site.test/"))
+                .anomalies
+
+        anomalies(
+            "This XML file does not appear to have any style information.\n<fault name=\"a.b.BankServiceException\"/> x.y.NoError",
+        ).shouldBeEmpty()
+        anomalies("Throws a BankServiceException when the account is closed").shouldBeEmpty()
+        anomalies("Uncaught TypeError") shouldContainExactly listOf("Uncaught TypeError")
+        anomalies("TypeError: x is undefined").size shouldBe 1
+    }
+
+    @Test
     fun `leaked errors in the visible text are anomalies, ordinary text is not`() {
         val text =
             """

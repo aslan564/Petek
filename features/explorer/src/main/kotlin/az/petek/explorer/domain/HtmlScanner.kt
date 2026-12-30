@@ -94,6 +94,8 @@ data class ScannedButton(
     val formAction: String? = null,
     val formMethod: String? = null,
     val place: DomPlace? = null,
+    /** Chooses what the page shows (a tab, a switch, a button that stays pressed or opens a menu) instead of sending something. */
+    val chooses: Boolean = false,
 )
 
 /**
@@ -105,6 +107,8 @@ data class ScannedButton(
 object HtmlScanner {
     const val REF_ATTRIBUTE = "data-petek-ref"
     private const val METHOD_OVERRIDE = "_method"
+    private val CHOOSING_ROLES = setOf("tab", "switch", "menuitem", "option", "radio", "checkbox")
+    private val CHOOSING_STATES = setOf("aria-pressed", "aria-selected", "aria-haspopup")
 
     private val TAG =
         Regex("""<!--[\s\S]*?-->|<![^>]*>|<(/?)([A-Za-z][A-Za-z0-9:_-]*)((?:[^>"']++|"[^"]*"|'[^']*')*+)>""")
@@ -362,6 +366,7 @@ object HtmlScanner {
             ref = attributes[REF_ATTRIBUTE]?.toIntOrNull(),
             formAction = attributes["formaction"]?.trim()?.takeIf { it.isNotEmpty() },
             formMethod = attributes["formmethod"]?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
+            chooses = attributes["role"]?.trim()?.lowercase() in CHOOSING_ROLES || CHOOSING_STATES.any { it in attributes },
         )
 
         private fun closeForm() {

@@ -120,6 +120,7 @@
       min: el.min || '',
       max: el.max || '',
       length: el.maxLength > 0 ? el.maxLength : 0,
+      exact: type === 'password' || el.value === text(el.value),
       beside: besideOf(el, label),
     };
   });

@@ -1277,14 +1277,12 @@ class ExploreSiteUseCaseTest {
             site.opens += mapOf("[data-testid=\"pay\"]" to "/paying", "[data-testid=\"refresh\"]" to "/paying")
             site.writes += "[data-testid=\"refresh\"]"
 
-            val home =
-                useCase()
-                    .execute(request())
-                    .model.pages
-                    .first { it.urlPattern == "/" }
+            val result = useCase().execute(request())
+            val home = result.model.pages.first { it.urlPattern == "/" }
 
             home.forms.single().opener shouldBe "[data-testid=\"pay\"]"
             home.forms.single().submitSelector shouldBe "[data-testid=\"confirm\"]"
+            result.model.actions.none { it.onlyShows } shouldBe true
             site.sessions.flatMap { it.actions }.filter { it.startsWith("lookBehind") } shouldContainExactlyInAnyOrder
                 listOf("[data-testid=\"pay\"]", "[data-testid=\"refresh\"]", ":text-is(\"Plătește\")").map { "lookBehind $it" }
             site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true
