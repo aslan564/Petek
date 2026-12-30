@@ -164,9 +164,12 @@ internal class ListAddressTrials(
         if (valueOf(second.address, key) != other) return emptyList()
         val back = driver.back()?.takeIf { isHere(it) && valueOf(it.address, key) == one } ?: return emptyList()
         val field = back.facts.search ?: return emptyList()
+        val shown = driver.typedIn(field.selector)?.trim()
+        // A browser fills a field of its own accord with what was typed there last: only a word the page holds itself is its
+        // fault, and where the page holds another one, nobody can tell whose it is.
+        if (shown == other && driver.valueAttribute(field.selector)?.trim() != other) return emptyList()
         journal.judged += "the search field after going back"
-        // A browser fills a field of its own accord with what was typed there last; only what the page holds is its fault.
-        if (listOf(driver.typedIn(field.selector), driver.writtenIn(field.selector)).any { it?.trim() != other }) return emptyList()
+        if (shown != other) return emptyList()
         return listOf(
             ListFinding(
                 "search after back",
@@ -379,12 +382,15 @@ internal class ListAddressTrials(
     /** The rows end somewhere: what lies behind, as after the last row of the last page was deleted, must say so. */
     private suspend fun pastTheEnd(): List<ListFinding> {
         val start = driver.start()
+        val before = driver.lines()
         val key =
             start.facts.paging.next
                 ?.let { next -> driver.press(next, start)?.let { pageKey(it.address) } } ?: PAGE_KEY
         val beyond = driver.visit(withValue(start.address, key, BEYOND))?.takeIf(::isHere) ?: return emptyList()
         // The site may not know the parameter, or may show the last page.
         if (beyond.ids.isNotEmpty() || valueOf(beyond.address, key) != BEYOND) return emptyList()
+        // "No books have been created": a sentence the first page does not have may say it in words nobody foresaw.
+        if (!beyond.facts.saysNone && (driver.lines() - before).any { !PAGER.matches(it) }) return emptyList()
         journal.judged += "a page after the last"
         if (beyond.facts.saysNone) return emptyList()
         return listOf(
@@ -407,6 +413,14 @@ internal class ListAddressTrials(
     private companion object {
         const val PAGE_KEY = "page"
         const val BEYOND = "999"
+
+        /** What a pager says on another page of the list; tells nothing about the rows. */
+        val PAGER =
+            Regex(
+                "\\P{L}*((go to )?(the )?(first|last|prev|previous|next|newer|older|back)( page)?|əvvəlki|növbəti|birinci|sonuncu|" +
+                    "önceki|sonraki|ilk|son|назад|вперёд|предыдущая|следующая|первая|последняя)?\\P{L}*",
+                RegexOption.IGNORE_CASE,
+            )
         const val MAX_CHOICES = 4
         const val MAX_VALUES = 3
 

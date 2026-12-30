@@ -238,15 +238,18 @@ class ListChecksRunFunctionTest {
         for (page in listOf("/notes", "/marks")) {
             val outcome = check(page, "state", "browser fills the field")
             withClue("$page: ${outcome.summary}") { outcome.status shouldNotBe ActionStatus.FAILED }
-            outcome.summary shouldContain "the search field after going back"
+            // Nobody can tell the browser's own doing from a page that forgot its field, so it is not called right either.
+            outcome.summary shouldNotContain "the search field after going back"
         }
     }
 
     @Test
-    fun `a page after the last that says nothing has been created is not blank`() {
+    fun `a page after the last that says in unforeseen words that nothing is there is not judged`() {
         val outcome = check("/notes", "paging", "says it in the past")
-        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
-        outcome.summary shouldContain "a page after the last"
+        withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
+        outcome.summary shouldNotContain "after the last"
+
+        check("/notes", "paging").summary shouldContain "a page after the last"
     }
 
     @Test

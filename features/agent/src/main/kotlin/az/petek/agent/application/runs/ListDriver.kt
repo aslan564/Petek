@@ -262,8 +262,18 @@ internal class ListDriver(
     /** What stands in the field [selector] now. */
     suspend fun typedIn(selector: String): String? = session.fieldValue(selector)
 
-    /** What the page itself wrote into the field [selector]; the browser may show what was typed there last instead. */
-    suspend fun writtenIn(selector: String): String? = trace.attribute(selector, "value")
+    /** The `value` attribute of the field [selector]: what the page wrote there, whatever was typed over it since. */
+    suspend fun valueAttribute(selector: String): String? = trace.attribute(selector, "value")
+
+    /** Every line a visitor reads on the page, with any number alike: times and counters differ between two looks. */
+    suspend fun lines(): Set<String> =
+        session
+            .readText("body")
+            .orEmpty()
+            .lines()
+            .map { it.trim().replace(DIGITS, "0") }
+            .filter { it.any(Char::isLetter) }
+            .toSet()
 
     /** The list as it was after its row [opened] was opened and left again. */
     class Returned(
@@ -316,6 +326,7 @@ internal class ListDriver(
     private companion object {
         val GAP = 200.milliseconds
         const val SOCKET = "WEBSOCKET "
+        val DIGITS = Regex("\\d+(?:[.,:]\\d+)*")
         val WORDS = listOf("value", "name", "title", "aria-label")
         const val CALM = 2
 
