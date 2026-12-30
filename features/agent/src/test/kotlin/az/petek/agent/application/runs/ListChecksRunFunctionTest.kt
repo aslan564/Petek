@@ -151,6 +151,34 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `what was found before a bot check stays is told, and alone`() {
+        val opened =
+            java.util.concurrent.atomic
+                .AtomicInteger()
+
+        fun guarded(after: Int): (BrowserSession) -> BrowserSession =
+            { real ->
+                object : BrowserSession by real {
+                    override suspend fun navigate(pathOrUrl: String) {
+                        if (opened.incrementAndGet() > after) throw RunFailure(FailureReason.BOT_CHECK, "a bot check stays")
+                        real.navigate(pathOrUrl)
+                    }
+                }
+            }
+        val alone = on(ListSite(), "/issues", "counts,paging", "wrong total")
+        val whole = within(ListSite(), "/issues", "counts,paging", "wrong total", around = guarded(Int.MAX_VALUE))!!
+        val openings = opened.getAndSet(0)
+        val cut = within(ListSite(), "/issues", "counts,paging,search,state", "wrong total", around = guarded(openings))!!
+        opened.set(0)
+        val before = within(ListSite(), "/issues", "counts", "wrong total", around = guarded(1))!!
+
+        whole.summary shouldBe alone.summary
+        cut.failureReason shouldBe FailureReason.RULE_BROKEN
+        cut.summary shouldBe alone.summary
+        before.failureReason shouldBe FailureReason.BOT_CHECK
+    }
+
+    @Test
     fun `another list that does not open is passed over, and none is begun without time for it`() {
         val broken: (BrowserSession) -> BrowserSession = { real ->
             object : BrowserSession by real {

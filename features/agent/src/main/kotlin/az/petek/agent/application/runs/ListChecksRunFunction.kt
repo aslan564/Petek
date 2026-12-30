@@ -58,7 +58,7 @@ internal class ListChecksRunFunction(
     ): ActionOutcome =
         engine.execute(name, runtime, step) {
             val page =
-                args["page"]?.trim()?.takeIf { it.startsWith("/") }
+                args["page"]?.trim()?.takeIf(::isPath)
                     ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "list_checks needs a page argument starting with '/'")
             val checks =
                 args["checks"]
@@ -77,7 +77,7 @@ internal class ListChecksRunFunction(
                     .orEmpty()
                     .split(',')
                     .map { it.trim() }
-                    .filter { it.startsWith("/") && !it.startsWith("//") && it != page }
+                    .filter { isPath(it) && it != page }
             val limit = minOf(timeLimit, step.timeout / 2)
             val started = now()
             val outcome = checkList(page, args["list"]?.trim()?.ifEmpty { null }, checks, limit)
@@ -171,9 +171,10 @@ internal class ListChecksRunFunction(
                 journal.changed = true
                 break
             } catch (e: RunFailure) {
-                // The page can no longer be worked with (a bot check stays); what was found before was seen twice all the same.
+                // What was found before was seen twice all the same.
                 if (journal.findings.isEmpty()) throw e
                 note(trial.name, StepStatus.SKIPPED, e.message)
+                if (e.reason != FailureReason.BOT_CHECK) continue
                 left += all.drop(all.indexOf(trial)).map { it.name }
                 break
             } catch (e: BrowserActionException) {
@@ -187,8 +188,10 @@ internal class ListChecksRunFunction(
         if (journal.findings.isNotEmpty()) {
             val said = journal.findings.take(MAX_LISTED).joinToString("; ") { it.text }
             noteProblems(journal.findings.map { it.text })
+            // Said apart: the reports would read it as a part of the last problem.
+            if (rest.isNotEmpty()) note("what was not judged", StepStatus.SKIPPED, rest.trim())
             val reason = if (journal.findings.any { it.ruled }) FailureReason.RULE_BROKEN else FailureReason.UNEXPECTED_RESULT
-            return failed(reason, "The list of $where, seen twice each: $said.$rest")
+            return failed(reason, "The list of $where, seen twice each: $said.")
         }
         if (journal.changed) return notJudged("the list of $where is not the same on two loads")
         if (journal.judged.isEmpty()) return notJudged("nothing of the list of $where can be compared")
@@ -225,6 +228,9 @@ internal class ListChecksRunFunction(
     }
 
     private fun addressBarePath(address: String): String = ShownList.pathOf(address)
+
+    /** An address of the site under test: a browser reads `//host` and `/\host` as another site. */
+    private fun isPath(address: String): Boolean = address.startsWith("/") && address.getOrNull(1).let { it != '/' && it != '\\' }
 
     private fun notJudged(why: String) = couldNotJudge("the list", "$why.")
 

@@ -22,6 +22,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.PageMessage
 import az.petek.evidence.domain.StepStatus
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -88,6 +89,22 @@ class SiteHealthMessagesTest {
             fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/")).summary shouldContain
                 "1 problem(s): /: 'Weekly report' and 1 more text(s) are cut off on a 375px screen"
             fixture.steps.single { "texts cut off" in it.action }.detail shouldBe "'Weekly report'; 'Accounts'"
+        }
+
+    @Test
+    fun `a text cut off is told shortly enough for every report, however long it and its address are`() =
+        runTest {
+            val cut = facts().copy(clippedTexts = List(10) { "$it Choose which messages we send you about your account and orders" })
+            browser.factsInTurn += listOf(cut, cut, cut.copy(clippedTexts = cut.clippedTexts.take(1)), cut)
+            val page = "/settings/account/notifications-by-mail"
+            val args = mapOf("checks" to "mobile", "pages" to page)
+
+            // The judge cuts what a step says at 200 characters, and a problem that was cut is left out of the summary.
+            repeat(2) {
+                val outcome = fixture.run("site_health", args)
+                outcome.summary shouldContain "1 problem(s): $page: '0 Choose which messages we sen"
+                ("unhealthy_page: " + outcome.summary).length shouldBeLessThanOrEqual 200
+            }
         }
 
     @Test

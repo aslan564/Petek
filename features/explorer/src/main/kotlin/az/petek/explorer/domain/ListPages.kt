@@ -23,6 +23,7 @@ object ListPages {
     /** The most pages of one draft: each takes a tester a few minutes. */
     const val MAX = 8
     private const val LISTED = '>'
+    private const val EVERYONE = "anonymous"
 
     /** Before a table with nothing to choose, after one with a search or a filter. */
     private const val FILLED = 6
@@ -107,7 +108,10 @@ object ListPages {
         area: AskedArea,
     ): Boolean = !LinkPolicy.isAdminPage(page.urlPattern) || area.covers(page.urlPattern)
 
-    /** How [page] is opened and by whom: the page of an object through a list that may be opened too, by those who can open both. */
+    /**
+     * How [page] is opened and by whom: the page of an object through a list that may be opened too, by those who can open both,
+     * rather those who signed in; a list everyone sees is open to them as well, though they were not seen on it.
+     */
     private fun listPageOf(
         page: PageModel,
         model: SiteModel,
@@ -116,8 +120,9 @@ object ListPages {
         if (!UrlPatterns.hasId(page.urlPattern)) return ListPage(page.urlPattern, page.address, page.reachableBy)
         return model.pages
             .filter { page.urlPattern in it.lists && !UrlPatterns.hasId(it.urlPattern) && open(it, area) }
-            .map { it to (it.reachableBy intersect page.reachableBy) }
-            .firstOrNull { (_, roles) -> roles.isNotEmpty() }
+            .map { it to if (EVERYONE in it.reachableBy) page.reachableBy else it.reachableBy intersect page.reachableBy }
+            .maxByOrNull { (_, roles) -> (roles - EVERYONE).size }
+            ?.takeIf { (_, roles) -> roles.isNotEmpty() }
             ?.let { (list, roles) ->
                 ListPage(page.urlPattern, "${list.address}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}", roles)
             }
