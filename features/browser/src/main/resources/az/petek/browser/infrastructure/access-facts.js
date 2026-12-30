@@ -26,6 +26,7 @@
     .map((id) => document.getElementById(id)).filter(Boolean).map((it) => it.textContent).join(' '));
   const given = (el) => flat(el.getAttribute('aria-label')) || byId(el, 'aria-labelledby') || flat(el.getAttribute('title'));
   const FIELD = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea';
+  const HEADING = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
   const fields = Array.from(document.querySelectorAll(FIELD)).filter((el) => shown(el) && !hidden(el) && !el.disabled).slice(0, 200);
 
   // The words that stand for a field to who sees the page: a label nobody tied to it, or the text right before it.
@@ -35,7 +36,7 @@
         if (before.matches(FIELD) || before.querySelector(FIELD)) return '';
         if (!shown(before) || !say(before)) continue;
         // A heading names the part it stands over; a field that says itself what to type needs no name from it.
-        const heads = before.matches('h1, h2, h3, h4, h5, h6, [role="heading"]') && flat(el.getAttribute('placeholder'));
+        const heads = (before.matches(HEADING) || before.querySelector(HEADING)) && flat(el.getAttribute('placeholder'));
         return heads ? '' : say(before);
       }
       const label = at.parentElement && Array.from(at.parentElement.children).find((it) => it.tagName === 'LABEL' && shown(it));

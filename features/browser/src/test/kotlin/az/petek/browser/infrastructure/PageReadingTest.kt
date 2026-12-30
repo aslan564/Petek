@@ -331,6 +331,7 @@ class PageReadingTest {
                 )
         }
         opened("/for-everybody") { session -> session.accessFacts() shouldBe AccessFacts() }
+        opened("/named-by-a-heading") { session -> session.accessFacts()?.unnamedFields shouldBe listOf("Your town", "Sum") }
     }
 
     @Test
@@ -500,10 +501,13 @@ class PageReadingTest {
                     "<div class=card style='cursor:pointer'>Blue mug</div><div class=card style='cursor:pointer'>Green mug</div>" +
                     "<p>Blue mug <button></button></p><button>+</button><button tabindex=1>Send</button>" +
                     "<p style='background:#e0e0e0;color:#c8c8c8'>Sold out</p></main>",
+                "/named-by-a-heading" to
+                    "<main><section><h2>Your town</h2><input name=town></section>" +
+                    "<section><h2>Pay</h2><div>Sum</div><input name=sum placeholder='0.00'></section></main>",
                 "/for-everybody" to
                     "<main><label>Name <input name=name required></label><label for=sum>Sum *</label><input id=sum aria-required=true>" +
                     "<input type=search placeholder=Search><input aria-label=Coupon name=c>" +
-                    "<header><h2>things to do</h2><input placeholder='What is next?'></header>" +
+                    "<div><h2>things to do</h2></div><input placeholder='What is next?'>" +
                     "<input type=checkbox id=ok><label for=ok>I agree</label>" +
                     "<div style='cursor:pointer'><a href='/mug'>Blue mug</a></div>" +
                     "<div role=button tabindex=0 style='cursor:pointer'>Green</div>" +

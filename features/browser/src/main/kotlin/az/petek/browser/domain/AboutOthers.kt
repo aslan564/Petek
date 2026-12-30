@@ -59,6 +59,8 @@ object AboutOthers {
 
             listOf(form.button, form.opener).any { WordMatching.containsStem(split(it), PEOPLE) } -> "it lets somebody in"
 
+            listOf(form.button, form.opener).any { CREDENTIAL.containsMatchIn(split(it)) } -> "it makes a key that lets somebody in"
+
             listOf(form.button, form.opener).any { TAKES_PART.containsMatchIn(split(it)) } -> "it books a place or joins something"
 
             typed.any { MESSAGE.containsMatchIn(split(it.words)) && !isNoteOfChange(it, form.fields) } -> "its form writes to somebody"
@@ -126,6 +128,14 @@ object AboutOthers {
     private val EXTENSION = Regex("\\.[A-Za-z]{2,5}$")
     private val CHOSEN = setOf("checkbox", "radio", "select", "file", "hidden")
     private val CONTACT_TYPES = setOf("email", "tel")
+
+    /** Whoever holds what such a button makes gets into the account or the site; a bare "key" may be one of a map or a translation. */
+    private val CREDENTIAL =
+        Regex(
+            "(?<!\\p{L})(?:tokens?|token[iıuü]|secrets?|credentials?|(?:api|access|ssh|deploy|gpg) keys?|api açar\\p{L}*|токен\\p{L}*|" +
+                "(?:api|ssh) ключ\\p{L}*|api anahtar\\p{L}*)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
 
     /** A message in the forms a field is called by; `iletişim` (contact) begins like one. */
     private val MESSAGE =

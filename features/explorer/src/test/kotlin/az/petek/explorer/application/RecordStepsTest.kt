@@ -167,6 +167,43 @@ class RecordStepsTest {
     }
 
     @Test
+    fun `a form of the settings that makes a key, takes an account, decides or sets something gets no record, whatever its kind`() {
+        listOf(
+            Triple("/shop/settings/api", "Create token", "Name"),
+            Triple("/shop/settings/integrity", "Generate API key", "Label"),
+            Triple("/shop/settings/integrity", "Token yarat", "Etiket"),
+            Triple("/shop/settings/developer", "Save", "Tag"),
+            Triple("/shop/settings/bank-accounts", "Add account", "Account holder name"),
+            Triple("/shop/settings/payouts", "Save", "Holder name"),
+            Triple("/shop/settings/cards", "Add card", "Name on card"),
+            Triple("/shop/settings/tags", "Approve", "Tag"),
+        ).forEach { (path, button, label) ->
+            listOf(ActionKind.UPDATE, ActionKind.CREATE).forEach { kind ->
+                withClue("$path, $button, $kind") { settingsForm(kind, path, button, label).shouldBeEmpty() }
+            }
+        }
+        settingsForm(ActionKind.CREATE, "/shop/settings/general", "Save", "Site title").shouldBeEmpty()
+        settingsForm(ActionKind.CREATE, "/shop/settings/branches/edit", "Save rule", "Name").size shouldBe 1
+    }
+
+    private fun settingsForm(
+        kind: ActionKind,
+        path: String,
+        button: String,
+        label: String,
+    ) = records(
+        listOf(
+            Models.page(
+                path,
+                Models.form(kind, "save", path, Models.field("name", required = true).copy(label = label)),
+                reachableBy = manager,
+            ),
+        ),
+        asks = "Test /shop/settings",
+        actions = listOf(Models.action("save", kind, path, name = button)),
+    )
+
+    @Test
     fun `at most five kinds of records are followed, and none on a site that is only looked at`() {
         val pages = (1..9).map { Models.page("/kind$it/new", create("save$it", "/kind$it"), reachableBy = manager) }
 

@@ -573,7 +573,7 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
 - **Checks of lists and records in a draft.** `ListPages` picks the pages that get a `list_checks` step: one per URL pattern, at most 8,
   those with a filter, a search or a button that sorts first, then tables (`PageModel.table`, seen by `HtmlScanner`), then plain
   lists; `/projects/{id}` with a table is opened through the list that leads to it. They come first among the main steps, before
-  the scenario writes into the lists. `NewRecordForms` picks the forms that make a record (kind CREATE, a text to name it by, not
+  the scenario writes into the lists. `NewRecordForms` picks the forms that make a record (kind CREATE, or one that adds a rule to a list kept in the settings, where the owner gave that address; a text to name it by, not
   `NotOurs`, and passed by `AboutOthers` in the browser's domain, the one rule `record_checks` asks at run time too). `AboutOthers`
   refuses what is about people, money, messages, bookings or connections by its page, its button or its fields (a message, but not
   "a note about this page update" beside other fields; any e-mail, phone or user name), and then wants evidence that a record is made: a button that saves or adds, an address with a

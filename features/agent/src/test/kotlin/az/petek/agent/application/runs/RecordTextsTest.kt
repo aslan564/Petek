@@ -112,6 +112,8 @@ class RecordTextsTest {
         RecordForm.refusal("/things/new", "role=button[name=\"Delete all\"]", listOf(field("Name"))) shouldBe
             "its button does more than save a record"
         RecordForm.refusal("/things/new", "#save", listOf(field("Name"))) shouldBe null
+        RecordForm.refusal("/things/new", "#save", listOf(field("Name")), button = "Create token") shouldBe
+            "it makes a key that lets somebody in"
         val others = "its page is about people, access, money or messages"
         val rule = field("Pattern").copy(required = true)
         RecordForm.refusal("/shop/settings", "#save", listOf(rule)) shouldBe others

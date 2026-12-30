@@ -13,6 +13,7 @@ package az.petek.explorer.domain
 
 import az.petek.browser.domain.AboutOthers
 import az.petek.browser.domain.RecordCandidate
+import az.petek.browser.domain.WordMatching
 
 /** A form that makes a new record, the page it stands on and, when it was seen, the page that lists such records. */
 data class NewRecordForm(
@@ -139,7 +140,9 @@ object NewRecordForms {
         val submit = form.submitSelector ?: return null
         val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
         val name = action?.name.orEmpty()
-        val rule = addsARule(page, form, area)
+        val rule =
+            addsARule(page, form, area) && (form.kind != ActionKind.CREATE || isKeptInAList(form, name)) &&
+                !MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), name)
         val leftAlone =
             !(form.kind == ActionKind.CREATE || rule) ||
                 MaySend.refusal(form, page.urlPattern, page.reachableBy, name, action?.httpPath.orEmpty()) != null ||
@@ -167,6 +170,14 @@ object NewRecordForms {
             form.kind in setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
             form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
     }
+
+    /** "Save rule", "Protect tag": a form that makes something is let in among the settings only by what lists of rules keep. */
+    private fun isKeptInAList(
+        form: FormModel,
+        button: String,
+    ): Boolean =
+        (form.fields.filter { it.required }.map { "${it.label} ${it.name}" } + button.ifBlank { form.purpose })
+            .any { WordMatching.containsStem(it, KEPT) }
 
     /** What `record_checks` asks of the page itself before it sends anything, asked of the model. */
     private fun about(
@@ -229,6 +240,25 @@ object NewRecordForms {
         return lists?.address ?: page.address.takeIf { listsItself(model, page) && !UrlPatterns.hasId(page.urlPattern) }
     }
 
+    private val KEPT =
+        listOf(
+            "rule",
+            "pattern",
+            "tag",
+            "tags",
+            "label",
+            "qayda",
+            "şablon",
+            "teq",
+            "etiket",
+            "правил",
+            "шаблон",
+            "тег",
+            "метк",
+            "kural",
+            "desen",
+        )
+
     private val LETS_IN =
         setOf(
             "keys",
@@ -269,6 +299,18 @@ object NewRecordForms {
                 "roles",
                 "permissions",
                 "sso",
+                "api",
+                "developer",
+                "developers",
+                "token",
+                "credentials",
+                "accounts",
+                "bank",
+                "banks",
+                "payout",
+                "payouts",
+                "card",
+                "cards",
                 "oauth",
             )
 
