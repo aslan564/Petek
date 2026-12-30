@@ -368,13 +368,13 @@ class PageReadingTest {
     @Test
     fun `a range whose own words say less than what stands beside them is about nothing known`() =
         opened("/ranges-narrower") { session ->
-            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "day total", "price")
+            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "", "price")
         }
 
     @Test
     fun `a label of the pair does not hide the line over it that says more`() =
         opened("/ranges-labelled") { session ->
-            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "nights", "", "price")
+            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "", "price")
         }
 
     @Test
@@ -612,7 +612,7 @@ class PageReadingTest {
                 "/ranges-labelled" to
                     "<div><h3>Price per m²</h3><label>Min price <input></label><label>Max price <input></label></div><hr>" +
                     "<div><h3>Price per m²</h3><p>Choose one</p><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
-                    "<div><h3>Price</h3><p>per m²</p><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><h3>Price</h3><p>(per m²)</p><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
                     "<div><p>Price</p><p>7 nights</p><input placeholder=Min><input placeholder=Max></div><hr>" +
                     "<div><p>Price</p><input name=price_m2_min placeholder=Min><input name=price_m2_max placeholder=Max></div><hr>" +
                     "<div><h3>Price</h3><label for=k1>From</label><input id=k1><label for=k2>To</label><input id=k2></div>",

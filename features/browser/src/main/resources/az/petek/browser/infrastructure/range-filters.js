@@ -47,7 +47,7 @@
     return words.some((word, i) => end.test(word) || (i > 0 && end.test(words[i - 1] + ' ' + word)));
   };
   const TWO = /^(up to|ən az|ən çox|en az|en çok|en düşük|en yüksek)$/i;
-  const labelOf = (el) => (el.labels && el.labels[0] ? flat(el.labels[0].innerText) : '');
+  const labelOf = (el) => flat(Array.from(el.labels || []).map((label) => label.innerText).join(' '));
   const shown = (el) => [labelOf(el), flat(el.getAttribute('aria-label')), flat(el.placeholder)];
   const signs = (el) => shown(el).concat(flat(el.name), flat(el.id)).filter((said) => said);
   // The first of its signs that names an end decides: a label counts more than a name in the code.
@@ -103,7 +103,7 @@
   // "24 items", "7", "$10 – $50": how many there are, or what is chosen.
   const COUNT = /^[^\p{L}]*\d[^\p{L}]*$|^\d[\d\s.,]*(items?|results?|products?|rows?|entries|records?|nəticə|məhsul|товаров|результатов|ürün|sonuç)( found)?$/iu;
   // A unit on a line of its own belongs to what stands around it.
-  const UNIT = /^(per\s|\/\s*\S)/i;
+  const UNIT = /^[^\p{L}\/]*(per\s|[\p{L}]*\s*\/\s*\S|(m²|m2|sqm|nightly|weekly|monthly|yearly)[^\p{L}]*$)/iu;
   const within = (words, all) => (' ' + all + ' ').includes(' ' + words + ' ');
   /**
    * What the pair is for: its own words, else the nearest line before it, else its name in the code; empty when one of them says
@@ -118,7 +118,8 @@
     const near = nearest ? about(nearest.text) : '';
     if (own.length > 1 || (!COUNT.test(lines.behind) && about(lines.behind))) return '';
     // A heading that can be pressed may as well be another filter's button.
-    if (!own.length && nearest && nearest.pressed) return '';
+    // "7 nights" is neither a count nor a name.
+    if (!own.length && nearest && (nearest.pressed || /^\d/.test(flat(nearest.text)))) return '';
     if (telling.some((line) => UNIT.test(flat(line.text)))) return '';
     const more = (line) => about(line.text) !== own[0] && within(own[0], about(line.text));
     if (own.length && telling.some(more)) return '';
