@@ -262,6 +262,9 @@ internal class ListDriver(
     /** What stands in the field [selector] now. */
     suspend fun typedIn(selector: String): String? = session.fieldValue(selector)
 
+    /** What the page itself wrote into the field [selector]; the browser may show what was typed there last instead. */
+    suspend fun writtenIn(selector: String): String? = trace.attribute(selector, "value")
+
     /** The list as it was after its row [opened] was opened and left again. */
     class Returned(
         val view: ListView,

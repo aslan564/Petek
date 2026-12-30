@@ -165,7 +165,8 @@ internal class ListAddressTrials(
         val back = driver.back()?.takeIf { isHere(it) && valueOf(it.address, key) == one } ?: return emptyList()
         val field = back.facts.search ?: return emptyList()
         journal.judged += "the search field after going back"
-        if (driver.typedIn(field.selector)?.trim() != other) return emptyList()
+        // A browser fills a field of its own accord with what was typed there last; only what the page holds is its fault.
+        if (listOf(driver.typedIn(field.selector), driver.writtenIn(field.selector)).any { it?.trim() != other }) return emptyList()
         return listOf(
             ListFinding(
                 "search after back",

@@ -497,7 +497,7 @@
     }
   }
 
-  const NONE = /(?:^|\n)[^\S\n]*no (?:\p{L}+ ){0,2}\p{L}+s(?: (?:yet|here|available|match\p{L}*)[^\n]{0,40})?[.!]?\s*(?:\n|$)|\bthere (?:are|is) no |\byou have no |\bnot found\b|(?<!\d)404(?!\d)|sonuç (?:yok|bulun)|bulunamadı|bulunmuyor|kayıt yok|boşdur|(?:^|\n)[^\S\n]*нет \p{L}+|\b(no|0) ([\p{L}]+ ){0,3}(found|results?|match(es|ing)?|data|items|records|entries|yet)\b|nothing (found|here|matches)|tapılmadı|yoxdur|heç nə|не найден|ничего|нет (данных|результатов|записей)/iu;
+  const NONE = /(?:^|\n)[^\S\n]*no (?:\p{L}+ ){0,2}\p{L}+s(?: (?:yet|here|available|match\p{L}*)[^\n]{0,40})?[.!]?\s*(?:\n|$)|\bthere (?:are|is) no |\byou have no |\bno (?:\p{L}+ ){1,3}ha(?:ve|s) (?:yet )?been (?:created|added|made|found|uploaded|published|recorded|submitted|shared)\b|\bnot found\b|(?<!\d)404(?!\d)|sonuç (?:yok|bulun)|bulunamadı|bulunmuyor|kayıt yok|boşdur|(?:^|\n)[^\S\n]*нет \p{L}+|\b(no|0) ([\p{L}]+ ){0,3}(found|results?|match(es|ing)?|data|items|records|entries|yet)\b|nothing (found|here|matches)|tapılmadı|yoxdur|heç nə|не найден|ничего|нет (данных|результатов|записей)/iu;
   const around = scope.innerText.slice(0, 20000);
   const scrolls = (() => {
     if (!list || rows.length === 0) return false;

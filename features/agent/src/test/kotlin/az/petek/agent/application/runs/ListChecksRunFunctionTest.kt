@@ -195,7 +195,7 @@ class ListChecksRunFunctionTest {
             state  | a kind stays           | choosing 'Small' and then 'All kinds' again leaves out
             state  | choice hides what is searched | with 'Small' chosen leaves out 1 of the
             state  | search turns the order | chosen turns the order of the
-            state  | field stays         | leaves
+            state  | remembers the last word | leaves
             search | percent finds all      | rows without that sign
             search | accents keep case      | searching for 'FAÇADE' shows 0 rows, for 'façade' 1
             paging | blank past the end     | page 999 of it is blank""",
@@ -228,14 +228,30 @@ class ListChecksRunFunctionTest {
         withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
         healthy.summary shouldContain "the search field after going back"
 
-        val outcome = check("/notes", "state", "one thing only", "field stays")
+        val outcome = check("/notes", "state", "one thing only", "remembers the last word")
         outcome.summary shouldContain "leaves 'petek' in the search field"
         outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
     }
 
     @Test
+    fun `a field the browser itself fills with what was typed last is no fault of the page`() {
+        for (page in listOf("/notes", "/marks")) {
+            val outcome = check(page, "state", "browser fills the field")
+            withClue("$page: ${outcome.summary}") { outcome.status shouldNotBe ActionStatus.FAILED }
+            outcome.summary shouldContain "the search field after going back"
+        }
+    }
+
+    @Test
+    fun `a page after the last that says nothing has been created is not blank`() {
+        val outcome = check("/notes", "paging", "says it in the past")
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "a page after the last"
+    }
+
+    @Test
     fun `a page with a search and no list that can be read is asked for the way back only`() {
-        val outcome = check("/marks", "", "field stays")
+        val outcome = check("/marks", "", "remembers the last word")
         outcome.summary shouldContain "going back from the search for 'tester' to the one for 'petek' leaves 'tester' in the search field"
         outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
 
@@ -254,7 +270,7 @@ class ListChecksRunFunctionTest {
     @ValueSource(strings = ["search leads elsewhere", "no search in so many words"])
     fun `without a list only a search that opens the same page again is typed into`(kind: String) {
         val site = ListSite()
-        val outcome = on(site, "/marks", "", "field stays", kind)
+        val outcome = on(site, "/marks", "", "remembers the last word", kind)
 
         outcome.judged shouldBe false
         site.typed.toList() shouldBe emptyList()
@@ -278,7 +294,7 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `a list that was named and is not there is not judged by another search`() {
-        val outcome = within(ListSite(), "/marks", "", "field stays", list = "#orders")!!
+        val outcome = within(ListSite(), "/marks", "", "remembers the last word", list = "#orders")!!
 
         outcome.judged shouldBe false
         outcome.summary shouldContain "shows no list"
