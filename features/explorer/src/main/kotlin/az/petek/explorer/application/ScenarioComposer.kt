@@ -31,6 +31,7 @@ import az.petek.explorer.domain.CoveredIdea
 import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormClassifier
+import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
@@ -55,7 +56,7 @@ import az.petek.explorer.domain.UrlPatterns
  * | HAPPY_PATH of CREATE | the creator types a marker text; `visible_text` of it, `oracle` contains it when the test API serves the resource, `saved_once`; emits `<resource>_created` |
  * | HAPPY_PATH of UPDATE/ASSIGN/SUBMIT | the action on the page (on the created object when the page needs one); for UPDATE also `edit_form`: the change is still there after a reload |
  * | REALTIME | receivers open the page before the creation and `wait_for` it right after; `visible_text` of the marker and `latency_max` |
- * | PERMISSION | a role that was not offered the action tries it; `not_visible` of its element, `http_status` 403 on its form's path |
+ * | PERMISSION | a role that was not offered the action tries it; `not_visible` of its element, `http_status` 403 on its form's path; for something the draft did not create the page is only opened |
  * | RACE | two testers of an allowed role, `parallel`, on the created object; `only_one_succeeds` |
  * | IDEMPOTENCY of CREATE | double submit; `count` of list items with the marker equals 1, or `double_click` when no item has a test id (always for SUBMIT) |
  * | BOUNDARY of LOGIN | `wrong_login`: nothing typed and a wrong password must not get in |
@@ -181,12 +182,29 @@ internal class ScenarioComposer(
                 "${page.urlPattern} is an administration page open to everybody; its forms change the site for all, so they are only looked at",
             )
         }
+        if (idea.pattern != TestPattern.PERMISSION && action.kind in DECIDES && endsWhatWasThere(action, page)) {
+            return Outcome.Skipped(
+                "'${site(action.name)}' decides about something that was there before the run; write the step by hand if it may",
+            )
+        }
+        if (idea.pattern == TestPattern.RACE && endsWhatWasThere(action, page)) {
+            return Outcome.Skipped("'${site(action.name)}' changes something that was there before the run, so nobody races for it")
+        }
         if (idea.pattern !in REFUSED_PATTERNS) {
             // An action whose form was not told apart may send any form of its page.
             val forms =
                 page.forms.filter { it.submitSelector == action.selector }.ifEmpty { page.forms }
             forms.firstNotNullOfOrNull { NotOurs.reason(it, page.urlPattern) }?.let {
                 return Outcome.Skipped("'${site(action.name)}' is sent by no step of a draft: $it; write the step by hand if it may")
+            }
+            if (forms.ifEmpty { listOf(null) }.any { rewritesText(action.kind, it, page) }) {
+                return if (idea.pattern == TestPattern.HAPPY_PATH) {
+                    numbersOnly(action, page)
+                } else {
+                    Outcome.Skipped(
+                        "'${site(action.name)}' may write over a text that was there before the run; write the step by hand if it may",
+                    )
+                }
             }
         }
         return when (idea.pattern) {
@@ -211,7 +229,7 @@ internal class ScenarioComposer(
             .filterNot(::openAdminPage)
             .flatMap { page ->
                 page.forms.filter { it.trials != null || it.opener != null }.map { page to it }
-            }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null }
+            }.filterNot { (page, form) -> NotOurs.reason(form, page.urlPattern) != null || rewritesText(form.kind, form, page) }
             .take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
@@ -503,6 +521,33 @@ internal class ScenarioComposer(
             pattern.split('/').count { it == UrlPatterns.ID } == 1 && Resources.objectOf(pattern) == resource
         }
 
+    /**
+     * Whether a change may be typed over a text of an object this draft did not create. That no text was seen in [form] proves
+     * nothing: a page may fill its fields after it was read, and a button may save fields that belong to no form ([form] null).
+     */
+    private fun rewritesText(
+        kind: ActionKind,
+        form: FormModel?,
+        page: PageModel,
+    ): Boolean =
+        kind == ActionKind.UPDATE &&
+            (form == null || form.fields.any { it.type in WRITTEN }) &&
+            !(UrlPatterns.ID in page.urlPattern && objectPage(page) != null)
+
+    /** The one step for a form that [rewritesText]: a number goes up by one and is put back; a text is never touched. */
+    private fun numbersOnly(
+        action: ActionModel,
+        page: PageModel,
+    ): Outcome {
+        val role = actorRole(action) ?: return noRole(action)
+        val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
+        if (!literal(action.selector)) return braces(action.selector)
+        val id = stepId(action, "edit")
+        val args = mapOf("page" to open, "submit" to action.selector, "fields" to "numbers")
+        steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.editForm, args))
+        return Outcome.Covered(prerequisites + id)
+    }
+
     private fun happyPath(
         action: ActionModel,
         page: PageModel,
@@ -578,18 +623,33 @@ internal class ScenarioComposer(
         if (!literal(action.selector)) return braces(action.selector)
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         val assertions = mutableListOf<AssertionSpec>(AssertionSpec.NotVisible(text = null, selector = action.selector))
-        httpCheck(action, page)?.let { assertions += it }
+        // A site that forgets to refuse would really do it, so with somebody's own object the page is only looked at.
+        val onlyLook = endsWhatWasThere(action, page)
+        if (!onlyLook || UrlPatterns.ID in action.httpPath.orEmpty()) httpCheck(action, page)?.let { assertions += it }
         val id = stepId(action, "permission")
+        val attempt = if (onlyLook) "$open səhifəsini aç" else "$open səhifəsini aç və '${site(action.name)}' etməyə çalış"
         steps +=
             step(
                 id = id,
                 phase = StepPhase.MAIN,
                 actor = single(role),
-                action = StepAction.Do("$open səhifəsini aç və '${site(action.name)}' etməyə çalış"),
+                action = StepAction.Do(attempt),
                 assertions = assertions,
             )
         return Outcome.Covered(prerequisites + id)
     }
+
+    /**
+     * Whether [action] deletes, changes or decides about an object this draft did not create: the page is not that of an object
+     * a step makes ([objectPage]), so it is a list or the page of something the site had before. A button nobody could tell the
+     * purpose of counts too.
+     */
+    private fun endsWhatWasThere(
+        action: ActionModel,
+        page: PageModel,
+    ): Boolean =
+        UrlPatterns.ID !in page.urlPattern &&
+            (action.kind in CHANGES || irreversible(action, page))
 
     private fun race(
         action: ActionModel,
@@ -1023,6 +1083,9 @@ internal class ScenarioComposer(
 
     private companion object {
         /** Forms whose empty and wrong values are tried although no idea names them. */
+        val DECIDES = setOf(ActionKind.ASSIGN, ActionKind.APPROVE, ActionKind.REJECT)
+        val CHANGES = DECIDES + setOf(ActionKind.UPDATE, ActionKind.DELETE, ActionKind.OTHER)
+        val WRITTEN = setOf("text", "textarea")
         val SENT_EMPTY = setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT)
 
         /** Whether a role is refused is asked of deleting buttons too: nothing happens on a site that refuses. */

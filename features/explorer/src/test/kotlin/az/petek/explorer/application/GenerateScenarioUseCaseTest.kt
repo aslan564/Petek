@@ -56,6 +56,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
@@ -422,6 +423,71 @@ class GenerateScenarioUseCaseTest {
 
         draft.yaml shouldNotContain "data-testid=\"save"
         draft.skipped.any { "before the run" in it.reason } shouldBe true
+    }
+
+    @Test
+    fun `a text field that looked empty while exploring is not typed into either, only a number is changed and put back`() {
+        val trials = FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.TYPED, mapOf("#name" to "Other"))))
+        val form = Models.form(ActionKind.UPDATE, "save", "/brands", Models.field("name")).copy(trials = trials)
+        val action = Models.action("save", ActionKind.UPDATE, "/brands/wood", allowed = setOf("manager"), httpPath = "/brands")
+        val page = Models.page("/brands/wood", form, reachableBy = setOf("manager"))
+
+        val steps =
+            useCase()
+                .compose(Models.model(pages = listOf(Models.page("/"), page), actions = listOf(action)), request(maxIdeas = 50))
+                .campaign.steps
+
+        steps.map { it.action }.filter { "save" in "$it" } shouldContainExactly
+            listOf(
+                StepAction.Run(
+                    "edit_form",
+                    mapOf("page" to "/brands/wood", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"),
+                ),
+            )
+    }
+
+    @Test
+    fun `whether a role may delete something that was there before the run is only looked at`() {
+        val allowed = setOf("manager")
+        val refused = setOf("employee")
+        val actions =
+            listOf(
+                Models.action(
+                    "drop",
+                    ActionKind.DELETE,
+                    "/kinds/default",
+                    allowed = allowed,
+                    forbidden = refused,
+                    httpPath = "/kinds/default",
+                ),
+                Models.action(
+                    "approve",
+                    ActionKind.APPROVE,
+                    "/kinds/default",
+                    allowed = allowed,
+                    forbidden = refused,
+                    httpPath = "/kinds/ok",
+                ),
+            )
+        val model =
+            Models.model(
+                pages = listOf(Models.page("/"), Models.page("/kinds/default", reachableBy = allowed + refused)),
+                actions = actions,
+            )
+
+        val steps =
+            useCase()
+                .compose(model, request(maxIdeas = 50))
+                .campaign.steps
+                .filter { "/kinds" in "${it.action}" }
+
+        listOf("drop-permission", "approve-permission").forEach { id ->
+            val step = steps.single { it.id == id }
+            (step.action as StepAction.Do).instruction shouldBe "/kinds/default səhifəsini aç"
+            step.assertions.map { it::class } shouldBe listOf(AssertionSpec.NotVisible::class)
+        }
+        steps.map { it.id }.filter { it.startsWith("drop") || it.startsWith("approve") } shouldContainExactlyInAnyOrder
+            listOf("drop-permission", "approve-permission")
     }
 
     @Test
@@ -1548,7 +1614,8 @@ class GenerateScenarioUseCaseTest {
         campaign.step("show-search").action shouldBe
             StepAction.Run("search_form", mapOf("page" to "/", "submit" to "[data-testid=\"show\"]"))
         campaign.step("save-edit").action shouldBe
-            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]"))
+            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"))
+        campaign.steps.none { it.id == "save-happy" } shouldBe true
         (campaign.step("site-content").action as StepAction.Run).args["pages"] shouldBe "/,/bookings,/>/events/*"
         validator.validate(campaign, runFunctions).shouldBeEmpty()
     }

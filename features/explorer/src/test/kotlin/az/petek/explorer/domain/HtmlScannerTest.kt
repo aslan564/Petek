@@ -182,4 +182,11 @@ class HtmlScannerTest {
     private operator fun String.component1() = substringBefore(':')
 
     private operator fun String.component2() = substringAfter(':', "text")
+
+    @Test
+    fun `a tag of any length is read`() {
+        val html = "<a href=\"/x\"${" ".repeat(50_000)}${"data-a ".repeat(5_000)}>Next</a>"
+
+        HtmlScanner.scan(html).links.map { it.href } shouldBe listOf("/x")
+    }
 }

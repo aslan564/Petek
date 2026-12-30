@@ -318,6 +318,25 @@ class PageHeuristicsTest {
     }
 
     @Test
+    fun `a list whose next button has no name gives no action, as any button of the page could be pressed for it`() {
+        val elements =
+            listOf(
+                PageElement(1, "textbox", "Search", "input", null, "", true),
+                PageElement(2, "checkbox", "", "input", null, null, true),
+                PageElement(3, "button", "", "button", null, null, true),
+            )
+        val facts =
+            PageHeuristics.inspect(
+                PageSnapshot("https://site.test/", "App", elements, ""),
+                ScannedDocument.EMPTY,
+                URI("https://site.test/"),
+            )
+
+        facts.forms.forEach { it.submitSelector shouldBe null }
+        facts.actions shouldBe emptyList()
+    }
+
+    @Test
     fun `a form without a form element is found beside a real one, with the page's own selectors`() {
         val html =
             """<form action="/find" method="get"><input name="q" data-petek-ref="1"><button data-petek-ref="2">Axtar</button></form>

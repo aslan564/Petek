@@ -53,10 +53,13 @@ really do, and defects of a list and a double click are found.
   such buttons (at most four a page, sixteen a site) while the browser lets nothing out that could change the site, learns the form
   and tries it through its button; the run functions take `page: "/bills press #pay"`. Buttons that delete, decide or sign out are
   never pressed, nor is any on a page with a WebSocket or a service worker, where writing could not be stopped.
+  A page that sends very long GraphQL queries, or has a tag of thousands of characters, is read like any other.
 - **A draft writes over nothing that was there before the run.** The normal use of an edit form renamed a page somebody had
   written and saved the settings of a whole site. Forms that open with somebody's text in them, forms of a site-wide settings page
   and forms that change the password, user name or e-mail address of the account in use are sent by no step of a draft now; the
-  draft says which and why, and the owner may write such a step by hand.
+  draft says which and why, and the owner may write such a step by hand. Nor does a draft delete, approve, reject or assign
+  something it did not create: whether a role may do so is told from the page, where the button must not be shown. Boxes that
+  pick the rows of a list are no fields of a form, and a button with no name at all is pressed by no step.
 - **A late answer is waited for.** A form that answers after a second or two, silently or with "Processing…", was read too early.
 - **A page closed to testers does not stop the test.** On a site open for testing the explorer learned closed pages as well,
   and the first step that went there stopped its tester. They are left out now, and a check of many pages goes on
@@ -140,8 +143,9 @@ really do, and defects of a list and a double click are found.
   entries do not fit. `wrong_sorting`: "cheapest first" over prices in another order. Both speak only when every entry of
   the list says enough to tell.
 - **New run function `edit_form`.** `run: {function: edit_form, args: {page: /orders, submit: "#save"}}` changes one field,
-  saves, opens the page again and fails with `edit_lost` when the change is gone; otherwise it changes the field back.
-  Drafts write it for every button that saves a change.
+  saves, opens the page again and fails with `edit_lost` when the change is gone; otherwise it changes the field back, reads
+  it again and says so when the old value could not be put back. Drafts write it for every button that saves a change, and
+  with `fields: numbers` where the object is not their own: a text that was there before the run is never typed over.
 - **`page_checks` reads more.** `next`: the next page of a list shows the same entries again. `objects` also compares the
   entry's price and date with the object's own page. `totals` judges each of several orders on one page. `leaks` finds
   `&amp;` where a visitor should read `&`. A run that was green can turn red here.

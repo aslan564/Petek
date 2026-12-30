@@ -19,7 +19,12 @@
     const style = getComputedStyle(el);
     return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
   };
-  const usable = (el) => !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
+  // The boxes that pick rows of a list, known by the one in its heading that picks all: they are no part of any form.
+  const picksRows = (el) => {
+    const list = el.type === 'checkbox' && el.closest('table, [role="grid"], [role="table"]');
+    return !!list && !!list.querySelector('th input[type="checkbox"], thead input[type="checkbox"], [role="columnheader"] input[type="checkbox"]');
+  };
+  const usable = (el) => !picksRows(el) && !SKIPPED.includes(el.type) && !el.disabled && !el.readOnly && visible(el);
   let fields = button.form ? Array.from(button.form.elements).filter((el) => el.matches(FIELDS) && usable(el)) : [];
   for (let part = button.parentElement; fields.length === 0 && part && part !== document.body; part = part.parentElement) {
     fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
