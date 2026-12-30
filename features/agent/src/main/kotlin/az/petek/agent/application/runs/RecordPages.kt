@@ -233,32 +233,34 @@ internal class RecordPages(
         val TEXTS = setOf("text", "textarea", "search")
         val PRESSED_ROLES = setOf("link", "button", "menuitem", "clickable")
         const val ROWS = ":is(li, tr, article, [role=row], [role=listitem])"
-        private const val EDIT_NAME = "[name=/^\\W*(edit|redaktə|düzəliş|dəyiş|düzəlt|редактир|изменить)/i]"
+        private const val EDIT_NAME = "[name=/^[^a-zа-яёəöüğışç]*(edit|redaktə|düzəliş|dəyiş|düzəlt|редактир|изменить|düzenle|değiştir)/i]"
         val ROW_OPENERS = listOf("role=button$EDIT_NAME", "role=link$EDIT_NAME")
         const val MODAL = "dialog[open], [aria-modal=\"true\"]"
-        val ENDS = Regex("delete|remove|destroy|logout|archive|/sil(in)?(/|$)|edit", RegexOption.IGNORE_CASE)
+        val ENDS = Regex("delete|remove|destroy|logout|archive|/sil(in)?(/|$)|edit|/udalit|/kaldir", RegexOption.IGNORE_CASE)
         val EDIT =
             Regex(
                 "[^\\p{L}]*(edit|modify|change|redaktə( et)?|düzəliş( et)?|dəyiş(dir)?|düzəlt|редактировать|изменить|правка|" +
-                    "editează|modifică|bearbeiten|modifier|editar|düzenle|edytuj)" +
+                    "editează|modifică|bearbeiten|modifier|editar|düzenle|değiştir|edytuj)" +
                     "( (?!my\\b|your\\b|profile|account|settings|password|user|all\\b|columns?|view)[\\p{L}]+){0,2}[^\\p{L}]*",
                 RegexOption.IGNORE_CASE,
             )
         val SAVE =
             Regex(
                 "save|update|apply|submit|\\bdone\\b|\\bok\\b|yadda saxla|saxla|yenilə|təsdiqlə|сохранить|обновить|применить|" +
+                    "güncelle|uygula|onayla|" +
                     "salvează|speichern|enregistrer|guardar|kaydet|zapisz",
                 RegexOption.IGNORE_CASE,
             )
         val CANCEL =
             Regex(
                 "[^\\p{L}]*(cancel|discard( changes)?|close|back|ləğv et|imtina( et)?|bağla|geri|отмена|отменить|закрыть|назад|" +
-                    "anulează|abbrechen|annuler|cancelar|vazgeç|anuluj)[^\\p{L}]*",
+                    "anulează|abbrechen|annuler|cancelar|vazgeç|iptal( et)?|kapat|anuluj)[^\\p{L}]*",
                 RegexOption.IGNORE_CASE,
             )
-        val CLOSE = Regex("[×✕✖xX]|.*(close|cancel|bağla|ləğv|imtina|закрыть|отмена).*", RegexOption.IGNORE_CASE)
-        val NOT_ITS_PAGE = Regex("^(delete|remove|edit|sil|redaktə|удалить|изменить)\\b", RegexOption.IGNORE_CASE)
-        private val MAKES = setOf("new", "create", "add", "yeni", "yarat", "elave-et", "novo", "neu")
+        val CLOSE = Regex("[×✕✖xX]|.*(close|cancel|bağla|ləğv|imtina|закрыть|отмена|iptal|kapat|vazgeç).*", RegexOption.IGNORE_CASE)
+        val NOT_ITS_PAGE = Regex("^(delete|remove|edit|sil|redaktə|удалить|изменить|kaldır|düzenle)(?!\\p{L})", RegexOption.IGNORE_CASE)
+        private val MAKES =
+            setOf("new", "create", "add", "yeni", "yarat", "elave-et", "ekle", "olustur", "sozdat", "dobavit", "novo", "neu")
 
         /** `/items/new` stands beside its list `/items`. */
         fun parentOf(page: String): String? =

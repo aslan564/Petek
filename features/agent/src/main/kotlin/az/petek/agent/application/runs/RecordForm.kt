@@ -75,7 +75,8 @@ internal class RecordForm private constructor(
                 "slug|\\bcode\\b|\\bkey\\b|\\bsku\\b|barcode|colou?r|\\bzip\\b|post(al)? ?code|\\burl\\b|link|website|domain|\\bhost\\b|" +
                     "\\bip\\b|version|branch|\\bdate\\b|\\btime\\b|prefix|currency|country|locale|language|" +
                     "\\bkod\\b|rəng|poçt|tarix|vaxt|" +
-                    "(?<!\\p{L})код(?!\\p{L})|renk|posta|(?<!\\p{L})saat(?!\\p{L})|bağlantı|цвет|индекс|дата|время|tags?\\b|labels?\\b",
+                    "(?<!\\p{L})код(?!\\p{L})|renk|posta|(?<!\\p{L})saat(?!\\p{L})|bağlantı|цвет|индекс|дата|время|" +
+                    "tags?\\b|labels?\\b",
                 RegexOption.IGNORE_CASE,
             )
 
