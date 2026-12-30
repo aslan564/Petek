@@ -108,7 +108,9 @@ internal class DoubleClickRunFunction(
                 twice(sum, stood, page, submit, sent)?.let { return@execute it }
                 // The page may have been opened anew for that, and may show a second row only now.
                 if (text != null && (text == mark || pathOf(currentUrl()) == pathOf(addressOf(list)))) {
-                    saved = listOfNotNull(saved, rows(text)).maxByOrNull { it.rows }
+                    settle(runtime.session, now(), emptySet())
+                    val now = rows(text)
+                    if (saved == null || now.isTwiceMoreThan(had)) saved = now
                 }
             }
             if (text ==

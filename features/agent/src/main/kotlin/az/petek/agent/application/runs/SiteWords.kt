@@ -151,8 +151,9 @@ internal object SiteWords {
     /** A label that asks for a remark of one's own beside a thing; not a comment, which is written to be sent. */
     val NOTE =
         Regex(
-            "(?<!\\p{L})(?:notes?(?! +(?:number|no|title|id)(?!\\p{L}))|remarks?|memo|not[aă]|notlar(?:ı(?:m|nız)?)?|not(?:unuz|um)?u|" +
-                "qeyd(?:i(?:m|niz)?|lər(?:i(?:m|niz)?)?)?|примечани[ея]|заметк[аиу])(?!\\p{L})|^not[\\s*:]*$",
+            "(?<!\\p{L})(?:notes?(?! +(?:number|no|title|id)(?!\\p{L}))|remarks?|memo|" +
+                "not[aă]|notlar(?:ı(?:m|nız)?)?|not(?:u|umu?|unuzu?)|" +
+                "qeyd(?:i(?:mi?|nizi?)?|lər(?:i(?:m|niz)?)?)?|примечани[ея]|заметк[аиу])(?!\\p{L})|^not[\\s*:]*$",
             RegexOption.IGNORE_CASE,
         )
 

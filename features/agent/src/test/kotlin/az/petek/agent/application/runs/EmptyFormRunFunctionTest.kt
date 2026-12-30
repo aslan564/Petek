@@ -21,6 +21,7 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import az.petek.evidence.domain.StepStatus
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -647,7 +648,9 @@ class EmptyFormRunFunctionTest {
                     it.summary shouldContain "may be cleared"
                 }
             }
-            for (label in listOf("Введите заметку", "Notunuzu yazın")) ofOneField(label, keeps = true).judged shouldBe false
+            for (label in listOf("Введите заметку", "Notunuzu yazın", "Notunuz *", "Notum", "Qeydinizi yazın", "Your notes")) {
+                withClue(label) { ofOneField(label, keeps = true).judged shouldBe false }
+            }
             ofOneField("Note", keeps = false).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
             for (label in listOf("Name", "Comment", "Notebook", "Qeydiyyat", "Credit note number")) {
                 ofOneField(label, keeps = true).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED

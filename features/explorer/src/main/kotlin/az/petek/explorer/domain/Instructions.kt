@@ -63,7 +63,7 @@ internal class Instructions private constructor(
         /** Also `/-/admin`, `/~sam` and a whole part such as `/-/`; a sign alone (`/@`) is none. */
         private val PATH =
             Regex(
-                "(?<![\\p{L}\\p{N}/:._<])/(?:(?:-/)*(?:[\\p{L}\\p{N}#_]|[~@](?=[\\p{L}\\p{N}_]))[\\p{L}\\p{N}_~%.+@#!?=&{}/-]*|-/)",
+                "(?<![\\p{L}\\p{N}/:._<])/(?:(?:[-~@]/)*(?:[\\p{L}\\p{N}#_]|[~@](?=-?[\\p{L}\\p{N}_]))[\\p{L}\\p{N}_~%.+@#!?=&{}/-]*|[-~@]/)",
             )
         private val AFTER = charArrayOf('.', ',', ';', ':', '!', '?', ')', '/')
         private val SENTENCE_END = Regex("(?<=[.!?])\\s+")

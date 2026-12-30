@@ -43,6 +43,10 @@ class AskedAreaTest {
         area.forbids("/-/admin/keys") shouldBe true
         area.forbids("/admin/keys") shouldBe false
         AskedArea.of("Do not touch /-/", URI("https://site.test/")).forbids("/-/admin/users") shouldBe true
+        AskedArea.of("Do not touch /~/", URI("https://site.test/")).forbids("/~/media") shouldBe true
+        AskedArea.of("Do not touch /~/media, /@/files and /@-x", URI("https://site.test/")).let {
+            listOf("/~/media", "/@/files", "/@-x", "/media", "/files").map(it::forbids) shouldBe listOf(true, true, true, false, false)
+        }
         AskedArea.of("Write to /@ or /~ today", URI("https://site.test/")).leads shouldBe false
     }
 

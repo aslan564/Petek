@@ -250,19 +250,31 @@ class DoubleClickRunFunctionTest {
     @Test
     fun `beside an amount the list is read again once the page is opened anew, where a second row may show`() =
         runTest {
-            var saved = false
-            browser.forms[SEND] =
-                listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
-            browser.onAction = { action ->
-                if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
-                if (action == "doubleClickSelector $SEND") {
-                    saved = true
-                    browser.rows[text] = TextRows(1, alike = 1, view = "")
+            // One entry, or a message that names it beside the entry; the list comes a moment after the page.
+            for (first in listOf(TextRows(1, alike = 1, view = ""), TextRows(2, alike = 1, view = ""))) {
+                var saved = false
+                var looks = 0
+                browser.rows.clear()
+                browser.forms[SEND] =
+                    listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
+                browser.onAction = { action ->
+                    if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
+                    if (action == "doubleClickSelector $SEND") {
+                        saved = true
+                        browser.rows[text] = first
+                    }
+                    if (saved && action.startsWith("navigate ")) {
+                        looks = 1
+                        browser.rows.clear()
+                    }
                 }
-                if (saved && action.startsWith("navigate ")) browser.rows[text] = TextRows(2, alike = 2, view = "")
-            }
+                browser.snapshotProvider = {
+                    if (looks > 0 && looks++ == 2) browser.rows[text] = TextRows(2, alike = 2, view = "")
+                    PageSnapshot(browser.url, "", emptyList(), "Expenses")
+                }
 
-            run().failureReason shouldBe FailureReason.SAVED_TWICE
+                run().failureReason shouldBe FailureReason.SAVED_TWICE
+            }
         }
 
     @Test
