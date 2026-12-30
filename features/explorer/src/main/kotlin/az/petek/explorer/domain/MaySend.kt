@@ -96,17 +96,32 @@ object MaySend {
     ): Boolean =
         (kind == ActionKind.CREATE || kind == ActionKind.SUBMIT) && UrlPatterns.ID in urlPattern &&
             FormClassifier.READING_FORMS.none(says::startsWith) &&
-            saidBy(says).none { Keywords.containsStem(it, ADDS) && !DEED.containsMatchIn(it) }
+            saidBy(says).none { Keywords.containsStem(it, ADDS) && !DEED.containsMatchIn(it) && !MOVES.containsMatchIn(it) }
 
     /** Words of adding and sending that do something to the thing or to its owner all the same. */
     private val DEED =
         Regex(
             "check[- ]?(?:in|out)\\b|\\b(?:un)?enroll? (?:out|off)|(?:black|block|ban|deny) ?-?list|strike|penalt|warning|invoice|" +
-                "reminder|refund|credit note|trash|archiv|recycle|spam|password|(?<!\\p{L})ban(?!\\p{L})|block(?:ed)?(?!\\p{L})|" +
-                "arxiv|zibil|səbətə göndər|(?<!\\p{L})blok(?:a|la)?(?!\\p{L})|parol|şifrə|" +
-                "архив|корзин|спам|парол|(?<!\\p{L})(?:бан|блок)(?!\\p{L})|arşiv|çöp|şifre|engel|" +
+                "reminder|refund|credit note|trash|archiv|recycle|spam|password|(?<!\\p{L})(?:un)?ban(?:ned)?(?!\\p{L})|" +
+                "block(?:ed)?(?!\\p{L})|suspen|" +
+                "arxiv|zibil|səbətə göndər|(?<!\\p{L})blok(?:a|la\\p{L}*)?(?!\\p{L})|qadağa|parol|şifrə|" +
+                "архив|мусор|спам|парол|(?<!\\p{L})(?:бан(?:лист)?|блок)(?!\\p{L})|блокир|arşiv|yasak|çöp|şifre|engel|" +
                 "qara siyahı|faktura|xəbərdarlıq|cərimə|" +
                 "ч[её]рный список|штраф|предупрежд|сч[её]т|kara liste|fatura|uyarı|ceza",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /**
+     * What is added or sent "to" somewhere is the thing itself, and no list names every place ("to bin", "в мусор"). A cart, a list
+     * to remember things by and a comparison are the tester's own.
+     */
+    private val MOVES =
+        Regex(
+            "\\b(?:add|send|submit)(?: \\p{L}+)? to (?!(?:the |my |your )?(?:cart|basket|bag|wish ?list|favou?rites|list|compar))|" +
+                "(?<!\\p{L})отправить (?:в|на) |(?<!\\p{L})добавить (?:в|на) (?!(?:корзин|избранн|список|сравнен|закладк))|" +
+                "(?<!\\p{L})(?!(?:səbətə|sevimlilərə|seçilmişlərə|siyahıya|müqayisəyə) )\\p{L}+(?:lərə|lara|yə|ya|nə|na|ivə|ibə) " +
+                "(?:əlavə|göndər)|" +
+                "(?<!\\p{L})(?!(?:sepete|favorilere|listeye|karşılaştırmaya|dosya) )\\p{L}+(?:lere|lara|suna|sına|ye|ya) (?:ekle|gönder)",
             RegexOption.IGNORE_CASE,
         )
 

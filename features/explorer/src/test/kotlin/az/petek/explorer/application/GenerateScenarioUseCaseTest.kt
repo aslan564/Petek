@@ -2023,6 +2023,18 @@ class GenerateScenarioUseCaseTest {
                     "Bloka əlavə et",
                     "Добавить в бан",
                     "Send password reset",
+                    "Send to bin",
+                    "Send to junk",
+                    "Add to banned",
+                    "Add suspension",
+                    "Bloklananlara əlavə et",
+                    "Qadağa əlavə et",
+                    "Добавить блокировку",
+                    "Добавить в заблокированные",
+                    "Добавить в банлист",
+                    "Отправить в мусор",
+                    "Geri dönüşüm kutusuna gönder",
+                    "Yasaklılara ekle",
                 ).map {
                     "/requests/{id}" to (ActionKind.CREATE to it)
                 }
