@@ -427,6 +427,7 @@ internal class CrawlPass(
                 loadMs = load.millis,
                 evidence = evidence,
                 lists = if (role == SiteModelAccumulator.ANONYMOUS && !UrlPatterns.hasId(pattern)) lists(url, facts) else emptyMap(),
+                table = captured.document.hasTable,
             ),
         )
         context.emitter.emit {

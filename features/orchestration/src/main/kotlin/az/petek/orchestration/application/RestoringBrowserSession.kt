@@ -16,6 +16,7 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
@@ -54,6 +55,10 @@ internal class RestoringBrowserSession(
     @Volatile
     private var lastUrl: String? = null
 
+    /** What the session was asked to hold back ([holdWrites]); a new context must not let it out. */
+    @Volatile
+    private var held: Set<String>? = null
+
     private val restoring = Mutex()
     private var restores = 0
 
@@ -85,6 +90,8 @@ internal class RestoringBrowserSession(
             val fresh = reopen()
             current = fresh
             val url = lastUrl
+            // Before the page is opened: it may write as it opens.
+            held?.let { fresh.holdWrites(it) }
             if (url != null) runCatching { fresh.navigate(url) }
             onRestored(restores, cause.message.orEmpty(), url)
             true
@@ -236,6 +243,17 @@ internal class RestoringBrowserSession(
     override suspend fun pageFacts(): PageFacts? = guarded { it.pageFacts() }
 
     override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
+
+    override suspend fun listFacts(wanted: String?): ListFacts? = guarded { it.listFacts(wanted) }
+
+    override suspend fun holdWrites(asked: Set<String>): Boolean = guarded { it.holdWrites(asked) }.also { held = asked.takeIf { _ -> it } }
+
+    override suspend fun stoppedWrites(): List<String> = guarded { it.stoppedWrites() }
+
+    override suspend fun releaseWrites() {
+        held = null
+        guarded { it.releaseWrites() }
+    }
 
     override suspend fun formFields(submitSelector: String): List<FormField>? = guarded { it.formFields(submitSelector) }
 

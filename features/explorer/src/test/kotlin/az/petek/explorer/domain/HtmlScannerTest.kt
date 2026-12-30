@@ -18,6 +18,17 @@ import org.junit.jupiter.api.Test
 
 class HtmlScannerTest {
     @Test
+    fun `a table of things has headings over several rows, one that only lays a page out has none`() {
+        val rows = "<tr><td>Lamp</td><td>5</td></tr>".repeat(3)
+        val headings = "<thead><tr><th>Name</th><th>Price</th></tr></thead>"
+
+        HtmlScanner.scan("<table>$headings<tbody>$rows</tbody></table>").hasTable shouldBe true
+        HtmlScanner.scan("<table>$rows</table>").hasTable shouldBe false
+        HtmlScanner.scan("<table>$headings</table><table>$rows</table>").hasTable shouldBe false
+        HtmlScanner.scan("<table>$headings<tr><td>Nothing yet</td></tr></table>").hasTable shouldBe false
+    }
+
+    @Test
     fun `forms keep their fields, labels, options and buttons in document order`() {
         val html =
             """

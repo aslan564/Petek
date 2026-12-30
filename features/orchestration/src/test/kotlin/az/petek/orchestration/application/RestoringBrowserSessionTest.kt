@@ -59,6 +59,8 @@ class RestoringBrowserSessionTest {
             }
         }
 
+        override suspend fun holdWrites(asked: Set<String>): Boolean = true
+
         override suspend fun look(request: LookRequest): PageLook? {
             try {
                 return fake.look(request)
@@ -111,6 +113,27 @@ class RestoringBrowserSessionTest {
             opened.single().lookRequests shouldContainExactly listOf(request)
             opened.single().actions shouldContainExactly listOf("navigate /tickets/7")
             restored shouldContainExactly listOf("1|Target crashed|/tickets/7")
+        }
+
+    @Test
+    fun `what a session holds back is held back by the restored one before it opens the page`() =
+        runBlocking<Unit> {
+            val held = mutableListOf<Pair<Set<String>, Boolean>>()
+            val fresh = FakeBrowserSession("a07")
+            val reopened =
+                object : BrowserSession by fresh {
+                    override suspend fun holdWrites(asked: Set<String>): Boolean {
+                        held += asked to fresh.actions.isNotEmpty()
+                        return true
+                    }
+                }
+            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, maxRestores = 1)
+            session.navigate("/tickets")
+            session.holdWrites(setOf("POST /search")) shouldBe true
+
+            session.clickSelector("#approve")
+
+            held shouldContainExactly listOf(setOf("POST /search") to false)
         }
 
     @Test

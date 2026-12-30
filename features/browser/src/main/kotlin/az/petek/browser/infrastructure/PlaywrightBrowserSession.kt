@@ -16,6 +16,7 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShot
 import az.petek.browser.domain.LookShotKind
@@ -154,6 +155,9 @@ internal class PlaywrightBrowserSession private constructor(
 
     /** Set while a page is looked at behind a button ([lookBehind]). Session thread only. */
     private var held: HeldWrites? = null
+
+    /** What [holdWrites] stops until [releaseWrites]. */
+    private var readingOnly: HeldWrites? = null
 
     /** What the site kept in the browser before the look began. Session thread only. */
     private var kept: KeptState? = null
@@ -660,6 +664,35 @@ internal class PlaywrightBrowserSession private constructor(
                 }
             }
         }
+
+    override suspend fun listFacts(wanted: String?): ListFacts? =
+        perform("read the page's list") {
+            surviveNavigation {
+                (page.evaluate(BundledScripts.listFacts, wanted) as? Map<*, *>)?.let { raw ->
+                    ListFactsReading { SecretRedactor.redactText(it, masked()) }.of(raw)
+                }
+            }
+        }
+
+    override suspend fun holdWrites(asked: Set<String>): Boolean =
+        perform("let nothing out that could change the site") {
+            // What a service worker sends is not seen here.
+            if (page.evaluate(SERVED_BY_WORKER) == true) return@perform false
+            readingOnly?.release()
+            val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
+            val passing = asked.map { it.replace(" /", " $own/") }.toSet()
+            readingOnly = HeldWrites(page.context(), passing).also { it.hold() }
+            true
+        }
+
+    override suspend fun stoppedWrites(): List<String> = perform("read what was stopped") { readingOnly?.take().orEmpty() }
+
+    override suspend fun releaseWrites() {
+        perform("let requests out again") {
+            readingOnly?.release()
+            readingOnly = null
+        }
+    }
 
     override suspend fun formFields(submitSelector: String): List<FormField>? =
         perform("read the fields beside $submitSelector") {

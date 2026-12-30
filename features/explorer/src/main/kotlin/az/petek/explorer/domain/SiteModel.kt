@@ -89,6 +89,8 @@ data class PageModel(
      * objects it showed: a list everyone sees, whose emptiness is the showcase card "empty list" (Faza 19).
      */
     val lists: Map<String, Int> = emptyMap(),
+    /** A table of things was seen on the page, by whoever loaded it ([ListPages]). */
+    val table: Boolean = false,
 )
 
 /**

@@ -24,18 +24,20 @@ import java.util.function.Consumer
  */
 internal class HeldWrites(
     private val context: BrowserContext,
+    /** Writes that pass all the same, as `POST https://site.example/search`. */
+    private val passing: Set<String> = emptySet(),
 ) {
     private val stopped = mutableListOf<String>()
     private val handler =
         Consumer<Route> { route ->
             val request = route.request()
             when {
-                reads(request) -> {
+                reads(request) || nameOf(request) in passing -> {
                     route.fallback()
                 }
 
                 else -> {
-                    stopped += "${request.method()} ${SiteOrigins.addressOf(request.url())}"
+                    stopped += nameOf(request)
                     // A page that would open by a post stays where it is instead of showing the browser's error page.
                     if (request.isNavigationRequest) {
                         route.fulfill(Route.FulfillOptions().setStatus(NO_CONTENT))
@@ -48,9 +50,16 @@ internal class HeldWrites(
 
     private val tabs = context.pages().toSet()
 
+    fun hold() = context.route(EVERYTHING, handler)
+
+    /** What was stopped since this was last asked. */
+    fun take(): List<String> = stopped.toList().also { stopped.clear() }
+
+    private fun nameOf(request: Request) = "${request.method()} ${SiteOrigins.addressOf(request.url())}"
+
     /** Also keeps [page], as it stands, from opening a WebSocket: what goes through one is seen by nobody here. */
     fun hold(page: Page) {
-        context.route(EVERYTHING, handler)
+        hold()
         page.evaluate(NO_SOCKETS)
     }
 
