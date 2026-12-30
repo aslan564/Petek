@@ -14,7 +14,11 @@ package az.petek.architecture
 import com.lemonappdev.konsist.api.Konsist
 import com.lemonappdev.konsist.api.declaration.KoFileDeclaration
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import org.junit.jupiter.api.Test
+import kotlin.io.path.Path
+import kotlin.io.path.div
+import kotlin.io.path.exists
 
 /**
  * Mistakes a machine can see, checked on every build, so no reviewer has to look for them. A mistake a review found and
@@ -38,6 +42,41 @@ class CodeRulesTest {
     fun `a pattern does not use word boundaries where they mean nothing`() {
         found(files.filterNot { it.nameWithExtension in OLD_PATTERNS }, ASCII_ONLY).shouldBeEmpty()
     }
+
+    @Test
+    fun `a pattern of the bundled scripts does not either`() {
+        val root = generateSequence(Path("").toAbsolutePath()) { it.parent }.first { (it / "settings.gradle.kts").exists() }
+        val scripts =
+            root
+                .toFile()
+                .walkTopDown()
+                .onEnter { it.name !in NOT_SOURCES }
+                .filter { it.extension == "js" && "src/main/resources" in it.invariantSeparatorsPath }
+                .toList()
+        scripts.shouldNotBeEmpty()
+        scripts
+            .flatMap { file -> file.readLines().withIndex().map { (at, line) -> Triple(file.name, at + 1, line.trim()) } }
+            .filter { (_, _, line) -> flaggedInScript(line) }
+            .shouldBeEmpty()
+    }
+
+    @Test
+    fun `the rule for scripts sees a pattern and leaves the words beside it`() {
+        listOf(
+            "/^(total|итого)\\b/i.test(x)",
+            "const A = /\\bинн\\b/;",
+            "new RegExp('^итого\\\\b', 'i')",
+        ).filterNot(::flaggedInScript).shouldBeEmpty()
+        listOf(
+            "/^(total|итого)(?!\\p{L})/iu.test(x)",
+            "/\\btotal\\b/.test(x) || x === 'итого'",
+            "// \\bитого",
+        ).filter(::flaggedInScript).shouldBeEmpty()
+    }
+
+    /** A line of a script holds texts and patterns in turn, so each pattern is looked at by itself. */
+    private fun flaggedInScript(line: String): Boolean =
+        !line.startsWith("//") && SCRIPT_PATTERN.findAll(line).any { ASCII_ONLY.containsMatchIn(it.value) }
 
     @Test
     fun `a file that is not large already does not become so`() {
@@ -116,6 +155,11 @@ class CodeRulesTest {
                     """$OTHER[^"]*\\{1,2}[wW]""",
                 ).joinToString("|"),
             )
+
+        /** A pattern between slashes, or a text that may be the source of one. */
+        val SCRIPT_PATTERN =
+            Regex("""(?<![\w)\]])/(?:\\.|\[(?:\\.|[^\]\\])*]|[^/\\\[])+/[a-z]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`""")
+        val NOT_SOURCES = setOf("build", ".gradle", ".git", "node_modules")
         const val MOST_LINES = 800
 
         /** Written before the rule (docs/TECH_DEBT.md); a file that was put right leaves the list, no new one joins. */

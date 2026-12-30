@@ -199,6 +199,7 @@ class ClosedPathsBrowserSessionTest {
                 "pageTiming",
                 "takeOpenedPages",
                 "stoppedWrites",
+                "stillHoldsWrites",
                 "downloads",
             )
 

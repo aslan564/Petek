@@ -299,6 +299,8 @@ internal class RestoringBrowserSession(
 
     override suspend fun holdWrites(asked: Set<String>): Boolean = guarded { it.holdWrites(asked) }.also { held = asked.takeIf { _ -> it } }
 
+    override suspend fun stillHoldsWrites(): Boolean = guarded { it.stillHoldsWrites() }
+
     override suspend fun stoppedWrites(): List<String> = guarded { it.stoppedWrites() }
 
     override suspend fun releaseWrites() {

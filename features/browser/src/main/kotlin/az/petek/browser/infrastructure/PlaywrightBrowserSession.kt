@@ -140,6 +140,7 @@ internal class PlaywrightBrowserSession private constructor(
     private val others: OtherOriginRecorder,
     private val pending: PendingCalls,
     private val downloads: DownloadRecorder,
+    private val writes: PageWrites,
     private val onClosed: (PlaywrightBrowserSession) -> Unit,
 ) : BrowserSession {
     private val closed = AtomicBoolean(false)
@@ -727,16 +728,29 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun holdWrites(asked: Set<String>): Boolean =
         perform("let nothing out that could change the site") {
-            // What a service worker sends is not seen here.
-            if (page.evaluate(SERVED_BY_WORKER) == true) return@perform false
+            if (writesPastUs()) return@perform false
             readingOnly?.release()
             val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
             val passing = asked.map { it.replace(" /", " $own/") }.toSet()
-            readingOnly = HeldWrites(page.context(), passing).also { it.hold() }
-            true
+            val holding = HeldWrites(page.context(), passing, writes.all()).also { it.hold() }
+            val held = holding.holdSockets(page)
+            if (!held) holding.release()
+            readingOnly = holding.takeIf { held }
+            held
         }
 
-    override suspend fun stoppedWrites(): List<String> = perform("read what was stopped") { readingOnly?.take().orEmpty() }
+    /** What a service worker sends, or a socket that is open already, is not seen here. */
+    private fun writesPastUs(): Boolean = writes.hasOpenSocket || page.evaluate(SERVED_BY_WORKER) == true
+
+    override suspend fun stillHoldsWrites(): Boolean =
+        perform("see whether anything could still get past") { readingOnly != null && !writesPastUs() }
+
+    override suspend fun stoppedWrites(): List<String> =
+        perform("read what was stopped") {
+            // A question to the page brings in what it told before.
+            runCatching { page.evaluate("() => 0") }
+            readingOnly?.take().orEmpty()
+        }
 
     override suspend fun releaseWrites() {
         perform("let requests out again") {
@@ -1620,6 +1634,7 @@ internal class PlaywrightBrowserSession private constructor(
             val others = OtherOriginRecorder(site)
             val pending = PendingCalls()
             val downloads = DownloadRecorder()
+            val writes = PageWrites()
             val credentials = PageCredentials(options.baseUrl, options.apiOrigin)
             val handles =
                 try {
@@ -1636,6 +1651,7 @@ internal class PlaywrightBrowserSession private constructor(
                             others,
                             pending,
                             downloads,
+                            writes,
                         )
                     }
                 } catch (e: BrowserActionException) {
@@ -1660,6 +1676,7 @@ internal class PlaywrightBrowserSession private constructor(
                     others,
                     pending,
                     downloads,
+                    writes,
                     onClosed,
                 )
             try {

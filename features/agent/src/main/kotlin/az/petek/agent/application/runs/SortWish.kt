@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListCell
+import az.petek.browser.domain.ListRow
 import java.math.BigDecimal
 
 /** Whether the prices go [way] all through; equal ones may stand next to each other. */
@@ -30,15 +31,13 @@ internal data class SortWish(
     /** What [view]'s rows show of what they are sorted by; null when that cannot be told without a guess. */
     fun column(view: ListView): List<ListCell>? {
         val columns = view.facts.columns
-        if (columns.isEmpty()) return view.rows.map { ofCard(it.title, it.text, it.times, it.leaves) ?: return null }
+        if (columns.isEmpty()) return view.rows.map { ofCard(it) ?: return null }
         val cells = columns.indices.associateWith { view.column(it) ?: return null }
         val index =
             when (by) {
                 By.DATE -> {
-                    cells.keys.filter { isDates(cells.getValue(it)) }.let { all ->
-                        all.singleOrNull()
-                            ?: all.singleOrNull { names(columns[it].text) }
-                    }
+                    // Only the day a thing came about makes it new: a due date or the day of an event says nothing about that.
+                    cells.keys.singleOrNull { tellsWhen(columns[it].text) && isDates(cells.getValue(it)) }
                 }
 
                 By.PRICE -> {
@@ -67,28 +66,47 @@ internal data class SortWish(
         return said.isNotEmpty() && said.all { it in asked }
     }
 
-    private fun ofCard(
-        title: String,
-        text: String,
-        times: List<String>,
-        leaves: List<String>,
-    ): ListCell? =
+    /** Whether [words] name the moment this sorting goes by: when a thing was made or, for "recently updated", changed. */
+    private fun tellsWhen(words: String): Boolean =
+        !OTHER_DAY.containsMatchIn(words) && !OTHER_DAY.containsMatchIn(label) &&
+            (if (CHANGED.containsMatchIn(label)) CHANGED else MADE).containsMatchIn(words)
+
+    /** The one date of a card that says it is the wanted one. */
+    private fun dateOf(row: ListRow): ListCell? {
+        if (row.times.isNotEmpty()) {
+            return row.times.indices
+                .singleOrNull { tellsWhen(row.timeWords.getOrElse(it) { "" }) }
+                ?.let { ListCell(row.times[it], row.times[it]) }
+        }
+        val leaves = row.leaves
+        val dated =
+            leaves.mapIndexedNotNull { at, leaf ->
+                val before = leaves.getOrElse(at - 1) { "" }
+                val words = leaf.split(' ')
+                if (ListValues.dates(listOf(leaf)).isNotEmpty()) return@mapIndexedNotNull leaf.takeIf { tellsWhen(before) }
+                // "Added on 3 March 2025": the date begins after a few words.
+                val date = (1..minOf(MAX_BEFORE, words.size - 1)).map { words.drop(it).joinToString(" ") }
+                date.firstOrNull { ListValues.dates(listOf(it)).isNotEmpty() }?.takeIf { tellsWhen(leaf) }
+            }
+        return dated.singleOrNull()?.let { ListCell(it) }
+    }
+
+    private fun ofCard(row: ListRow): ListCell? =
         when (by) {
             By.NAME -> {
-                title.takeIf { it.isNotBlank() }?.let { ListCell(it) }
+                row.title.takeIf { it.isNotBlank() }?.let { ListCell(it) }
             }
 
             By.PRICE -> {
                 MoneyTexts
-                    .amounts(text)
+                    .amounts(row.text)
                     .singleOrNull()
                     ?.value
                     ?.let { ListCell(PageTotals.plain(it)) }
             }
 
             By.DATE -> {
-                times.singleOrNull()?.let { ListCell(it, it) }
-                    ?: leaves.singleOrNull { ListValues.dates(listOf(it)).isNotEmpty() }?.takeIf { times.isEmpty() }?.let { ListCell(it) }
+                dateOf(row)
             }
 
             By.COLUMN -> {
@@ -97,6 +115,29 @@ internal data class SortWish(
         }
 
     companion object {
+        /** The words before a date that say what it is the date of. */
+        private const val MAX_BEFORE = 4
+        private val MADE =
+            Regex(
+                "(?<!\\p{L})(?:creat|add(?:ed)?(?!\\p{L})|publi|regist|posted|joined|submitted|uploaded|signed up|yaradıl|yaranma|" +
+                    "əlavə|dərc|nəşr|qeydiyyat|yerləşdiril|созда|добавл|опублик|публикац|размещ|регистрац|зарегистр|" +
+                    "oluştur|eklen|yayın|kayıt)",
+                RegexOption.IGNORE_CASE,
+            )
+        private val CHANGED =
+            Regex(
+                "(?<!\\p{L})(?:updat|modif|chang|edited|yenilən|dəyişdiril|обновл|измен|güncelle|değişti)",
+                RegexOption.IGNORE_CASE,
+            )
+        private val OTHER_DAY =
+            Regex(
+                "(?<!\\p{L})(?:due|deadline|events?(?!\\p{L})|birth|deliver|start|end(?:s|ed)?(?!\\p{L})|expir|" +
+                    "son tarix|son gün|son müddət|" +
+                    "tədbir|doğum|çatdırıl|başlama|bitmə|срок|дедлайн|событи|мероприят|рожден|доставк|начал|оконча|истека|" +
+                    "etkinlik|teslim|son tarih|bitiş|başlangıç)",
+                RegexOption.IGNORE_CASE,
+            )
+
         /** What says by itself that it is about the price. */
         private val CHEAP_FIRST =
             Regex(

@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.EndingWords
+
 /**
  * The forms of a page that is built without `<form>`, as many single-page apps are: a button sends the fields of the
  * nearest part of the page around it that has any, when it stands after them. So a payment and a card limit on one page

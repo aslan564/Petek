@@ -80,7 +80,8 @@ every page, and raises fewer false alarms. A test also says before it explores w
 - **`list_checks` works with a list as a tester does.** `run: {function: list_checks, args: {page: /orders}}` sorts,
   filters, searches, turns the pages, reloads, opens a row and goes back. Code compares what the page says with its rows:
   their order, the value chosen, the counters, "Showing 1-20 of 57", a row on two pages, a choice that is lost. The browser
-  lets out no request that could change something. A difference must show twice; a list that changes on its own is not
+  lets out no request that could change something, opens no WebSocket and presses no link or button that reads like a deed
+  ("Delete", "Empty trash", `?archive=1`). A difference must show twice; a list that changes on its own is not
   judged. What the page's own words contradict is `rule_broken`. A search that misses a shown row is `unexpected_result`,
   and only when other words of the row do not find it either.
 - **`record_checks` follows a new record through the site.** It makes a record with a form and compares its page, the list

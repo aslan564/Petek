@@ -12,6 +12,9 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListCell
+import az.petek.browser.domain.ListFacts
+import az.petek.browser.domain.ListLink
+import az.petek.browser.domain.ListRow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -151,6 +154,17 @@ class ListOrderTest {
         said("2 open items").shouldBeNull()
         said("12 results", "3 results").shouldBeNull()
         said("Updated 01-02 / 2025").shouldBeNull()
+        said("20 из 57 записей") shouldBe (20 to 57)
+        for (ticks in listOf(
+            "0 of 100 row(s) selected.",
+            "0 of 10 items selected",
+            "3 of 10 rows selected",
+            "Выбрано 2 из 57 записей",
+            "2 / 10 sətir seçilib",
+        )) {
+            withClue(ticks) { said(ticks).shouldBeNull() }
+        }
+        said("0 of 10 items").shouldBeNull()
     }
 
     @Test
@@ -203,5 +217,132 @@ class ListOrderTest {
         SortWish.priceWay("Low to high", "Sort by price") shouldBe Way.UP
         SortWish.priceWay("Low to high", "Sort by rating").shouldBeNull()
         SortWish.priceWay("Rating: low to high", "Sort by price").shouldBeNull()
+    }
+
+    @Test
+    fun `a bare number below the rows shown is somebody else's, a total that says so is not`() {
+        fun said(vararg lines: String) = ListView.statedIn(lines.toList(), rows = 12)?.total
+        said("2 items").shouldBeNull()
+        said("0 items").shouldBeNull()
+        said("2 items", "12 results") shouldBe 12
+        said("Found 2 items") shouldBe 2
+        said("2 nəticə tapıldı") shouldBe 2
+        said("Всего 2 записи") shouldBe 2
+        said("Toplam 2 kayıt") shouldBe 2
+        said("23 results") shouldBe 23
+    }
+
+    @Test
+    fun `names in the order of the Azerbaijani alphabet are in order`() {
+        ways("Elnur", "Əli", "Fuad") shouldBe setOf(Way.UP)
+        ways("Kamran", "Qədir", "Leyla") shouldBe setOf(Way.UP)
+        ways("Çinarə", "Dilarə", "Əli", "Fuad", "Şəfa", "Tural") shouldBe setOf(Way.UP)
+        ways("Xəyal", "Iradə", "İlqar", "Jalə") shouldBe setOf(Way.UP)
+        ways("Zaur", "Ülvi", "Ulduz", "Əli") shouldBe setOf(Way.DOWN)
+        ways("Tural", "Əli", "Fuad", "Çinarə")!!.shouldBeEmpty()
+    }
+
+    @Test
+    fun `values no rule can compare are not put in order as words`() {
+        for (column in listOf(
+            listOf("Free", "$5", "$10", "$20"),
+            listOf("$20", "$10", "$5", "Contact us"),
+            listOf("Mar 2025", "Apr 2025", "May 2025", "Jun 2025"),
+            listOf("Yanvar 2025", "Fevral 2025", "Mart 2025"),
+            listOf("Mon, 3 Mar", "Wed, 5 Mar", "Sat, 8 Mar"),
+            listOf("2 aprel 2025-ci il", "8 may 2025-ci il", "1 iyun 2025-ci il", "5 iyul 2025-ci il"),
+            listOf("3/10", "5/10", "4/5"),
+            listOf("$1,200.00", "€900.00", "£950.00", "$2,000.00", "€2,100.00"),
+            listOf("Март", "Апрель", "Май"),
+            listOf("10", "unknown", "7", "12"),
+        )) {
+            withClue(column) { ways(*column.toTypedArray()).shouldBeNull() }
+        }
+    }
+
+    @Test
+    fun `a cell of several lines may be sorted by any of them, a title without its article, a singer by the only name`() {
+        ways("ZA\nAnn Zimmer\nq@site.test", "BC\nBob Cole\na@site.test", "KD\nCarl Dorn\nz@site.test") shouldBe setOf(Way.UP)
+        ways("The Alchemist", "Brave New World", "The Castle", "Dune") shouldBe setOf(Way.UP)
+        ways("Cher", "Ann Smith", "Bob Taylor", "Al Young") shouldBe setOf(Way.UP)
+    }
+
+    @Test
+    fun `a card is sorted by the date that says it is when the thing was made`() {
+        fun date(
+            label: String,
+            vararg leaves: String,
+        ) = SortWish
+            .of(label)!!
+            .column(ListView(ListFacts("m", listOf(ListRow("/1", "text", leaves = leaves.toList()))), "/list"))
+            ?.single()
+            ?.text
+        date("Newest", "Lamp", "Added", "3 Mar 2025") shouldBe "3 Mar 2025"
+        date("Newest", "Added on Mar 3, 2025", "Due", "2025-04-01") shouldBe "Mar 3, 2025"
+        date("Ən yeni", "Əlavə olunub: 03.03.2025") shouldBe "03.03.2025"
+        date("Newest", "3 Mar 2025").shouldBeNull()
+        date("Newest", "Due", "3 Mar 2025").shouldBeNull()
+        date("Newest", "Updated", "3 Mar 2025").shouldBeNull()
+        date("Recently updated", "Updated", "3 Mar 2025") shouldBe "3 Mar 2025"
+    }
+
+    @Test
+    fun `a deed is told from a status and from a page to read`() {
+        for (label in listOf(
+            "Delete",
+            "Empty trash",
+            "Archive",
+            "Edit",
+            "Sil",
+            "Arxivlə",
+            "Redaktə et",
+            "Удалить",
+            "Очистить",
+            "Düzenle",
+            "Log out",
+        )) {
+            withClue(label) { ListActs.does(label) shouldBe true }
+        }
+        for (label in listOf(
+            "Open",
+            "Closed",
+            "Deleted",
+            "Approved",
+            "Cancelled",
+            "Archived",
+            "Unread",
+            "Bağlı",
+            "Удалённые",
+            "Silinmiş",
+        )) {
+            withClue(label) { ListActs.does(label) shouldBe false }
+        }
+
+        fun filter(address: String) = ListActs.does("Three", address, "https://site.test/archive?state=open")
+        for (address in listOf(
+            "?delete=1",
+            "?archive=1",
+            "?clear=1",
+            "?empty_trash=1",
+            "/archive/clear",
+            "?action=remove",
+            "?deleteAll=1",
+        )) {
+            withClue(address) { filter(address) shouldBe true }
+        }
+        for (address in listOf("?state=approved", "/archive?state=open&page=2", "?sort=cancel", "/archive")) {
+            withClue(address) { filter(address) shouldBe false }
+        }
+
+        fun row(
+            text: String,
+            address: String,
+        ) = ListActs.onlyOpens(ListLink("a", text, address), "https://site.test/orders")
+        row("Order 5", "/orders/5") shouldBe true
+        row("View", "/orders/5") shouldBe true
+        row("5", "/orders/5/delete") shouldBe false
+        row("×", "/orders/5") shouldBe false
+        row("Approve", "/orders/5") shouldBe false
+        row("Order 5", "/orders?open=5") shouldBe false
     }
 }

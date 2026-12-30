@@ -9,11 +9,11 @@
  * See the License for the specific language governing permissions and limitations under the License.
  */
 
-package az.petek.explorer.domain
+package az.petek.browser.domain
 
 /** Words of buttons and links that end something, in English, Azerbaijani, Russian and Turkish, shared by every rule that refuses. */
-internal object EndingWords {
-    /** As stems of [Keywords.containsStem]; `silindir` (a cylinder) and `kaldıraç` (leverage) begin like some of them. */
+object EndingWords {
+    /** As stems of [WordMatching.containsStem]; `silindir` (a cylinder) and `kaldıraç` (leverage) begin like some of them. */
     val DELETES: Set<String> =
         setOf("delete", "deletion", "remove", "destroy", "erase", "purge") +
             setOf("sil", "silin!", "silinm", "silinsin", "silmə", "удали", "удалени", "удаля", "udalit", "стереть", "убрать!", "уберите!") +
@@ -43,7 +43,7 @@ internal object EndingWords {
 
     /** Cancelling an order or a subscription, or ending the session, whatever stands between the words. */
     fun cancels(text: String): Boolean =
-        (both(text, ORDER, CANCELS) && Keywords.words(text).none { RULES.containsMatchIn(Keywords.fold(it)) }) ||
+        (both(text, ORDER, CANCELS) && WordMatching.words(text).none { RULES.containsMatchIn(WordMatching.fold(it)) }) ||
             both(text, SESSION, ENDS_SESSION)
 
     private fun both(
@@ -51,7 +51,7 @@ internal object EndingWords {
         what: Regex,
         end: Regex,
     ): Boolean {
-        val words = Keywords.words(text).map(Keywords::fold)
+        val words = WordMatching.words(text).map(WordMatching::fold)
         return words.any(what::containsMatchIn) && words.any(end::containsMatchIn)
     }
 }

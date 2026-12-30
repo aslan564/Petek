@@ -84,6 +84,7 @@ internal class PlaywrightHandles private constructor(
             others: OtherOriginRecorder? = null,
             pending: PendingCalls? = null,
             downloads: DownloadRecorder? = null,
+            writes: PageWrites? = null,
         ): PlaywrightHandles {
             val playwright = Playwright.create()
             try {
@@ -101,6 +102,10 @@ internal class PlaywrightHandles private constructor(
                 acceptDialogs(page, dialogs, clock)
                 if (health != null) observeHealth(page, health, clock)
                 if (others != null) observeOtherOrigins(page, others, clock)
+                if (writes != null) {
+                    page.onRequest(writes::sent)
+                    page.onWebSocket(writes::opened)
+                }
                 if (pending != null) {
                     page.onRequest(pending::sent)
                     page.onRequestFinished(pending::ended)

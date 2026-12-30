@@ -18,6 +18,8 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -41,6 +43,12 @@ class ListSite : AutoCloseable {
 
     /** The writes that reached the server. */
     val writes = AtomicInteger()
+
+    /** What was asked by a plain link that does something: `/mail/3/delete`, `/mail?empty_trash=1`. */
+    val deeds = CopyOnWriteArrayList<String>()
+
+    /** The letters that were opened. */
+    val opened = CopyOnWriteArraySet<Int>()
     private val loads = AtomicInteger()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val workers = Executors.newFixedThreadPool(WORKERS)
@@ -82,11 +90,15 @@ class ListSite : AutoCloseable {
                 path == "/shop" -> shop()
                 path == "/plain" -> "<h1>About</h1><p>Nothing to list here.</p>"
                 path == "/admin" -> admin()
+                path == "/mail" -> mail(query, exchange.requestURI.toString())
+                path == "/many" -> many()
+                path.startsWith("/mail/") -> letter(path)
                 else -> "<h1>Thing ${path.substringAfterLast('/')}</h1><p>All about it</p>"
             }
         val head = "<!doctype html><html lang=en><head><meta charset=utf-8><title>Lists</title>$STYLE</head>"
         val bytes = "$head<body>$FRAME<main>$html</main></body></html>".toByteArray()
         exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+        exchange.responseHeaders.add("Cache-Control", "no-store")
         exchange.sendResponseHeaders(200, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }
@@ -191,7 +203,14 @@ class ListSite : AutoCloseable {
               <option value=az>Title A-Z</option><option value=za>Title Z-A</option></select></label>
             <input id=q placeholder='Search work'>
             <p id=count></p>
-            <table><thead><tr><th><button id=byTitle>Title</button></th><th>Status</th><th><button id=byCost>Cost</button></th><th>Created</th></tr></thead><tbody id=rows></tbody></table>
+            <table><thead><tr><th><button id=byTitle>Title</button></th><th>Status</th><th><button id=byCost>Cost</button></th><th>${if (has(
+                "due dates",
+            )
+        ) {
+            "Due"
+        } else {
+            "Created"
+        }}</th></tr></thead><tbody id=rows></tbody></table>
             <script>
             const data = $data, planted = $planted, has = (d) => planted.includes(d);
             let by = null, up = true;
@@ -201,7 +220,7 @@ class ListSite : AutoCloseable {
               const q = document.getElementById('q').value.trim().toLowerCase();
               let rows = data.filter((r) => (!status || r.s === status) && r.t.toLowerCase().includes(q));
               const orders = {
-                new: (a, b) => b.d.localeCompare(a.d), old: (a, b) => a.d.localeCompare(b.d),
+                new: (a, b) => has('due dates') ? b.id - a.id : b.d.localeCompare(a.d), old: (a, b) => a.d.localeCompare(b.d),
                 az: (a, b) => a.t.localeCompare(b.t), za: (a, b) => b.t.localeCompare(a.t),
                 t: (a, b) => a.t.localeCompare(b.t), c: (a, b) => (a.c === null) - (b.c === null) || a.c - b.c,
               };
@@ -257,7 +276,7 @@ class ListSite : AutoCloseable {
               document.getElementById('grid').innerHTML =
                 '<div class="card"><h3><a href="/shop/999">Zebra cup</a></h3><span>Sponsored</span><span>€5</span></div>' +
                 rows.map((r) => '<div class="card"><h3><a href="/shop/' + r.id + '">' + r.n + '</a></h3><span class=kind>' + r.k + '</span><span>€' + r.p.toLocaleString('en-US') +
-                '</span><time datetime="' + r.d + '">some time ago</time></div>').join('');
+                '</span><p>Added <time datetime="' + r.d + '">some time ago</time></p></div>').join('');
             }
             const go = () => { const p = new URLSearchParams(); boxes.filter((b) => b.checked).forEach((b) => p.append('kind', b.value)); if (sort.value) p.set('sort', sort.value);
               history.pushState(null, '', location.pathname + (p.toString() ? '?' + p : '')); draw(); };
@@ -266,6 +285,63 @@ class ListSite : AutoCloseable {
             read(); draw();
             </script>"""
     }
+
+    /**
+     * Letters, with everything a hold on writing requests does not stop: the rows are edited and deleted by plain links, and one of
+     * the filters empties the trash. A small cart, a count of ticks and a sum below the rows say nothing about the list. With
+     * "subjects open" a letter opens by its subject and is seen from then on.
+     */
+    private fun mail(
+        query: Map<String, String>,
+        address: String,
+    ): String {
+        if ("empty_trash" in query) deeds += address
+        val (waiting, seen) = if (has("unread words")) "Unread" to "Read" else "Waiting" to "Seen"
+        val chosen = query["state"].orEmpty()
+        val letters =
+            SUBJECTS.mapIndexed { index, subject ->
+                Triple(
+                    index + 1,
+                    subject,
+                    if (index < 2 ||
+                        index + 1 in opened
+                    ) {
+                        seen
+                    } else {
+                        waiting
+                    },
+                )
+            }
+
+        fun tab(
+            name: String,
+            state: String,
+        ): String {
+            val count = letters.count { state.isEmpty() || it.third == state }
+            val now = if (state == chosen) " aria-current=page" else ""
+            return "<li><a$now href='/mail${if (state.isEmpty()) "" else "?state=$state"}'>$name <b>($count)</b></a></li>"
+        }
+        val rows =
+            letters.filter { chosen.isEmpty() || it.third == chosen }.joinToString("") { (id, subject, state) ->
+                val named = if (has("subjects open")) "<a href=/mail/$id>$subject</a>" else subject
+                "<tr><td>$named</td><td>$state</td><td><a href=/mail/$id/edit>Edit</a> <a href=/mail/$id/delete>Delete</a></td></tr>"
+            }
+        return "<h1>Letters</h1><p>2 items</p><ul class=tabs>${tab("All", "")}${tab(waiting, waiting)}${tab(seen, seen)}" +
+            "<li><a href='/mail?empty_trash=1'>Empty trash <b>(3)</b></a></li></ul>" +
+            "<table><thead><tr><th>Subject</th><th>State</th><th></th></tr></thead><tbody>$rows" +
+            "<tr><td>Итого</td><td>6</td><td></td></tr></tbody></table><p>0 of 100 row(s) selected.</p>"
+    }
+
+    private fun letter(path: String): String {
+        val id = path.removePrefix("/mail/")
+        id.toIntOrNull()?.let { opened += it } ?: run { deeds += path }
+        return "<h1>Letter $id</h1><p>All about it</p>"
+    }
+
+    private fun many(): String =
+        (1..MANY).joinToString("", "<h1>All</h1><table><thead><tr><th>Name</th><th>Kind</th></tr></thead><tbody>", "</tbody></table>") {
+            "<tr><td><a href=/things/$it>Thing $it</a></td><td>one</td></tr>"
+        }
 
     /** A page that would change something: every control a check might press writes. */
     private fun admin(): String =
@@ -284,6 +360,7 @@ class ListSite : AutoCloseable {
 
     private companion object {
         const val PAGE = 7
+        const val MANY = 320
         const val WORKERS = 8
         const val STYLE =
             "<style>table{border-collapse:collapse;width:700px}td,th{padding:4px}.card{border:1px solid #ccc;padding:8px;width:300px}" +
@@ -291,6 +368,7 @@ class ListSite : AutoCloseable {
         const val FRAME =
             "<header><nav><ul><li><a href=/issues>Issues</a></li><li><a href=/app>Work</a></li><li><a href=/shop>Shop</a></li>" +
                 "</ul></nav></header>"
+        val SUBJECTS = listOf("Invoice for May", "Total care plan", "Lunch", "New badge", "Parking", "Roof works")
         val TITLES =
             (
                 "Printer jam, door stuck, Zebra crossing, apple cart, Lamp 9 broken, Lamp 10 broken, Window seal, éclair recipe, " +
