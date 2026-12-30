@@ -11,6 +11,7 @@
 
 package az.petek.reporting.infrastructure
 
+import az.petek.core.model.MessageKeys
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
 import az.petek.reporting.domain.ReportModel
@@ -69,14 +70,32 @@ class SarifReportWriter : ReportWriter {
                         put("result", model.run.result.name)
                         put("workspaceId", model.workspaceId.value)
                     }
-                    putJsonArray("results") { model.findings.forEach { add(result(model, it)) } }
+                    putJsonArray("results") {
+                        model.findings.zip(fingerprints(model.findings)).forEach { (finding, print) ->
+                            add(result(model, finding, print))
+                        }
+                    }
                 }
             }
         }
 
+    /**
+     * What makes each finding the same one in the next run: its class, step and tester. One tester may meet several
+     * messages of the browser in a step; those after the first are told apart by the message.
+     */
+    private fun fingerprints(findings: List<FindingRecord>): List<String> {
+        val taken = HashSet<String>()
+        return findings.map { finding ->
+            val base = "${finding.findingClass}:${finding.scenarioStep}:${finding.agentId ?: "-"}"
+            val said = MessageKeys.of(finding.b.orEmpty().substringAfterLast("): "))
+            if (taken.add(base)) base else "$base:${Integer.toHexString(said.hashCode())}"
+        }
+    }
+
     private fun result(
         model: ReportModel,
         finding: FindingRecord,
+        fingerprint: String,
     ): JsonObject =
         buildJsonObject {
             put("ruleId", finding.findingClass.name)
@@ -98,7 +117,7 @@ class SarifReportWriter : ReportWriter {
             }
             putJsonObject(
                 "partialFingerprints",
-            ) { put("petekFinding/v1", "${finding.findingClass}:${finding.scenarioStep}:${finding.agentId ?: "-"}") }
+            ) { put("petekFinding/v1", fingerprint) }
             putJsonObject("properties") {
                 put("findingId", finding.findingId.value)
                 put("runId", finding.runId.value)
