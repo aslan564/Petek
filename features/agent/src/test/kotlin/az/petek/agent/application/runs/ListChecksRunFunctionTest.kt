@@ -261,6 +261,16 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
+    fun `the search of a list is asked when a script sends it, and not when it asks another site`() {
+        for (kind in listOf("search by script", "a form without an address")) {
+            val outcome = check("/notes", "search,state", kind)
+            withClue("$kind: ${outcome.summary}") { outcome.status shouldBe ActionStatus.SUCCEEDED }
+            outcome.summary shouldContain "the search field after going back"
+        }
+        check("/notes", "search,state", "search leads elsewhere").summary shouldNotContain "the search"
+    }
+
+    @Test
     fun `a list that was named and is not there is not judged by another search`() {
         val outcome = within(ListSite(), "/marks", "", "field stays", list = "#orders")!!
 

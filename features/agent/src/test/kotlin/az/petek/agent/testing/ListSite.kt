@@ -403,10 +403,27 @@ class ListSite : AutoCloseable {
             }
         // Without this the browser puts back what was typed last over what the page was searched by.
         val fresh = if (has("field stays")) "" else " autocomplete=off"
+        // A form of another site, one sent by the page's script, and one whose address is none.
+        val sent =
+            when {
+                has("search leads elsewhere") -> {
+                    " action='http://localhost:${server.address.port}/notes'"
+                }
+
+                has("search by script") -> {
+                    " action='javascript:void(0)' onsubmit='location.search = new URLSearchParams(new FormData(this)); return false'"
+                }
+
+                else -> {
+                    ""
+                }
+            }
+        val nowhere = "<form action='http://'><input name=mail aria-label='Your e-mail'></form>"
+        val beside = nowhere.takeIf { has("a form without an address") }.orEmpty()
         val none = if (shown.isEmpty() && !has("blank past the end")) "<p>No notes found.</p>" else ""
         val next = if (page * size < rows.size) "<a rel=next href='?${"state=$state&sort=$sort&page=${page + 1}"}'>Next</a>" else ""
         return "<h1>Notes</h1><ul class=tabs>$states</ul><div>$kinds</div><div>$tags</div>" +
-            "<form>$kept<input type=search name=q$fresh aria-label=Search value='$word'></form>" +
+            "$beside<form$sent>$kept<input type=search name=q$fresh aria-label=Search value='$word'></form>" +
             "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next"
     }
 

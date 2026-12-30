@@ -415,17 +415,22 @@
 
   const SEARCH = /search|find|axtar|filter|süz|поиск|найти|искать|фильтр/i;
   const SEARCH_WORD = /(?<!\p{L})(search|find|axtar(ış)?|поиск|найти|искать|ara)(?!\p{L})/iu;
-  // A form of another site ("search with ...") asks that site, not this one.
-  const elsewhere = (el) => !!el.form && new URL(el.form.getAttribute('action') || '', location.href).origin !== location.origin;
+  // Where a form can be sent, by itself or by a button with an address of its own; null for what is no address.
+  const leadsTo = (form) => [form.getAttribute('action')].concat(Array.from(form.elements).map((one) => one.getAttribute('formaction'))
+    .filter((to) => to !== null)).map((to) => {
+    try {
+      return new URL(to || location.href, document.baseURI);
+    } catch {
+      return null;
+    }
+  });
+  // A form of another site ("search with ...") asks that site, not this one; `javascript:` leaves it to the page.
+  const elsewhere = (el) => !!el.form && leadsTo(el.form).some((to) => to && /^https?:$/.test(to.protocol) && to.host !== location.host);
   // A search in so many words whose form, whichever button sends it, only opens this very page again.
-  const ownSearch = (el) => {
-    const says = [nameOf(el), el.placeholder, el.name, el.id].join(' ');
-    if (!el.form || !(el.type === 'search' || el.getAttribute('role') === 'searchbox' || SEARCH_WORD.test(says))) return false;
-    const leads = [el.form.getAttribute('action') || ''].concat(Array.from(el.form.elements).filter((one) => one.hasAttribute('formaction'))
-      .map((one) => one.getAttribute('formaction')));
-    return leads.every((to) => { const at = new URL(to, location.href); return at.origin === location.origin && at.pathname === location.pathname; }) &&
-      !Array.from(el.form.elements).some((one) => /post/i.test(one.getAttribute('formmethod') || ''));
-  };
+  const ownSearch = (el) => !!el.form &&
+    (el.type === 'search' || el.getAttribute('role') === 'searchbox' || SEARCH_WORD.test([nameOf(el), el.placeholder, el.name, el.id].join(' '))) &&
+    leadsTo(el.form).every((to) => to && to.origin === location.origin && to.pathname === location.pathname) &&
+    !Array.from(el.form.elements).some((one) => /post/i.test(one.getAttribute('formmethod') || ''));
   const field = beside('input[type="search"], input[type="text"], input:not([type]), [role="searchbox"]')
     .filter((el) => !el.disabled && !el.readOnly && !writes(el) && !elsewhere(el) && !el.closest('dialog, [role="dialog"]') &&
       (el.type === 'search' || el.getAttribute('role') === 'searchbox' || SEARCH.test([nameOf(el), el.placeholder, el.name, el.id].join(' '))))
