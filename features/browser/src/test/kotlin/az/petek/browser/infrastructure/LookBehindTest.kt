@@ -18,6 +18,7 @@ import az.petek.browser.domain.SessionOptions
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -149,6 +150,23 @@ class LookBehindTest {
         }
 
     @Test
+    fun `a page goes on with its requests while the tester pauses`() =
+        runBlocking<Unit> {
+            val address = "http://127.0.0.1:${site.address.port}"
+            val session = sessions.open(SessionOptions("tester", URI(address), defaultTimeout = 5.seconds))
+            try {
+                session.keepOff("127.0.0.1") { it.startsWith("/closed") }
+                session.navigate("/")
+                asked.clear()
+                session.clickSelector("#chain")
+                delay(2.seconds)
+                asked.filter { it.startsWith("/part") } shouldBe listOf("/part/1", "/part/2", "/part/3")
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `a GraphQL query only reads, a mutation beside it does not`() {
         HeldWrites.isGraphQlQuery("""{"operationName":"Vouchers","query":"query Vouchers { vouchers { id } }"}""") shouldBe true
         HeldWrites.isGraphQlQuery("""{"query":"{ me { name } }"}""") shouldBe true
@@ -165,6 +183,7 @@ class LookBehindTest {
             <form method=post action=/sent><button id=post>Send</button></form>
             <button id=live>Live</button><p id=socket></p><a id=closed href="/closed/page?a=1">Closed</a>
             <button id=fetch onclick="fetch('/closed/part').then(() => { document.getElementById('socket').textContent = 'fetched' })">Part</button>
+            <button id=chain onclick="fetch('/part/1').then(() => fetch('/part/2')).then(() => fetch('/part/3'))">Chain</button>
             <button id=spanish>Español</button><p id=kept></p>
             <script>
             const told = () => {

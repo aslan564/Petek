@@ -312,6 +312,14 @@ class SiteWordsTest {
     }
 
     @Test
+    fun `a sum that was sent is no time of day`() {
+        wrong(
+            listOf("Sent 1234.51 to +994501112233.", "Sent #.# to #.", "Received 10.55", "150.00 AZN göndərildi: 150.00") +
+                listOf("Отправлено 12.50 ₽", "Gönderildi: 12.50 TL"),
+        ) { SiteWords.DONE.containsMatchIn(it) }.shouldBeEmpty()
+    }
+
+    @Test
     fun `a time stamp is no success`() {
         wrong(
             listOf(
@@ -323,6 +331,9 @@ class SiteWordsTest {
                 "No tasks created yet",
                 "Yeniləndi: 12:05",
                 "Yaradıldı: 12.03.2026",
+                "Sent 12.05.2026",
+                "Received: 14:20",
+                "Nothing was sent",
             ) +
                 listOf("Обновлено: 12:06", "Обновлено 5 минут назад", "Создано сегодня", "Обновлено: ##:##") +
                 listOf("Son güncellendi: 12:05", "Oluşturuldu: 12.03.2026"),

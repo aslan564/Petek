@@ -173,12 +173,19 @@ internal class PlaywrightBrowserSession private constructor(
     /** The closed page the site was not asked for ([keepOff]), until somebody takes it. Session thread only. */
     private var keptOff: String? = null
 
+    /** Lets the page's requests through between the calls of a tester that pauses, once this session stands between them and the site. */
+    private val answering = RouteAnswering({ thread.run { if (!closed.get()) page.waitForTimeout(ANSWERING_MS) } })
+
     /** Where each running text watch began, to turn the page's times into harness times. Session thread only. */
     private val watchOrigins = HashMap<String, WatchOrigin>()
 
     /** The saved state's sessionStorage not put back yet, by origin ([SessionStorageState]). Session thread only. */
     private val pendingSessionStorage: MutableMap<String, List<List<String>>> by lazy(LazyThreadSafetyMode.NONE) {
         options.storageState?.let { SessionStorageState.read(it).toMutableMap() } ?: mutableMapOf()
+    }
+
+    init {
+        if (options.blockedHosts.isNotEmpty()) answering.start()
     }
 
     override val label: String get() = options.label
@@ -296,6 +303,7 @@ internal class PlaywrightBrowserSession private constructor(
                 },
             )
         }
+        answering.start()
     }
 
     override suspend fun takeKeptOff(): String? = perform("ask what was closed") { keptOff.also { keptOff = null } }
@@ -322,6 +330,7 @@ internal class PlaywrightBrowserSession private constructor(
             if (held == null) {
                 kept = KeptState.of(page)
                 held = HeldWrites(page.context()).also { it.hold(page) }
+                answering.start()
             }
             firstVisible(selector).click()
         }
@@ -750,6 +759,7 @@ internal class PlaywrightBrowserSession private constructor(
             var held = false
             try {
                 holding.hold()
+                answering.start()
                 val closed = holding.holdSockets(page)
                 if (address != null) page.navigate(address)
                 held = closed && !writesPastUs()
@@ -1171,6 +1181,7 @@ internal class PlaywrightBrowserSession private constructor(
      */
     override suspend fun close() {
         if (!closed.compareAndSet(false, true)) return
+        answering.stop()
         try {
             thread.runToCompletion { handles.release() }
         } finally {
@@ -1530,6 +1541,9 @@ internal class PlaywrightBrowserSession private constructor(
         /** A page without a site of its own (`about:blank`, a `data:` address) has no storage and refuses to be asked. */
         private const val CLEAR_STORAGE = "() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) { /* none */ } }"
         private const val SLOW_ANSWER_MS = 500.0
+
+        /** How long the session listens to its page in one round of [RouteAnswering]. */
+        private const val ANSWERING_MS = 10.0
         private const val HOLD_STEP_MS = 20.0
         private val READING_METHODS = setOf("GET", "HEAD", "OPTIONS")
         private val RESPONSES: JsonObject =

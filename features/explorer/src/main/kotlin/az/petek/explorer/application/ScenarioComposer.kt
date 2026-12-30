@@ -751,7 +751,13 @@ internal class ScenarioComposer(
         }
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         val id = stepId(action, "happy")
-        steps += step(id, StepPhase.MAIN, single(role), StepAction.Do("$open səhifəsini aç və '${site(action.name)}' əməliyyatını icra et"))
+        steps +=
+            step(
+                id,
+                StepPhase.MAIN,
+                single(role),
+                StepAction.Do("$open səhifəsini aç və '${site(action.name)}' əməliyyatını icra et${which(action, page)}"),
+            )
         if (action.kind != ActionKind.UPDATE || action.onlyShows || !literal(action.selector)) return Outcome.Covered(prerequisites + id)
         // Whether a change is kept is told by code: the AI sees the page say so, not what is left of it after a reload.
         val edit = stepId(action, "edit")
@@ -1190,6 +1196,15 @@ internal class ScenarioComposer(
 
     /** Campaign templates read braces as placeholders: a selector with braces would make the whole draft invalid. */
     private fun literal(selector: String): Boolean = '{' !in selector && '}' !in selector
+
+    /** Which one is meant when several buttons of [page] say the same ("Add" beside every dish). */
+    private fun which(
+        action: ActionModel,
+        page: PageModel,
+    ): String {
+        val alike = model.actions.count { it.pageId == page.id && it.name == action.name }
+        return if (alike > 1 && literal(action.selector)) " (düymə: ${action.selector})" else ""
+    }
 
     private fun braces(selector: String): Outcome =
         Outcome.Skipped("its selector ${site(selector)} contains braces, which campaign templates would read as a placeholder")

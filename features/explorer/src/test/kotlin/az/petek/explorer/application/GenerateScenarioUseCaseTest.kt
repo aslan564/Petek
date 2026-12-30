@@ -49,6 +49,7 @@ import az.petek.explorer.domain.SiteModel
 import az.petek.explorer.domain.SmallBugCard
 import az.petek.explorer.domain.SmallBugCatalog
 import az.petek.explorer.domain.TestPattern
+import az.petek.explorer.domain.TestPatternLibrary
 import az.petek.explorer.domain.TrialExpectation
 import az.petek.explorer.support.Models
 import az.petek.explorer.testing.InMemoryExplorationRepository
@@ -559,6 +560,28 @@ class GenerateScenarioUseCaseTest {
 
         steps(onlyShows = true) shouldBe listOf("refresh-rates-happy")
         steps(onlyShows = false) shouldBe listOf("refresh-rates-edit")
+    }
+
+    @Test
+    fun `the order comes before the repeated buttons beside every dish, and a step says which of them it means`() {
+        val order = Models.form(ActionKind.SUBMIT, "place-order", null, Models.field("tip"))
+        val adds = listOf("add-burger", "add-fries", "add-salad", "add-wings").map { Models.action(it, ActionKind.CREATE, "/menu", "Add") }
+        val site =
+            Models.model(
+                listOf(Models.page("/menu", order, reachableBy = setOf("manager"))),
+                adds + Models.action("place-order", ActionKind.SUBMIT, "/menu", "Place Order"),
+            )
+
+        TestPatternLibrary().ideas(site).filter { it.pattern == TestPattern.HAPPY_PATH }.map { it.actionId } shouldBe
+            listOf("add-burger", "place-order", "add-fries", "add-salad", "add-wings")
+
+        val said =
+            useCase()
+                .compose(site, request(maxIdeas = 50))
+                .campaign.steps
+                .mapNotNull { (it.action as? StepAction.Do)?.instruction }
+        said.single { "add-fries" in it } shouldContain "'Add' əməliyyatını icra et (düymə: [data-testid=\"add-fries\"])"
+        said.single { "Place Order" in it } shouldNotContain "düymə"
     }
 
     @Test

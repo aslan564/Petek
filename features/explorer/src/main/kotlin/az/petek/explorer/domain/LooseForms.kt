@@ -111,7 +111,9 @@ object LooseForms {
         val groups =
             senders
                 .mapNotNull { button -> fieldsOf(button, fields, senders)?.takeIf { isOwn(button, it) }?.let { it to button } }
-                .groupBy({ it.first }, { it.second })
+                .filterNot { (own, button) ->
+                    own.singleOrNull()?.let(FormClassifier::searches) == true && !FormClassifier.searches(button)
+                }.groupBy({ it.first }, { it.second })
                 .map { (own, around) -> own to checkNotNull(FormClassifier.mainButton(around)) }
         val all = groups.map { it.first }
         return groups

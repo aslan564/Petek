@@ -198,7 +198,8 @@ internal class FormTrialsRunFunction(
         }
 
     /** The first of [values] that is an address or a phone number of somebody who is not of the test team. */
-    private fun RunTrace.stranger(values: Map<String, String>): String? = values.values.firstOrNull { contacts().refusal(it) != null }
+    private fun RunTrace.stranger(values: Map<String, String>): String? =
+        values.values.firstOrNull { contacts().refusal(NOBODYS.replace(it, " ")) != null }
 
     private fun RunTrace.contacts() = ContactPolicy(runtime.identity, runtime.roster, runtime.testMail)
 
@@ -542,6 +543,9 @@ internal class FormTrialsRunFunction(
 
     private companion object {
         val TRIAL = Regex("trial_\\d+")
+
+        /** Names kept free for examples (RFC 2606): no mail to them reaches anybody. The drafts write such addresses. */
+        val NOBODYS = Regex("[A-Za-z0-9._%+-]+@example\\.(?:com|org|net)(?![A-Za-z0-9.-]*[A-Za-z0-9])", RegexOption.IGNORE_CASE)
         val ID = Regex("^\\[id=\"(.*)\"]$")
         val KIND = Regex("^[a-z]+\\[type=\"([^\"]*)\"]$")
         val NAME = Regex("\\[name=\"([^\"]*)\"]$")

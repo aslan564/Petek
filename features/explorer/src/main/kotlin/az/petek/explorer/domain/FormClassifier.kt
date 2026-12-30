@@ -299,6 +299,8 @@ object FormClassifier {
         )
 
     /** A search reads; a form a script sends names no method. */
+    private const val SHORT_WORD = 5
+    private val NO_LETTER = Regex("[^\\p{L}]+")
     private val SEARCH_METHODS = setOf("GET", "")
     private val SEARCH_FIELDS = setOf("q", "search", "query", "s")
 
@@ -482,6 +484,21 @@ object FormClassifier {
     /** Whether [field] takes the code of an e-mail, a text message or an app. */
     fun asksForCode(field: ScannedField): Boolean =
         listOfNotNull(field.name, field.id, field.autocomplete).any { it.lowercase() in CODE_FIELDS || it == "one-time-code" }
+
+    /** Whether [field] says itself that it searches. */
+    fun searches(field: ScannedField): Boolean =
+        field.type == "search" || field.name?.lowercase() in SEARCH_FIELDS ||
+            listOfNotNull(
+                field.label,
+                field.ariaLabel,
+                field.placeholder,
+            ).any { Keywords.fold(it.trim()).split(NO_LETTER).first() in SEARCH }
+
+    /** Whether [button] may send a search: it says so, or says no more than "Go" or "OK". */
+    fun searches(button: ScannedButton): Boolean {
+        val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
+        return Keywords.containsStem(words, SEARCH) || button.text.trim().length <= SHORT_WORD
+    }
 
     private fun isSearch(
         words: String,

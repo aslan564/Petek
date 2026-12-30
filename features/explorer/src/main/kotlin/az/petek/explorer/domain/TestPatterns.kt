@@ -113,7 +113,8 @@ data class TestIdea(
  * Every site also gets the site-wide blind checks ([TestPattern.siteWide], action id [SITE]), even with an empty model.
  * Any action some logged-in role was not offered also gets PERMISSION (with a higher priority, because the model saw
  * the difference). Owner instructions raise the priority of actions whose name matches them (+25) or, failing that,
- * whose page matches them (+15), using [Keywords]. Ideas are ordered by priority, then action id, then pattern.
+ * whose page matches them (+15), using [Keywords]. Ideas are ordered by priority, then
+ * action id, then pattern; of several buttons of a page that say the same, all but the first come after the others.
  *
  * A button that only puts something out of the way ("Close this message", [Dismissals]) gets no idea whatever its kind,
  * and a form that is on many pages (a newsletter in the footer) gets its ideas once: on the page the owner asked about,
@@ -132,8 +133,20 @@ class TestPatternLibrary {
                 .groupBy { (action, page) -> sameForm(action, page) ?: action.id }
                 .values
                 .map { same -> same.maxBy { (action, page) -> boost(action, page, keywords) } }
+        // "Add" beside every dish is one thing to try before the order itself; the others of its name come last.
+        val repeated =
+            actions
+                .groupBy { (action) -> action.pageId to action.name }
+                .values
+                .flatMap { same -> same.map { it.first.id }.sorted().drop(1) }
+                .toSet()
         return (actions.flatMap { (action, page) -> ideasFor(action, page, keywords) } + siteWide(model))
-            .sortedWith(compareByDescending<TestIdea> { it.priority }.thenBy { it.actionId }.thenBy { it.pattern.ordinal })
+            .sortedWith(
+                compareByDescending<TestIdea> { it.priority }
+                    .thenBy { it.actionId in repeated }
+                    .thenBy { it.actionId }
+                    .thenBy { it.pattern.ordinal },
+            )
     }
 
     /**

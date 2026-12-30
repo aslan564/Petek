@@ -128,6 +128,11 @@ every page, and raises fewer false alarms. A test also says before it explores w
 - Every run with more than 100 testers ended with "telemetry tags carry machine words only", also with telemetry off, and
   hid the real reason. Nothing was sent anywhere. The group in the local file is now `101-up`, and a run that cannot be
   counted goes on.
+- A page no longer stands still while a tester pauses. When Pətək stands between the browser and the site (closed pages of
+  `robots.txt`, blocked production hosts, held writes), a button pressed right before a pause could seem to do nothing.
+- "Sent 12.50" is a sum and means that the form was taken; it was read as a time of day.
+- A trial that types an address at `example.com` is made again: such an address belongs to nobody.
+- "Place Order" is tried before the second of many "Add" buttons, and a step says which "Add" it means.
 - An answer full of comments or tags that never close no longer holds a run for many seconds while it is looked at for a bot
   check.
 - Jackson 2.21.7 closes known vulnerabilities of the version another library brought in.

@@ -37,12 +37,18 @@ internal object SiteWords {
             "not saved|couldn['’]t|unable to|uğursuz|alınmadı|mümkün olmadı|başarısız|неуспешн|безуспешн|" +
             "не удалось|не удал[её]н|невозможно|bilmədi|$NOT_DONE"
 
-    /** A time after "Обновлено" or "Created" tells when, not that something was done just now; digits may stand as `#`. */
-    private const val NO_TIME =
+    /** No day and no hour follows, but for those written with dots alone. */
+    private const val NO_DAY =
         "(?! yet)(?![\\s:–-]*(?:on |at )?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|" +
             "dec)\\p{L}{0,7}\\.? [\\d#]|\\p{L}{3,10} (?:20\\d\\d|####)|" +
-            "[\\d#]{1,4}[.:/-][\\d#]|[\\d#]+ \\p{L}+ (?:[\\d#]{4}|ago|əvvəl|назад|önce)|" +
+            "[\\d#]{1,4}[:/-][\\d#]|[\\d#]+ \\p{L}+ (?:[\\d#]{4}|ago|əvvəl|назад|önce)|" +
             "(?:today|yesterday|just now|bu ?gün|dünən|dün|сегодня|вчера|только что|az önce)(?!\\p{L})))"
+
+    /** A time after "Обновлено" or "Created" tells when, not that something was done just now; digits may stand as `#`. */
+    private const val NO_TIME = "(?![\\s:–-]*(?:on |at )?[\\d#]{1,4}\\.[\\d#])$NO_DAY"
+
+    /** The same behind a word that is also said of money: "Sent 12.50" names the sum, "Sent 12.05.2026" the day. */
+    private const val NO_TIME_BUT_A_SUM = "(?![\\s:–-]*(?:on |at )?[\\d#]{1,4}\\.[\\d#]{1,4}\\.[\\d#])$NO_DAY"
 
     /** "Error" in Turkish, which the town of Hatay also begins with. */
     private const val HATA = "(?<!\\p{L})hata(?!s[ıi]z|y(?!\\p{L}))"
@@ -60,14 +66,17 @@ internal object SiteWords {
         Regex(
             "(?<!un|$NOTHING)success|thank you|thanks|" +
                 "(?<!$NOTHING)" +
-                "\\b(?:saved|sent|received|created|completed|confirmed|submitted|added|booked|done)\\b$NO_TIME|" +
+                "\\b(?:(?:saved|created|completed|confirmed|submitted|added|booked|done)\\b$NO_TIME|" +
+                "(?:sent|received)\\b$NO_TIME_BUT_A_SUM)|göndərildi$NO_TIME_BUT_A_SUM|" +
                 "uğur(?!suz|$WAS_NOT)|təşəkkür|" +
-                "(?:saxlan(?:ıl)?dı|göndərildi|yaradıldı|tamamlandı|yeniləndi)$NO_TIME|qəbul (?:edildi|olundu)|" +
+                "(?:saxlan(?:ıl)?dı|yaradıldı|tamamlandı|yeniləndi)$NO_TIME|qəbul (?:edildi|olundu)|" +
                 "əlavə (?:edildi|olundu)$NO_TIME|" +
                 "(?<!не|не |без)успешн|спасибо|(?<!\\p{L})готово(?!\\p{L})|" +
                 "(?<!(?:не|ничего)(?: был[аои]?)?(?: ещ[её])?(?: полностью)? )" +
-                "(?:сохран[её]н|отправлен|создан|добавлен|обновл[её]н|оформлен|принят)[аоы]?(?!\\p{L})$NO_TIME|" +
-                "başarı(?!sız|$WAS_NOT)|teşekkür|(?:kaydedildi|gönderildi|oluşturuldu|eklendi|güncellendi|alındı(?!ğ))$NO_TIME|" +
+                "(?:(?:сохран[её]н|создан|добавлен|обновл[её]н|оформлен|принят)[аоы]?(?!\\p{L})$NO_TIME|" +
+                "отправлен[аоы]?(?!\\p{L})$NO_TIME_BUT_A_SUM)|" +
+                "başarı(?!sız|$WAS_NOT)|teşekkür|(?:kaydedildi|oluşturuldu|eklendi|güncellendi|alındı(?!ğ))$NO_TIME|" +
+                "gönderildi$NO_TIME_BUT_A_SUM|" +
                 "efectuat|succes(?!s)|mul[tț]umi|salvat|trimis|erfolgreich|gespeichert|danke|" +
                 "réussi|merci|enregistré|éxito|gracias|guardad|successo|grazie|sukces|zapisano",
             RegexOption.IGNORE_CASE,

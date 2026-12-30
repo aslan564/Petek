@@ -273,6 +273,24 @@ class FormTrialsTraceTest {
         }
 
     @Test
+    fun `an address kept free for examples reaches nobody, so its trial is made`() =
+        runTest {
+            browser.forms[SEND] = listOf(FormField("#mail", "email", "Confirm e-mail", optional = false))
+            site { said = "Welcome in" }
+
+            val outcome =
+                run(
+                    "refused | #mail = other.name@example.com",
+                    "accepted | #mail = mary@example.com.evil.net",
+                    valid = "#mail = {self.email}",
+                )
+
+            browser.actions.contains("fillSelector #mail=other.name@example.com") shouldBe true
+            browser.actions.none { "evil.net" in it } shouldBe true
+            outcome.summary shouldContain "1 trials were left out"
+        }
+
+    @Test
     fun `nobody outside the test team is written to, a malformed address is still tried`() =
         runTest {
             browser.forms[SEND] =

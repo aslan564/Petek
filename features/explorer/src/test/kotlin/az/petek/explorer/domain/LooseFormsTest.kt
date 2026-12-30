@@ -60,6 +60,15 @@ class LooseFormsTest {
     }
 
     @Test
+    fun `a search field is sent by no button that does something else`() {
+        forms("""<main><div><input name="find" placeholder="Search..."><button>File a bug report</button></div></main>""").shouldBeEmpty()
+        forms("""<main><div><input name="find" placeholder="Search..."><button>Go</button></div></main>""") shouldBe
+            listOf(listOf("find") to "Go")
+        forms("""<main><div><input name="amount" placeholder="Amount"><button>File a claim</button></div></main>""") shouldBe
+            listOf(listOf("amount") to "File a claim")
+    }
+
+    @Test
     fun `sections of one part of the page, told apart by a line or a heading, are forms of their own`() {
         forms(
             """
