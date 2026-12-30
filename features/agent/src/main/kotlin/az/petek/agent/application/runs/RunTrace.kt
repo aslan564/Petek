@@ -218,7 +218,13 @@ internal class RunTrace(
 
     /** Opens [url] and waits until the page has drawn itself, so no check reads the shell of a page built in the browser. */
     suspend fun openUrl(url: String) {
-        paced("open $url") { session.navigate(url) }
+        try {
+            paced("open $url") { session.navigate(url) }
+        } catch (e: BrowserActionException) {
+            // One slow answer, or a network that changed under the browser, says nothing about the page yet.
+            if (!OPENED_BADLY.containsMatchIn(e.message.orEmpty())) throw e
+            paced("open $url again") { session.navigate(url) }
+        }
         waitUntilDrawn(url)
     }
 
@@ -414,6 +420,7 @@ internal class RunTrace(
     companion object {
         /** Between a list and the kind of object to open from it ([open]). */
         const val LISTED = '>'
+        private val OPENED_BADLY = Regex("Timeout \\d+ ?ms|timed out|ERR_NETWORK_CHANGED", RegexOption.IGNORE_CASE)
 
         /** Between a page and the button that shows a form on it ([open]). */
         const val PRESSED = " press "

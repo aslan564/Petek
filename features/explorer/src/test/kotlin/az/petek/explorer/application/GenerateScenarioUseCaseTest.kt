@@ -426,7 +426,7 @@ class GenerateScenarioUseCaseTest {
     }
 
     @Test
-    fun `a text field that looked empty while exploring is not typed into either, only a number is changed and put back`() {
+    fun `a text field that looked empty while exploring is not typed into either, only what the run wrote is changed`() {
         val trials = FormTrials(emptyMap(), listOf(FormTrial(TrialExpectation.TYPED, mapOf("#name" to "Other"))))
         val form = Models.form(ActionKind.UPDATE, "save", "/brands", Models.field("name")).copy(trials = trials)
         val action = Models.action("save", ActionKind.UPDATE, "/brands/wood", allowed = setOf("manager"), httpPath = "/brands")
@@ -441,7 +441,7 @@ class GenerateScenarioUseCaseTest {
             listOf(
                 StepAction.Run(
                     "edit_form",
-                    mapOf("page" to "/brands/wood", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"),
+                    mapOf("page" to "/brands/wood", "submit" to "[data-testid=\"save\"]", "fields" to "own"),
                 ),
             )
     }
@@ -1614,7 +1614,7 @@ class GenerateScenarioUseCaseTest {
         campaign.step("show-search").action shouldBe
             StepAction.Run("search_form", mapOf("page" to "/", "submit" to "[data-testid=\"show\"]"))
         campaign.step("save-edit").action shouldBe
-            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]", "fields" to "numbers"))
+            StepAction.Run("edit_form", mapOf("page" to "/bookings", "submit" to "[data-testid=\"save\"]", "fields" to "own"))
         campaign.steps.none { it.id == "save-happy" } shouldBe true
         (campaign.step("site-content").action as StepAction.Run).args["pages"] shouldBe "/,/bookings,/>/events/*"
         validator.validate(campaign, runFunctions).shouldBeEmpty()

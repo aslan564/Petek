@@ -21,6 +21,7 @@ import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Provenance
 import az.petek.explorer.domain.Resources
@@ -198,6 +199,10 @@ internal class TrialToucher(
 
             form.method.uppercase() in NEVER_SENT -> {
                 "the form is sent with ${form.method.uppercase()}"
+            }
+
+            NotOurs.reason(form, page.urlPattern) != null -> {
+                NotOurs.reason(form, page.urlPattern)
             }
 
             form.fields.any { it.type in NEVER_FILLED } -> {

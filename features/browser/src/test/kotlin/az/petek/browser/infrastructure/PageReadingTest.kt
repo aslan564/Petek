@@ -147,6 +147,13 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a field tells whose row it stands in, and nothing when its form holds several things`() =
+        opened("/owned") { session ->
+            session.formFields("#save")!!.map { it.beside } shouldBe listOf("Tea 2", "3 Pətək yoxlaması")
+            session.formFields("#all")!!.map { it.beside } shouldBe listOf("", "")
+        }
+
+    @Test
     fun `a button shown only under the pointer can be pressed after a hover`() =
         opened("/hover") { session ->
             session.isSelectorVisible("#read") shouldBe false
@@ -214,6 +221,10 @@ class PageReadingTest {
                     "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
                     "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
                     "</table><button id=send>Send</button></form>",
+                "/owned" to
+                    "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
+                    "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +
+                    "<form><p>Tea <input name=n type=number value=2><p>Pətək <input name=n type=number value=3><button id=all>Save</button></form>",
                 "/fields" to
                     "<form><label>Kind <select name=k><option value=''>All" +
                     "<option value=l>Light<option value=w selected>Wood</select></label>" +

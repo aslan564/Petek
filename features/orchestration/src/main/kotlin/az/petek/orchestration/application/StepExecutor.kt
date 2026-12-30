@@ -1547,6 +1547,7 @@ internal class StepExecutor(
         outcome: ActionOutcome,
     ): Tally =
         when {
+            !outcome.judged -> Tally.NONE
             outcome.succeeded -> Tally.PASS
             isExpectedRefusal(step, outcome) -> Tally.NONE
             else -> Tally.FAIL
@@ -1756,7 +1757,7 @@ internal class StepExecutor(
 
         fun statusOf(outcome: ActionOutcome): StepStatus =
             when (outcome.status) {
-                ActionStatus.SUCCEEDED -> StepStatus.PASSED
+                ActionStatus.SUCCEEDED -> if (outcome.judged) StepStatus.PASSED else StepStatus.SKIPPED
                 ActionStatus.FAILED -> StepStatus.FAILED
                 ActionStatus.BLOCKED -> StepStatus.BLOCKED
                 ActionStatus.ERROR -> StepStatus.ERROR

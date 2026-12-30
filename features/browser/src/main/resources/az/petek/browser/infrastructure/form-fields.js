@@ -82,6 +82,14 @@
     if (el.tagName !== 'INPUT') return el.tagName.toLowerCase();
     return el.type === 'text' && PASSWORD.test(says) ? 'password' : el.type;
   };
+  // The row, card or form a field stands in, in words. One that holds the same field twice is a list of several things.
+  const besideOf = (el, label) => {
+    const part = el.closest('tr, li, article, fieldset, dialog, [role="row"], [role="listitem"], [role="dialog"], form');
+    if (!part) return '';
+    const inside = Array.from(part.querySelectorAll(FIELDS)).filter((other) => usable(other) && other.type !== 'password');
+    if (inside.filter((other) => other.type === el.type && labelOf(other) === label).length > 1) return '';
+    return [part.innerText, ...inside.map((other) => other.value)].join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  };
   const chosen = new Set();
   return fields.filter((el) => {
     if (el.type !== 'radio') return true;
@@ -112,6 +120,7 @@
       min: el.min || '',
       max: el.max || '',
       length: el.maxLength > 0 ? el.maxLength : 0,
+      beside: besideOf(el, label),
     };
   });
 }

@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.agent.application.StepEvidence
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
 import az.petek.core.testing.SequentialIdGenerator
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainExactly
@@ -49,6 +50,20 @@ class RunTracePacingTest {
     @Test
     fun `the page and the two clicks are the gap apart, the typing between them is not held back`() {
         sentWith(3.seconds) shouldContainExactly listOf(0L, DRAWN, 3_000L, 6_000L)
+    }
+
+    @Test
+    fun `a page that did not answer in time is opened once more`() {
+        val sent = mutableListOf<String>()
+        runTest {
+            fixture.browser.onAction = {
+                sent += it
+                if (sent.size == 1) throw BrowserActionException("navigate to /form failed: Timeout 15000ms exceeded.")
+            }
+            val evidence = StepEvidence(fixture.evidence, fixture.artifacts, fixture.clock, SequentialIdGenerator())
+            RunTrace(evidence, fixture.runtime, AgentTestData.step(), "site_health", testTimeSource).openUrl("/form")
+        }
+        sent.filter { it.startsWith("navigate") } shouldContainExactly listOf("navigate /form", "navigate /form")
     }
 
     @Test

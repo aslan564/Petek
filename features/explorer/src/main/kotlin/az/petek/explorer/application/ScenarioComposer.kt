@@ -121,10 +121,13 @@ internal class ScenarioComposer(
     /** The sign-in and sign-up forms sent wrongly before anyone signs in; they write, so the pages are looked at first. */
     private val gateChecks = mutableListOf<ScenarioStep>()
 
+    /** Changes of what earlier steps wrote ([ownOnly]). */
+    private val edits = mutableListOf<ScenarioStep>()
+
     /** Steps that sign their tester out on the way: they come after everything else. */
     private val last = mutableListOf<ScenarioStep>()
 
-    val mainSteps: List<ScenarioStep> get() = steps + last
+    val mainSteps: List<ScenarioStep> get() = steps + edits + last
 
     /**
      * The main steps of [ideas]: first the steps of each action idea, in the ideas' order, then the site-wide checks of
@@ -199,7 +202,7 @@ internal class ScenarioComposer(
             }
             if (forms.ifEmpty { listOf(null) }.any { rewritesText(action.kind, it, page) }) {
                 return if (idea.pattern == TestPattern.HAPPY_PATH) {
-                    numbersOnly(action, page)
+                    ownOnly(action, page)
                 } else {
                     Outcome.Skipped(
                         "'${site(action.name)}' may write over a text that was there before the run; write the step by hand if it may",
@@ -534,8 +537,11 @@ internal class ScenarioComposer(
             (form == null || form.fields.any { it.type in WRITTEN }) &&
             !(UrlPatterns.ID in page.urlPattern && objectPage(page) != null)
 
-    /** The one step for a form that [rewritesText]: a number goes up by one and is put back; a text is never touched. */
-    private fun numbersOnly(
+    /**
+     * The one step for a form that [rewritesText]: only what the run itself wrote is changed there and put back, so it comes
+     * after the steps that write.
+     */
+    private fun ownOnly(
         action: ActionModel,
         page: PageModel,
     ): Outcome {
@@ -543,8 +549,8 @@ internal class ScenarioComposer(
         val (open, prerequisites) = objectPage(page) ?: return noCreator(action, page)
         if (!literal(action.selector)) return braces(action.selector)
         val id = stepId(action, "edit")
-        val args = mapOf("page" to open, "submit" to action.selector, "fields" to "numbers")
-        steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.editForm, args))
+        val args = mapOf("page" to open, "submit" to action.selector, "fields" to "own")
+        edits += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.editForm, args))
         return Outcome.Covered(prerequisites + id)
     }
 

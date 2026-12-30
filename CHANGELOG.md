@@ -3,6 +3,22 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Changes you will notice
+
+- **A draft leaves no webhook behind.** Forms that connect the site to another service (webhooks, integrations) are not sent
+  by a drafted scenario or the trial touch: once saved, such a connection sends the site's data out on its own, long after
+  the run. Write the step by hand if it may.
+- **A draft changes only what the run itself wrote.** `edit_form` raised a number on records that were there before and put
+  it back; a run stopped in between left it changed. Drafts now use `fields: own`: a field is changed only when its row, card
+  or form shows a text of Pətək's or the tester's own address. `fields: numbers` still works in your own scenarios.
+- **"Could not judge" is no pass anywhere.** The step's own record said skipped, but the runner's record beside it said
+  passed and was counted. Both say skipped now, so the number of passed steps can be lower than before.
+- **One slow page no longer takes every tester out.** A page that did not answer in time is opened once more, and a check of
+  the pages before the sign-in (`site_health`, `page_checks`, a form check) that could not finish no longer excludes its
+  tester from the rest of the run. The step itself still fails.
+
 ## 0.12.0 (2026-12-29)
 
 Pages built in the browser are read once they are there, a run without a scenario checks what a form, a filter and a list

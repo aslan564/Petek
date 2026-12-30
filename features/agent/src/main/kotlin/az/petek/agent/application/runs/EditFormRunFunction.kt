@@ -28,7 +28,8 @@ import kotlin.time.Duration.Companion.seconds
  * change must still be there (2026-12-29). Fails with `edit_lost` when the site took the change (it answered 2xx) and the
  * page then is exactly what it was before it. A number goes up by one, a text gets a word more; what was changed is changed
  * back afterwards, whatever came of the check, and read again; a value that could not be put back is named in the summary.
- * With `fields: numbers` a text is never touched. A page without such a field, a change the site turned down and a page that
+ * With `fields: numbers` a text is never touched; with `fields: own` only what stands beside a text of Pətək's own is
+ * ([OwnTexts]), so nothing that was there before the run is changed, not even for a moment. A page without such a field, a change the site turned down and a page that
  * lists its things in another order now are not judged, and the summary says so. It writes to the site, so it never runs in a
  * visitor run.
  */
@@ -49,11 +50,11 @@ internal class EditFormRunFunction(
             val submit =
                 args["submit"]?.trim()?.ifEmpty { null }
                     ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "edit_form needs a submit argument, the button that saves")
-            val numbers = args["fields"]?.trim() == NUMBERS
+            val which = args["fields"]?.trim().orEmpty()
 
             val field =
-                editable(page, submit, numbers)
-                    ?: return@execute notJudged("$page shows no field with a number${if (numbers) "" else " or a text"} beside $submit")
+                editable(page, submit, which)
+                    ?: return@execute notJudged("$page shows no field with ${described(which)} beside $submit")
             // A value no other field has, so that the changed field is known again wherever the page puts it.
             val taken = fields(submit).map { it.value }
             val changed =
@@ -63,7 +64,7 @@ internal class EditFormRunFunction(
             val said = save(submit, field, changed)
             captureScreenshot()
 
-            val kept = editable(page, submit, numbers, FORM_WAIT)
+            val kept = editable(page, submit, which, FORM_WAIT)
             val after = text()
             val left = putBack(page, submit, field, changed, other = said != null && after != before)
             when {
@@ -100,18 +101,26 @@ internal class EditFormRunFunction(
     private suspend fun RunTrace.editable(
         page: String,
         submit: String,
-        numbers: Boolean,
+        which: String,
         wait: Duration = FIRST_LOOK,
     ): FormField? {
         open(page)
         if (!waitFor(submit, FORM_WAIT)) return null
-        return filled(submit, wait) { fields ->
+        return filled(submit, wait) { all ->
+            val fields = if (which == OWN) all.filter { OwnTexts.isOwn(it, runtime.identity) } else all
             fields.firstOrNull { it.type == "number" && it.value.toLongOrNull() != null }
                 ?: fields
-                    .takeUnless { numbers }
+                    .takeUnless { which == NUMBERS }
                     ?.firstOrNull { it.type in TEXT_TYPES && FormValues.kindOf(it) == it.type && it.value.toLongOrNull() == null }
         }
     }
+
+    private fun described(which: String): String =
+        when (which) {
+            NUMBERS -> "a number"
+            OWN -> "something this run wrote"
+            else -> "a number or a text"
+        }
 
     /** What [choose] finds among the fields with something in them; a page may fill them a while after it shows them. */
     private suspend fun RunTrace.filled(
@@ -190,6 +199,7 @@ internal class EditFormRunFunction(
 
     private companion object {
         const val NUMBERS = "numbers"
+        const val OWN = "own"
         const val PUT_BACK_TRIES = 3
         val FIRST_LOOK = 3.seconds
         val LOOK_GAP = 500.milliseconds

@@ -632,6 +632,7 @@ internal class PlaywrightBrowserSession private constructor(
                             names = raw["names"] as? String ?: "",
                             example = raw["example"] as? String ?: "",
                             length = (raw["length"] as? Number)?.toInt() ?: 0,
+                            beside = SecretRedactor.redactText(raw["beside"] as? String ?: "", masked()),
                         )
                     }
             }

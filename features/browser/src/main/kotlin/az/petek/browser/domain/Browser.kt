@@ -575,6 +575,8 @@ data class FormField(
     val example: String = "",
     /** The most characters the field takes; 0 when it does not say. */
     val length: Int = 0,
+    /** What the page shows in the field's own row, card or form, with what stands in its fields: which thing it belongs to. */
+    val beside: String = "",
 )
 
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */

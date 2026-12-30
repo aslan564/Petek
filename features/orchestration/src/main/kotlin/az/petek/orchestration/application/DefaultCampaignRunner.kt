@@ -767,6 +767,9 @@ class DefaultCampaignRunner(
             if (failureKey in FailureReason.SITE_DEFECT_KEYS) {
                 // A check found a defect of the site (a page checked before signing in): a finding, and the tester goes on.
                 board.message("$agentId found a defect of the site in setup step '${step.id}'; it stays in the run")
+            } else if (failureKey != null && checksOnly(step)) {
+                // Nothing later builds on a look at the pages: one that opened slowly must not take every tester out.
+                board.message("$agentId could not finish the check '${step.id}' ($failureKey); it stays in the run")
             } else if (failureKey != null) {
                 markFailed(run, agentId, failureKey)
                 board.update(agentId, AgentState.FAILED, step.id, "failed setup: $failureKey")
@@ -783,6 +786,9 @@ class DefaultCampaignRunner(
             }
         }
     }
+
+    private fun checksOnly(step: ScenarioStep): Boolean =
+        step.assertions.isEmpty() && (step.action as? StepAction.Run)?.function in settings.checkingRunFunctions
 
     private fun activates(step: ScenarioStep): Boolean =
         when (val action = step.action) {

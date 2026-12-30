@@ -101,6 +101,26 @@ class RunnerSetupTest {
         }
 
     @Test
+    fun `a check of the pages that could not be finished takes no tester out, and one that told nothing is no pass`() =
+        runTest {
+            val f = fixture()
+            f.agents.script = { call, _ ->
+                when (call.scenarioStep) {
+                    "look" -> ActionOutcome(ActionStatus.ERROR, "Timeout 15000ms", failureReason = FailureReason.BROWSER_ERROR)
+                    "form" -> ActionOutcome(ActionStatus.SUCCEEDED, "could not judge the form: it was not shown")
+                    else -> ActionOutcome(ActionStatus.SUCCEEDED, "ok")
+                }
+            }
+            val look = setupStep("look", everyoneButAdmin(), StepAction.Run("site_health"))
+            val form = step("form", employees(), StepAction.Run("form_trials"))
+
+            f.runner().run(campaign(setup = listOf(look) + setup(), steps = listOf(form, step("work", everyoneButAdmin()))))
+
+            f.agents.callsFor("work").size shouldBe f.agents.callsFor("look").size
+            f.steps("form", StepKind.RUN).map { it.status }.distinct() shouldBe listOf(StepStatus.SKIPPED)
+        }
+
+    @Test
     fun `a failed assertion in setup also fails the actor`() =
         runTest {
             val f = fixture()

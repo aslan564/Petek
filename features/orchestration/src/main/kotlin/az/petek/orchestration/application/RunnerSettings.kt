@@ -32,6 +32,8 @@ data class RunnerSettings(
     /** Send `X-Petek-Correlation-Id` with every tester request (`PETEK_CORRELATION_HEADER`, Faza 14). */
     val correlationHeader: Boolean = false,
     val activatingRunFunctions: Set<String> = DEFAULT_ACTIVATING_RUN_FUNCTIONS,
+    /** `run` functions that only check the site: a tester whose setup step of one of them fails has lost nothing and stays. */
+    val checkingRunFunctions: Set<String> = DEFAULT_CHECKING_RUN_FUNCTIONS,
     /** The owner's accounts for a target (its profile's `accounts`); `login` testers sign in with them (Faza 18). */
     val accounts: (URI) -> List<GivenAccount> = { emptyList() },
     /**
@@ -67,5 +69,7 @@ data class RunnerSettings(
 
     companion object {
         val DEFAULT_ACTIVATING_RUN_FUNCTIONS: Set<String> = setOf("register_owner", "register_and_login", "login")
+        val DEFAULT_CHECKING_RUN_FUNCTIONS: Set<String> =
+            setOf("site_health", "page_checks", "empty_form", "form_trials", "search_form", "double_click", "edit_form", "wrong_login")
     }
 }
