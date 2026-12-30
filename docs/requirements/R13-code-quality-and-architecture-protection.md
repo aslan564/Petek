@@ -26,6 +26,8 @@ for a reviewer to notice.
 - **Review before push** (`docs/CODE_REVIEW.md`, the owner's rule of 2026-12-30): three separate reviewers (architecture,
   correctness, security), findings proved by a failing test and fixed, then `scripts/gate.sh`; `.githooks/pre-push`,
   copied into the clone by `./gradlew build`, refuses code that did not pass. `scripts/test-gate.sh` tests all three.
+- **Release guard** (`ReleaseGuardEndToEndTest`, part of `e2eTest`): a run without a scenario must leave the records of
+  others as they were, find the planted defects it found before and raise no new false alarm.
 - **Coverage.** Kover measures it per module and aggregated at the root; no threshold is set (owner, 2026-12-21).
 - **Tests without mocks.** Fakes in `testFixtures` (`FakeBrowserSession`, `ScriptedLlmClient`, `InMemoryEvidence`,
   `FakeMailbox`, `FakeTargetOracle`, `FakeHarnessClock`) keep tests honest about ports.

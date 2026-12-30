@@ -79,6 +79,8 @@ internal class DraftSiteDriver {
             "register" in testId || "signup" in testId -> "REGISTER"
             "logout" in testId -> "OTHER"
             testId.endsWith("-submit") -> "CREATE"
+            testId.endsWith("-save") -> "UPDATE"
+            testId.endsWith("-delete") -> "DELETE"
             else -> "OTHER"
         }
 
