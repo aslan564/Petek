@@ -102,6 +102,8 @@ trusted.
 **Supply chain**
 - Dependencies are pinned in `gradle/libs.versions.toml`; the Gradle distribution is checksum-verified; Mailpit is
   pinned and bound to loopback; Kotlin warnings are errors; adding a library requires the owner's approval (rule 11).
+  `scripts/check-dependencies.py` fails when a shipped library, also one another library brought in, has a known
+  vulnerability; it runs when the versions change and before each release.
 
 ## Planned hardening (docs/PLAN.md, Pətək 2)
 

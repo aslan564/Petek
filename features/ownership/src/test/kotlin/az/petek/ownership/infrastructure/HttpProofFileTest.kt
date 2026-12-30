@@ -20,12 +20,16 @@ import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.URI
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 class HttpProofFileTest {
     private val token = OwnershipToken("0123456789abcdef0123456789abcdef")
@@ -126,4 +130,36 @@ class HttpProofFileTest {
             look("http://127.0.0.1:$closedPort/").shouldBeInstanceOf<ProofLook.Missing>().looked.single() shouldContain
                 "http://127.0.0.1:$closedPort/.well-known/petek-verification.txt: "
         }
+
+    /** Answers at once and then sends a byte now and then, for as long as somebody listens. */
+    private fun HttpExchange.drip() {
+        sendResponseHeaders(200, 0)
+        try {
+            repeat(DRIPS) {
+                responseBody.write('a'.code)
+                responseBody.flush()
+                Thread.sleep(DRIP_MS)
+            }
+        } catch (_: IOException) {
+            // The reader gave up, as it should.
+        }
+    }
+
+    @Test
+    fun `a file that never ends does not hold the reader`() =
+        runBlocking<Unit> {
+            serve(OwnershipChallenge.FILE_PATH) { it.drip() }
+            val url = URI("$base/")
+            val started = TimeSource.Monotonic.markNow()
+
+            val look = HttpProofFile(timeout = 1.seconds).use { it.look(url, OwnershipChallenge.of(url, token)) }
+
+            (started.elapsedNow() < 5.seconds) shouldBe true
+            look.shouldBeInstanceOf<ProofLook.Missing>().looked.single() shouldContain "did not end within 1s"
+        }
+
+    private companion object {
+        const val DRIPS = 40
+        const val DRIP_MS = 200L
+    }
 }

@@ -21,7 +21,7 @@ object PageErrors {
     private const val WORDS = "error|failed|xəta|səhv|hata|ошибка|сбой"
 
     /** `Error: payment failed`, `Xəta! ...`: a word alone (a menu entry "Errors") is no message. */
-    private val MESSAGE = Regex("^\\W{0,3}($WORDS)\\s*[:!–-]\\s*\\S.*", RegexOption.IGNORE_CASE)
+    private val MESSAGE = Regex("^[^\\p{L}\\p{N}]{0,3}($WORDS)\\s*[:!–-]\\s*\\S.*", RegexOption.IGNORE_CASE)
     private val WORD = Regex("(?<!\\p{L})($WORDS)", RegexOption.IGNORE_CASE)
 
     /** The uncaught errors among the browser's console [errors], their first line once each. */

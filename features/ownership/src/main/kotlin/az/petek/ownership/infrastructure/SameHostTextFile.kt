@@ -12,9 +12,7 @@
 package az.petek.ownership.infrastructure
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
@@ -71,8 +69,8 @@ internal class SameHostTextFile(
                 when {
                     answer.status in REDIRECTS -> {
                         val next =
-                            answer.location?.let { resolve(url, it) }
-                                ?: return failed(url, "HTTP ${answer.status} without a usable Location")
+                            url.redirectedTo(answer.location)
+                                ?: return failed(url, "HTTP ${answer.status} without a usable address (${answer.location ?: "none"})")
                         if (!next.host.equals(from.host, ignoreCase = true)) {
                             return failed(url, "HTTP ${answer.status} to another host (${next.host}), which cannot prove this one")
                         }
@@ -84,16 +82,17 @@ internal class SameHostTextFile(
                     }
 
                     else -> {
-                        val bytes =
+                        val read =
                             try {
-                                withContext(Dispatchers.IO) { body.readNBytes(maxBytes + 1) }
+                                body.readWithin(maxBytes + 1, timeout)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
                                 return failed(url, describe(e))
                             }
-                        if (bytes.size > maxBytes) return failed(url, "the file is larger than $maxBytes bytes")
-                        return Read.Text(url, bytes.toString(Charsets.UTF_8))
+                        if (!read.complete) return failed(url, "the answer did not end within $timeout")
+                        if (read.bytes.size > maxBytes) return failed(url, "the file is larger than $maxBytes bytes")
+                        return Read.Text(url, read.bytes.toString(Charsets.UTF_8))
                     }
                 }
             }
@@ -134,16 +133,6 @@ internal class SameHostTextFile(
             url: URI,
             what: String,
         ) = Read.Failed("$url: $what")
-
-        private fun resolve(
-            base: URI,
-            location: String,
-        ): URI? =
-            try {
-                base.resolve(location.trim()).takeIf { it.scheme?.lowercase() in setOf("http", "https") && it.host != null }
-            } catch (_: IllegalArgumentException) {
-                null
-            }
 
         /** The exception chain as the user must see it (DNS, firewall, TLS, timeout). */
         private fun describe(error: Throwable): String =
