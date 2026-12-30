@@ -92,7 +92,7 @@ internal class SearchFormRunFunction(
         val judged = mutableListOf<String>()
         for (field in fields.filter { it.type == "select" }.take(MAX_SELECTS)) {
             val options = field.options.zip(field.optionLabels).filter { (value, _) -> value != field.value }
-            val sortings = options.mapNotNull { (value, label) -> SortWish.priceWay(label)?.let { Triple(value, label, it) } }
+            val sortings = options.mapNotNull { (value, label) -> SortWish.priceWay(label, field.label)?.let { Triple(value, label, it) } }
             for ((value, label, direction) in sortings) {
                 val prices = choose(page, submit, field, value)?.list?.prices() ?: continue
                 judged += "'$label'"

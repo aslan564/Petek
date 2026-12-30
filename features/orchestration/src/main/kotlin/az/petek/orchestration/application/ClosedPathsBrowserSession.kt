@@ -14,6 +14,8 @@ package az.petek.orchestration.application
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LookRequest
+import az.petek.browser.domain.PageLook
 import az.petek.orchestration.domain.ClosedPaths
 import java.net.URI
 import java.nio.file.Path
@@ -43,7 +45,14 @@ class ClosedPathsBrowserSession(
 
     override suspend fun lookBehind(selector: String) = acting { delegate.lookBehind(selector) }
 
+    override suspend fun hoverSelector(selector: String) = acting { delegate.hoverSelector(selector) }
+
     override suspend fun goBack(): Boolean = acting { delegate.goBack() }
+
+    override suspend fun reload() = acting { delegate.reload() }
+
+    // It loads the page again.
+    override suspend fun look(request: LookRequest): PageLook? = acting { delegate.look(request) }
 
     override suspend fun press(
         ref: Int,

@@ -119,6 +119,22 @@ class FakeBrowserSession(
 
     override suspend fun lookBehind(selector: String) = record("lookBehind $selector")
 
+    /** What [keepOff] was asked for: the host and which of its paths. */
+    val keptOff = CopyOnWriteArrayList<Pair<String, (String) -> Boolean>>()
+
+    /** The closed path the page "wanted to open"; [takeKeptOff] gives it once. */
+    @Volatile
+    var wantedClosed: String? = null
+
+    override suspend fun keepOff(
+        host: String,
+        closed: (pathAndQuery: String) -> Boolean,
+    ) {
+        keptOff += host to closed
+    }
+
+    override suspend fun takeKeptOff(): String? = wantedClosed.also { wantedClosed = null }
+
     override suspend fun upload(
         ref: Int,
         file: Path,

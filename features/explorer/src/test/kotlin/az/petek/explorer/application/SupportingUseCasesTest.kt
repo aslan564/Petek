@@ -12,6 +12,7 @@
 package az.petek.explorer.application
 
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.testing.EveryCall
 import az.petek.campaign.infrastructure.YamlCampaignSource
 import az.petek.explorer.domain.EventHeader
 import az.petek.explorer.domain.ExplorationEvent
@@ -138,6 +139,35 @@ class ReadOnlyBrowserSessionTest {
             inner.recorder.httpResponses["POST /x"] = HttpProbeResult(200, "")
             shouldThrow<IllegalStateException> { session.request("post", "/x") }
         }
+
+    @Test
+    fun `whatever a session can do is either a look or refused here`() {
+        val told = EveryCall.through { ReadOnlyBrowserSession(it, SiteOrigin.of(URI("https://portal.test"))) }
+
+        // A method that is added belongs to one of the two; what acts, writes or ends the session must be refused.
+        told.filterValues { it.reached.isEmpty() }.keys shouldBe
+            setOf(
+                "click",
+                "press",
+                "fill",
+                "select",
+                "clickSelector",
+                "doubleClickSelector",
+                "pressSelector",
+                "fillSelector",
+                "selectSelector",
+                "upload",
+                "uploadSelector",
+                "saveStorageState",
+                "clearCookies",
+                "forgetSignIn",
+                // Any but a GET.
+                "request",
+                "close",
+            )
+        told.filter { (name, call) -> call.reached.isNotEmpty() && name !in call.reached }.keys shouldBe emptySet()
+        told.values.filter { it.reached.isEmpty() }.all { it.failure is IllegalStateException } shouldBe true
+    }
 }
 
 class FlowExplorationObserverTest {

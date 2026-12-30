@@ -16,8 +16,10 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.Viewport
+import az.petek.browser.testing.EveryCall
 import az.petek.browser.testing.FakeBrowserSession
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
@@ -124,4 +126,18 @@ class ProgressReportingSessionTest {
             fake.closed shouldBe true
             signals shouldBe 0
         }
+
+    @Test
+    fun `every call reaches the browser underneath and is a sign of life, but for what asks the browser nothing`() {
+        val told = EveryCall.through { ProgressReportingSession(it) {} }
+        told.filter { (name, call) -> name !in call.reached }.keys.shouldBeEmpty()
+
+        val signs =
+            told.keys.associateWith { name ->
+                var signs = 0
+                EveryCall.through(only = name) { inner -> ProgressReportingSession(inner) { signs++ } }
+                signs
+            }
+        signs.filterValues { it != 2 }.keys shouldBe setOf("getLabel", "takeDownloadNote", "close")
+    }
 }

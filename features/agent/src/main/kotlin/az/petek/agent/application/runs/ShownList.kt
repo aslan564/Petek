@@ -98,11 +98,11 @@ internal class ShownList private constructor(
         return "'${entry.title.take(MAX_TITLE)}' in its list opens '${other.title.take(MAX_TITLE)}' (${entry.path})"
     }
 
-    /** The only price of each entry, in page order; null when an entry has none or several, or there are too few. */
+    /** The only price of each entry, in page order; null when an entry has none, several or one of two readings, or there are too few. */
     fun prices(): List<BigDecimal>? {
         val rows = entries.groupBy { it.path }.values.map { same -> same.maxBy { it.row.length }.row }
         if (rows.size < MIN_ORDERED) return null
-        return rows.map { row -> PageTotals.amounts(row).singleOrNull() ?: return null }
+        return rows.map { row -> MoneyTexts.amounts(row).singleOrNull()?.value ?: return null }
     }
 
     /** Whether some entries say [label] and others do not: a filter by it has something to leave out. */
@@ -123,12 +123,19 @@ internal class ShownList private constructor(
         visibleText: String,
     ): String? {
         val name = "'${entry.title.take(MAX_TITLE)}' (${entry.path})"
-        val price = PageTotals.amounts(entry.row).distinctBy { it.stripTrailingZeros() }.singleOrNull()
-        val shown = PageTotals.amounts(visibleText)
-        if (price != null && shown.isNotEmpty() && !FROM.containsMatchIn(entry.row)) {
-            val written = NUMERIC.findAll(visibleText).mapNotNull { it.value.replace(',', '.').toBigDecimalOrNull() }
-            if ((shown + written).none { it.compareTo(price) == 0 }) {
-                return "$name costs ${PageTotals.plain(price)} in its list, but ${PageTotals.plain(shown.first())} on its own page"
+        val price =
+            MoneyTexts
+                .amounts(entry.row)
+                .map { it.value?.stripTrailingZeros() }
+                .distinct()
+                .singleOrNull()
+        val shown = MoneyTexts.amounts(visibleText)
+        if (price != null && shown.all { it.readings.isNotEmpty() } && !FROM.containsMatchIn(entry.row)) {
+            val other = shown.firstNotNullOfOrNull { it.value }
+            val named =
+                shown.any { amount -> amount.readings.any { it.compareTo(price) == 0 } } || SiteNumbers.shows(visibleText, setOf(price))
+            if (other != null && !named) {
+                return "$name costs ${PageTotals.plain(price)} in its list, but ${PageTotals.plain(other)} on its own page"
             }
         }
         val date =
@@ -153,7 +160,6 @@ internal class ShownList private constructor(
                 "\\bfrom\\b|\\bot\\b|(?<!\\p{L})от(?!\\p{L})|[\\d\\p{L}₼][-'’](?:dan|dən)|\\d ?(?:dan|dən)(?!\\p{L})|başlayaraq",
                 RegexOption.IGNORE_CASE,
             )
-        private val NUMERIC = Regex("(?<![\\d.,])\\d+(?:[.,]\\d{1,2})?(?![\\d])")
         private val DATE = Regex("(?<![\\d.])(?:\\d{2}\\.\\d{2}\\.\\d{4}|\\d{4}-\\d{2}-\\d{2}|\\d{2}/\\d{2}/\\d{4})(?!\\d)")
         private val CHANGED = Regex("updat|modif|chang|yenilə|dəyişdiril|обновл|измен", RegexOption.IGNORE_CASE)
         private const val MIN_ENTRIES = 2
@@ -183,7 +189,7 @@ internal class ShownList private constructor(
             here: String,
         ): ShownList? =
             links
-                .filter { hostOf(it.url) == hostOf(here) || hostOf(here) == null }
+                .filter { sameHost(it.url, here) }
                 .mapNotNull { link ->
                     val path = pathOf(link.url)
                     // The object's own page, not something done to it (`/requests/17/edit`).
@@ -192,6 +198,12 @@ internal class ShownList private constructor(
                 .maxByOrNull { (_, group) -> group.distinctBy { it.path }.size }
                 ?.takeIf { (_, group) -> group.distinctBy { it.path }.size >= MIN_ENTRIES }
                 ?.let { (kind, group) -> ShownList(group, kind) }
+
+        /** Whether [url] is of the site shown at [here]; true when [here] does not name its host. */
+        fun sameHost(
+            url: String,
+            here: String,
+        ): Boolean = hostOf(url) == hostOf(here) || hostOf(here) == null
 
         private fun hostOf(url: String): String? = runCatching { URI(url.substringBefore('#').substringBefore('?')).authority }.getOrNull()
 

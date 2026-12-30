@@ -12,6 +12,8 @@
 package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ClosedPageException
+import az.petek.browser.testing.EveryCall
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.orchestration.domain.ClosedPaths
 import io.kotest.assertions.throwables.shouldThrow
@@ -95,4 +97,105 @@ class ClosedPathsBrowserSessionTest {
 
             page.actions shouldContainExactly listOf("navigate /")
         }
+
+    @Test
+    fun `on a closed page nothing is done, and only what looks at it or steers the browser itself is passed on`() {
+        fun through(url: String) =
+            EveryCall.through(url = url) {
+                ClosedPathsBrowserSession(it, URI("https://practice.example/"), ClosedPaths { path -> path.startsWith("/auth") })
+            }
+
+        through("https://practice.example/").filter { (name, call) -> name !in call.reached }.keys shouldBe emptySet()
+        val passed = through("https://practice.example/auth/login").filter { (name, call) -> name in call.reached && call.failure == null }
+        // Nobody is on the page for what is not listed here: a method that is added has to be thought of.
+        passed.keys shouldBe LOOKS + STEERS
+    }
+
+    @Test
+    fun `the browser is told what is closed, and what it did not open fails with the reason`() =
+        runTest {
+            val kept = ClosedPathsBrowserSession.over(page, URI("https://practice.example/"), ClosedPaths { it.startsWith("/auth") })
+
+            val (host, closed) = page.keptOff.single()
+            host shouldBe "practice.example"
+            closed("/auth/login?next=1") shouldBe true
+            closed("/products") shouldBe false
+
+            val leads = listOf<suspend () -> Unit>({ kept.clickSelector("#sign-in") }, { kept.goBack() }, { kept.reload() })
+            for (lead in leads) {
+                page.onAction = { page.wantedClosed = "/auth/login" }
+                shouldThrow<ClosedPageException> { lead() }.message.orEmpty() shouldContain "/auth/login is closed to testers"
+                // Told once: the next thing done on the page that stayed is judged by itself.
+                page.onAction = {}
+                kept.fillSelector("#q", "saw")
+            }
+            page.actions.none { it.startsWith("navigate") } shouldBe true
+        }
+
+    @Test
+    fun `going back or loading again that ends on a closed page leaves it with the reason`() =
+        runTest {
+            for (lead in listOf<suspend () -> Unit>({ session.goBack() }, { session.reload() })) {
+                page.url = "https://practice.example/products"
+                page.onAction = { if (it == "back" || it == "reload") page.url = "https://practice.example/auth/login" }
+
+                shouldThrow<ClosedPageException> { lead() }.message.orEmpty() shouldContain "/auth/login"
+
+                page.actions.last() shouldBe "navigate /"
+            }
+        }
+
+    private companion object {
+        val LOOKS =
+            setOf(
+                "getLabel",
+                "snapshot",
+                "takeDownloadNote",
+                "readText",
+                "fieldValue",
+                "readAttribute",
+                "waitForText",
+                "waitForSelector",
+                "isTextVisible",
+                "watchText",
+                "stopTextWatch",
+                "isSelectorVisible",
+                "count",
+                "currentUrl",
+                "screenshot",
+                "accessibilitySnapshot",
+                "domSnapshot",
+                "networkObservation",
+                "drainDialogs",
+                "mutations",
+                "health",
+                "links",
+                "horizontalOverflow",
+                "resizeViewport",
+                "windowPlace",
+                "pageFacts",
+                "rowsWith",
+                "listFacts",
+                "formFields",
+                "pageTiming",
+                "takeOpenedPages",
+                "stoppedWrites",
+            )
+
+        /** The address that is asked for is checked, not the page the tester comes from. */
+        val STEERS =
+            setOf(
+                "request",
+                "endLookBehind",
+                "keepOff",
+                "takeKeptOff",
+                "saveStorageState",
+                "setCorrelationId",
+                "clearCookies",
+                "forgetSignIn",
+                "holdWrites",
+                "releaseWrites",
+                "close",
+            )
+    }
 }

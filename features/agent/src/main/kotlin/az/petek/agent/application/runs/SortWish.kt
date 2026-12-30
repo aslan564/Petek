@@ -79,7 +79,11 @@ internal data class SortWish(
             }
 
             By.PRICE -> {
-                text.takeIf { PageTotals.amounts(it).size == 1 }?.let { ListCell(PageTotals.plain(PageTotals.amounts(it).single())) }
+                MoneyTexts
+                    .amounts(text)
+                    .singleOrNull()
+                    ?.value
+                    ?.let { ListCell(PageTotals.plain(it)) }
             }
 
             By.DATE -> {
@@ -93,20 +97,51 @@ internal data class SortWish(
         }
 
     companion object {
-        private val PRICE_UP =
+        /** What says by itself that it is about the price. */
+        private val CHEAP_FIRST =
             Regex(
-                "low(?:est)?\\b.{0,12}\\bhigh|cheap(?:est)?\\b|price.{0,3}(?:asc|↑)|ucuz\\p{L}*.{0,6}baha|əvvəl\\p{L}* ucuz|" +
-                    "ucuzlar əvvəl|" +
-                    "qiymət.{0,12}(?:artan|↑)|сначала (?:дешев|недорог)|возрастани\\p{L}* цен|цен.{0,12}возраст",
+                "(?<!least )cheap(?:est)?\\b(?! last)|(?:least|less) expensive\\b|ucuz\\p{L}*.{0,6}(?:baha|pahalı)|" +
+                    "(?:əvvəl\\p{L}*|önce|ən|en) ucuz|ucuzlar əvvəl|сначала (?:дешев|недорог)|самые дешев",
                 RegexOption.IGNORE_CASE,
             )
-        private val PRICE_DOWN =
+        private val DEAR_FIRST =
             Regex(
-                "high(?:est)?\\b.{0,12}\\blow|expensive\\b|price.{0,3}(?:desc|↓)|baha\\p{L}*.{0,6}ucuz|əvvəl\\p{L}* baha|" +
-                    "qiymət.{0,12}(?:azalan|↓)|сначала дорог|убывани\\p{L}* цен|цен.{0,12}убыв",
+                "(?<!least |less )expensive\\b(?! last)|(?:baha|pahalı)\\p{L}*.{0,6}ucuz|(?:əvvəl\\p{L}*|önce|ən|en) (?:baha|pahalı)|" +
+                    "сначала дорог|самые дорог",
                 RegexOption.IGNORE_CASE,
             )
-        private val PRICE = Regex("\\b(?:price|cost|amount)|qiymət|məbləğ|цена|стоимость|сумма", RegexOption.IGNORE_CASE)
+
+        /** Which way, of whatever the label or the name of the choice is about. */
+        private val LOW_FIRST =
+            Regex(
+                "\\blow(?:est)?\\b.{0,12}\\bhigh|\\basc(?:ending)?\\b|↑|(?<!\\p{L})artan|aşağıdan yuxarı|düşükten yükse|(?:по )?возраст",
+                RegexOption.IGNORE_CASE,
+            )
+        private val HIGH_FIRST =
+            Regex(
+                "\\bhigh(?:est)?\\b.{0,12}\\blow|\\bdesc(?:ending)?\\b|↓|(?<!\\p{L})azalan|yuxarıdan aşağı|yüksekten düşü|(?:по )?убыв",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** An option that names a way and nothing it is the way of. */
+        private val ONLY_WAY =
+            Regex(
+                "low(?:est)? (?:to|-|–|→) high(?:est)?|high(?:est)? (?:to|-|–|→) low(?:est)?|asc(?:ending)?|desc(?:ending)?|↑|↓|" +
+                    "artan|azalan|aşağıdan yuxarı|yuxarıdan aşağı|düşükten yükseğe|yüksekten düşüğe|по (?:возрастанию|убыванию)",
+                RegexOption.IGNORE_CASE,
+            )
+        private val PRICE =
+            Regex(
+                "\\b(?:price|cost|amount)|qiymət|məbləğ|цена|цене|цены|стоимост|сумма|(?<!\\p{L})(?:fiyat|tutar)",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** A number beside the price that a row may show no less than the price itself. */
+        private val NOT_THE_PRICE =
+            Regex(
+                "\\b(?:rating|rated|review|discount|sale|drop|saving|per)|\\bunit|reytinq|endirim|рейтинг|отзыв|скидк|puan|indirim|yorum",
+                RegexOption.IGNORE_CASE,
+            )
         private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|başlıq|имя|название|наименование)", RegexOption.IGNORE_CASE)
         private val NEWEST =
             Regex("\\b(?:newest|latest|most recent(?:ly)?|recently)\\b|ən yeni|yenilər|əvvəlcə yeni|новые|недавн", RegexOption.IGNORE_CASE)
@@ -131,8 +166,20 @@ internal data class SortWish(
                 .filter { it !in FILLER }
                 .toSet()
 
-        /** Which way a sorting by price goes, by what its option says; null for any other. */
-        fun priceWay(label: String): Way? = one(PRICE_UP.containsMatchIn(label), PRICE_DOWN.containsMatchIn(label))
+        /**
+         * Which way a sorting by price goes, by what its option says; null for any other. "Low to high" alone is one only
+         * where the [list] of options is called so ("Sort by price").
+         */
+        fun priceWay(
+            label: String,
+            list: String = "",
+        ): Way? {
+            if (NOT_THE_PRICE.containsMatchIn(label)) return null
+            one(CHEAP_FIRST.containsMatchIn(label), DEAR_FIRST.containsMatchIn(label))?.let { return it }
+            val listed = PRICE.containsMatchIn(list) && !NOT_THE_PRICE.containsMatchIn(list) && ONLY_WAY.matches(label.trim())
+            if (!listed && !PRICE.containsMatchIn(label)) return null
+            return one(LOW_FIRST.containsMatchIn(label), HIGH_FIRST.containsMatchIn(label))
+        }
 
         private fun one(
             up: Boolean,
@@ -156,16 +203,10 @@ internal data class SortWish(
             val heading = headings.count { heading -> stems(heading).let { it.isNotEmpty() && stems(label).containsAll(it) } } == 1
             return when {
                 time != null -> SortWish(By.DATE, time, label)
-
                 alphabet != null -> SortWish(By.NAME, alphabet, label)
-
-                // "Stock: low to high" is no price.
-                price != null && (PRICE.containsMatchIn(label) || way == null || !heading) -> SortWish(By.PRICE, price, label)
-
+                price != null -> SortWish(By.PRICE, price, label)
                 way != null && heading -> SortWish(By.COLUMN, way, label)
-
                 heading && stems(label).size <= 2 -> SortWish(By.COLUMN, null, label)
-
                 else -> null
             }
         }
