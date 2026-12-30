@@ -788,6 +788,14 @@ class DefaultCampaignValidator(
                         )
                     }
 
+                    is AssertionSpec.InView -> {
+                        val given = listOfNotNull(assertion.text, assertion.selector).count { it.isNotBlank() }
+                        listOfNotNull(
+                            "needs exactly one of text or selector".takeIf { given != 1 },
+                            durationProblem(assertion.within)?.let { "within_s $it" },
+                        )
+                    }
+
                     is AssertionSpec.NotVisible -> {
                         val given = listOfNotNull(assertion.text, assertion.selector).count { it.isNotBlank() }
                         listOfNotNull("needs exactly one of text or selector".takeIf { given != 1 })
@@ -893,6 +901,7 @@ class DefaultCampaignValidator(
             when (assertion) {
                 is AssertionSpec.VisibleText -> listOf(assertion.text)
                 is AssertionSpec.SavedOnce -> listOf(assertion.text)
+                is AssertionSpec.InView -> listOfNotNull(assertion.text, assertion.selector)
                 is AssertionSpec.NotVisible -> listOfNotNull(assertion.text, assertion.selector)
                 is AssertionSpec.Oracle -> listOfNotNull(assertion.path, assertion.equals, assertion.contains)
                 is AssertionSpec.HttpStatus -> listOf(assertion.path)

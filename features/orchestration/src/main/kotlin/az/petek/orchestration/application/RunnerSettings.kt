@@ -80,6 +80,7 @@ data class RunnerSettings(
                 "double_click",
                 "edit_form",
                 "wrong_login",
+                "record_checks",
             )
     }
 }

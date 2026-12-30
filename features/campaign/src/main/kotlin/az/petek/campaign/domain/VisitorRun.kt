@@ -103,7 +103,7 @@ object VisitorRun {
                     is AssertionSpec.HttpStatus -> !assertion.method.equals("GET", ignoreCase = true)
 
                     is AssertionSpec.VisibleText, is AssertionSpec.NotVisible, is AssertionSpec.Count, is AssertionSpec.SavedOnce,
-                    is AssertionSpec.LatencyMax,
+                    is AssertionSpec.LatencyMax, is AssertionSpec.InView,
                     -> false
                 }
             if (writesOrAsksTheTestApi) problems += Problem.WritingCheck(step.id, assertion.type)

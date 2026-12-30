@@ -26,6 +26,7 @@ import az.petek.browser.domain.PageAnswer
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.isBotCheck
 import az.petek.browser.domain.staysOnBotCheck
+import az.petek.browser.domain.Viewport
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.campaign.domain.EmitSpec
@@ -250,11 +251,13 @@ internal class StepExecutor(
         pacer: StartPacer,
     ): ActorRun {
         var arrived = false
+        var ownScreen: Viewport? = null
         try {
             val actor =
                 ActorContext(step, identity, run.sessions.getValue(identity.agentId), run.agents.getValue(identity.agentId), share)
             // The step's requests carry its correlation id when the owner turned the header on (Faza 14).
             actor.session.setCorrelationId(actor.correlationId.value)
+            ownScreen = step.screen?.let { resize(actor.session, Viewport(it.width, it.height)) }
             val waited =
                 step.waitFor?.let { spec ->
                     run.absentEmitter(spec.event)?.let { emitter ->
@@ -321,8 +324,21 @@ internal class StepExecutor(
             return if (requests == null) ActorRun.Settled(conclude(acted, lost = null)) else ActorRun.Raced(acted)
         } finally {
             if (barrier != null && !arrived) barrier.arrive()
+            ownScreen?.let { withContext(NonCancellable) { resize(run.sessions.getValue(identity.agentId), it) } }
         }
     }
+
+    /** Gives the window [size] and answers the one it had; a browser that cannot any more says so in the step's own action. */
+    private suspend fun resize(
+        session: BrowserSession,
+        size: Viewport,
+    ): Viewport? =
+        try {
+            session.resizeViewport(size.width, size.height)
+        } catch (e: BrowserActionException) {
+            logger.warn { "run ${run.runId}: the window could not be given ${size.width}x${size.height}: ${e.message}" }
+            null
+        }
 
     // --- wait_for -------------------------------------------------------------------------------------------------
 

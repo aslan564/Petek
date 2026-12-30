@@ -98,6 +98,7 @@ class GenerateScenarioUseCaseTest {
             "edit_form",
             "wrong_login",
             "form_trials",
+            "record_checks",
         )
     private val validator = DefaultCampaignValidator(DefaultTemplateRenderer())
     private val repository = InMemoryExplorationRepository()
@@ -299,6 +300,9 @@ class GenerateScenarioUseCaseTest {
                 // Forms sent wrongly by code cost no AI and take none of the eight places.
                 "announcement-submit-empty-form",
                 "ticket-submit-empty-form",
+                // One for each kind of record a tester may make, whatever the ideas.
+                "ticket-submit-record",
+                "announcement-submit-record",
                 "login-submit-wrong-login",
             )
         composed.covered.filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY } shouldHaveSize 8
@@ -561,8 +565,9 @@ class GenerateScenarioUseCaseTest {
         skipped.getValue("login-submit" to TestPattern.HAPPY_PATH) shouldContain "setup run functions"
         composed.campaign.step("login-submit-wrong-login").action shouldBe
             StepAction.Run("wrong_login", mapOf("page" to "/login", "submit" to "[data-testid=\"login-submit\"]"))
-        // The list step comes from the page, not from an idea.
-        (composed.covered.flatMap { it.stepIds } + "tickets-list").toSet() shouldBe
+        // The list and record steps come from the page, not from an idea.
+        (composed.covered.flatMap { it.stepIds } + listOf("tickets-list", "ticket-submit-record", "announcement-submit-record"))
+            .toSet() shouldBe
             (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content")).toSet()
         validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
     }
@@ -794,9 +799,9 @@ class GenerateScenarioUseCaseTest {
         val functions = campaign.allSteps.mapNotNull { (it.action as? StepAction.Run)?.function }
         functions shouldNotContain "register_owner"
         functions shouldNotContain "seed_company"
-        // Each main step is an idea's, and each idea of an action is one of an action the explorer saw.
+        // Each main step is an idea's but the one that follows a new record, and each idea of an action is one of an action the explorer saw.
         val traced = composed.covered.flatMap { it.stepIds }.toSet()
-        campaign.steps.forEach { step -> traced shouldContain step.id }
+        campaign.steps.map { it.id }.filterNot { it in traced } shouldContainExactly listOf("recipe-submit-record")
         val seen = recipes.actions.map { it.id }.toSet()
         composed.covered.filterNot { it.idea.pattern.siteWide }.forEach { seen shouldContain it.idea.actionId }
         // Setup is the visitor checks and the ways in the explorer found; the checks open only pages it visited.

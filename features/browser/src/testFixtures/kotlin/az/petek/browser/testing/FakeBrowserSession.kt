@@ -30,6 +30,7 @@ import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
+import az.petek.browser.domain.WindowPlace
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import java.nio.file.Path
@@ -358,6 +359,14 @@ class FakeBrowserSession(
         viewport = Viewport(width, height)
         return before
     }
+
+    /** What [windowPlace] answers, one after another and then the last again; empty plays a session that cannot tell. */
+    val places = CopyOnWriteArrayList<WindowPlace>()
+
+    override suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? = if (places.size > 1) places.removeFirst() else places.firstOrNull()
 
     override suspend fun horizontalOverflow(
         width: Int,

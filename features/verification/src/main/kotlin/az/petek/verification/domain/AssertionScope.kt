@@ -29,6 +29,7 @@ val AssertionSpec.isGroupLevel: Boolean
             is AssertionSpec.HttpStatus,
             is AssertionSpec.Count,
             is AssertionSpec.SavedOnce,
+            is AssertionSpec.InView,
             is AssertionSpec.LatencyMax,
             is AssertionSpec.Sql,
             is AssertionSpec.Db,

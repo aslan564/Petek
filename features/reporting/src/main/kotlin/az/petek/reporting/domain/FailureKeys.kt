@@ -121,6 +121,9 @@ object FailureKeys {
     /** `double_click` left the same thing in the list more than once. */
     const val SAVED_TWICE = "saved_twice"
 
+    /** `record_checks`: a record the run made is not shown, kept or changed as it was typed. */
+    const val RECORD_WRONG = "record_wrong"
+
     /**
      * In a step whose `http_status` expects the site to refuse (401/403), the tester's own page sent the forbidden
      * request during the action and the site accepted it (status < 400), whatever the agent said (Faza 24.2): the
@@ -172,6 +175,7 @@ object FailureKeys {
             WRONG_SORTING,
             EDIT_LOST,
             SAVED_TWICE,
+            RECORD_WRONG,
             WRONG_TEXT,
             ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
@@ -201,6 +205,7 @@ object FailureKeys {
             WRONG_SORTING,
             EDIT_LOST,
             SAVED_TWICE,
+            RECORD_WRONG,
             WRONG_TEXT,
             ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
@@ -246,6 +251,7 @@ object FailureKeys {
             WRONG_SORTING,
             EDIT_LOST,
             SAVED_TWICE,
+            RECORD_WRONG,
             FORBIDDEN_ACCEPTED,
         )
 
