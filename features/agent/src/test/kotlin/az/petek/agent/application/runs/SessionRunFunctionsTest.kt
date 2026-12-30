@@ -223,8 +223,15 @@ class SessionRunFunctionsTest {
             fixture.browser.visibleSelectors += fixture.runtime.target.resolveSelector("register.submit")
             fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
 
-            fixture.browser.visibleSelectors += TargetFlows.PASSWORD_FIELD
-            fixture.run("verify_identity").failureReason shouldBe FailureReason.LOGIN_FAILED
+            val asking =
+                listOf("login.password", "verify.code").map(fixture.runtime.target::resolveSelector) +
+                    "input[type=\"password\"]:not([autocomplete=\"new-password\"])"
+            for (field in asking) {
+                fixture.browser.visibleSelectors += field
+                fixture.run("verify_identity").failureReason shouldBe FailureReason.LOGIN_FAILED
+                fixture.browser.visibleSelectors -= field
+            }
+            fixture.browser.visibleSelectors += asking.last()
 
             // An account page has a field for a new password beside the name.
             fixture.browser.fieldValues[shownName] = identity.displayName

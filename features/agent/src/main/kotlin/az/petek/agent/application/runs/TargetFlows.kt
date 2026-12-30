@@ -59,7 +59,7 @@ internal class TargetFlows(
             }
         val email = trace.runtime.identity.email
         // A sign-in form that was refused still holds the address the tester typed.
-        val asks = suspend { trace.isVisible("verify.code") || trace.runtime.session.isSelectorVisible(PASSWORD_FIELD) }
+        val asks = suspend { ASKING.any { trace.isVisible(it) } || trace.runtime.session.isSelectorVisible(PASSWORD_FIELD) }
         if (text.isEmpty() && shown.equals(email, ignoreCase = true) && asks()) {
             throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: ${trace.currentUrl()} still asks for it.")
         }
@@ -135,6 +135,9 @@ internal class TargetFlows(
     companion object {
         /** Selector key of the signed-in user's name: the "logged in" sign every run function relies on. */
         const val USER_NAME = "session.user_name"
+
+        /** What a form that was refused still shows beside the address, whatever else the page calls its password. */
+        private val ASKING = listOf("login.password", "register.password", "verify.code")
 
         /** The password of an account that is there; an account page asks for a new one beside the address. */
         const val PASSWORD_FIELD = "input[type=\"password\"]:not([autocomplete=\"new-password\"])"

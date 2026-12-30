@@ -438,15 +438,15 @@ internal class CrawlPass(
             }
 
             status == 404 || status == 410 -> {
-                if (!link.guessed) brokenLink(link.url, "", null, answer)
+                if (!link.guessed) pageFindings.brokenLink(link.url, "", null, answer)
             }
 
             status >= 500 -> {
-                httpError(link.url, answer, Severity.HIGH)
+                pageFindings.httpError(link.url, answer, Severity.HIGH)
             }
 
             status >= 400 -> {
-                httpError(link.url, answer, Severity.LOW)
+                pageFindings.httpError(link.url, answer, Severity.LOW)
             }
 
             else -> {
@@ -738,46 +738,10 @@ internal class CrawlPass(
                 if (!answer.isBotCheck &&
                     (answer.status == 404 || answer.status == 410)
                 ) {
-                    brokenLink(url, link.text, pattern, answer, evidence)
+                    pageFindings.brokenLink(url, link.text, pattern, answer, evidence)
                 }
             }
         }
-    }
-
-    private suspend fun brokenLink(
-        url: URI,
-        text: String,
-        fromPattern: String?,
-        answer: HttpProbeResult,
-        pageEvidence: List<ArtifactId> = emptyList(),
-    ) {
-        val http = context.capture.httpEvidence(role, answer.status, answer.body)
-        val link = listOfNotNull("Link", text.takeIf { it.isNotBlank() }?.let { "'$it'" }, fromPattern?.let { "on $it" }).joinToString(" ")
-        context.findings.record(
-            FindingKind.BROKEN_LINK,
-            Severity.MEDIUM,
-            UrlPatterns.display(url),
-            "$link points to ${UrlPatterns.display(url)}, which answers ${answer.status}.",
-            role,
-            pageEvidence + http,
-            key = "${FindingKind.BROKEN_LINK}|${UrlPatterns.display(url)}",
-        )
-    }
-
-    private suspend fun httpError(
-        url: URI,
-        answer: HttpProbeResult,
-        severity: Severity,
-    ) {
-        val http = context.capture.httpEvidence(role, answer.status, answer.body)
-        context.findings.record(
-            FindingKind.HTTP_ERROR,
-            severity,
-            UrlPatterns.display(url),
-            "The page answers ${answer.status}.",
-            role,
-            listOf(http),
-        )
     }
 
     /**

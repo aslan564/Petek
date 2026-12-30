@@ -71,8 +71,8 @@ internal class SavedOnceCheck {
                 pathOf(session.currentUrl()) != pathOf(address) -> "the page opened at another address"
                 after.view != before.view -> "the page opened another view"
                 before.partial || after.partial -> "the page shows only a part of its list"
-                before.keeps -> null
                 wrote == null -> "the browser was opened again meanwhile, so nobody can tell whether the page sent it off"
+                before.keeps -> null
                 !wrote -> "the page has no place to keep anything, neither a server nor the browser"
                 else -> null
             }
