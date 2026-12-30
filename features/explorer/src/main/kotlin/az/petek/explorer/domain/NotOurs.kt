@@ -59,8 +59,11 @@ object NotOurs {
         (form.kind != ActionKind.CREATE && form.fields.any { it.type == "password" }) ||
             (
                 Keywords.containsStem(where, OWN_ACCOUNT) &&
-                    form.fields.any { it.type == "email" || Keywords.containsStem("${it.name} ${it.label}", WHO) }
+                    form.fields.any { it.type == "email" || saysWho("${it.name} ${it.label}") }
             )
+
+    private fun saysWho(words: String): Boolean =
+        Keywords.containsStem(words, WHO) || WHO_PHRASES.any { Keywords.containsPhrase(words, it) }
 
     /** A form for something new may come with a suggestion in it (a title, a branch); one that edits shows what is kept. */
     private fun overwrites(
@@ -79,13 +82,17 @@ object NotOurs {
     private val TYPED = setOf("text", "url", "textarea", "password", "email")
     private val CONNECTS = setOf("webhook", "webhooks", "callback", "вебхук")
     private val CONNECTING_PAGES =
-        setOf("hooks", "integrations", "integration", "connectors", "push-mirrors", "inteqrasiya", "интеграц", "entegrasyon")
+        setOf("hooks", "integrations", "integration", "connectors", "push-mirrors") +
+            setOf("inteqrasiya", "inteqrasiyalar", "интеграция", "интеграции", "entegrasyon", "entegrasyonlar")
     private val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
     private val OWN_ACCOUNT =
         setOf("profile", "account", "settings", "preferences") +
             setOf("profil", "hesabım", "ayarlar", "tənzimləmə", "профил", "аккаунт", "настро", "учетн", "hesap", "tercihler", "cont")
     private val WHO =
         setOf("username", "login", "email", "mail", "istifadəçi", "логин", "почта", "почты", "kullanıcı", "eposta", "utilizator")
+
+    /** `posta` and `poçt` alone are the post, as in a postcode; the word before may also be written with a case ending. */
+    private val WHO_PHRASES = listOf("e posta", "e postanız", "e postanızı", "e poçt", "e poçtunuz", "e poçtu", "эл почта")
     private val SETTINGS =
         setOf(
             "settings",

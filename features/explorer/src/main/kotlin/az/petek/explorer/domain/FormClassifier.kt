@@ -46,7 +46,7 @@ object FormClassifier {
             "удалени",
             "удаля",
             "стереть",
-            "kaldır",
+            "kaldır!",
         )
     private val APPROVE =
         setOf(
@@ -104,8 +104,8 @@ object FormClassifier {
             "düzəliş",
             "redaktə",
             "yenilə",
-            "başla",
-            "bağla",
+            "başla!",
+            "bağla!",
             "обновить",
             "изменить",
             "редактир",
@@ -150,7 +150,7 @@ object FormClassifier {
             "oluştur",
             "ekle",
             "gönder",
-            "yayınla",
+            "yayınla!",
             "paylaş",
         )
     private val LOGIN =
@@ -180,7 +180,7 @@ object FormClassifier {
             "присоединиться",
             "kaydol",
             "davet",
-            "katıl",
+            "katıl!",
         )
 
     /**
@@ -199,7 +199,7 @@ object FormClassifier {
             "зарегистр",
             "присоединиться",
             "kaydol",
-            "katıl",
+            "katıl!",
         )
     private val PASSWORDLESS_REGISTER_PHRASES =
         listOf(
@@ -463,13 +463,12 @@ object FormClassifier {
     ): Boolean =
         editable.isNotEmpty() &&
             editable.size <= 2 &&
-            editable.any { field ->
-                listOfNotNull(field.name, field.id, field.autocomplete).any {
-                    it.lowercase() in CODE_FIELDS ||
-                        it == "one-time-code"
-                }
-            } &&
+            editable.any(::asksForCode) &&
             (Keywords.containsStem(words, VERIFY) || editable.size == 1)
+
+    /** Whether [field] takes the code of an e-mail, a text message or an app. */
+    fun asksForCode(field: ScannedField): Boolean =
+        listOfNotNull(field.name, field.id, field.autocomplete).any { it.lowercase() in CODE_FIELDS || it == "one-time-code" }
 
     private fun isSearch(
         words: String,

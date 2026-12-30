@@ -29,6 +29,9 @@ internal object SiteWords {
         "unsuccessful|uğursuz|alınmadı|mümkün olmadı|неуспешн|безуспешн|не удалось|не удал[её]н|" +
             "не (?:был[аио]? )?(?:сохран[её]н|отправлен|создан|добавлен|принят)|başarısız"
 
+    /** "Error" in Turkish, which the town of Hatay also begins with. */
+    private const val HATA = "(?<!\\p{L})hata(?!y(?!\\p{L}))"
+
     /** What a site says when it did what it was asked. */
     val DONE =
         Regex(
@@ -37,7 +40,7 @@ internal object SiteWords {
                 "əlavə (?:edildi|olundu)|" +
                 "(?<!не|без)успешн|спасибо|(?<!\\p{L})готово(?!\\p{L})|" +
                 "(?<!не |не был |не была |не было |не были )" +
-                "(?:сохран[её]н|отправлен|создан|добавлен|обновл[её]н|оформлен|принят[аоы]?(?!\\p{L}))|" +
+                "(?:сохран[её]н|отправлен|создан|добавлен|обновл[её]н|оформлен|принят)[аоы]?(?!\\p{L})|" +
                 "başarı(?!sız)|teşekkür|kaydedildi|gönderildi|oluşturuldu|eklendi|güncellendi|alındı(?!ğ)|" +
                 "efectuat|succes(?!s)|mul[tț]umi|salvat|trimis|erfolgreich|gespeichert|danke|" +
                 "réussi|merci|enregistré|éxito|gracias|guardad|successo|grazie|sukces|zapisano",
@@ -58,8 +61,8 @@ internal object SiteWords {
                 "xəta|səhv|düzgün deyil|yanlış|etibarsız|yazın|yazmalı|doldur|daxil edin|daxil olunmalı|seçin|vacib|mütləq|məcburi|" +
                 "tələb olunur|olmalıdır|boş ola|boş qal|" +
                 "ошибк|неверн|неправильн|некоррект|недопустим|обязат|заполните|введите|укажите|выберите|требуется|" +
-                "долж(?:ен|на|но|ны)|не может быть|не менее|не более|слишком|" +
-                "(?<!\\p{L})hata|geçersiz|zorunlu|gerekli|lütfen|boş bırak|girin|giriniz|$FAILURES|$OTHER_REFUSALS",
+                "(?<!\\p{L})долж(?:ен|на|но|ны)(?!\\p{L})|не может быть|не менее|не более|слишком|" +
+                "$HATA|geçersiz|zorunlu|gerekli|lütfen|boş bırak|girin|giriniz|$FAILURES|$OTHER_REFUSALS",
             RegexOption.IGNORE_CASE,
         )
 
@@ -80,7 +83,7 @@ internal object SiteWords {
                 "please (enter|fill|provide|type)|" +
                 "xəta|səhv|yanlış|düzgün deyil|tapılmadı|mövcud deyil|uyğun|yenidən cəhd|bloklan|daxil edin|doldur|vacib|mütləq|kod|" +
                 "ошибк|неверн|неправильн|не найден|не существует|не совпада|попыт|попробуйте|заблок|введите|заполните|код|" +
-                "(?<!\\p{L})hata|geçersiz|zorunlu|lütfen|bulunamadı|eşleşm|tekrar dene|kilitlen|engellen|girin|$FAILURES|$OTHER_REFUSALS",
+                "$HATA|geçersiz|zorunlu|lütfen|bulunamadı|eşleşm|tekrar dene|kilitlen|engellen|girin|$FAILURES|$OTHER_REFUSALS",
             RegexOption.IGNORE_CASE,
         )
 
@@ -102,20 +105,21 @@ internal object SiteWords {
 
     private const val FEW = "(\\d{1,6})(?![\\d.,%])"
 
-    /** How many of something the page says are left: the number is in one of the two groups. */
+    /** How many of something the page says are left: the number is in the one group that is not empty. */
     val LEFT =
         Regex(
             "(?:(?:free|available|remaining) (?:seats|places|spots|tickets|rooms)|" +
                 "(?:seats|places|spots|tickets|items|rooms) (?:left|available|remaining)|in stock|" +
                 "boş yer\\p{L}*|qalan yer\\p{L}*|qalan say|stokda|" +
-                "свободн\\p{L}* мест\\p{L}*|осталось(?: (?:мест|билетов|штук))?|в наличии|" +
+                "свободн\\p{L}* мест\\p{L}*|осталось (?:мест|билетов|штук)|в наличии|" +
                 "(?:kalan|boş) (?:yer|koltuk|bilet|oda|ürün|adet|stok)\\p{L}*|stokta)\\s*[:–-]?\\s*$FEW|" +
                 "(?<![\\d.,])$FEW\\s*(?:(?:seats|places|spots|tickets|items|rooms|pcs|pieces)? ?" +
                 "(?:left|available|remaining|in stock)\\b|" +
                 "(?:boş yer|yer qalıb|yer var|ədəd qalıb|bilet qalıb)|" +
                 "(?:свободн\\p{L}* мест|мест осталось|билет\\p{L}* осталось|шт\\p{L}*\\.? в наличии)|" +
                 "(?:(?:yer|koltuk|bilet|oda|ürün|adet) kaldı))|" +
-                "(?<!\\p{L})son $FEW (?:yer|koltuk|bilet|oda|ürün|adet)(?!\\p{L})",
+                "осталось[\\s:]*$FEW\\s*(?:мест|билет|шт)|" +
+                "(?<!\\p{L})son $FEW (?:yer|koltuk|bilet|oda)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
 

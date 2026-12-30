@@ -39,7 +39,7 @@ object LooseForms {
             "menu",
             "ləğv",
             "geri",
-            "bağla",
+            "bağla!",
             "təmizlə",
             "sil",
             "göstər",
@@ -62,7 +62,7 @@ object LooseForms {
             "vazgeç",
             "kapat",
             "temizle",
-            "kaldır",
+            "kaldır!",
             "göster",
             "gizle",
             "çıkış",
@@ -110,8 +110,7 @@ object LooseForms {
     ): List<ScannedForm> {
         val groups =
             buttons
-                .filter(::maySend)
-                .mapNotNull { button -> fieldsOf(button, fields)?.let { it to button } }
+                .mapNotNull { button -> fieldsOf(button, fields)?.takeIf { maySend(button, it) }?.let { it to button } }
                 .distinctBy { it.first }
         val all = groups.map { it.first }
         return groups
@@ -138,13 +137,19 @@ object LooseForms {
         return inner.size > 1 && inner.flatten().toSet() == own.toSet()
     }
 
-    private fun maySend(button: ScannedButton): Boolean {
+    /** "Təsdiqlə" beside a comment approves a thing; beside the code of an e-mail it sends that code. */
+    private fun maySend(
+        button: ScannedButton,
+        fields: List<ScannedField>,
+    ): Boolean {
         val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
         val says = Keywords.fold(button.text.trim())
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.
         return says.any(Char::isLetter) && says !in LANGUAGES && button.type != "reset" &&
             !Keywords.containsStem(SENDING.replace(words, ""), NOT_SENDING) &&
-            FormClassifier.buttonKind(words) !in DECIDING
+            FormClassifier.buttonKind(words).let { kind ->
+                kind !in DECIDING || (kind == ActionKind.APPROVE && fields.any(FormClassifier::asksForCode))
+            }
     }
 
     private fun fieldsOf(

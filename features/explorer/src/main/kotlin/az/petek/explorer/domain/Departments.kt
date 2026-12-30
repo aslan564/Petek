@@ -18,10 +18,13 @@ package az.petek.explorer.domain
  */
 object Departments {
     private val FIELD =
-        Regex("department|dept|şöbə|sobe|bölmə|bolme|отдел|департамент|departman|bölüm|bolum|birim", RegexOption.IGNORE_CASE)
+        Regex(
+            "department|dept|şöbə|sobe|bölmə|bolme|(?<!\\p{L})отдел(?:а|ы|ов|ени[еяй])?(?!\\p{L})|департамент|departman|bölüm|bolum",
+            RegexOption.IGNORE_CASE,
+        )
     private val PLACEHOLDER =
         Regex(
-            "--.*|-+|seç.*|sec.*|select.*|choose.*|all|hamısı|hamisi|выберите.*|выбрать.*|все|tümü|hepsi|birim seç.*",
+            "--.*|-+|seç.*|sec.*|select.*|choose.*|all|hamısı|hamisi|выберите.*|выбрать.*|все|tümü|hepsi",
             RegexOption.IGNORE_CASE,
         )
     private val UNADDRESSABLE = setOf('[', ']', ',', '|', '=', '*', '{', '}')

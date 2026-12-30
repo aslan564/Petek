@@ -65,11 +65,17 @@ suspend fun BrowserSession.awaitDrawn(
     }
 }
 
-/** A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". */
+/** Dots, a spinner and the like; `\W` would take Russian letters for such. */
+private const val NO_WORD = "[^\\p{L}\\p{N}\\n]*"
+
+/**
+ * A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". "Загрузка" alone is also an
+ * upload in a menu, so it counts with its dots only.
+ */
 private val LOADING =
     Regex(
-        "^\\W*(loading|please wait|yüklənir|yüklənilir|(zəhmət olmasa,? )?gözləyin|" +
-            "(ид[её]т )?загрузка|загружается|(пожалуйста,? )?подождите|yükleniyor|(lütfen )?bekleyin(iz)?)\\W*$",
+        "^$NO_WORD(loading|please wait|yüklənir|yüklənilir|(zəhmət olmasa,? )?gözləyin|" +
+            "ид[её]т загрузка|загрузка *(\\.{2,}|…)|загружается|(пожалуйста,? )?подождите|yükleniyor|(lütfen )?bekleyin(iz)?)$NO_WORD$",
         setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
     )
 

@@ -43,7 +43,7 @@ class SiteWordsTest {
                 listOf(
                     "Успешно",
                     "Изменения сохранены",
-                    "Запись сохранёна",
+                    "Запись сохранена",
                     "Заявка принята",
                     "Сообщение отправлено",
                     "Заказ оформлен",
@@ -211,7 +211,7 @@ class SiteWordsTest {
                 "В наличии: 7",
                 "7 мест осталось",
             ) +
-                listOf("Kalan koltuk: 7", "Stokta: 7", "7 adet kaldı", "Son 7 ürün", "7 yer kaldı")
+                listOf("Kalan koltuk: 7", "Stokta: 7", "7 adet kaldı", "Son 7 koltuk", "7 yer kaldı")
         wrong(left) { text ->
             SiteWords.LEFT
                 .find(text)
@@ -258,5 +258,39 @@ class SiteWordsTest {
             ),
         ) { PlusAddressRefusal.detect("qa+1@example.test", it) }.shouldBeEmpty()
         PlusAddressRefusal.detect("qa+1@example.test", "E-posta gönderildi") shouldBe false
+    }
+
+    @Test
+    fun `the name of an action or of a part of the page is not its success`() {
+        listOf("Оформление заказа", "Обновление профиля", "Сохранение", "Отправление", "Создание записи", "Добавление товара", "Обновления")
+            .filter { SiteWords.DONE.containsMatchIn(it) }
+            .shouldBeEmpty()
+        wrong(listOf("Профиль обновлён", "Заявка создана", "Письма отправлены", "Заказ оформлен.")) {
+            SiteWords.DONE.containsMatchIn(it)
+        }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a job, a debt and a town are not refusals`() {
+        listOf("Должность", "Задолженность: 0", "Hatay", "Hatay'a kargo")
+            .filter { SiteWords.REFUSAL.containsMatchIn(it) }
+            .shouldBeEmpty()
+        wrong(listOf("Поле должно быть заполнено", "Пароль должен быть длиннее", "Hatayı düzeltin")) {
+            SiteWords.REFUSAL.containsMatchIn(it)
+        }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `days that are left and the last of something shown are no seats`() {
+        listOf("Осталось 5 дней", "Осталось: 3 минуты", "Son 10 ürün", "Son 7 gün", "Son 5 adet yorum")
+            .filter { SiteWords.LEFT.containsMatchIn(it) }
+            .shouldBeEmpty()
+        wrong(listOf("Осталось 7 мест", "Осталось: 7 билетов", "Осталось 7 шт.", "Осталось билетов: 7", "Son 7 yer")) { text ->
+            SiteWords.LEFT
+                .find(text)
+                ?.groupValues
+                ?.drop(1)
+                ?.firstOrNull { it.isNotEmpty() } == "7"
+        }.shouldBeEmpty()
     }
 }

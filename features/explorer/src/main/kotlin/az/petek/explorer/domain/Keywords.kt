@@ -108,14 +108,19 @@ object Keywords {
 
     /**
      * True when a word of [text] is one of [stems], or starts with a stem of at least [MIN_PREFIX_STEM] characters.
-     * Short stems must match whole words, so `sil` (delete) does not match `silver` and `drop` not `dropdown`.
+     * Short stems must match whole words, so `sil` (delete) does not match `silver` and `drop` not `dropdown`; so must
+     * a longer one that ends in [WHOLE_WORD], as `bağla!` (close) is no `bağlantı` (a link).
      */
     fun containsStem(
         text: String,
         stems: Collection<String>,
     ): Boolean {
         val folded = stems.map(::fold)
-        return words(text).map(::fold).any { word -> folded.any { word == it || (it.length >= MIN_PREFIX_STEM && word.startsWith(it)) } }
+        return words(text).map(::fold).any { word ->
+            folded.any { stem ->
+                word == stem.removeSuffix(WHOLE_WORD) || (stem.length >= MIN_PREFIX_STEM && word.startsWith(stem))
+            }
+        }
     }
 
     /** True when the words of [phrase] occur in [text] one right after the other (`log in`, `daxil ol`), folded. */
@@ -129,4 +134,7 @@ object Keywords {
     }
 
     const val MIN_PREFIX_STEM = 5
+
+    /** Ends a stem that no longer word may begin with, whatever its length. */
+    const val WHOLE_WORD = "!"
 }

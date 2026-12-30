@@ -41,7 +41,7 @@ object PromptRedaction {
             "şifr",
             "kod",
             "kart",
-            "пароль",
+            "парол",
             "код",
             "карт",
             "секрет",

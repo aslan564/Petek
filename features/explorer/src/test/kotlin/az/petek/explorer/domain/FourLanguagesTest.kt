@@ -304,4 +304,84 @@ class FourLanguagesTest {
             )
         }.shouldBeEmpty()
     }
+
+    @Test
+    fun `a longer word that only begins like a verb of a button does not mean that verb`() {
+        listOf("Bağlantılar", "Katılımcılar", "Kaldıraç", "Başlanğıc", "Yayınlar", "Bağlantı")
+            .filter { FormClassifier.buttonKind(it) != null }
+            .shouldBeEmpty()
+        kindOf("Katılımcı ekle", "text", "text").kind shouldBe ActionKind.CREATE
+        kindOf("Kaldıraç hesapla", "text", "text").kind shouldBe ActionKind.SUBMIT
+        Keywords.containsStem("Bağlantı", listOf("bağla!")) shouldBe false
+        Keywords.containsStem("BAĞLA", listOf("bağla!")) shouldBe true
+    }
+
+    @Test
+    fun `a job, a debt and a department are not refusals`() {
+        listOf("Должность", "Должники", "Задолженность")
+            .filter { Keywords.containsStem(it, TrialWords.REFUSED) }
+            .shouldBeEmpty()
+        wrong(listOf("Имя должно быть длиннее", "Пароль должен быть длиннее")) {
+            Keywords.containsStem(it, TrialWords.REFUSED)
+        }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `an integration page is known by its address in every language`() {
+        listOf("integrations", "inteqrasiya", "inteqrasiyalar", "интеграция", "интеграции", "entegrasyon", "entegrasyonlar")
+            .filter { NotOurs.reason(form(ActionKind.CREATE, "go", null, field("name", "text")), "/panel/$it") == null }
+            .shouldBeEmpty()
+    }
+
+    @Test
+    fun `an e-mail address of the account in use is known by its label`() {
+        fun left(label: String) =
+            NotOurs.reason(form(ActionKind.UPDATE, "go", null, field("f1", "text").copy(label = label)), "/profile") != null
+        wrong(listOf("E-mail", "E-poçt", "E-poçt ünvanı", "Эл. почта", "E-posta", "E-posta adresi", "Kullanıcı adı")) { left(it) }
+            .shouldBeEmpty()
+        listOf("Posta kodu", "Poçt indeksi", "Doğum yeri").filter { left(it) }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a password field in the genitive is masked too`() {
+        listOf("Подтверждение пароля", "Повторите пароль", "Parolu təkrar edin", "Şifrenizi girin")
+            .filterNot {
+                PromptRedaction.isSecretField(
+                    PageElement(ref = 1, role = "textbox", name = it, tag = "input", testId = null, value = "x", enabled = true),
+                )
+            }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a list of measures or finishes is no list of departments`() {
+        fun seen(label: String) =
+            Departments.seen(
+                Models.model(
+                    listOf(
+                        page("/x", form(ActionKind.CREATE, "go", null, field("d", "select").copy(label = label, options = listOf("kg")))),
+                    ),
+                    emptyList(),
+                ),
+            )
+        listOf("Birim", "Ölçü birimi", "Birim fiyat", "Отделка", "Отдельно").filter { seen(it).isNotEmpty() }.shouldBeEmpty()
+        listOf("Отдел", "ОТДЕЛ", "Отделы", "Название отдела", "Departman").filter { seen(it).isEmpty() }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a button that confirms a code sends it, and one beside a comment does not`() {
+        fun form(
+            field: String,
+            button: String,
+        ) = HtmlScanner.scan("""<html><body><div><input $field><button>$button</button></div></body></html>""").let {
+            LooseForms.of(it.looseFields, it.looseButtons).singleOrNull()
+        }
+        val confirm = listOf("Verify", "Confirm", "Approve", "Təsdiqlə", "Подтвердить", "Onayla", "Doğrula")
+        for (code in listOf("""name="code"""", """name="x" autocomplete="one-time-code"""")) {
+            wrong(confirm) { button ->
+                form(code, button)?.let { FormClassifier.classify(it, null).purpose.startsWith("verification form") } == true
+            }.shouldBeEmpty()
+        }
+        wrong(listOf("Approve", "Təsdiqlə", "Подтвердить", "Onayla")) { form("""name="comment"""", it) == null }.shouldBeEmpty()
+        wrong(listOf("Reject", "Rədd et", "Отклонить", "Reddet")) { form("""name="code"""", it) == null }.shouldBeEmpty()
+    }
 }
