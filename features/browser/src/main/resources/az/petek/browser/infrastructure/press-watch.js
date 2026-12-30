@@ -28,10 +28,11 @@
   // Only a watch without a press learns what moves by itself: what comes while the pointer arrives is no proof of that.
   const learns = !known;
   const MOST = 4000;
-  const learn = (key) => { if (own.size < MOST) own.add(key); };
+  const cut = (key) => (key.length > 400 ? key.slice(0, 400) : key);
+  const learn = (key) => { if (own.size < MOST) own.add(cut(key)); };
   const tell = (what, key) => {
     if (learns) learn(key);
-    else if (counting && !own.has(key) && answers.length < 5) answers.push(what);
+    else if (counting && !own.has(cut(key)) && answers.length < 5) answers.push(what);
   };
   const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
   const path = (el) => {
@@ -45,8 +46,10 @@
   const placeOf = (el) => (el.parentElement && el.parentElement !== document.body && el.parentElement.children.length > 1 &&
     Array.from(el.parentElement.children).every((one) => one.tagName === el.tagName) ? `${path(el.parentElement)}>*` : path(el));
   const looksOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? `${node.tagName}.${node.getAttribute('class') || ''}` : '#text');
+  // What a part says tells one notice from another where notices come by themselves; a number in it does not.
+  const saysOf = (node) => (node.textContent || '').slice(0, 200).replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60);
   const keysOf = (change, el) => (change.type === 'childList'
-    ? [...change.addedNodes, ...change.removedNodes].map((node) => `part ${path(el)}|${looksOf(node)}`)
+    ? [...change.addedNodes, ...change.removedNodes].map((node) => `part ${path(el)}|${looksOf(node)}|${saysOf(node)}`)
     : [`look ${placeOf(el)} ${change.attributeName || ''}`]);
   // The ring a pressed button draws around the pointer comes with every press, whatever the button does.
   const isRipple = (change) => pressed && change.type === 'childList' && pressed.contains(change.target) &&
@@ -65,7 +68,7 @@
       if (!el || (change.type === 'attributes' && change.oldValue === change.target.getAttribute(change.attributeName))) continue;
       const keys = keysOf(change, el);
       if (learns) keys.forEach(learn);
-      else if (counting && !keys.every((key) => own.has(key)) && !isRipple(change) && changes.length < 2000) changes.push(change);
+      else if (counting && !keys.every((key) => own.has(cut(key))) && !isRipple(change) && changes.length < 2000) changes.push(change);
     }
   });
   const observe = (root) => {
@@ -143,9 +146,25 @@
       .map((el) => { while (el && el.parentElement && getComputedStyle(el).display.startsWith('inline')) el = el.parentElement; return el; })
       .filter((el) => el && el !== document.body);
   };
+  // As wide as such a part, as the next slide may be longer, but only as high as what stands in it: notices come up in a part
+  // as large as the screen.
+  const shownIn = (el) => {
+    const texts = Array.from(el.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE && node.data.trim()).map((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect();
+    });
+    const parts = Array.from(el.children).filter(seen).map((child) => child.getBoundingClientRect());
+    const box = el.getBoundingClientRect();
+    if (el.children.length === 0) return [box];
+    const within = [...texts, ...parts].filter((one) => one.width > 0 && one.height > 0);
+    if (within.length === 0) return [];
+    const top = Math.min(...within.map((one) => one.y));
+    return [{ x: box.x, y: top, width: box.width, height: Math.max(...within.map((one) => one.y + one.height)) - top }];
+  };
   window.__petekPress = {
     moving: () => { keptAnew().forEach(learn); return Array.from(own); },
-    boxes: () => movingParts().map((el) => el.getBoundingClientRect()).map((box) => [box.x, box.y, box.width, box.height]),
+    boxes: () => movingParts().flatMap(shownIn).map((box) => [box.x, box.y, box.width, box.height]),
     // The pointer comes: `shown` tells whether that alone brought up something, as over a menu.
     comes: () => { seenBefore = new Set(Array.from(document.querySelectorAll('*')).filter(seen)); },
     shown: () => {
@@ -162,10 +181,11 @@
     },
     answer: () => {
       if (answers.length > 0) return answers[0];
+      if (window.__petekWanted) return 'a call';
       // One not to be seen yet is looked at again: a notice may fade in.
       if (changes.some(isSeen)) return 'the page changed';
       if (values() !== valuesBefore) return 'a field changed';
-      return keptAnew().some((name) => !own.has(name)) ? 'something was kept' : null;
+      return keptAnew().some((name) => !own.has(cut(name))) ? 'something was kept' : null;
     },
     stop: () => {
       observer.disconnect();

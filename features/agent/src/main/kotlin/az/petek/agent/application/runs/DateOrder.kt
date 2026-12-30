@@ -29,7 +29,7 @@ internal object DateOrder {
     /** A list the page itself calls the latest things. "Son" stands for the last of a series as well, so only beside such a thing. */
     private val LATEST =
         Regex(
-            "^(?:recent(?:ly)?|latest|newest|son(?=\\s)|ən (?:son|yeni)|последние|недавние|en (?:son|yeni))(?!\\p{L})[^.!?\\d]*$",
+            "^(?:recent(?:ly)?|latest|newest|son(?=\\s)|ən (?:son|yeni)|последние|недавние|en (?:son|yeni)|ultimele)(?!\\p{L})[^.!?\\d]*$",
             RegexOption.IGNORE_CASE,
         )
 
@@ -37,8 +37,13 @@ internal object DateOrder {
     private val LAST_DAY =
         Regex("tarix|tarih|(?<!\\p{L})(?:gün|müddət|vaxt|müraciət|başvuru|срок|день|дата|date|day)", RegexOption.IGNORE_CASE)
 
-    /** The page says, or lets one choose, another order. */
-    private val OTHER_ORDER = Regex("oldest|ən köhnə|(?<!\\p{L})sort|sırala|сначала старые|сортир|en eski", RegexOption.IGNORE_CASE)
+    /** What people say to each other is read from the oldest down, and its latest part is shown so. */
+    private val TALK =
+        Regex(
+            "messag|comment|chat|repl(?:y|ies)|conversation|mesaj|ismarış|şərh|söhbət|yazışma|rəy|сообщени|коммент|чат|ответ|" +
+                "yorum|sohbet|comentari|discu[țt]i",
+            RegexOption.IGNORE_CASE,
+        )
     private const val MOST_WORDS = 4
     private const val HEADING_ABOVE = 6
 
@@ -49,15 +54,19 @@ internal object DateOrder {
     private const val YEAR = 4
     private const val A_DAY = 86_400
 
-    /** What is wrong with the days of [list] on a page that shows [visibleText]; null when nothing is, or it cannot be told. */
+    /**
+     * What is wrong with the days of [list] on a page that shows [visibleText] under [headings], those of its parts; null when
+     * nothing is, or it cannot be told.
+     */
     fun problem(
         list: ListFacts,
         visibleText: String,
+        headings: List<String>,
         now: Instant,
     ): String? {
         val rows = list.rows.filterNot { it.pinned || it.nested }
         if (list.grouped || rows.size < MIN_LATEST) return null
-        return sortedAsText(rows.map { it.text }) ?: oldestFirst(rows.map { it.text }, visibleText, now)
+        return sortedAsText(rows.map { it.text }) ?: oldestFirst(rows.map { it.text }, visibleText, headings, now)
     }
 
     private fun sortedAsText(rows: List<String>): String? {
@@ -90,6 +99,7 @@ internal object DateOrder {
     private fun oldestFirst(
         rows: List<String>,
         visibleText: String,
+        headings: List<String>,
         now: Instant,
     ): String? {
         val days = rows.map { ANY_DAY.findAll(it).singleOrNull()?.value ?: return null }
@@ -100,12 +110,12 @@ internal object DateOrder {
         val lines = visibleText.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val first = lines.indexOfFirst { days.first() in it }
         if (first < 0) return null
-        val heading =
-            lines.subList(maxOf(0, first - HEADING_ABOVE), first).lastOrNull {
-                LATEST.containsMatchIn(it) && it.split(' ').size in 2..MOST_WORDS && !LAST_DAY.containsMatchIn(it)
-            } ?: return null
+        // The nearest heading is the list's own: one further up heads something else.
+        val heading = lines.subList(maxOf(0, first - HEADING_ABOVE), first).lastOrNull { it in headings } ?: return null
+        val claims = LATEST.containsMatchIn(heading) && heading.split(' ').size in 2..MOST_WORDS
+        if (!claims || LAST_DAY.containsMatchIn(heading) || TALK.containsMatchIn(heading)) return null
         // Said once for every entry it is the entry's own label.
-        if (lines.count { it == heading } > 1 || OTHER_ORDER.containsMatchIn(visibleText)) return null
+        if (lines.count { it == heading } > 1 || ShownList.OTHER_ORDER.containsMatchIn(visibleText)) return null
         return "calls a list \"$heading\", but it starts with the oldest (${days.first()} before ${days.last()})"
     }
 }

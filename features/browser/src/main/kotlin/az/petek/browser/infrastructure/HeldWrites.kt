@@ -115,6 +115,16 @@ internal class HeldWrites(
         private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")
 
+        /** A key that is given once: whoever asks for a new one in a tester's name takes away the tester's own. */
+        private val RENEWS =
+            Regex(
+                "(?:^|[/_.-])(?:auth\\w*|oauth2?|o?token|refresh\\w*|renew\\w*|sessions?|(?:log|sign)-?(?:in|out)|sso)(?:$|[/_.-])",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** Whether [name], as `POST https://site.example/auth/refresh`, may change who is signed in. */
+        fun renewsSession(name: String): Boolean = RENEWS.containsMatchIn(name.substringAfter("://").substringAfter('/', ""))
+
         /** Whether [body], sent to [address], speaks GraphQL. */
         fun isGraphQl(
             address: String,

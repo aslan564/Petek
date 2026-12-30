@@ -161,8 +161,9 @@ petek run suite.yaml
   empties it again, and never pays. For a form in several parts add
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}`: it fails when going back loses what was typed. To test a
   form behind such a part write `page: "/join pass #next"`.
-  To find buttons that do nothing add `run: {function: control_checks, args: {pages: "/,/orders"}}`: it presses every button of
-  these pages in a copy of the browser that is thrown away, and changes nothing on the site. To see that the site shows a text as a text add
+  To find buttons that do nothing add `run: {function: control_checks, args: {pages: "/,/orders"}}`: it presses the buttons of
+  these pages in a copy of the browser that is thrown away, and changes nothing on the site. Those that may rightly do nothing
+  just then (disabled, already chosen, "Reset", the button of an empty form) are not pressed; the step says how many. To see that the site shows a text as a text add
   `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` (`list` as below): it types a harmless tag and fails when
   the site makes a part of its page of it. It saves a record, like anybody who sends the form.
   For a page with rules of its own (limits, fees, totals) write what must happen:

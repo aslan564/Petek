@@ -64,6 +64,12 @@
     let row = el.parentElement;
     for (let up = 0; up < 3 && row !== document.body && row.children.length === 1; up++) row = row.parentElement;
     if (/^(LI|TD|TH)$/.test(row.tagName) && row !== document.body) row = row.parentElement;
+    // A choice may stand in a part of its own beside a badge or a price: the row is where like parts hold one control each.
+    if (row.querySelectorAll(CONTROL).length > 1 || !el.matches(CONTROL)) return row;
+    for (let at = row, up = 0; at !== document.body && up < 3; at = at.parentElement, up++) {
+      const like = Array.from(at.parentElement.children).filter((one) => one.tagName === at.tagName);
+      if (like.length > 1 && like.every((one) => one.querySelectorAll(CONTROL).length === 1)) return at.parentElement;
+    }
     return row;
   };
   const rows = new Map();

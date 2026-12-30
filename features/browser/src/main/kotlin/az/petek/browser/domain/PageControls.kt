@@ -22,7 +22,7 @@ import kotlin.time.Duration
 interface ButtonTrial {
     /**
      * Opens [address] in a new copy and reads its controls. With [watched] the page is first left alone for that long, and then
-     * clicked where nothing is, to learn what moves by itself and what follows any click; the copy is no good for a press then.
+     * clicked where nothing is, to learn what moves by itself and what follows any click, for every press of this trial; this copy is no good for a press then.
      */
     suspend fun open(
         address: String,
@@ -32,10 +32,12 @@ interface ButtonTrial {
     /** The controls of the open page as they are now. */
     suspend fun controls(): List<PageControl>
 
-    /** Presses [selector] and tells the first thing that came of it [within] that time but for what is [moving]; null: nothing. */
+    /**
+     * Presses [selector] and tells the first thing that came of it [within] that time; null: nothing did. What the page was seen
+     * doing by itself in this trial is no answer, and what cannot be told apart from that is one.
+     */
     suspend fun press(
         selector: String,
-        moving: Set<String>,
         within: Duration,
     ): PressAnswer?
 
@@ -51,8 +53,6 @@ data class PressAnswer(
 /** What on a page looks as if it could be pressed. */
 data class PageControls(
     val controls: List<PageControl>,
-    /** Marks of what changes with nobody pressing anything, or after any click; for [ButtonTrial.press]. */
-    val moving: Set<String> = emptySet(),
     /** Where the page stands once it has opened, without its query. */
     val address: String = "",
     /** What it wanted to write while it opened, and was not let to: `POST https://site.example/hello`. */

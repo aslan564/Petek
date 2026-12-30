@@ -188,8 +188,9 @@ sonrakıların hamısını sındırır.
   yazın: səbəti doldurur, cəmini və saylarını yoxlayır, sonra boşaldır, heç vaxt ödəmir. Bir neçə addımlı forma üçün
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}` yazın: geri qayıdanda yazılanlar itirsə, keçmir. Belə
   addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın.
-  Heç nə etməyən düymələri tapmaq üçün `run: {function: control_checks, args: {pages: "/,/orders"}}` yazın: bu səhifələrin hər
-  düyməsinə brauzerin atılan nüsxəsində basır, saytda heç nəyi dəyişmir. Saytın yazını yazı kimi göstərdiyini yoxlamaq üçün
+  Heç nə etməyən düymələri tapmaq üçün `run: {function: control_checks, args: {pages: "/,/orders"}}` yazın: bu səhifələrin
+  düymələrinə brauzerin atılan nüsxəsində basır, saytda heç nəyi dəyişmir. O an haqlı olaraq heç nə etməyə bilənlərə (sönük,
+  artıq seçilmiş, "Sıfırla", boş formanın düyməsi) basmır, sayını addımda yazır. Saytın yazını yazı kimi göstərdiyini yoxlamaq üçün
   `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` yazın (`list` aşağıdakı kimidir): formaya zərərsiz bir teq
   yazır; sayt ondan səhifənin hissəsini düzəldirsə, keçmir. Formanı göndərən hər kəs kimi bir qeyd yaradır. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`

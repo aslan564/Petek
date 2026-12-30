@@ -66,7 +66,8 @@ class ControlChecksRunFunctionTest {
     ): ActionOutcome {
         val session = sessions.open(SessionOptions("tester", site, defaultTimeout = 5.seconds))
         return try {
-            RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session }).run(function, args)
+            RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session }, harness = SystemHarnessClock())
+                .run(function, args)
         } finally {
             session.close()
         }
@@ -208,6 +209,36 @@ class ControlChecksRunFunctionTest {
                     pressAnswers["#week"] = listOf(PressAnswer("the page changed"))
                 }
             dead.told(FailureReason.CONTROL_DEAD, "'Day view' does nothing")
+        }
+
+    @Test
+    fun `a page that opens elsewhere the second time judges no button`() =
+        runBlocking<Unit> {
+            for (there in listOf("https://portal.example/login", "https://sign-in.example/")) {
+                val (outcome, session) =
+                    fake {
+                        controls = PageControls(listOf(PageControl("#one", "Shop now", beside = 1)))
+                        trialLands[3] = there
+                    }
+                outcome.fine()
+                withClue(outcome.summary) { outcome.summary shouldContain "1 could not be pressed" }
+                // Pressed once, and not on the page it came to.
+                session.actions.count { "press #one" in it } shouldBe 1
+            }
+        }
+
+    @Test
+    fun `what may rightly do nothing now is not pressed but counted, and may still stand beside the choice that is made`() =
+        runBlocking<Unit> {
+            val names = listOf("Today", "Collapse", "Bu gün", "Сегодня", "Astăzi", "All", "Hide details", "Shop now")
+            val (outcome, _) =
+                fake {
+                    controls = PageControls(names.mapIndexed { at, name -> PageControl("#b$at", name, beside = 1) })
+                    pressAnswers["#b0"] = listOf(PressAnswer("the page changed"))
+                    pressAnswers["#b7"] = listOf(null, null, PressAnswer("the page changed"))
+                }
+            outcome.fine()
+            withClue(outcome.summary) { outcome.summary shouldContain "7 were not pressed, as they may rightly do nothing now" }
         }
 
     @Test

@@ -83,7 +83,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   basılmır; siyahının üstündəki "Sil" təsdiqsiz işləyirsə, deyilmir. Menyunun susan düyməsi yalnız iki səhifədə susanda
   deyilir. Nüsxə brauzerə cookie, `localStorage` və `sessionStorage` keçir, `IndexedDB` yox: girişi orada saxlayan saytda
   düymələr qonaq kimi basılır. `markup_form` yalnız öz yazdığı brauzerdə baxır, başqa rolun səhifəsinə yox; `record_checks`
-  eyni sahəyə yazdığı teqin itdiyini `record_wrong` kimi ayrıca deyə bilər. Parolun gücünü göstərən zolaq, geri sayan saat və saat qurşağı hələ yoxlanmır.
+  eyni sahəyə yazdığı teqin itdiyini `record_wrong` kimi ayrıca deyə bilər. Zəng (WebRTC) və `SharedWorker` nüsxədə
+  açılmır, belə düymə "cavab verdi" sayılır; səhifə onlarla açılırsa, düymələri qiymətləndirilmir. Açılışda `GET` ilə açar yeniləyən
+  sayt testerin girişini poza bilər. `ScenarioComposer`-in köməkçiləri `ControlSteps.kt` üçün açılıb; fayl bölünəndə daraldılmalıdır.
+  Parolun gücünü göstərən zolaq, geri sayan saat və saat qurşağı hələ yoxlanmır.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və
   `postgres://ad:parol@host` şəklini yox; belə `before_run` düşəndə sirr sübutda, loqda və `abortReason`-da görünür.
 - **AI sayğacı:** `UsageMeter` telemetriya sayğacını qorumasız çağırır; provayder mənfi token sayı qaytarsa,

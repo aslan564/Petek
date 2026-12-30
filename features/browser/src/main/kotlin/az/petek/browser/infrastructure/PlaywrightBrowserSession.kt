@@ -716,9 +716,9 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun buttonTrial(asked: Set<String>): ButtonTrial =
         perform("copy the browser") {
             PlaywrightButtonTrial(
-                copy = { handles.copy().also { copy -> closings.forEach { close -> close(copy) } } },
+                copy = { handles.copy(closings) },
                 sessions = capturedSessionStorage(),
-                hold = { HeldWrites(it, passing(asked), writes.all()) },
+                hold = { HeldWrites(it, passing(asked).filterNot(HeldWrites::renewsSession).toSet(), writes.all()) },
                 redact = { SecretRedactor.redactText(it, masked()) },
                 thread = { action, block -> perform(action) { block() } },
             )

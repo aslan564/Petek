@@ -20,6 +20,7 @@ import az.petek.browser.domain.FaintText
 import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.OverlapFact
+import az.petek.browser.domain.SecretWords
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TextWatch
 import az.petek.core.time.SystemHarnessClock
@@ -335,18 +336,25 @@ class PageReadingTest {
         opened("/named-by-a-heading") { session -> session.accessFacts()?.unnamedFields shouldBe listOf("Your town", "Sum") }
     }
 
+    private suspend fun BrowserSession.openSecrets() = pageFacts()?.openFields?.filter(SecretWords::shouldHide)?.map { it.label }
+
+    @Test
+    fun `the headings of a page's parts are read without its menu and its links`() {
+        opened("/headed") { session -> session.pageFacts()?.sectionHeadings shouldBe listOf("Shop", "Latest orders", "Prices") }
+    }
+
     @Test
     fun `an open password and a consent given ahead are read, a hidden, a filled in or another field is not`() {
         opened("/open-secrets") { session ->
-            session.pageFacts()?.openSecrets shouldBe listOf("Password", "PIN", "Şifrəniz")
+            session.openSecrets() shouldBe listOf("Password", "PIN", "Şifrəniz")
             session.pageFacts()?.givenConsents shouldBe listOf("Send me special offers")
         }
         opened("/kept-secrets") { session ->
-            session.pageFacts()?.openSecrets shouldBe emptyList()
+            session.openSecrets() shouldBe emptyList()
             session.pageFacts()?.givenConsents shouldBe emptyList()
         }
         opened("/other-open-secrets") { session ->
-            session.pageFacts()?.openSecrets shouldBe listOf("ŞİFRƏ", "Şifrəni təkrarlayın", "Contraseña")
+            session.openSecrets() shouldBe listOf("ŞİFRƏ", "Şifrəni təkrarlayın", "Contraseña")
             session.pageFacts()?.givenConsents shouldBe listOf("Endirim və kampaniyalar barədə yaz")
         }
         opened("/own-choices") { session -> session.pageFacts()?.givenConsents shouldBe emptyList() }
@@ -563,6 +571,9 @@ class PageReadingTest {
                     "<label><input type=checkbox> Send me special offers</label><label>" +
                     "<input type=checkbox checked> Remember me</label></form>" +
                     "<section><label><input type=checkbox checked> Newsletter</label></section></main>",
+                "/headed" to
+                    "<header><h1>Shop</h1><nav><h2>Latest news</h2></nav></header><main><a href='/x'><h3>Recent posts</h3></a>" +
+                    "<h2>Latest orders</h2><table><caption>Prices</caption><tr><td>1</td></tr></table><h2 hidden>Old</h2></main>",
                 "/other-open-secrets" to
                     "<main><form><label>ŞİFRƏ <input></label><label>Şifrəni təkrarlayın <input></label>" +
                     "<label>Contraseña <input></label>" +

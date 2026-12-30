@@ -26,6 +26,7 @@ import com.microsoft.playwright.Response
 import com.microsoft.playwright.Route
 import com.microsoft.playwright.options.Proxy
 import com.microsoft.playwright.options.ServiceWorkerPolicy
+import com.microsoft.playwright.options.ViewportSize
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.net.URI
 import java.net.URISyntaxException
@@ -49,10 +50,26 @@ internal class PlaywrightHandles private constructor(
     val browser: Browser,
     val context: BrowserContext,
     val page: Page,
-    private val another: (state: String) -> BrowserContext,
+    private val another: (state: String, shown: ViewportSize?, way: OnlyWayOut) -> BrowserContext,
+    private val sockets: ProxiedSockets,
 ) {
-    /** A new context like this one, with what the site keeps in this one now; the caller closes it. */
-    fun copy(): BrowserContext = another(context.storageState())
+    /**
+     * A new context like this one, with what the site keeps in this one now and the page as large as it is shown here. It gets
+     * out through [OnlyWayOut] alone, and [closings] keep it off what this one is kept off; the caller closes both.
+     */
+    fun copy(closings: List<(BrowserContext) -> Unit>): Pair<BrowserContext, OnlyWayOut> {
+        val way = OnlyWayOut(sockets::connect)
+        var copy: BrowserContext? = null
+        try {
+            copy = another(context.storageState(), page.viewportSize(), way)
+            closings.forEach { it(copy) }
+            return copy to way
+        } catch (e: PlaywrightException) {
+            way.close()
+            runCatching { copy?.close() }
+            throw e
+        }
+    }
 
     /** Closes in dependency order and keeps going when a step fails, so the driver process always ends. */
     fun release() {
@@ -128,15 +145,19 @@ internal class PlaywrightHandles private constructor(
                 ) {
                     page.onRequest { request -> credentials.sent(request.url(), request.resourceType(), request.headers()) }
                 }
-                return PlaywrightHandles(playwright, browser, context, page) { state ->
-                    // Its own service worker would answer and send where nobody looks.
+                val another = { state: String, shown: ViewportSize?, way: OnlyWayOut ->
                     val like = contextOptions(options, connector.ignoreTlsErrors, connector.locale).setStorageState(state)
+                    if (shown != null) like.setViewportSize(shown.width, shown.height)
+                    // Without the mark the browser goes past the proxy to a site on this machine.
+                    like.setProxy(Proxy(way.address).setBypass("<-loopback>"))
+                    // Its own service worker would answer and send where nobody looks.
                     browser.newContext(like.setServiceWorkers(ServiceWorkerPolicy.BLOCK)).also { copy ->
                         copy.setDefaultTimeout(options.defaultTimeout.toPlaywrightTimeout())
                         if (options.blockedHosts.isNotEmpty()) blockHosts(copy, options.blockedHosts)
                         copy.addInitScript(BundledScripts.pageWatch)
                     }
                 }
+                return PlaywrightHandles(playwright, browser, context, page, another, ProxiedSockets(options.proxy))
             } catch (e: Exception) {
                 runCatching { playwright.close() }
                 throw e

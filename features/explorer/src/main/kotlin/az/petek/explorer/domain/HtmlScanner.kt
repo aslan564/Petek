@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.SecretWords
+
 /** What [HtmlScanner] found in a page's DOM. */
 data class ScannedDocument(
     val links: List<ScannedLink>,
@@ -146,8 +148,6 @@ object HtmlScanner {
     private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
     private val PLAIN_ID = Regex("[A-Za-z][A-Za-z0-9_-]*")
     private val WHITESPACE = Regex("\\s+")
-    private val PASSWORD =
-        Regex("password|passwd|passphrase|pwd|parol|şifr|sifre|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])", RegexOption.IGNORE_CASE)
 
     fun scan(html: String): ScannedDocument {
         val state = ScanState()
@@ -212,8 +212,8 @@ object HtmlScanner {
 
         /** Some pages ask for a password in a plain text field; form-fields.js of the browser says the same. */
         private fun asksPassword(label: String?): Boolean =
-            listOf("name", "id", "placeholder", "aria-label").any { PASSWORD.containsMatchIn(attributes[it].orEmpty()) } ||
-                PASSWORD.containsMatchIn(label.orEmpty())
+            listOf("name", "id", "placeholder", "aria-label").any { SecretWords.saysPassword(attributes[it].orEmpty()) } ||
+                SecretWords.saysPassword(label.orEmpty())
 
         fun build(labelsFor: Map<String, String>): ScannedField {
             val id = attributes["id"]?.takeIf { it.isNotBlank() }

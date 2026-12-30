@@ -14,6 +14,7 @@ package az.petek.browser.infrastructure
 import az.petek.browser.domain.AlternateFact
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
+import az.petek.browser.domain.OpenField
 import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.PageFacts
 
@@ -49,7 +50,16 @@ internal object PageFactsReading {
             overlaps = overlaps(raw["overlaps"], redact),
             textOverlaps = overlaps(raw["textOverlaps"], redact),
             clippedTexts = (raw["clippedTexts"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
-            openSecrets = (raw["openSecrets"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
+            openFields =
+                (raw["openFields"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map { field ->
+                    OpenField(
+                        label = redact(field["label"] as? String ?: ""),
+                        names = redact(field["names"] as? String ?: ""),
+                        purpose = field["purpose"] as? String ?: "",
+                        beside = (field["beside"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
+                    )
+                },
+            sectionHeadings = (raw["sectionHeadings"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
             givenConsents = (raw["givenConsents"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
         )
 

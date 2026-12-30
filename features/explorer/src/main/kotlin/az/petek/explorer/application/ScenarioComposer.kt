@@ -119,7 +119,7 @@ internal class ScenarioComposer(
     }
 
     private val steps = mutableListOf<ScenarioStep>()
-    val stepIds = HashSet<String>()
+    private val stepIds = HashSet<String>()
     private val creators = LinkedHashMap<String, Creator>()
     private val creatorsByResource = LinkedHashMap<String, Creator>()
 
@@ -165,12 +165,13 @@ internal class ScenarioComposer(
             else -> 0
         }
 
+    fun freeId(wanted: String): String = Slugs.firstFree(wanted) { it !in stepIds }
+
     fun leaveOut(
         reason: String,
         what: String,
     ) {
-        val named = leftAside.getOrPut(reason) { mutableListOf() }
-        if (what !in named) named += what
+        leftAside.getOrPut(reason) { mutableListOf() }.let { if (what !in it) it += what }
     }
 
     /**
@@ -315,7 +316,7 @@ internal class ScenarioComposer(
                         list?.let { "list" to it },
                         ("leave_out" to "below_zero").takeIf { sentEmpty },
                     )
-                val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-record") { it !in stepIds }
+                val id = freeId("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-record")
                 steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.recordChecks, args.toMap()))
                 // `/tickets/new` makes tickets; a form beside its list makes what that page is called.
                 recorded += ListPages.listedAs(list ?: page.urlPattern.substringBefore('?').replace(MAKING, ""))
@@ -330,7 +331,7 @@ internal class ScenarioComposer(
         pages.take(MAX_SHOPS).forEach { page ->
             val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
             val (address, _) = objectPage(page) ?: return@forEach
-            val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "shop" }}-basket") { it !in stepIds }
+            val id = freeId("${Slugs.of(page.urlPattern).ifEmpty { "shop" }}-basket")
             steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.basketChecks, mapOf("page" to address)))
         }
     }
@@ -355,7 +356,7 @@ internal class ScenarioComposer(
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEachIndexed
                 val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEachIndexed
                 val (address, _) = objectPage(page) ?: return@forEachIndexed
-                val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "form" }}-parts") { it !in stepIds }
+                val id = freeId("${Slugs.of(page.urlPattern).ifEmpty { "form" }}-parts")
                 val args = mapOf("page" to address, "submit" to submit)
                 steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.formParts, args))
             }
@@ -414,10 +415,10 @@ internal class ScenarioComposer(
                 // No idea was written for a form behind a button: what every form must refuse is tried here.
                 if (opener != null && form.kind in SENT_EMPTY && FormClassifier.READING_FORMS.none { form.purpose.startsWith(it) }) {
                     val empty = StepAction.Run(settings.setup.emptyForm, mapOf("page" to open, "submit" to submit))
-                    steps += step(Slugs.firstFree("$name-empty-form") { it !in stepIds }, StepPhase.MAIN, single(role), empty)
+                    steps += step(freeId("$name-empty-form"), StepPhase.MAIN, single(role), empty)
                 }
                 if (args.size < 2) return@forEach
-                val id = Slugs.firstFree("$name-rules") { it !in stepIds }
+                val id = freeId("$name-rules")
                 val run = StepAction.Run(settings.setup.formTrials, mapOf("page" to open, "submit" to submit) + args)
                 if (signsUp) {
                     gateChecks += step(id, StepPhase.SETUP, single(role), run)
@@ -489,7 +490,7 @@ internal class ScenarioComposer(
         ListPages.of(model, area, recorded).forEach { page ->
             val role = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 } ?: return@forEach
             val open = page.open.takeIf(::literal) ?: return@forEach
-            val id = Slugs.firstFree("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-list") { it !in stepIds }
+            val id = freeId("${Slugs.of(page.urlPattern).ifEmpty { "home" }}-list")
             // A list of one row or none has nothing to sort, search or turn: one the draft fills is worked once it did.
             val place = if (ListPages.listedAs(page.urlPattern) in recorded) steps else listed
             val check = step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.listChecks, mapOf("page" to open)))
@@ -638,7 +639,7 @@ internal class ScenarioComposer(
                     pages
                 }
             if (healthChecks.isNotEmpty()) {
-                val id = Slugs.firstFree("$prefix-pages") { it !in stepIds }
+                val id = freeId("$prefix-pages")
                 val step = checkStep(id, phase, actor, settings.setup.siteHealth, healthChecks, all)
                 if (phase == StepPhase.SETUP) beforeSignIn += step else steps += step
                 healthChecks.forEach { stepsOf.getOrPut(it) { mutableListOf() } += id }
@@ -647,7 +648,7 @@ internal class ScenarioComposer(
             val lists = listsOf(pages)
             val checks = if (lists.isEmpty()) content - SiteChecks.LISTS else content
             if (checks.isNotEmpty()) {
-                val id = Slugs.firstFree("$prefix-content") { it !in stepIds }
+                val id = freeId("$prefix-content")
                 val step = checkStep(id, phase, actor, settings.setup.pageChecks, checks, all, lists)
                 if (phase == StepPhase.SETUP) beforeSignIn += step else steps += step
                 checks.forEach { stepsOf.getOrPut(it) { mutableListOf() } += id }
@@ -656,7 +657,7 @@ internal class ScenarioComposer(
 
         val public = pagesSeenBy { ScenarioSettings.VISITOR.key in it.reachableBy }
         val firstVisit = health.filter { it in SiteChecks.FIRST_VISIT_CHECKS }
-        val look = Slugs.firstFree(if (signIn) "public-look" else "site-look") { it !in stepIds }
+        val look = freeId(if (signIn) "public-look" else "site-look")
         val lookChecks = (firstVisit + SiteChecks.LOOK).sortedBy { SiteChecks.CHECK_ORDER.indexOf(it) }
         beforeSignIn +=
             checkStep(look, StepPhase.SETUP, everybody(), settings.setup.siteHealth, lookChecks, public.ifEmpty { listOf("home") })

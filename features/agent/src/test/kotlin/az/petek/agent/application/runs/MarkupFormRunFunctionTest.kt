@@ -60,7 +60,8 @@ class MarkupFormRunFunctionTest {
     ): ActionOutcome {
         val session = sessions.open(SessionOptions("tester", site, defaultTimeout = 5.seconds))
         return try {
-            RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session }).run(function, args)
+            RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session }, harness = SystemHarnessClock())
+                .run(function, args)
         } finally {
             session.close()
         }
@@ -113,6 +114,31 @@ class MarkupFormRunFunctionTest {
                     outcome.judged shouldBe false
                     outcome.summary shouldContain words
                 }
+            }
+        }
+
+    @Test
+    fun `that a site does not take a tag is said only when it takes the same form without one`() =
+        runBlocking<Unit> {
+            val refused = type(NoteSite(habits = setOf("plain texts")), "/new", "/notes")
+            withClue(refused.summary) {
+                refused.judged shouldBe true
+                refused.summary shouldContain "does not take a tag in a text"
+            }
+            val down = type(NoteSite(habits = setOf("turns all down")), "/new", "/notes")
+            withClue(down.summary) { down.judged shouldBe false }
+            // Good news in words of a refusal: the pages are looked at all the same.
+            type(NoteSite(setOf("text"), setOf("sad good news")), "/new", "/notes").told(FailureReason.MARKUP_RUN, "'Text'")
+        }
+
+    @Test
+    fun `only what was seen as a text is said to have stayed one`() =
+        runBlocking<Unit> {
+            val outcome = type(NoteSite(habits = setOf("titles only")), "/new", "/notes")
+            outcome.fine()
+            withClue(outcome.summary) {
+                outcome.summary shouldContain "typed into 'Title' of the form"
+                outcome.summary shouldContain "Not shown to this tester: 'Text'"
             }
         }
 

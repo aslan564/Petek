@@ -49,19 +49,29 @@ internal class ScreenChange(
         }
 
     /**
-     * Whether [now] looks different anywhere but in what moves and in [aside]: the pressed button itself, whose colour under the
-     * pointer and frame of the focus say nothing, and the parts known to change now and then. A screen most of which moves counts as different: nobody can tell.
+     * Whether [now] looks different anywhere but in what moves, in [own], the pressed button itself, whose colour under the
+     * pointer and frame of the focus say nothing, and in [aside], the parts known to change now and then. A screen of which too
+     * little is left to look at counts as different: nobody can tell.
      */
     fun differs(
         now: ByteArray,
-        aside: List<Area>,
+        own: List<Area>,
+        aside: List<Area> = emptyList(),
     ): Boolean {
         if (moving.count { it } > moving.size * MOST_MOVING) return true
+        if (aside.isNotEmpty() && covered(aside) > MOST_ASIDE) return true
+        val out = own + aside
         var changed = 0
         forEachChange(before, read(now)) { at ->
-            if (!moving[at] && aside.none { it.covers(at % before.width, at / before.width) }) changed++
+            if (!moving[at] && out.none { it.covers(at % before.width, at / before.width) }) changed++
         }
         return changed > FEW
+    }
+
+    /** The share of the screen [areas] take up, by a point in every so many. */
+    private fun covered(areas: List<Area>): Double {
+        val points = (0 until before.height step EVERY).flatMap { y -> (0 until before.width step EVERY).map { x -> x to y } }
+        return points.count { (x, y) -> areas.any { it.covers(x, y) } }.toDouble() / points.size
     }
 
     private fun forEachChange(
@@ -84,6 +94,8 @@ internal class ScreenChange(
 
     private companion object {
         const val MOST_MOVING = 0.2
+        const val MOST_ASIDE = 0.7
+        const val EVERY = 10
         const val SLIGHT = 12
         const val BYTE = 0xFF
 

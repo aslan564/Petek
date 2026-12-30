@@ -70,7 +70,7 @@ internal class ShownList private constructor(
         if (OTHER_ORDER.containsMatchIn(visibleText)) return null
         val ids = entries.distinctBy { it.path }.map { it.path.substringAfterLast('/').toLongOrNull() ?: return null }
         if (ids.size < MIN_ORDERED || ids.zipWithNext().any { (first, next) -> first >= next }) return null
-        return "says \"$claim\", but its list starts with the oldest (${entries.first().path} before ${entries.last().path})"
+        return "says \"$claim\", but its list $OLDEST_FIRST (${entries.first().path} before ${entries.last().path})"
     }
 
     /** Entries whose title is their own and long enough to be looked for on the page behind it: the first, middle and last. */
@@ -168,6 +168,7 @@ internal class ShownList private constructor(
         private const val MIN_LABEL = 3
         private const val MIN_TITLE = 4
         private const val MAX_TITLE = 60
+        const val OLDEST_FIRST = "starts with the oldest"
         private const val STEM = 4
         private const val NEAR = 2
         private val CLAUSE = Regex("[,;()|·•]|\\. |\\.$| [-–—] ")
@@ -183,7 +184,9 @@ internal class ShownList private constructor(
                     "en yeni(?:ler)? (?:önce|üstte|başta)|önce en yeni",
                 RegexOption.IGNORE_CASE,
             )
-        private val OTHER_ORDER = Regex("oldest|ən köhnə|\\bsort|sırala|сначала старые|сортир|en eski", RegexOption.IGNORE_CASE)
+
+        /** The page says, or lets one choose, another order. */
+        val OTHER_ORDER = Regex("oldest|ən köhnə|(?<!\\p{L})sort|sırala|сначала старые|сортир|en eski", RegexOption.IGNORE_CASE)
 
         /** The list [links] of the page at [here] make up; null when no two of them lead to objects of one kind of this site. */
         fun of(

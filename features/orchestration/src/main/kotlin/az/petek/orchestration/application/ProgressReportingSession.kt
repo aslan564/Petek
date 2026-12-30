@@ -251,9 +251,8 @@ internal class ProgressReportingSession(
 
                 override suspend fun press(
                     selector: String,
-                    moving: Set<String>,
                     within: Duration,
-                ): PressAnswer? = tracked { trial.press(selector, moving, within) }
+                ): PressAnswer? = tracked { trial.press(selector, within) }
 
                 override suspend fun close() = tracked { trial.close() }
             }

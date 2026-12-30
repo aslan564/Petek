@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.PageFacts
+import az.petek.browser.domain.SecretWords
 
 /** What a page lets everybody read, or decides for its visitor: an open password, the whole number of a card, a consent given ahead. */
 internal object PrivacyWords {
@@ -23,7 +24,7 @@ internal object PrivacyWords {
         Regex(
             "(?<!\\p{L})(?:tests?|examples?|sample|demo|gift|loyalty|bonus|vouchers?|coupons?|library|member|donat|charit|transfer to|" +
                 "nümunə|hədiyyə|sınaq|kitabxana|yardım|ianə|köçür|пример|тестов|подароч|бонусн|библиотеч|пожертв|перевод|помощ|" +
-                "örnek|hediye|kütüphane|bağış|havale)",
+                "örnek|hediye|kütüphane|bağış|havale|discount|club|reward|endirim|klub|скидочн|клубн|накопит|indirim|kulüp|reducer|fidel)",
             RegexOption.IGNORE_CASE,
         )
     private val KNOWN_FOR_TESTS =
@@ -35,13 +36,16 @@ internal object PrivacyWords {
     private val SAID = Regex("(?:card(?:ul)?|kart(?:ı|ınız)?|карт[аыуе]?)(?: (?:number|no|nömrəsi))?[ :]{1,3}$", RegexOption.IGNORE_CASE)
     private val LONG_NUMBER = Regex("\\d(?:[ -]?\\d){12,18}")
     private const val SHOWN = 4
+    private const val MOST_FIELDS = 3
     private const val BASE = 10
 
     fun problems(
         facts: PageFacts,
         visibleText: String,
     ): List<String> =
-        facts.openSecrets.map { "shows what is typed into '$it' to whoever looks at the screen (the field is no password field)" } +
+        facts.openFields.filter(SecretWords::shouldHide).take(MOST_FIELDS).map {
+            "shows what is typed into '${it.label}' to whoever looks at the screen (the field is no password field)"
+        } +
             listOfNotNull(wholeCard(visibleText)) +
             facts.givenConsents.map { "has the box '$it' ticked before the visitor agreed to anything" }
 
@@ -62,7 +66,9 @@ internal object PrivacyWords {
                 if (!OF_A_CARD.containsMatchIn(near) || NO_SECRET.containsMatchIn(near)) return@mapNotNull null
                 val digits = number.value.filter(Char::isDigit)
                 val said = SAID.containsMatchIn(lines[at].substring(0, number.range.first))
-                if (digits in KNOWN_FOR_TESTS || (!isRight(digits) && !said)) return@mapNotNull null
+                // Without the check digit it is a card's only by the page's own word, and then nothing on it may speak of another kind.
+                val sure = isRight(digits) || (said && !NO_SECRET.containsMatchIn(visibleText))
+                if (digits in KNOWN_FOR_TESTS || !sure) return@mapNotNull null
                 number.groupValues[2]
             }
         return ends.firstOrNull()?.let { "shows the whole number of a card (… $it) where its last four digits are enough" }

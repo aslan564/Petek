@@ -16,7 +16,6 @@ import az.petek.agent.domain.FailureReason
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BasketRow
 import az.petek.browser.domain.BrowserActionException
-import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay

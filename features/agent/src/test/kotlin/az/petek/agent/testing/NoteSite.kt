@@ -66,7 +66,12 @@ class NoteSite(
 
             "/notes" -> {
                 OK to
-                    "<h1>Notes</h1><ul>" +
+                    "<h1>Notes</h1>" +
+                    "<p>Note saved. We could not match it to a folder</p>"
+                        .takeIf {
+                            "sad good news" in habits
+                        }.orEmpty() +
+                    "<ul>" +
                     (
                         if ("keeps to itself" in
                             habits
@@ -75,7 +80,14 @@ class NoteSite(
                         } else {
                             notes
                         }
-                    ).joinToString("") { (title, text) -> "<li>${shown(title, "title")}: ${shown(text, "text")}</li>" } +
+                    ).joinToString(
+                        "",
+                    ) { (title, text) ->
+                        "<li>${shown(
+                            title,
+                            "title",
+                        )}${": ${shown(text, "text")}".takeUnless { "titles only" in habits }.orEmpty()}</li>"
+                    } +
                     "</ul>" +
                     "<form method=\"post\" action=\"/tour\"><button>Next</button></form>"
             }
@@ -98,6 +110,8 @@ class NoteSite(
     private fun save(sent: Map<String, String>): Pair<Int, String> {
         val (title, text) = sent["title"].orEmpty() to sent["text"].orEmpty()
         if ('<' in title && "plain names" in habits) return BAD to noteForm("The title is invalid: letters only")
+        if ("turns all down" in habits) return BAD to noteForm("The note is invalid")
+        if ('<' in title + text && "plain texts" in habits) return BAD to noteForm("The note is invalid: no signs, please")
         if ("breaks" in habits) return BROKEN to "<h1>Something went wrong</h1>"
         notes += title to text
         return SEE_OTHER to "/notes"

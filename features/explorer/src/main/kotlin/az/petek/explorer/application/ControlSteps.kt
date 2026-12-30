@@ -54,7 +54,7 @@ internal fun ScenarioComposer.markupSteps(): List<ScenarioStep> {
         val action = actionOf(form, page)
         val role = roleOf(form, action, page) ?: return@mapNotNull null
         val (address, _) = objectPage(page) ?: return@mapNotNull null
-        val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-markup") { it !in stepIds }
+        val id = freeId("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-markup")
         val list = listOf[page.id to submit]?.let { mapOf("list" to it) }.orEmpty()
         val args = mapOf("page" to form.openedFrom(address), "submit" to submit) + list
         step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.markupForm, args))
@@ -62,7 +62,8 @@ internal fun ScenarioComposer.markupSteps(): List<ScenarioStep> {
 }
 
 /**
- * `control_checks` for the buttons of the pages, one step for each role: what one role is shown another may not be. The pages
+ * `control_checks` for the buttons of the pages, one step for each role, a page several roles are shown with the first of them (what
+ * the others see there besides is named as left out). The pages
  * where people sign in or up, and those only a visitor was shown, are looked at before anybody signs in (a step of the setup).
  */
 internal fun ScenarioComposer.controlSteps(): List<ScenarioStep> {
@@ -71,8 +72,13 @@ internal fun ScenarioComposer.controlSteps(): List<ScenarioStep> {
             !LinkPolicy.isAdminPage(page.urlPattern) && ',' !in page.address && literal(page.address)
         }
 
-    fun roleOn(page: PageModel) = campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
+    fun rolesOn(page: PageModel) = campaignRoles(page.reachableBy).filter { settings.team.count(it) > 0 }
+
+    fun roleOn(page: PageModel) = rolesOn(page).firstOrNull()
     val (gates, inside) = pages.partition { page -> roleOn(page) == null || page.forms.any { it.kind in GATES } }
+    inside.filter { rolesOn(it).size > 1 }.forEach {
+        leaveOut("the buttons of a page several roles share are pressed as ${roleOn(it)?.key} only", it.urlPattern)
+    }
     return listOfNotNull(pressing("gate-controls", gates, settings.team.roles.first(), StepPhase.SETUP)) +
         inside.groupBy(::roleOn).mapNotNull { (role, own) -> role?.let { pressing("${it.key}-controls", own, it, StepPhase.MAIN) } }
 }
@@ -95,5 +101,5 @@ private fun ScenarioComposer.pressing(
     }
     val addresses = open.take(MAX_PRESSED).map { it.second }.ifEmpty { return null }
     val run = StepAction.Run(settings.setup.controlChecks, mapOf("pages" to addresses.joinToString(",")))
-    return step(Slugs.firstFree(name) { it !in stepIds }, phase, single(role), run)
+    return step(freeId(name), phase, single(role), run)
 }

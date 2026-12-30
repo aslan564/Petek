@@ -18,7 +18,6 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.FormParts
-import az.petek.evidence.domain.NOT_JUDGED
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -31,7 +30,8 @@ import kotlin.time.Duration.Companion.milliseconds
  *
  * Looked for as it is typed (a preview), after the form is sent, on the parts after it when its own button leads on, which are
  * passed as long as they only lead on too ([FormParts]), and on `page` and `list` (optional) opened anew. A field that asks for code is left alone. A site that
- * refuses such a name gets a plain one the second time, with the tag in its longer texts only.
+ * refuses such a name gets a plain one the second time, with the tag in its longer texts only, and one that refuses that too
+ * gets plain words alone: that the tag is why is said only when those are taken.
  */
 internal class MarkupFormRunFunction(
     private val engine: RunEngine,
@@ -65,8 +65,9 @@ internal class MarkupFormRunFunction(
         /** The name of each field by the tag that was typed into it. */
         private val typed = LinkedHashMap<String, String>()
 
-        /** Whether what was typed showed on a page, as a text. */
-        private var shown = false
+        /** The tags seen on a page as the text they are. */
+        private val shown = LinkedHashSet<String>()
+        private var count = 0
 
         suspend fun run(): ActionOutcome {
             val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
@@ -87,9 +88,12 @@ internal class MarkupFormRunFunction(
                 return notJudged("it was not taken, and the site did not say that the tag is why (${taken.describe()})")
             }
             if (taken.ruled) {
-                return succeeded(
-                    "The form on ${trace.addressOf(page)} does not take a tag in a text (${taken.describe()}).",
-                )
+                // A site that turns down plain words too, or whose good news reads like a refusal, says nothing about the tag.
+                val again = trace.formOn(page, submit) ?: return notJudged("the form was not shown again")
+                val plain = go(again) { false }.result
+                if (!plain.turnedDown) {
+                    return succeeded("The form on ${trace.addressOf(page)} does not take a tag in a text (${taken.describe()}).")
+                }
             }
             for (address in listOfNotNull(list, page).distinct()) {
                 if (!trace.opens(address)) continue
@@ -97,9 +101,19 @@ internal class MarkupFormRunFunction(
                 madeOf()?.let { return told("$it on ${trace.addressOf(address)}") }
                 look()
             }
-            if (!shown) return notJudged("it took the text, but none of its pages shows it to this tester")
+            val (seen, unseen) =
+                typed.entries.partition { it.key in shown }.let { (one, other) ->
+                    one.map { it.value } to
+                        other.map { it.value }
+                }
+            if (seen.isEmpty()) return notJudged("it took the text, but none of its pages shows it to this tester")
+            val rest =
+                (unseen.toSet() - seen.toSet())
+                    .ifEmpty { null }
+                    ?.let { " Not shown to this tester: ${it.joinToString()}." }
+                    .orEmpty()
             return succeeded(
-                "What was typed into ${typed.values.distinct().joinToString()} of the form on ${trace.addressOf(page)} stayed a text.",
+                "What was typed into ${seen.distinct().joinToString()} of the form on ${trace.addressOf(page)} stayed a text.$rest",
             )
         }
 
@@ -117,7 +131,7 @@ internal class MarkupFormRunFunction(
             var fields = first
             var button = submit
             var parts = 0
-            val leadsOn = FormParts.leadsOn(session.readText(submit).orEmpty()) && refused(submit, first) == null
+            val leadsOn = FormParts.leadsOn(session.readText(submit).orEmpty()) && trace.whyNotPassed(submit, first) == null
             while (true) {
                 val values = valuesFor(fields, marked)
                 FormValues.fill(trace, fields, values)
@@ -128,31 +142,16 @@ internal class MarkupFormRunFunction(
                 look()
                 // After a form of one part comes a page of its own, whose "Next" and "Review" belong to something else.
                 if (!leadsOn || ++parts >= MOST_PARTS || !(result.moved || result.left)) return Sent(result, null)
-                button = onward() ?: return Sent(result, null)
+                button = trace.onward() ?: return Sent(result, null)
                 fields = trace.act("read the fields of the next part") { session.formFields(button) }.orEmpty()
-                if (refused(button, fields) != null) return Sent(result, null)
+                if (trace.whyNotPassed(button, fields) != null) return Sent(result, null)
             }
-        }
-
-        private suspend fun refused(
-            button: String,
-            fields: List<FormField>,
-        ): String? {
-            val words = session.readText(button).orEmpty()
-            return FormParts.refusal(ShownList.pathOf(trace.currentUrl()), words, fields.map { "${it.label} ${it.names}" })
         }
 
         private suspend fun look() {
             val text = session.snapshot().visibleText
-            shown = shown || typed.keys.any { signOf(it) in text }
+            typed.keys.filterTo(shown) { signOf(it) in text }
         }
-
-        private suspend fun onward(): String? =
-            session
-                .snapshot()
-                .elements
-                .lastOrNull { it.role == "button" && FormParts.leadsOn(it.name, within = true) }
-                ?.let { "[data-petek-ref=\"${it.ref}\"]" }
 
         private fun valuesFor(
             fields: List<FormField>,
@@ -165,9 +164,10 @@ internal class MarkupFormRunFunction(
                     if (signsUp) FormValues.newAccount(fields, identity, tag.substringAfter('-')) else emptyMap()
             val texts =
                 fields.filter(marked).filter { usual[it.selector] == PLAIN }.mapNotNull { field ->
-                    val own = "$tag-${typed.size + 1}"
+                    val own = "$tag-${count + 1}"
                     val text = "<$own>$PLAIN ${signOf(own)}</$own>"
                     if (field.length in 1 until text.length) return@mapNotNull null
+                    count++
                     typed[own] = "'${field.label.trim(' ', '*', ':').ifEmpty { field.example.ifEmpty { field.type } }}'"
                     field.selector to text
                 }

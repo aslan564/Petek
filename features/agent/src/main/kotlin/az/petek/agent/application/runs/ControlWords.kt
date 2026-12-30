@@ -39,22 +39,63 @@ internal object ControlWords {
             setOf("daha", "əsas", "ilk", "son", "keç") +
             setOf("очистить", "сбросить", "обновить", "назад", "предыдущая", "предыдущий", "следующая", "следующий", "отмена", "отменить") +
             setOf("наверх", "вверх", "сохранить", "применить", "главная", "стоп", "пауза", "ещё", "еще", "далее", "пропустить") +
-            setOf("temizle", "sıfırla", "yenile", "önceki", "sonraki", "iptal", "yukarı", "kaydet", "uygula", "anasayfa", "durdur", "atla")
+            setOf(
+                "temizle",
+                "sıfırla",
+                "yenile",
+                "önceki",
+                "sonraki",
+                "iptal",
+                "yukarı",
+                "kaydet",
+                "uygula",
+                "anasayfa",
+                "durdur",
+                "atla",
+            ) +
+            // What stands already on a page just opened: today's week, everything shown, nothing chosen.
+            setOf("today", "collapse", "expand", "deselect", "unselect", "hide", "fit", "azi", "bugün", "сегодня") +
+            setOf("gizlət", "yığ", "genişləndir", "свернуть", "развернуть", "скрыть", "gizle", "daralt", "genişlet") +
+            setOf(
+                "curăță",
+                "șterge",
+                "resetează",
+                "actualizează",
+                "reîncarcă",
+                "înapoi",
+                "anterior",
+                "anteriorul",
+                "următor",
+                "următorul",
+            ) +
+            setOf("următoarea", "mai", "sus", "anulează", "oprește", "acasă", "salvează", "aplică", "astăzi", "restrânge", "extinde") +
+            setOf("ascunde", "omite", "ultimul", "primul", "filtrează")
     private val FOLDED = NOTHING_YET.map(WordMatching::fold).toSet()
 
-    /** The page one starts from, which is often the page one is on. */
-    private val HOME =
-        Regex("(?<!\\p{L})(?:home ?page|ana (?:səhifə|sayfa)|главная страница|start page)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    /** A choice of these alone is what a page opens with; "View all" is another thing. */
+    private val EVERYTHING = setOf("all", "hamısı", "все", "всё", "tümü", "hepsi", "toate").map(WordMatching::fold).toSet()
+
+    /** The page one starts from, which is often the page one is on, and the day one is in. */
+    private val HERE =
+        Regex(
+            "(?<!\\p{L})(?:home ?page|bu gün|pagina principală|ana (?:səhifə|sayfa)|главная страница|start page)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
     private const val MIN_LETTERS = 2
     private const val MOST_SHOWN = 40
 
     fun worthAPress(control: PageControl): Boolean {
         val name = control.name
-        return control.passed == null && name.count(Char::isLetter) >= MIN_LETTERS && !HOME.containsMatchIn(name) &&
-            WordMatching.words(name).none { WordMatching.fold(it) in FOLDED } &&
+        return control.passed == null && name.count(Char::isLetter) >= MIN_LETTERS && !HERE.containsMatchIn(name) &&
+            WordMatching.words(name).map(WordMatching::fold).let { said ->
+                said.none { it in FOLDED } && said.singleOrNull() !in EVERYTHING
+            } &&
             !UnsafeLinks.looksUnsafe(name) && !EndingWords.cancelsAnything(name) &&
             !WordMatching.containsStem(name, EndingWords.CLOSES)
     }
+
+    /** Whether [control] can stand for another choice of the same row: only what it may do counts, not whether it must do something. */
+    fun mayBePressed(control: PageControl): Boolean = control.passed == null && !UnsafeLinks.looksUnsafe(control.name)
 
     /** What a finding calls [control]: a part of a page may hold anything, somebody's card and name too. */
     fun shown(control: PageControl): String = shown(control.name)

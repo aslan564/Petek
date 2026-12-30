@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.ListRow
+import az.petek.browser.domain.OpenField
 import az.petek.browser.domain.PageFacts
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -33,7 +34,7 @@ class DateOrderAndPrivacyTest {
     private fun problem(
         heading: String,
         vararg days: String,
-    ) = DateOrder.problem(list(*days), "$heading\n" + days.joinToString("\n") { "Payment\n$it" }, NOW)
+    ) = DateOrder.problem(list(*days), "$heading\n" + days.joinToString("\n") { "Payment\n$it" }, heading.lines(), NOW)
 
     @Test
     fun `dates in the order of their digits are told, by the day or in no order at all they are not`() {
@@ -71,6 +72,23 @@ class DateOrderAndPrivacyTest {
         }
     }
 
+    @Test
+    fun `only the heading nearest to the list speaks for it, and talk is read from the oldest down`() {
+        val up = arrayOf("2025-07-01", "2025-08-12", "2025-09-30")
+
+        fun under(
+            lines: String,
+            vararg headings: String,
+        ) = DateOrder.problem(list(*up), "$lines\n" + up.joinToString("\n"), headings.toList(), NOW)
+        under("Latest orders\nAll of this year", "Latest orders")!! shouldContain "Latest orders"
+        // A link of the menu, and a heading of something above.
+        under("Latest news\nInvoices", "Invoices").shouldBeNull()
+        under("Latest news\nInvoices", "Latest news", "Invoices").shouldBeNull()
+        for (heading in listOf("Recent messages", "Latest comments", "Son mesajlar", "Последние сообщения", "Son yorumlar")) {
+            under(heading, heading).shouldBeNull()
+        }
+    }
+
     private fun told(
         text: String,
         facts: PageFacts = PageFacts("", emptyList(), null, "en", emptyList(), emptyList(), emptyList()),
@@ -99,6 +117,10 @@ class DateOrderAndPrivacyTest {
                 "Donate to card 4539 8842 1100 4824",
                 "Yardım üçün kart: 4539 8842 1100 4824",
                 "Card 5500 0000 0000 0004",
+                "Discount card 4539 8842 1100 4824",
+                "Endirim kartı 4539 8842 1100 4824",
+                // No bank's number, on a page that speaks of a club.
+                "Our club\nPoints\nHistory\nMore\nCard 4539 8842 1100 4821",
                 // A number on a picture of a card, that no bank can have given.
                 "Visa\n4539 8842 1100 4821",
             )
@@ -117,7 +139,7 @@ class DateOrderAndPrivacyTest {
                 emptyList(),
                 emptyList(),
                 emptyList(),
-                openSecrets = listOf("PIN"),
+                openFields = listOf(OpenField("PIN", beside = listOf("Card number")), OpenField("PIN code", beside = listOf("City"))),
                 givenConsents = listOf("Send me offers"),
             )
         val said = told("", facts)

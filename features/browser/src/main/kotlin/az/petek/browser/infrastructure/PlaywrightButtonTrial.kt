@@ -23,34 +23,50 @@ import com.microsoft.playwright.Locator
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.PlaywrightException
 import com.microsoft.playwright.options.LoadState
+import com.microsoft.playwright.options.ScreenshotCaret
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * [ButtonTrial] on contexts of their own, each a [copy] of the session's with its [sessions] (sessionStorage by origin), and
- * with every request passing through [hold]. What came of a press is told by whoever sees it first: `press-watch.js` in the page,
+ * [ButtonTrial] on contexts of their own, each a [copy] of the session's with its [sessions] (sessionStorage by origin). What a
+ * page wants to write as it opens is stopped by [hold]; from the first press on the only way out of the copy is shut
+ * ([OnlyWayOut]), whoever wants to send: the page, a worker, a page loaded ahead or one that is gone already. What came of a press is told by whoever sees it first: `press-watch.js` in the page,
  * the requests that were stopped, the browser itself (a dialog, a file, a tab), and last the look of the screen ([ScreenChange]):
  * a menu drawn by a style, a drawing or a part no script may look into is seen there only.
  */
 internal class PlaywrightButtonTrial(
-    private val copy: () -> BrowserContext,
+    private val copy: () -> Pair<BrowserContext, OnlyWayOut>,
     private val sessions: Map<String, List<List<String>>>,
     private val hold: (BrowserContext) -> HeldWrites,
     private val redact: (String) -> String,
     /** Runs what it is given on the session's thread. */
     private val thread: suspend (String, () -> Any?) -> Any?,
 ) : ButtonTrial {
+    /** One request: its [name] without the query, and all of it, body too; the page never hears what a [beacon] brings. */
+    private data class Asked(
+        val name: String,
+        val whole: String,
+        val beacon: Boolean = false,
+    )
+
     /** One copy with its page. */
     private inner class Opened(
-        val context: BrowserContext,
+        private val context: BrowserContext,
+        private val way: OnlyWayOut,
     ) {
         val writes = hold(context)
         val told = mutableListOf<String>()
+        private val asked = mutableListOf<Asked>()
         val page: Page
 
         init {
             writes.hold()
             context.addInitScript("($SEED)(${Gson().toJson(sessions)})")
+            context.addInitScript(BESIDE_THE_WAY)
+            context.onRequest { request ->
+                val whole = "${request.method()} ${request.url()}\n${PageWrites.bodyOf(request).orEmpty()}"
+                asked += Asked(PageWrites.nameOf(request), whole, beacon = request.resourceType() == "ping")
+            }
             page = context.newPage()
             page.onDialog { dialog: Dialog ->
                 told += "a dialog"
@@ -65,17 +81,34 @@ internal class PlaywrightButtonTrial(
             if (!writes.holdSockets(page)) throw PlaywrightException("this browser cannot keep a page from opening a WebSocket")
         }
 
-        /** What the page sends as it goes must not get out either, and no route sees that: the network goes first. */
+        /** What was asked for since this was last called, a WebSocket too. */
+        fun asked(): List<Asked> = (asked + writes.take().filter { it.startsWith(WEBSOCKET) }.map { Asked(it, it) }).also { asked.clear() }
+
+        /** From now on nothing gets out, and what is under way ends. */
+        fun shut() {
+            if (writes.everything) return
+            writes.everything = true
+            way.shut()
+        }
+
+        /** What the page sends as it goes must not get out either, and no route sees that. */
         fun leave() {
-            runCatching { context.setOffline(true) }
+            way.shut()
             runCatching { context.close() }
+            way.close()
         }
     }
 
     private var opened: Opened? = null
 
-    /** Requests the page sends by itself: a counter, news asked for every few seconds. */
-    private val usual = mutableSetOf<String>()
+    /** Requests the page sends by itself, seen while nobody pressed anything: news asked for every few seconds. */
+    private val usual = mutableSetOf<Asked>()
+
+    /** What followed a click on nothing in particular: a counter of clicks. */
+    private val ofAnyClick = mutableSetOf<Asked>()
+
+    /** What changes by itself or after any click, as `press-watch.js` marks it. */
+    private var moving = emptyList<String>()
 
     override suspend fun open(
         address: String,
@@ -83,23 +116,37 @@ internal class PlaywrightButtonTrial(
     ): PageControls =
         thread("open $address to press its buttons") {
             leave()
-            val now = Opened(copy())
+            val now = begin()
             opened = now
             now.page.navigate(address)
             settle(now.page)
-            val stopped = now.writes.take()
-            usual += stopped
-            val moving = if (watched.isPositive()) learn(now, watched) else emptySet()
+            alive(now.page)
+            val stopped =
+                now.writes.take() + listOfNotNull(BESIDE.takeIf { now.page.evaluate("() => window.__petekWanted === true") == true })
+            now.asked()
+            if (watched.isPositive()) learn(now, watched)
             PageControls(
                 read(now.page),
-                moving,
                 now.page.url().substringBefore('?'),
-                stopped.filterNot {
-                    WEBSOCKET in it ||
-                        counts(it, now.page)
-                },
+                stopped.filterNot { it.startsWith(WEBSOCKET) || counts(it, now.page) },
             )
         } as PageControls
+
+    private fun begin(): Opened {
+        val (context, way) = copy()
+        return try {
+            Opened(context, way)
+        } catch (e: PlaywrightException) {
+            way.close()
+            runCatching { context.close() }
+            throw e
+        }
+    }
+
+    /** A page that never comes to rest answers no question, and one put to it would be waited for without an end. */
+    private fun alive(page: Page) {
+        page.waitForFunction("() => true", null, Page.WaitForFunctionOptions().setTimeout(BUSY_MS).setPollingInterval(LOOK_EVERY_MS))
+    }
 
     private fun settle(page: Page) {
         // A page that keeps asking never gets quiet; it had its time then.
@@ -111,22 +158,25 @@ internal class PlaywrightButtonTrial(
     private fun learn(
         now: Opened,
         watched: Duration,
-    ): Set<String> {
+    ) {
         val page = now.page
         page.evaluate(BundledScripts.pressWatch)
         page.waitForTimeout(watched.inWholeMilliseconds.toDouble())
-        now.writes.everything = true
+        now.shut()
+        alive(page)
+        usual += now.asked()
         val spot = page.evaluate(NOTHING_THERE) as? List<*>
         if (spot != null) {
             page.mouse().click((spot[0] as Number).toDouble(), (spot[1] as Number).toDouble())
             page.waitForTimeout(AFTER_CLICK_MS)
         }
-        usual += now.writes.take()
+        alive(page)
+        ofAnyClick += now.asked() - usual
         now.told.clear()
-        return (page.evaluate("() => window.__petekPress ? window.__petekPress.moving() : []") as? List<*>)
-            .orEmpty()
-            .filterIsInstance<String>()
-            .toSet()
+        moving =
+            (page.evaluate("() => window.__petekPress ? window.__petekPress.moving() : []") as? List<*>)
+                .orEmpty()
+                .filterIsInstance<String>()
     }
 
     override suspend fun controls(): List<PageControl> =
@@ -146,42 +196,62 @@ internal class PlaywrightButtonTrial(
 
     override suspend fun press(
         selector: String,
-        moving: Set<String>,
         within: Duration,
-    ): PressAnswer? = thread("press $selector and watch") { press(current(), selector, moving, within) } as PressAnswer?
+    ): PressAnswer? = thread("press $selector and watch") { press(current(), selector, within) } as PressAnswer?
 
     private fun press(
         now: Opened,
         selector: String,
-        moving: Set<String>,
         within: Duration,
     ): PressAnswer? {
         val page = now.page
+        alive(page)
         val control: Locator = page.locator(selector).first()
         control.scrollIntoViewIfNeeded()
-        now.writes.everything = true
+        now.shut()
         // The pointer may still stand on what was pressed before.
         page.mouse().move(0.0, 0.0)
         page.waitForTimeout(LOOK_EVERY_MS)
-        page.evaluate(BundledScripts.pressWatch, moving.toList())
+        alive(page)
+        page.evaluate(BundledScripts.pressWatch, moving)
         page.evaluate("() => window.__petekPress.comes()")
+        now.asked()
         control.hover()
         page.waitForTimeout(STILL_MS)
+        alive(page)
         // Only what comes up counts: a row that is coloured under the pointer says nothing.
         if (page.evaluate("() => window.__petekPress.shown()") == true) return PressAnswer("something came up under the pointer")
+        // A page fetched ahead under the pointer is not fetched again by the press.
+        now.asked().firstOrNull { it !in usual && !isCount(it, page) }?.let { return requestOf(it) }
         val screen = ScreenChange(shot(page), page.also { it.waitForTimeout(STILL_MS) }.let(::shot))
-        now.writes.take().filterTo(usual) { !counts(it, page) }
         now.told.clear()
         page.evaluate("(selector) => window.__petekPress.begin(selector)", selector)
-        val own = listOfNotNull(control.boundingBox()?.let { Area(it.x, it.y, it.width, it.height) }) + movingAreas(page)
+        val own = listOfNotNull(control.boundingBox()?.let { Area(it.x, it.y, it.width, it.height) })
+        val aside = movingAreas(page)
+        now.asked()
         control.click()
-        var left = within.inWholeMilliseconds
-        while (left > 0) {
-            page.waitForTimeout(LOOK_EVERY_MS)
-            left -= LOOK_EVERY_MS.toLong()
-            answer(now)?.let { return it }
+        answer(now, within)?.let { return it }
+        if (screen.differs(shot(page), own, aside)) return PressAnswer(LOOKS_DIFFERENT)
+        // A part of a page may open by two clicks, as a file in a list does.
+        if (control.evaluate(NO_BUTTON) != true) return null
+        control.dblclick()
+        // Two clicks also mark the word they fall on.
+        page.evaluate("() => getSelection() && getSelection().removeAllRanges()")
+        return answer(now, TWICE) ?: PressAnswer(LOOKS_DIFFERENT).takeIf { screen.differs(shot(page), own, aside) }
+    }
+
+    /** The first thing that comes [within] that time. */
+    private fun answer(
+        now: Opened,
+        within: Duration,
+    ): PressAnswer? {
+        var waited = 0L
+        while (waited < within.inWholeMilliseconds) {
+            now.page.waitForTimeout(LOOK_EVERY_MS)
+            waited += LOOK_EVERY_MS.toLong()
+            answer(now, atOnce = waited <= AT_ONCE_MS)?.let { return it }
         }
-        return if (screen.differs(shot(page), own)) PressAnswer("the screen looks different") else null
+        return null
     }
 
     private fun movingAreas(page: Page): List<Area> =
@@ -190,12 +260,15 @@ internal class PlaywrightButtonTrial(
             Area(left, top, wide, high)
         }
 
-    private fun answer(now: Opened): PressAnswer? {
-        val asked = now.writes.take().firstOrNull { it !in usual && WEBSOCKET !in it && !counts(it, now.page) }
-        // One that asks for something would show it, had it been let; one that writes leads nowhere.
-        if (asked != null) return PressAnswer("a request", leads = asked.startsWith("GET "))
+    /** What the page asks for by itself too is an answer only right [atOnce]: a button may ask for the same news. */
+    private fun answer(
+        now: Opened,
+        atOnce: Boolean,
+    ): PressAnswer? {
+        now.asked().firstOrNull { (atOnce || it !in usual) && !isCount(it, now.page) }?.let { return requestOf(it) }
         now.told.firstOrNull()?.let { return PressAnswer(it) }
         return try {
+            alive(now.page)
             val said = now.page.evaluate("(left) => (window.__petekPress ? window.__petekPress.answer() : left)", LEFT) as? String
             said?.let { PressAnswer(it, leads = it == LEFT) }
         } catch (e: PlaywrightException) {
@@ -204,12 +277,22 @@ internal class PlaywrightButtonTrial(
         }
     }
 
+    /** One that asks for something would show it, had it been let; one that writes leads nowhere. */
+    private fun requestOf(asked: Asked) = PressAnswer("a request", leads = asked.name.startsWith("GET "))
+
+    /** A count of clicks may name what was clicked. */
+    private fun isCount(
+        asked: Asked,
+        page: Page,
+    ) = counts(asked.name, page) || asked in ofAnyClick || (asked.beacon && ofAnyClick.any { it.beacon && it.name == asked.name })
+
     private fun counts(
         sent: String,
         page: Page,
     ) = VisitCounters.probablyCovers(sent, page.url())
 
-    private fun shot(page: Page): ByteArray = page.screenshot()
+    /** With the caret as it is: hiding it for the picture changes the page, which would be an answer. */
+    private fun shot(page: Page): ByteArray = page.screenshot(Page.ScreenshotOptions().setCaret(ScreenshotCaret.INITIAL))
 
     private fun current(): Opened = opened ?: throw PlaywrightException("no page is open to press anything on")
 
@@ -225,12 +308,31 @@ internal class PlaywrightButtonTrial(
     private companion object {
         /** What `press-watch.js` tells of another address too. */
         const val LEFT = "another address"
+        const val LOOKS_DIFFERENT = "the screen looks different"
         const val WEBSOCKET = "WEBSOCKET "
         const val QUIET_MS = 3_000.0
         const val DRAWN_MS = 700.0
         const val AFTER_CLICK_MS = 700.0
         const val STILL_MS = 300.0
         const val LOOK_EVERY_MS = 100.0
+        const val AT_ONCE_MS = 200L
+
+        /** Far longer than a page needs that is only slow. */
+        const val BUSY_MS = 10_000.0
+        val TWICE = 700.milliseconds
+        const val BESIDE = "a call or a worker of its own"
+        const val NO_BUTTON = "(el) => !el.matches('button, a, input, [role]')"
+
+        /**
+         * A call to another person goes past every proxy, and what a SharedWorker writes past every route, so both are only
+         * noted. A page asks for leave to notify when nobody has said no yet.
+         */
+        const val BESIDE_THE_WAY =
+            "(() => { for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'WebSocketStream', " +
+                "'SharedWorker']) if (window[name]) " +
+                "window[name] = class { constructor() { window.__petekWanted = true; " +
+                "throw new DOMException('not opened', 'SecurityError'); } }; " +
+                "if (window.Notification) Object.defineProperty(Notification, 'permission', { get: () => 'default' }); })()"
 
         /** The sessionStorage of the page's origin, put in before the first script of a new tab runs. */
         const val SEED =

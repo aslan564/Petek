@@ -656,8 +656,10 @@ data class PageFacts(
     val textOverlaps: List<OverlapFact> = emptyList(),
     /** Texts and labels of buttons cut in the middle, with neither a sign ("…") nor a way to scroll to the rest. */
     val clippedTexts: List<String> = emptyList(),
-    /** Names of the fields for a password or a PIN that show what is typed into them. */
-    val openSecrets: List<String> = emptyList(),
+    /** The empty fields that show what is typed into them ([SecretWords] tells which should not). */
+    val openFields: List<OpenField> = emptyList(),
+    /** What the page's parts are headed with, in page order; nothing of its menus. */
+    val sectionHeadings: List<String> = emptyList(),
     /** Boxes of a sign-up form that agree to advertising and stand ticked when the page opens, by their words. */
     val givenConsents: List<String> = emptyList(),
 )

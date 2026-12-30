@@ -270,40 +270,56 @@
     const before = field.previousElementSibling;
     return before && before.children.length === 0 ? bareLabel(text(before)) : '';
   };
-  const SECRET = new RegExp('(?<!\\p{L})(?:password|passwort|passphrase|contraseñ?a|parol(?:a|ă|u|anız|ası|unuz)?|şifrə(?:niz|si|ni|nin)?|şifre(?:niz|si|ni|nin)?|пароль)(?!\\p{L})|' +
-    '(?<!\\p{L})(?:pin|пин)(?:[ -]?(?:kod|kodu|code|код))?$', 'iu');
-  // Words about a password that are no password (its hint, its rules, the name of a network), one that is meant to be handed on
-  // (of a meeting, of a guest network), and the personal number some papers call a PIN.
-  const ABOUT_SECRET = new RegExp('hint|name|adı|policy|length|uzunlu|strength|manager|generat|link|e-?mail|e-?poçt|expir|reset|zip|post|area|подсказ|длин|' +
-    'ipucu|\\?|meeting|wi-?fi|network|room|guest|toplantı|görüş|şəbəkə|otaq|конференц|сет[ьи]|vəsiqə|şəxsiyyət|kimlik|fin', 'i');
-  // A capital İ and its small letter are two signs to a pattern.
-  const plain = (label) => label.replace(/İ/g, 'i').replace(/ı/g, 'i').toLowerCase().replace(/i̇/g, 'i');
-  const isSecret = (label) => label.split(' ').length <= 4 && [label, plain(label)].some((one) => SECRET.test(one)) && !ABOUT_SECRET.test(label);
   const hides = (field) => {
     const mark = getComputedStyle(field).webkitTextSecurity;
-    return field.type === 'password' || (mark && mark !== 'none') || /disc|dots|password|security/i.test(getComputedStyle(field).fontFamily) ||
-      field.autocomplete === 'one-time-code';
+    return field.type === 'password' || (mark && mark !== 'none') || /disc|dots|password|security/i.test(getComputedStyle(field).fontFamily);
   };
-  const openSecrets = () => Array.from(document.querySelectorAll('input'))
+  const MOST_FIELDS = 200;
+  const inputs = Array.from(document.querySelectorAll('input')).slice(0, MOST_FIELDS);
+  const labels = new Map(inputs.map((field) => [field, labelOf(field)]));
+  const scopeOf = (field) => field.form || field.closest('section, article, main, [role="main"]') || document.body;
+  // The fields of one form, read once however many of them are asked about.
+  const scopes = new Map();
+  const fieldsOf = (scope) => {
+    if (!scopes.has(scope)) scopes.set(scope, inputs.filter((field) => scope.contains(field)));
+    return scopes.get(scope);
+  };
+  // Fields that show what is typed, with what tells whether it should be hidden: whoever reads this decides (SecretWords).
+  const openFields = () => inputs
     .filter((field) => ['text', 'tel', 'number'].includes(field.type) && visible(field) && !field.readOnly && !field.disabled && !field.value && !hides(field))
-    .map(labelOf).filter(isSecret).slice(0, 3);
+    .slice(0, 60)
+    .map((field) => ({
+      label: labels.get(field).slice(0, 80),
+      names: `${field.name || ''} ${field.id || ''}`.slice(0, 120),
+      purpose: field.autocomplete || '',
+      beside: fieldsOf(scopeOf(field)).filter((it) => it !== field && it.type !== 'hidden').slice(0, 30)
+        .map((it) => (it.type === 'password' ? 'password' : `${labels.get(it).slice(0, 60)} ${it.name || ''}`.trim())),
+    }));
   const ADVERTISING = /newsletter|marketing|promotion|promo(?!\p{L})|special offers|(?:offers|deals|news|updates) (?:and|by|via|from|from us)|advertis|reklam|kampaniya|endirim|xəbər bülleten|(?:təklif|yenilik)lər|рассылк|реклам|акци(?:и|ях)|предложени|kampanya|bülten|fırsat|oferte|promo[țt]i|noutăț/iu;
   const TERMS = /terms|conditions|privacy|şərt|qayda|razıyam|услови|правил|соглас|koşul|sözleşme|termeni|condi[țt]i/iu;
   // "I do not want your offers", ticked, agrees to nothing.
   const REFUSES = /(?<!\p{L})(?:not|don'?t|no|never|istəmirəm|göndərməyin|не|istemiyorum|gönderme|nu)(?!\p{L})/iu;
   // On the page of somebody's settings such a box shows what they chose before; where an account is made they chose nothing yet:
   // nothing is filled in, no password from before is asked for, and a new one or the terms are.
-  const givenConsents = () => Array.from(document.querySelectorAll('input[type="checkbox"]'))
+  // The words of SecretWords, for a password field that shows what is typed.
+  const PASSWORD = /passw|passphrase|pwd|parol|[sş][iİı]fr|парол|contrase/i;
+  const BEFORE = /current|old|cari|köhnə|indiki|текущ|стар|mevcut|eski/i;
+  const signsUp = (scope) => {
+    const typed = fieldsOf(scope).filter((it) => ['text', 'email', 'tel', 'password'].includes(it.type) && visible(it));
+    const secrets = typed.filter((it) => it.type === 'password' || PASSWORD.test(labels.get(it)));
+    return secrets.length > 0 && typed.every((it) => !it.value) &&
+      !secrets.some((it) => it.autocomplete === 'current-password' || BEFORE.test(labels.get(it)));
+  };
+  const givenConsents = () => inputs.filter((box) => box.type === 'checkbox' && box.checked && !box.disabled)
+    .filter((box) => ADVERTISING.test(labels.get(box)) && !REFUSES.test(labels.get(box)))
     .filter((box) => {
-      if (!box.checked || box.disabled || !ADVERTISING.test(labelOf(box)) || REFUSES.test(labelOf(box))) return false;
-      const scope = box.form || box.closest('section, article, main, [role="main"]') || document.body;
-      const others = Array.from(scope.querySelectorAll('input[type="checkbox"]')).filter((it) => it !== box);
-      if (others.some((it) => !it.checked && TERMS.test(labelOf(it)))) return true;
-      const typed = Array.from(scope.querySelectorAll('input')).filter((it) => ['text', 'email', 'tel', 'password'].includes(it.type) && visible(it));
-      const secrets = typed.filter((it) => it.type === 'password' || isSecret(labelOf(it)));
-      const before = secrets.some((it) => it.autocomplete === 'current-password' || /current|old|cari|köhnə|indiki|текущ|стар|mevcut|eski/i.test(labelOf(it)));
-      return secrets.length > 0 && !before && typed.every((it) => !it.value);
-    }).map((box) => labelOf(box).slice(0, 80)).slice(0, 3);
+      const scope = scopeOf(box);
+      return fieldsOf(scope).some((it) => it !== box && it.type === 'checkbox' && !it.checked && TERMS.test(labels.get(it))) || signsUp(scope);
+    }).map((box) => labels.get(box).slice(0, 80)).slice(0, 3);
+  // What stands over a part of the page, and not in its menu or in a link to somewhere else.
+  const sectionHeadings = () => Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, caption, legend, [role="heading"]')).slice(0, 200)
+    .filter((el) => visible(el) && !el.closest('nav, a, button, [role="navigation"], [role="menu"]') && !el.querySelector('a, button'))
+    .map((el) => text(el).slice(0, 120)).filter((said) => said.length > 0);
   const missing = new Set();
   for (const a of document.querySelectorAll('a[href^="#"]')) {
     let id = a.getAttribute('href').slice(1);
@@ -320,7 +336,8 @@
     overlaps: overlaps(),
     textOverlaps: textOverlaps(),
     clippedTexts: clippedTexts(),
-    openSecrets: openSecrets(),
+    openFields: openFields(),
+    sectionHeadings: sectionHeadings(),
     givenConsents: givenConsents(),
     title: document.title || '',
     headings: Array.from(document.querySelectorAll('h1')).filter(visible).map(text).filter((t) => t.length > 0),

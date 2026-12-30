@@ -449,6 +449,9 @@ class FakeBrowserSession(
     /** The place of a trial's opening, counted from one, that breaks the browser; null when none does. */
     var trialBreaksAt: Int? = null
 
+    /** Where a trial's opening ends up, by its place, for one that does not stay on the page asked for. */
+    val trialLands = ConcurrentHashMap<Int, String>()
+
     override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? =
         if (controls == null && controlsByUrl.isEmpty()) null else FakeButtonTrial()
 
@@ -463,7 +466,12 @@ class FakeBrowserSession(
             if (++opened == trialBreaksAt) throw BrowserActionException("the browser went away")
             record("open a trial of $address")
             there =
-                (controlsByUrl[address] ?: controls ?: PageControls(emptyList())).let { it.copy(address = it.address.ifEmpty { address }) }
+                (controlsByUrl[address] ?: controls ?: PageControls(emptyList())).let {
+                    it.copy(
+                        address =
+                            trialLands[opened] ?: it.address.ifEmpty { address },
+                    )
+                }
             return there
         }
 
@@ -471,7 +479,6 @@ class FakeBrowserSession(
 
         override suspend fun press(
             selector: String,
-            moving: Set<String>,
             within: Duration,
         ): PressAnswer? {
             record("press $selector in a trial")

@@ -204,8 +204,10 @@ internal class PageChecksRunFunction(
                     small += slips.map { "$where $it" }
                     if (slips.isNotEmpty() && firstFailing == null) firstFailing = job
                     if (checks.any { it in LIST_CHECKS } && (job.device == null || job.device == Device.DESKTOP)) {
-                        val dates = if ("order" in checks) dateOrder(path) else null
-                        problems.addAll(0, (listProblems(facts, ref, checks) + listOfNotNull(dates)).map { "$where $it" })
+                        val said = listProblems(facts, ref, checks)
+                        // One order is told once, by the addresses of the entries or by their dates.
+                        val dates = if ("order" in checks && said.none { ShownList.OLDEST_FIRST in it }) dateOrder(path, facts) else null
+                        problems.addAll(0, (said + listOfNotNull(dates)).map { "$where $it" })
                     }
                     if ("mirrors" in checks && job.asksLinks) {
                         val here = runtime.session.currentUrl()
@@ -295,10 +297,13 @@ internal class PageChecksRunFunction(
     }
 
     /** The dates of the page's list in an order nobody wants ([DateOrder]); told when they stand so a moment later too. */
-    private suspend fun RunTrace.dateOrder(path: String): String? {
+    private suspend fun RunTrace.dateOrder(
+        path: String,
+        facts: PageFacts,
+    ): String? {
         suspend fun read(): String? {
             val list = act("read the dates of the list of $path") { runtime.session.listFacts() } ?: return null
-            return DateOrder.problem(list, runtime.session.snapshot().visibleText, now().wall)
+            return DateOrder.problem(list, runtime.session.snapshot().visibleText, facts.sectionHeadings, now().wall)
         }
         val first = read() ?: return null
         delay(LIST_WAIT)
