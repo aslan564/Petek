@@ -162,6 +162,7 @@ internal object CampaignYamlWriter {
             }
             step.waitFor?.let { out.add("    wait_for: {event: ${quote(it.event)}, timeout_s: ${seconds(it.timeout)}}") }
             if (step.parallel) out.add("    parallel: true")
+            step.screen?.let { out.add("    screen: $it") }
             step.onFail?.let { out.add("    on_fail: ${it.name.lowercase()}") }
             if (step.assertions.isNotEmpty()) {
                 out.add("    assert:")
@@ -223,6 +224,11 @@ internal object CampaignYamlWriter {
 
             is AssertionSpec.SavedOnce -> {
                 "saved_once: {text: ${quote(spec.text)}, within_s: ${seconds(spec.within)}}"
+            }
+
+            is AssertionSpec.InView -> {
+                val target = spec.selector?.let { "selector: ${quote(it)}" } ?: "text: ${quote(spec.text.orEmpty())}"
+                "in_view: {$target, within_s: ${seconds(spec.within)}}"
             }
 
             is AssertionSpec.Count -> {

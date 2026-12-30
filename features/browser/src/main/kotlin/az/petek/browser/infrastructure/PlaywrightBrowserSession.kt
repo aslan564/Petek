@@ -34,6 +34,7 @@ import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
+import az.petek.browser.domain.WindowPlace
 import az.petek.core.model.WebAddresses
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
@@ -1019,6 +1020,28 @@ internal class PlaywrightBrowserSession private constructor(
             val own = page.viewportSize()
             page.setViewportSize(width, height)
             own?.let { Viewport(it.width, it.height) }
+        }
+
+    override suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? =
+        perform("look where ${selector ?: "\"$text\""} stands") {
+            surviveNavigation {
+                val told =
+                    if (selector == null) {
+                        page.evaluate("text => (${BundledScripts.windowPlace})(null, text)", text)
+                    } else {
+                        located(selector).evaluateAll(BundledScripts.windowPlace, null)
+                    }
+                (told as? Map<*, *>)?.let {
+                    WindowPlace(
+                        visible = it["visible"] as? Boolean ?: false,
+                        inside = it["inside"] as? Boolean ?: false,
+                        coveredBy = (it["coveredBy"] as? String)?.let { by -> SecretRedactor.redactText(by, masked()) },
+                    )
+                }
+            }
         }
 
     /**

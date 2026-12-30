@@ -28,6 +28,9 @@ internal object BundledScripts {
     /** Element function on a button returning the fields of its form ([az.petek.browser.domain.FormField]). */
     val formFields: String = load("form-fields.js")
 
+    /** Page function (`{elements, text}` -> `{visible, inside, coveredBy}`) telling where an element or a text stands in the window. */
+    val windowPlace: String = load("window-place.js")
+
     /** Page function returning how fast the current page became usable ([az.petek.browser.domain.PageTiming]). */
     val pageTiming: String = load("page-timing.js")
 

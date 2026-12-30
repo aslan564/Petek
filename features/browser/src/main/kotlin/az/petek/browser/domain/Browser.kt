@@ -581,6 +581,27 @@ data class FormField(
     val beside: String = "",
 )
 
+/** Where an element stands in the browser window ([BrowserSession.windowPlace]), without scrolling. */
+data class WindowPlace(
+    /** The page shows it at all, in the window or not. */
+    val visible: Boolean,
+    /** Its whole box is within the window. */
+    val inside: Boolean = false,
+    /** What lies over it, in a few words; null when nothing does. */
+    val coveredBy: String? = null,
+) {
+    /** A visitor sees it as the window stands now. */
+    val seen: Boolean get() = visible && inside && coveredBy == null
+
+    fun describe(): String =
+        when {
+            !visible -> "not on the page"
+            !inside -> "on the page, but not wholly in the window"
+            coveredBy != null -> "in the window, but covered by $coveredBy"
+            else -> "in the window"
+        }
+}
+
 /** One slow request to the target: `GET /api/reports` answered in [millis] ms (browser-measured, request to end). */
 data class SlowResponse(
     val method: String,
@@ -849,6 +870,15 @@ interface BrowserSession {
         width: Int,
         height: Int,
     ): Viewport? = null
+
+    /**
+     * Where the element [selector] names, or the text [text] (any case), stands in the window now; of several the one a
+     * visitor sees best. Exactly one of the two is given. Null when the session cannot tell.
+     */
+    suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? = null
 
     /** What a visitor can check on the current page without acting on it ([PageFacts]); null when the session cannot read it. */
     suspend fun pageFacts(): PageFacts? = null

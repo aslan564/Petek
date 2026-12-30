@@ -29,6 +29,7 @@ import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
+import az.petek.browser.domain.WindowPlace
 import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,6 +54,10 @@ internal class RestoringBrowserSession(
 
     @Volatile
     private var lastUrl: String? = null
+
+    /** The window size asked for last: a new context starts with its own. */
+    @Volatile
+    private var screen: Viewport? = null
 
     private val restoring = Mutex()
     private var restores = 0
@@ -84,6 +89,7 @@ internal class RestoringBrowserSession(
             runCatching { lost.close() }
             val fresh = reopen()
             current = fresh
+            screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
             val url = lastUrl
             if (url != null) runCatching { fresh.navigate(url) }
             onRestored(restores, cause.message.orEmpty(), url)
@@ -231,7 +237,12 @@ internal class RestoringBrowserSession(
     override suspend fun resizeViewport(
         width: Int,
         height: Int,
-    ): Viewport? = guarded { it.resizeViewport(width, height) }
+    ): Viewport? = guarded { it.resizeViewport(width, height) }.also { screen = Viewport(width, height) }
+
+    override suspend fun windowPlace(
+        selector: String?,
+        text: String?,
+    ): WindowPlace? = guarded { it.windowPlace(selector, text) }
 
     override suspend fun pageFacts(): PageFacts? = guarded { it.pageFacts() }
 
