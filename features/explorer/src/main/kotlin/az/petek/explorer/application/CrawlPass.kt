@@ -740,7 +740,7 @@ internal class CrawlPass(
         val GENERAL_KINDS = setOf(ActionKind.SUBMIT, ActionKind.NAVIGATE, ActionKind.OTHER)
 
         val WEB_SCHEMES = setOf("http", "https")
-        val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil")
+        val SIGN_IN_WORDS = setOf("login", "signin", "sign", "auth", "daxil", "giriş", "войти", "вход", "vhod", "oturum")
 
         /** How many script errors or failed requests one finding lists before it only counts the rest. */
         const val MAX_LISTED = 5

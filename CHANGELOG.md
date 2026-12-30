@@ -7,6 +7,10 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 
 ### Changes you will notice
 
+- **Sites in English, Azerbaijani, Russian and Turkish are read alike.** Turkish was almost unknown and Russian known in part:
+  "Çıkış yap", "Kaldır", "Hesabı kapat" and "Выход" now count as buttons no draft may press, "Не удалось сохранить" and
+  "Başarısız" as a refusal, "Yadda saxlandı" as done, and the code beside "Ваш код" is taken from the mail. Capitals of
+  Azerbaijani and Turkish (`ŞİFRƏ`) are the same words. "Unsuccessful", "uğursuz" and "başarısız" no longer pass for a success.
 - **A draft leaves no webhook behind.** Forms that connect the site to another service (webhooks, integrations) are not sent
   by a drafted scenario or the trial touch: once saved, such a connection sends the site's data out on its own, long after
   the run. Write the step by hand if it may.

@@ -45,7 +45,10 @@ object LooseForms {
             "göstər",
             "gizlət",
             "çıxış",
+            "sıfırla",
             "отмена",
+            "отменить",
+            "сбросить",
             "назад",
             "закрыть",
             "очистить",
@@ -53,7 +56,21 @@ object LooseForms {
             "показать",
             "скрыть",
             "выйти",
+            "выход",
+            "меню",
+            "iptal",
+            "vazgeç",
+            "kapat",
+            "temizle",
+            "kaldır",
+            "göster",
+            "gizle",
+            "çıkış",
+            "menü",
         )
+
+    /** Said by a button that does send, though a word of it alone would not: "Geri bildirim" is feedback, "geri" is back. */
+    private val SENDING = Regex("geri bildirim", RegexOption.IGNORE_CASE)
 
     /** Buttons of the page around the form that change its language; each says its own name. */
     private val LANGUAGES =
@@ -69,13 +86,19 @@ object LooseForms {
             "türkçe",
             "azərbaycanca",
             "azərbaycan dili",
+            "azərbaycan",
             "русский",
+            "русский язык",
+            "rus dili",
+            "türk dili",
+            "ingilis dili",
+            "английский",
             "українська",
             "ქართული",
             "العربية",
             "中文",
             "日本語",
-        )
+        ).map(Keywords::fold).toSet()
 
     /** The kinds a lone button may have that decide about an object; such a button beside a comment box sends no comment. */
     private val DECIDING = setOf(ActionKind.DELETE, ActionKind.APPROVE, ActionKind.REJECT, ActionKind.ASSIGN)
@@ -117,9 +140,10 @@ object LooseForms {
 
     private fun maySend(button: ScannedButton): Boolean {
         val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
-        val says = button.text.trim().lowercase()
+        val says = Keywords.fold(button.text.trim())
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.
-        return says.any(Char::isLetter) && says !in LANGUAGES && button.type != "reset" && !Keywords.containsStem(words, NOT_SENDING) &&
+        return says.any(Char::isLetter) && says !in LANGUAGES && button.type != "reset" &&
+            !Keywords.containsStem(SENDING.replace(words, ""), NOT_SENDING) &&
             FormClassifier.buttonKind(words) !in DECIDING
     }
 

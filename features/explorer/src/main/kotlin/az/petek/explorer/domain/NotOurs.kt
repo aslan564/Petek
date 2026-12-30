@@ -78,22 +78,56 @@ object NotOurs {
 
     private val TYPED = setOf("text", "url", "textarea", "password", "email")
     private val CONNECTS = setOf("webhook", "webhooks", "callback", "вебхук")
-    private val CONNECTING_PAGES = setOf("hooks", "integrations", "integration", "connectors", "push-mirrors", "inteqrasiya", "интеграции")
+    private val CONNECTING_PAGES =
+        setOf("hooks", "integrations", "integration", "connectors", "push-mirrors", "inteqrasiya", "интеграц", "entegrasyon")
     private val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
     private val OWN_ACCOUNT =
         setOf("profile", "account", "settings", "preferences") +
-            setOf("profil", "hesabım", "ayarlar", "профиль", "аккаунт", "настройки", "cont")
-    private val WHO = setOf("username", "login", "email", "mail", "istifadəçi", "логин", "почта", "utilizator")
-    private val SETTINGS = setOf("settings", "config", "configuration", "preferences", "ayarlar", "tənzimləmələr", "настройки", "setări")
-    private val NEW = setOf("new", "create", "add", "yeni", "yarat", "əlavə", "новый", "создать", "добавить", "nou", "adaugă")
+            setOf("profil", "hesabım", "ayarlar", "tənzimləmə", "профил", "аккаунт", "настро", "учетн", "hesap", "tercihler", "cont")
+    private val WHO =
+        setOf("username", "login", "email", "mail", "istifadəçi", "логин", "почта", "почты", "kullanıcı", "eposta", "utilizator")
+    private val SETTINGS =
+        setOf(
+            "settings",
+            "config",
+            "configuration",
+            "preferences",
+            "ayarlar",
+            "tənzimləmə",
+            "настро",
+            "конфигурац",
+            "yapılandırma",
+            "setări",
+        )
+    private val NEW =
+        setOf(
+            "new",
+            "create",
+            "add",
+            "yeni",
+            "yarat",
+            "əlavə",
+            "новый",
+            "новая",
+            "новое",
+            "создать",
+            "создание",
+            "добавить",
+            "oluştur",
+            "ekle",
+            "nou",
+            "adaugă",
+        )
     private val EDITS =
         setOf(
             "edit",
             "settings",
             "redaktə",
             "düzəliş",
-            "редактировать",
+            "редактир",
             "изменить",
+            "düzenle",
+            "değiştir",
             "editează",
             "modifică",
             "bearbeiten",
@@ -101,5 +135,21 @@ object NotOurs {
             "editar",
         )
     private val SAVES =
-        setOf("update", "save", "commit", "change", "yenilə", "saxla", "dəyiş", "сохранить", "обновить", "salvează", "speichern", "guardar")
+        setOf(
+            "update",
+            "save",
+            "commit",
+            "change",
+            "yenilə",
+            "saxla",
+            "dəyiş",
+            "сохранить",
+            "обновить",
+            "изменить",
+            "kaydet",
+            "güncelle",
+            "salvează",
+            "speichern",
+            "guardar",
+        )
 }

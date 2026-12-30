@@ -261,7 +261,7 @@ internal class PageChecksRunFunction(
         val here = currentUrl()
         val next =
             facts.links.firstOrNull {
-                NEXT.matches(it.text.trim()) && PAGED.containsMatchIn(it.url) && it.url != here &&
+                SiteWords.NEXT.matches(it.text.trim()) && PAGED.containsMatchIn(it.url) && it.url != here &&
                     ShownList.pathOf(it.url) == ShownList.pathOf(here)
             } ?: return null
         openUrl(next.url)
@@ -472,11 +472,6 @@ internal class PageChecksRunFunction(
             )
         private val LIST_CHECKS = setOf("counts", "order", "objects", "next")
         private const val MIN_PAGE = 3
-        private val NEXT =
-            Regex(
-                "(?:next|older)(?: page)?|növbəti(?: səhifə)?|sonrakı(?: səhifə)?|irəli|следующ\\p{L}*(?: страница)?|далее|2|[›»→>\\s]+|(?:next|növbəti|sonrakı|далее)\\s*[›»→>]+",
-                RegexOption.IGNORE_CASE,
-            )
         private val LIST_WAIT = 1.seconds
         private val HEADING_WAIT = 600.milliseconds
         private val ROWS = listOf("tbody tr", "main li", "li", "article", "[role=listitem]", "[role=row]")

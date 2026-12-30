@@ -37,6 +37,45 @@ class DefaultVerificationExtractorTest {
     }
 
     @Test
+    fun `the code is the number beside its word in English, Azerbaijani, Russian and Turkish`() {
+        val said =
+            listOf("Your code: 4829", "Təsdiq kodunuz: 4829", "Şifrəniz: 4829", "Ваш код: 4829", "КОД ПОДТВЕРЖДЕНИЯ: 4829") +
+                listOf("Код для входа 4829", "Doğrulama kodunuz: 4829", "Onay kodu: 4829", "Tek kullanımlık şifreniz: 4829")
+
+        said.filter { extractor.extract(mail(text = "№ 771204\n\n\n${"-".repeat(60)}\n$it"), MailPurpose.CODE)?.code != "4829" } shouldBe
+            emptyList()
+    }
+
+    @Test
+    fun `the link is the one that confirms in English, Azerbaijani, Russian and Turkish`() {
+        val confirming =
+            listOf(
+                "verify",
+                "confirm",
+                "activate",
+                "tesdiq",
+                "təsdiq",
+                "dəvət",
+                "podtverdit",
+                "подтвердить",
+                "aktivasyon",
+                "dogrula",
+                "doğrula",
+                "onayla",
+                "davet",
+            )
+
+        confirming.filter {
+            val text = "https://x.example/about\nhttps://x.example/$it?t=abc\nhttps://x.example/help"
+            extractor
+                .extract(mail(text = text), MailPurpose.LINK)
+                ?.link
+                ?.toString()
+                ?.contains("t=abc") != true
+        } shouldBe emptyList()
+    }
+
+    @Test
     fun `CODE is not satisfied by a mail that only has a link`() {
         extractor.extract(mail(text = "Dəvət: https://x.example/invite/abc"), MailPurpose.CODE).shouldBeNull()
     }

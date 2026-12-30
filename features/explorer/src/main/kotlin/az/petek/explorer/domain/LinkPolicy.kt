@@ -47,8 +47,8 @@ sealed interface LinkVerdict {
 /**
  * Decides which links the explorer may request or open. Only same-origin page addresses are followed; anything that
  * looks like logging out, deleting, unsubscribing, approving or rejecting is never followed, judged by the path (as
- * written and percent-decoded, so `/%C3%A7%C4%B1x%C4%B1%C5%9F` is `/çıxış`) *and* the link text (in English and
- * Azerbaijani), because a GET link can have side effects on a badly built site and the crawl must not change anything.
+ * written and percent-decoded, so `/%C3%A7%C4%B1x%C4%B1%C5%9F` is `/çıxış`) *and* the link text (in English,
+ * Azerbaijani, Russian and Turkish), because a GET link can have side effects on a badly built site and the crawl must not change anything.
  */
 class LinkPolicy(
     private val origin: SiteOrigin,
@@ -115,27 +115,33 @@ class LinkPolicy(
                 "wipe",
                 "truncate",
                 "çıxış",
-                "cixis",
                 "sil",
                 "silin",
                 "silmək",
-                "silmek",
-                "удалить",
-                "удален",
-                "выйти",
                 "ləğv",
-                "legv",
+                "удали",
+                "удалени",
+                "удаля",
+                "стереть",
+                "выйти",
+                "отписаться",
+                "отменить",
+                "çıkış",
                 // A crawl never decides anything, even when a badly built site does it with a GET link.
                 "approve",
                 "reject",
                 "decline",
+                "одобрить",
+                "утвердить",
+                "отклонить",
+                "reddet",
             )
 
         /**
          * Deciding verbs that must match as whole words: `Təsdiqlə` (approve) is unsafe, while `Təsdiqlər` (the list of
-         * approvals) is a page worth exploring.
+         * approvals) is a page worth exploring, and so are `Выходные` (the weekend) and `Kaldıraç` (leverage).
          */
-        val UNSAFE_WORDS: Set<String> = setOf("təsdiqlə", "rədd", "imtina")
+        val UNSAFE_WORDS: Set<String> = setOf("təsdiqlə", "rədd", "imtina", "çıx", "выход", "onayla", "çık", "kaldır")
 
         /** Words of a button after which something is gone for good: no step of a draft may press it. */
         private val IRREVERSIBLE =
@@ -155,8 +161,12 @@ class LinkPolicy(
                 "silin",
                 "silmək",
                 "silinmə",
-                "удалить",
-                "удален",
+                "удали",
+                "удалени",
+                "удаля",
+                "стереть",
+                "уничтож",
+                "деактивир",
             )
         private val IRREVERSIBLE_PHRASES =
             listOf(
@@ -165,7 +175,15 @@ class LinkPolicy(
                 "close the account",
                 "transfer ownership",
                 "hesabı bağla",
+                "hesabımı bağla",
                 "закрыть аккаунт",
+                "закрыть счет",
+                "закрыть учетную запись",
+                "передать права",
+                "kaldır",
+                "hesabı kapat",
+                "hesabımı kapat",
+                "sahipliği devret",
                 // The whole site's data or the site itself, for everybody who uses it.
                 "clean",
                 "clear all",
@@ -187,13 +205,27 @@ class LinkPolicy(
                 "bazanı təmizlə",
                 "bazanı sıfırla",
                 "hamısını sil",
+                "hamısını təmizlə",
+                "очистить все",
+                "очистить базу",
+                "очистить данные",
+                "сбросить базу",
+                "сбросить все",
+                "сброс настроек",
+                "tümünü temizle",
+                "hepsini temizle",
+                "veritabanını temizle",
+                "veritabanını sıfırla",
+                "verileri sıfırla",
+                "fabrika ayarlarına",
             )
 
         /** Path segments (without an extension) of the part of a site where its owner runs it. */
         private val ADMIN_SEGMENTS = setOf("admin", "administrator", "administration", "wp-admin", "backoffice", "back-office")
 
         /** Two-word forms such as `log out`, `sign-out`, `log_off` (the words are split at any separator). */
-        private val UNSAFE_PAIRS = setOf("log out", "log off", "sign out", "sign off")
+        private val UNSAFE_PAIRS =
+            setOf("log out", "log off", "sign out", "sign off", "завершить сеанс", "iptal et", "oturumu kapat", "oturumu sonlandır")
 
         private val MACHINE_PREFIXES = listOf("/api/", "/test/", "/graphql")
 

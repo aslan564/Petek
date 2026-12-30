@@ -464,7 +464,7 @@ screen (`PanelExplorerAdapter` in the app) drives it, one exploration at a time.
   site's kind (`SiteKinds`) and its gate (`GateMaps.of`) are read from the visitor's pages only, whatever the roles saw
   inside.
 - **Reading a page.** Code first: `HtmlScanner` (links, forms, fields, buttons), `PageHeuristics`, `FormClassifier` and
-  `Keywords` (English and Azerbaijani). Then one structured LLM question per page (`PageAnalyst`,
+  `Keywords` (English, Azerbaijani, Russian and Turkish). Then one structured LLM question per page (`PageAnalyst`,
   `PageAnalysisProtocol`: purpose, actions, unknowns, and for the forms of at most `maxFormQuestions` pages a second one (forms behind a button included: `OpenedForms` presses it with `BrowserSession.lookBehind`, which stops every request that writes, `HeldWrites`),
   `FormTrialsProtocol`: valid values and trials with what must follow, kept only when the fields, options and quoted rules are really
   there; problems whose quoted text code finds on the page) over a `PromptRedaction`-cleaned snapshot; the answer is

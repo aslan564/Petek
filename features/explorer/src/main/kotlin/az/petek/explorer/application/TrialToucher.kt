@@ -29,6 +29,7 @@ import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.TestApiProbe
 import az.petek.explorer.domain.TrialOutcome
 import az.petek.explorer.domain.TrialTouch
+import az.petek.explorer.domain.TrialWords
 import az.petek.explorer.domain.UrlPatterns
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -161,7 +162,7 @@ internal class TrialToucher(
                         session.clickSelector(delete.selector)
                         true
                     } else {
-                        val buttons = session.snapshot().elements.filter { it.enabled && DELETE_WORDS.matches(it.name.trim()) }
+                        val buttons = session.snapshot().elements.filter { it.enabled && TrialWords.DELETE.matches(it.name.trim()) }
                         buttons.singleOrNull()?.let { session.click(it.ref) } != null
                     }
                 if (!clicked) {
@@ -287,7 +288,7 @@ internal class TrialToucher(
         val outcome =
             when {
                 accepted -> TrialOutcome.ACCEPTED
-                messages.any { Keywords.containsStem(it, ERROR_WORDS) } -> TrialOutcome.REJECTED
+                messages.any { Keywords.containsStem(it, TrialWords.REFUSED) } -> TrialOutcome.REJECTED
                 else -> TrialOutcome.UNCLEAR
             }
         val observers = watchers.filterKeys { it != role }
@@ -392,31 +393,10 @@ internal class TrialToucher(
 
     private companion object {
         val DELETE_TIMEOUT = 5.seconds
-        val DELETE_WORDS = Regex("(?i)(sil|delete|remove|удалить)")
         val POLL = 200.milliseconds
         val NEVER_FILLED = setOf("password", "file")
         val NEVER_SENT = setOf("DELETE", "PUT", "PATCH")
         val SKIPPED_TYPES = setOf("checkbox", "radio", "hidden", "submit", "button", "reset", "image", "week", "range")
-        val ERROR_WORDS =
-            setOf(
-                "error",
-                "invalid",
-                "required",
-                "must",
-                "cannot",
-                "failed",
-                "wrong",
-                "not allowed",
-                "xəta",
-                "səhv",
-                "tələb",
-                "düzgün",
-                "mütləq",
-                "mümkün",
-                "uğursuz",
-                "boş",
-                "icazə",
-            )
         val OWN_RESULT_TIMEOUT = 5.seconds
         const val MAX_MESSAGES = 5
         const val MARKER_ID_CHARS = 6

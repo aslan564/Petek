@@ -68,7 +68,9 @@ suspend fun BrowserSession.awaitDrawn(
 /** A line of the page that says nothing but that the page is loading: "Loading…", "Yüklənir...". */
 private val LOADING =
     Regex(
-        "(?im)^\\W*(loading|please wait|yüklənir|yüklənilir|gözləyin|zəhmət olmasa gözləyin|yükleniyor|загрузка|подождите)\\W*$",
+        "^\\W*(loading|please wait|yüklənir|yüklənilir|(zəhmət olmasa,? )?gözləyin|" +
+            "(ид[её]т )?загрузка|загружается|(пожалуйста,? )?подождите|yükleniyor|(lütfen )?bekleyin(iz)?)\\W*$",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
     )
 
 /** Whether the page itself says that a part of it is still loading. */

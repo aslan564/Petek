@@ -44,24 +44,48 @@ object SiteKinds {
             "cart",
             "basket",
             "checkout",
-            "səbət",
-            "sebet",
-            "sifariş",
-            "sifaris",
             "product",
-            "məhsul",
             "shop",
-            "mağaza",
             "coupon",
+            "səbət",
+            "sifariş",
+            "məhsul",
+            "mağaza",
             "kupon",
+            "корзин",
+            "заказ",
+            "товар",
+            "магазин",
+            "купон",
+            "sepet",
+            "sipariş",
+            "ürün",
         )
     private val NEWS_WORDS =
-        listOf("news", "xəbər", "xeber", "article", "məqalə", "meqale", "blog", "comment", "şərh", "serh", "editorial", "manşet", "yazılar")
+        listOf(
+            "news",
+            "article",
+            "blog",
+            "comment",
+            "editorial",
+            "xəbər",
+            "məqalə",
+            "şərh",
+            "manşet",
+            "yazılar",
+            "новост",
+            "стать",
+            "блог",
+            "комментар",
+            "haber",
+            "makale",
+            "yorum",
+        )
 
     fun of(model: SiteModel): SiteKindVerdict {
         val text = words(model)
-        val shop = SHOP_WORDS.filter { it in text }
-        val news = NEWS_WORDS.filter { it in text }
+        val shop = SHOP_WORDS.filter { Keywords.fold(it) in text }
+        val news = NEWS_WORDS.filter { Keywords.fold(it) in text }
         if (shop.size >= 2 && shop.size >= news.size) return SiteKindVerdict(SiteKind.SHOP, "shop words: ${shop.joinToString()}")
         if (news.size >= 2) return SiteKindVerdict(SiteKind.NEWS, "news words: ${news.joinToString()}")
         val gates = GateMaps.of(model)
@@ -113,7 +137,7 @@ object SiteKinds {
                 page.forms.forEach { add(it.purpose) }
             }
             visitorActions(model).forEach { add(it.name) }
-        }.joinToString(" ").lowercase()
+        }.joinToString(" ").let(Keywords::fold)
 }
 
 /** How a tester proves who they are after signing up, as far as the anonymous pages show. */
@@ -188,11 +212,19 @@ data class CompanyWay(
 /** Builds the [GateMap] from a site model, by code. */
 object GateMaps {
     private val GATE_PATH =
-        Regex("(?i)(login|sign-?in|sign-?up|register|registration|verify|confirm|otp|forgot|reset|password|giris|daxil|qeydiyyat)")
-    private val FORGOT = Regex("(?i)(forgot|reset|unutdum|bərpa|berpa|recover)")
+        Regex(
+            "login|sign-?in|sign-?up|register|registration|verify|confirm|otp|forgot|reset|password|" +
+                "giriş|giris|daxil|qeydiyyat|вход|войти|регистрац|пароль|vhod|registraci|kayıt-?ol|kayit-?ol|kaydol|uye-?ol|oturum|sifre",
+            RegexOption.IGNORE_CASE,
+        )
+    private val FORGOT = Regex("forgot|reset|recover|unutdum|unutmu|bərpa|berpa|забыли|забыл|восстанов|unuttu", RegexOption.IGNORE_CASE)
     private val CAPTCHA = Regex("(?i)(captcha|recaptcha|hcaptcha|turnstile)")
-    private val INVITE = Regex("(?i)(invite|invitation|dəvət|devet|company.?code|join.?code)")
-    private val CODE_FIELD = Regex("(?i)^(code|otp|token|verification.?code|kod)$")
+    private val INVITE =
+        Regex(
+            "invite|invitation|company.?code|join.?code|dəvət|devet|şirkət kodu|приглаш|код компании|davet|şirket kodu",
+            RegexOption.IGNORE_CASE,
+        )
+    private val CODE_FIELD = Regex("(code|otp|token|verification.?code|kod|код)", RegexOption.IGNORE_CASE)
 
     /**
      * The site's own way into a company, as the explorer saw it (Faza 25.1): pages with a form to join by invitation or
@@ -295,15 +327,26 @@ object GateMaps {
         val unmapped = mutableListOf<String>()
         var passwords = 0
         form.fields.forEach { field ->
-            val name = "${field.name} ${field.testId.orEmpty()} ${field.label}".lowercase()
+            val name = Keywords.fold("${field.name} ${field.testId.orEmpty()} ${field.label}")
             val key =
                 when {
                     field.type == "password" -> if (passwords++ == 0) "password" else "confirm_password".takeIf { prefix == REGISTER }
-                    field.type == "email" || "mail" in name || "poçt" in name -> "email"
-                    prefix == LOGIN && ("user" in name || "login" in name) -> "email"
-                    field.type == "tel" || "phone" in name || "telefon" in name -> "phone".takeIf { prefix == REGISTER }
+
+                    field.type == "email" || MAIL_NAMES.any { it in name } -> "email"
+
+                    prefix == LOGIN && ACCOUNT_NAMES.any { it in name } -> "email"
+
+                    field.type == "tel" || PHONE_NAMES.any { it in name } -> "phone".takeIf { prefix == REGISTER }
+
                     field.type == "checkbox" && field.required -> "terms".takeIf { prefix == REGISTER }
-                    prefix == REGISTER && ("name" in name || "ad" == field.name.lowercase() || "ad soyad" in name) -> "name"
+
+                    prefix == REGISTER &&
+                        (
+                            PERSON_NAMES.any { it in name } || Keywords.fold(
+                                field.name,
+                            ) == "ad" || Keywords.fold(field.label) in OWN_NAMES
+                        ) -> "name"
+
                     else -> null
                 }
             when {
@@ -314,6 +357,17 @@ object GateMaps {
         form.submitSelector?.let { selectors["$prefix.submit"] = it }
         return GateForm(page.urlPattern, selectors, unmapped)
     }
+
+    /** Parts of what the fields of a gate are called, [Keywords.fold]ed; a postcode ("почтовый индекс", "posta kodu") is no mail. */
+    private val MAIL_NAMES = names("mail", "poçt", "почта", "почты", "e-posta", "eposta", "e posta")
+    private val ACCOUNT_NAMES = names("user", "login", "istifadəçi", "логин", "пользовател", "kullanıcı")
+    private val PHONE_NAMES = names("phone", "telefon", "телефон")
+    private val PERSON_NAMES = names("name", "ad soyad", "adınız", "фио")
+
+    /** Labels that ask for a person's name when they say nothing else: "Имя пользователя" is a user name. */
+    private val OWN_NAMES = names("ad", "имя", "ваше имя", "имя и фамилия", "isim", "isminiz")
+
+    private fun names(vararg words: String): Set<String> = words.map(Keywords::fold).toSet()
 
     private const val REGISTER = "register"
     private const val LOGIN = "login"

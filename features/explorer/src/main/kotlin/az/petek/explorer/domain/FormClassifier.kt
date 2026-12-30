@@ -13,19 +13,77 @@ package az.petek.explorer.domain
 
 /**
  * Classifies a form (or a lone button) by code from its test ids, ids, names, button texts, method and action path, in
- * English and Azerbaijani. The rules favour caution, because [ActionKind.CREATE] is what the trial touch may submit:
+ * English, Azerbaijani, Russian and Turkish; every list holds its words in this order, compared [Keywords.fold]ed. The
+ * rules favour caution, because [ActionKind.CREATE] is what the trial touch may submit:
  * a form with editable fields is never taken for an approval (the e-mail code form's button also says "Təsdiqlə"),
  * anything that looks like logging out or posts to another site is [ActionKind.OTHER], a form sent with the DELETE
  * method is [ActionKind.DELETE], and sign-up and sign-in forms stay [ActionKind.REGISTER]/[ActionKind.LOGIN] also
  * without a password field (magic links, invitation codes).
  */
 object FormClassifier {
-    private val LOGOUT = setOf("logout", "logoff", "signout", "çıxış", "cixis")
+    private val LOGOUT =
+        setOf(
+            "logout",
+            "logoff",
+            "signout",
+            "çıxış",
+            "выйти",
+            "çıkış",
+        )
+    private val LOGOUT_PHRASES = listOf("log out", "sign out", "log off", "hesabdan çıx", "выход", "oturumu kapat", "çıx", "çık")
     private val DELETE =
-        setOf("delete", "deletion", "remove", "destroy", "erase", "purge", "sil", "silin", "silmək", "silmek", "удалить", "удален")
-    private val APPROVE = setOf("approve", "accept", "təsdiq", "təsdiqlə", "qəbul")
-    private val REJECT = setOf("reject", "decline", "deny", "rədd", "imtina")
-    private val ASSIGN = setOf("assign", "təyin", "reassign")
+        setOf(
+            "delete",
+            "deletion",
+            "remove",
+            "destroy",
+            "erase",
+            "purge",
+            "sil",
+            "silin",
+            "silmək",
+            "удали",
+            "удалени",
+            "удаля",
+            "стереть",
+            "kaldır",
+        )
+    private val APPROVE =
+        setOf(
+            "approve",
+            "accept",
+            "təsdiq",
+            "təsdiqlə",
+            "qəbul",
+            "одобрить",
+            "утвердить",
+            "принять",
+            "подтвердить",
+            "onay",
+            "onayla",
+            "kabul",
+        )
+    private val REJECT =
+        setOf(
+            "reject",
+            "decline",
+            "deny",
+            "rədd",
+            "imtina",
+            "отклонить",
+            "отказать",
+            "reddet",
+        )
+    private val ASSIGN =
+        setOf(
+            "assign",
+            "reassign",
+            "təyin",
+            "назначить",
+            "переназначить",
+            "görevlendir",
+            "atama",
+        )
     private val UPDATE =
         setOf(
             "update",
@@ -41,9 +99,28 @@ object FormClassifier {
             "icra",
             "icraya",
             "yadda",
+            "saxla",
             "dəyiş",
+            "düzəliş",
             "redaktə",
             "yenilə",
+            "başla",
+            "bağla",
+            "обновить",
+            "изменить",
+            "редактир",
+            "сохранить",
+            "статус",
+            "начать",
+            "закрыть",
+            "возобновить",
+            "переименовать",
+            "güncelle",
+            "düzenle",
+            "değiştir",
+            "kaydet",
+            "başlat",
+            "kapat",
         )
     private val CREATE =
         setOf(
@@ -62,25 +139,173 @@ object FormClassifier {
             "göndər",
             "yeni",
             "yaz",
+            "создать",
+            "добавить",
+            "новый",
+            "новая",
+            "новое",
+            "отправить",
+            "опубликовать",
+            "написать",
+            "oluştur",
+            "ekle",
+            "gönder",
+            "yayınla",
+            "paylaş",
         )
-    private val LOGIN = setOf("login", "signin", "daxil")
-    private val REGISTER = setOf("register", "signup", "join", "invite", "qeydiyyat", "qoşul", "dəvət", "registration")
+    private val LOGIN =
+        setOf(
+            "login",
+            "signin",
+            "daxil",
+            "войти",
+            "вход",
+            "авториз",
+            "giriş",
+            "oturum",
+        )
+    private val REGISTER =
+        setOf(
+            "register",
+            "signup",
+            "join",
+            "invite",
+            "registration",
+            "qeydiyyat",
+            "qoşul",
+            "dəvət",
+            "регистрация",
+            "зарегистр",
+            "пригласить",
+            "присоединиться",
+            "kaydol",
+            "davet",
+            "katıl",
+        )
 
     /**
      * Sign-up and sign-in words that hold without a password field. Narrower than [REGISTER]/[LOGIN]: an admin's
      * "invite" form creates an invitation, and `daxil et` (enter data) is not `daxil ol` (sign in).
      */
-    private val PASSWORDLESS_REGISTER = setOf("register", "signup", "registration", "join", "qeydiyyat", "qoşul")
-    private val PASSWORDLESS_REGISTER_PHRASES = listOf("sign up")
-    private val PASSWORDLESS_LOGIN = setOf("login", "signin")
-    private val PASSWORDLESS_LOGIN_PHRASES = listOf("log in", "sign in", "daxil ol")
-    private val VERIFY = setOf("verify", "verification", "code", "otp", "confirm", "təsdiq")
-    private val SEARCH = setOf("search", "find", "filter", "query", "axtar", "axtarış")
-    private val CODE_FIELDS = setOf("code", "otp", "token", "pin")
+    private val PASSWORDLESS_REGISTER =
+        setOf(
+            "register",
+            "signup",
+            "registration",
+            "join",
+            "qeydiyyat",
+            "qoşul",
+            "регистрация",
+            "зарегистр",
+            "присоединиться",
+            "kaydol",
+            "katıl",
+        )
+    private val PASSWORDLESS_REGISTER_PHRASES =
+        listOf(
+            "sign up",
+            "kayıt ol",
+            "üye ol",
+            "hesap oluştur",
+            "hesab yarat",
+            "создать аккаунт",
+        )
+    private val PASSWORDLESS_LOGIN =
+        setOf(
+            "login",
+            "signin",
+            "войти",
+        )
+    private val PASSWORDLESS_LOGIN_PHRASES =
+        listOf(
+            "log in",
+            "sign in",
+            "daxil ol",
+            "giriş yap",
+            "oturum aç",
+        )
+    private val VERIFY =
+        setOf(
+            "verify",
+            "verification",
+            "code",
+            "otp",
+            "confirm",
+            "təsdiq",
+            "kod",
+            "подтверд",
+            "код",
+            "проверить",
+            "doğrula",
+            "onayla",
+        )
+    private val SEARCH =
+        setOf(
+            "search",
+            "find",
+            "filter",
+            "query",
+            "axtar",
+            "axtarış",
+            "süzgəc",
+            "поиск",
+            "найти",
+            "искать",
+            "фильтр",
+            "ara",
+            "arama",
+            "filtre",
+        )
+    private val CODE_FIELDS =
+        setOf(
+            "code",
+            "otp",
+            "token",
+            "pin",
+            "kod",
+            "код",
+        )
 
-    private val SAVING = setOf("add", "save", "update", "edit", "əlavə", "yadda", "yenilə", "redaktə", "добавить", "сохранить", "обновить")
+    private val SAVING =
+        setOf(
+            "add",
+            "save",
+            "update",
+            "edit",
+            "əlavə",
+            "yadda",
+            "saxla",
+            "yenilə",
+            "redaktə",
+            "добавить",
+            "сохранить",
+            "обновить",
+            "изменить",
+            "ekle",
+            "kaydet",
+            "güncelle",
+            "düzenle",
+        )
     private val ACCOUNT =
-        setOf("account", "user", "member", "profile", "hesab", "istifadəçi", "üzv", "profil", "аккаунт", "пользователь", "профиль")
+        setOf(
+            "account",
+            "user",
+            "member",
+            "profile",
+            "hesab",
+            "istifadəçi",
+            "üzv",
+            "profil",
+            "аккаунт",
+            "пользовател",
+            "профил",
+            "учетн",
+            "участник",
+            "hesap",
+            "hesabı",
+            "kullanıcı",
+            "üye",
+        )
 
     /** A search reads; a form a script sends names no method. */
     private val SEARCH_METHODS = setOf("GET", "")
@@ -122,7 +347,7 @@ object FormClassifier {
             }
         val noun =
             when {
-                kind == ActionKind.OTHER && Keywords.containsStem(words, LOGOUT) -> "logout"
+                kind == ActionKind.OTHER && leaves(words) -> "logout"
                 kind == ActionKind.SUBMIT && isVerification(words, editable) -> "verification"
                 kind == ActionKind.SUBMIT && isSearch(words, editable, form) -> "search"
                 else -> kind.name.lowercase()
@@ -130,10 +355,14 @@ object FormClassifier {
         return Classification(kind, if (label != null) "$noun form '$label'" else "$noun form")
     }
 
+    /** Signing out; its short words count alone only, as `выходные` (the weekend) and `çıkarma` begin like them. */
+    private fun leaves(words: String): Boolean =
+        Keywords.containsStem(words, LOGOUT) || LOGOUT_PHRASES.any { Keywords.containsPhrase(words, it) }
+
     /** Kind of a button outside any form, or null when its words say nothing about what it does. */
     fun buttonKind(words: String): ActionKind? =
         when {
-            Keywords.containsStem(words, LOGOUT) -> ActionKind.OTHER
+            leaves(words) -> ActionKind.OTHER
             Keywords.containsStem(words, DELETE) -> ActionKind.DELETE
             Keywords.containsStem(words, APPROVE) -> ActionKind.APPROVE
             Keywords.containsStem(words, REJECT) -> ActionKind.REJECT
@@ -159,7 +388,7 @@ object FormClassifier {
 
             editable.size > 1 && editable.all { it.type == "password" } -> ActionKind.OTHER
 
-            Keywords.containsStem(words, REGISTER) -> ActionKind.REGISTER
+            Keywords.containsStem(words, REGISTER) || isPasswordlessSignUp(words) -> ActionKind.REGISTER
 
             Keywords.containsStem(words, LOGIN) -> ActionKind.LOGIN
 
@@ -187,7 +416,7 @@ object FormClassifier {
         form: ScannedForm,
         actionPattern: String?,
     ): ActionKind {
-        if (Keywords.containsStem(words, LOGOUT)) return ActionKind.OTHER
+        if (leaves(words)) return ActionKind.OTHER
         if (Keywords.containsStem(words, DELETE) || form.method == "DELETE") return ActionKind.DELETE
         if (editable.isEmpty() || editable.all { it.tag == "select" }) {
             buttonOnlyKind(words, editable)?.let { return it }

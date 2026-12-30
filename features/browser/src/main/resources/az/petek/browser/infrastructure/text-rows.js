@@ -77,9 +77,11 @@
   const view = headings.concat(chosen).map((el) => withoutNumbers(collapse(el.innerText).split(wanted).join('')));
   if (Array.from(document.querySelectorAll('input[type="password"]')).some(visible)) view.push('(password)');
 
-  const MORE = /^(next( page)?|load more|show more|növbəti( səhifə)?|daha çox( göstər)?|sonrakı|следующая|показать ещё|ещё|›|»|>)$/i;
+  const MORE = new RegExp('^(next( page)?|load more|show more|növbəti( səhifə)?|daha çox( göstər)?|sonrakı( səhifə)?|' +
+    'следующая( страница)?|далее|показать ещ[её]|ещ[её]|sonraki( sayfa)?|daha fazla( göster| yükle)?|›|»|>)$', 'i');
+  const says = (value) => MORE.test(value.trim().replace(/İ/g, 'i'));
   const partial = Array.from(document.querySelectorAll('a, button, [role="button"]')).some((el) => visible(el) &&
-    (el.getAttribute('rel') === 'next' || MORE.test((el.innerText || '').trim()) || MORE.test(el.getAttribute('aria-label') || '')));
+    (el.getAttribute('rel') === 'next' || says(el.innerText || '') || says(el.getAttribute('aria-label') || '')));
 
   // A page that asked its server for nothing by script and keeps nothing in the browser has no place to keep a thing in.
   const ASKED = ['fetch', 'xmlhttprequest', 'beacon', 'eventsource'];

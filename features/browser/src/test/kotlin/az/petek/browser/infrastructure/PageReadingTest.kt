@@ -185,9 +185,32 @@ class PageReadingTest {
             user.names shouldContain "username"
         }
 
+    @Test
+    fun `fields are understood by their words in English, Azerbaijani, Russian and Turkish, capitals too`() =
+        opened("/languages") { session ->
+            val fields = session.formFields("#send")!!
+
+            fields.filter { it.optional }.map { it.label } shouldBe OPTIONAL
+            fields.filter { it.required }.map { it.label } shouldBe NAMED
+            fields.filter { it.type == "password" }.map { it.label } shouldBe SECRET
+        }
+
     private companion object {
+        val OPTIONAL =
+            listOf("Comment", "Qeyd", "QEYDİNİZ", "Şərh", "İSTƏYƏ BAĞLI", "Комментарий", "ПРИМЕЧАНИЕ", "Необязательно") +
+                listOf("İsteğe bağlı", "Açıklama", "İNDİRİM KODU", "Sipariş notu", "Search", "Axtarış", "Поиск", "Arama", "Ara")
+        val NAMED =
+            listOf("Your name", "Ad", "ADINIZ", "Başlıq", "Имя", "ФИО", "НАЗВАНИЕ", "Тема", "Adınız", "İSİM", "Ad soyad", "Başlık", "Konu")
+        val SECRET = listOf("Password", "Parol", "ŞİFRƏ", "Пароль", "Şifre", "ŞİFRENİZ", "Parola")
+
+        /** Fields that say nothing special about themselves, though a word of theirs is close to one that does. */
+        val PLAIN = listOf("City", "Araç", "Karar", "Şəhər", "Город", "Not found")
+
         val PAGES =
             mapOf(
+                "/languages" to
+                    "<form>" + (OPTIONAL + NAMED + SECRET + PLAIN).joinToString("") { "<input aria-label='$it'>" } +
+                    "<button id=send>Send</button></form>",
                 "/hover" to
                     "<style>#read{display:none}#row:hover #read{display:inline}</style>" +
                     "<div id=row>Message <button id=read onclick=\"document.body.append('Marked')\">Mark as read</button></div>",
