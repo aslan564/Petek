@@ -81,6 +81,7 @@ private val CHECKED =
         RunFunctions.EMPTY_FORM to "the empty form",
         RunFunctions.DOUBLE_CLICK to "the double click",
         RunFunctions.FORM_TRIALS to "the form",
+        RunFunctions.FORM_PARTS to "the parts of the form",
         RunFunctions.RECORD_CHECKS to "the records",
     )
 

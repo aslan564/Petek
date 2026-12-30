@@ -32,7 +32,8 @@ internal class TargetFlows(
 ) {
     /**
      * Proves the session belongs to this agent: the text of [userName] (a selector reference), or what stands in it when it
-     * is a field, equals the identity's display name (trimmed, whitespace collapsed, Unicode NFC) or its e-mail address. This is the session-isolation check of docs/PLAN.md.
+     * is a field, equals the identity's display name (trimmed, whitespace collapsed, Unicode NFC) or its e-mail address.
+     * This is the session-isolation check of docs/PLAN.md.
      */
     suspend fun verifyIdentity(
         trace: RunTrace,
@@ -47,8 +48,11 @@ internal class TargetFlows(
         if (!trace.waitFor(userName, settings.uiTimeout)) {
             throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: no current user name on ${trace.currentUrl()}.")
         }
-        // An account page shows the name in a field, whose text is empty.
+        // An account page shows the name in a field, whose text is empty; a refused sign-in form still holds the address typed.
         val text = trace.readText(userName)?.let(::normalizeName).orEmpty()
+        if (text.isEmpty() && asksWho(trace)) {
+            throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: ${trace.currentUrl()} still asks for it.")
+        }
         val shown =
             text.ifEmpty {
                 trace.runtime.session

@@ -194,7 +194,7 @@ internal class CrawlPass(
             currentCoroutineContext().ensureActive()
             if (context.deadlinePassed()) break
             if (lost) {
-                context.pagesUnread += frontier.map { UrlPatterns.of(it.url) }.filter { it !in visitedPatterns }
+                context.pagesLost += frontier.map { UrlPatterns.of(it.url) }.filter { it !in visitedPatterns }
                 break
             }
             if (budget.wholeRun) {
@@ -306,10 +306,7 @@ internal class CrawlPass(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: BrowserContextLostException) {
-                // Nothing was asked of the site, by this page or by any after it.
-                lost = true
-                context.pagesUnread += pattern
-                context.notes += "$role: the browser was lost before $pattern, so the pages after it were not read (${e.message})"
+                browserLost(pattern, e)
                 return
             } catch (e: BrowserActionException) {
                 if (OwnNetwork.failed(e.message.orEmpty())) {
@@ -351,10 +348,12 @@ internal class CrawlPass(
             }
         }
         if (link.guessed && showsNothingNew(load)) return
+        val readBefore = finalPattern in context.readPages
         // A page the seed brought (Faza 18) is opened for its links only; the page budget counts pages new to the model.
         val known = context.accumulator.seeded(finalPattern)
         if (!budget.wholeRun) {
             if (!known) visited++
+            context.readPages += finalPattern
         } else if (counted && !read(finalPattern)) {
             if (visited >= share) {
                 // Another page than the link promised, past the limit: kept for the end.
@@ -373,11 +372,24 @@ internal class CrawlPass(
             learn(finalUrl, finalPattern, link.depth, status, load, known, example, madeUp = link.guessed && finalPattern == pattern)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: BrowserContextLostException) {
+            if (!readBefore) context.readPages -= finalPattern
+            browserLost(finalPattern, e)
         } catch (e: BrowserActionException) {
             // One page that cannot be read (it navigated away mid-snapshot, the tab crashed) must not end the exploration.
             logger.warn { "Reading $finalPattern as $role failed: ${e.message}" }
             context.notes += "$role: $finalPattern could not be read: ${e.message}"
         }
+    }
+
+    /** The browser went at [pattern]; no page after it is asked for, so none is blamed. */
+    private fun browserLost(
+        pattern: String,
+        e: BrowserContextLostException,
+    ) {
+        lost = true
+        context.pagesLost += pattern
+        context.notes += "$role: the browser was lost at $pattern, so neither it nor the pages after it were read (${e.message})"
     }
 
     /** Opens [url], once more when this machine's own network was away or changed meanwhile: that says nothing about the page. */

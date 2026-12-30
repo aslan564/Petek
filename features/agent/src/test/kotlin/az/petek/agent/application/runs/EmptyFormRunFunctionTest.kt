@@ -25,6 +25,7 @@ import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -238,6 +239,7 @@ class EmptyFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "could not be sent: something lay over the button"
+            outcome.summary shouldNotContain "as the e-mail address"
         }
 
     @Test

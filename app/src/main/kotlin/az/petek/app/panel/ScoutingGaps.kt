@@ -19,7 +19,7 @@ import az.petek.dashboard.domain.ExplorationView
  * must not read like one of all of it.
  *
  * @property unseen why nothing behind the sign-in was read, when none of the owner's accounts got in.
- * @property unread how many pages that were found stayed unread, when the page limit was used up.
+ * @property unread how many pages that were found stayed unread, when the page limit was used up or the browser was lost.
  * @property cut that the exploration ran out of time.
  */
 internal class ScoutingGaps private constructor(
@@ -38,7 +38,7 @@ internal class ScoutingGaps private constructor(
                         "DİQQƏT: verdiyiniz hesablardan heç biri sayta daxil ola bilmədi ($it); " +
                             "girişdən sonrakı səhifələr öyrənilməyib."
                     },
-                // An exploration that finished has a message only when its page limit kept it from something.
+                // An exploration that finished has a message only when its page limit or a lost browser kept it from something.
                 unread =
                     explored.message
                         ?.takeIf { explored.status == ExplorationStatus.FINISHED }

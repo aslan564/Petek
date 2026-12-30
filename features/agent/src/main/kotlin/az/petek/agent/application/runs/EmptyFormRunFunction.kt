@@ -147,10 +147,8 @@ internal class EmptyFormRunFunction(
                 break
             }
         }
-        val wrongMail =
-            mail
-                ?.let { more(form, mapOf(it.selector to NO_ADDRESS)) }
-                ?.takeIf { it.sameAs(filled) }
+        val withWrongMail = mail?.let { more(form, mapOf(it.selector to NO_ADDRESS)) }
+        val wrongMail = withWrongMail?.takeIf { it.sameAs(filled) }
         val addressTaken =
             wrongMail?.let {
                 captureScreenshot()
@@ -158,14 +156,15 @@ internal class EmptyFormRunFunction(
                     page,
                 )} accepted '$NO_ADDRESS' as an e-mail address in ${named(listOf(mail))} just like a real one (${it.describe()})."
             }
+        val withMismatch = repeated?.let { more(form, mapOf(it.selector to "${form.values[it.selector]}-2")) }
         val mismatchTaken =
-            repeated
-                ?.let { more(form, mapOf(it.selector to "${form.values[it.selector]}-2")) }
+            withMismatch
                 ?.takeIf { it.sameAs(filled) }
                 ?.let {
                     captureScreenshot()
                     "${addressOf(page)} opened an account although ${named(listOf(repeated))} was another password (${it.describe()})."
                 }
+        val blockedBefore = form.blocked
         // Read before anything else is taken: the last form sent was accepted or changed nothing.
         val numbers =
             counted?.let { numbers(form, filled, FormValues.quantity(fields)?.selector, it) }.orEmpty() +
@@ -173,6 +172,7 @@ internal class EmptyFormRunFunction(
                     limited?.let { overLimit(form, filled, it) },
                     FormValues.money(fields)?.let { overBalance(form, filled, it) },
                 )
+        val numbersTried = form.blocked == blockedBefore
         val wrong =
             WrongValue
                 .of(fields)
@@ -189,9 +189,9 @@ internal class EmptyFormRunFunction(
         others.firstOrNull()?.let { (reason, _) -> return failed(reason, also.joinToString(" Also: ")) }
         val untried = if (form.blocked == 0) "" else " ${form.blocked} of these could not be sent: something lay over the button."
         val refused =
-            (if (mail == null) "" else ", nor with '$NO_ADDRESS' as the e-mail address") +
-                (if (repeated == null) "" else ", nor with another password in ${named(listOf(repeated))}") +
-                (counted ?: limited)?.let { ", nor with a wrong number in ${named(listOf(it))}" }.orEmpty()
+            (if (withWrongMail == null) "" else ", nor with '$NO_ADDRESS' as the e-mail address") +
+                (if (withMismatch == null) "" else ", nor with another password in ${named(listOf(repeated))}") +
+                (counted ?: limited)?.takeIf { numbersTried }?.let { ", nor with a wrong number in ${named(listOf(it))}" }.orEmpty()
         return succeeded(
             "${addressOf(page)} did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).$untried",
         )

@@ -214,6 +214,18 @@ class SessionRunFunctionsTest {
         }
 
     @Test
+    fun `the address typed into a sign-in form that is still shown is no proof of a sign-in`() =
+        runTest {
+            fixture.site.existingAccount(identity)
+            fixture.site.shownNameOverride = ""
+            fixture.run("login")
+            fixture.browser.fieldValues[shownName] = identity.email
+            fixture.browser.visibleSelectors += fixture.runtime.target.resolveSelector("login.password")
+
+            fixture.run("verify_identity").failureReason shouldBe FailureReason.LOGIN_FAILED
+        }
+
+    @Test
     fun `verify_identity without a session is a login failure`() =
         runTest {
             val outcome = fixture.run("verify_identity")

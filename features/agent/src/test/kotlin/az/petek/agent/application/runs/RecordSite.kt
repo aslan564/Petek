@@ -36,6 +36,9 @@ internal enum class Defect {
 
     /** The edit form shows the name, but does not let it be changed. */
     LOCKS_NAMES,
+
+    /** No defect of the record: a banner that nobody can close lies over the form that changes it. */
+    COVERS_EDITS,
     LOSES_EDITS,
     EDIT_EMPTIES_NOTES,
     LIST_STAYS_OLD,
@@ -506,6 +509,7 @@ internal class RecordSite(
                 "",
             ) { (id, name) -> "<option value='$id' ${if (values["kind"] == id) "selected" else ""}>$name</option>" }
         return "<h1>Thing</h1>${error?.let { "<p role=alert>$it</p>" }.orEmpty()}<form method=post action='$action' novalidate>" +
+            (if (has(Defect.COVERS_EDITS) && action.endsWith("/edit")) "<div style='position:fixed;inset:0;z-index:9'></div>" else "") +
             (if (saysNoRule) "" else "<p>A name must be unique.</p>") +
             "<label>Name * <input name=name id=thing_name $locked value=\"${value("name")}\"></label>" +
             (if (has(Defect.NEEDS_OWN_TAG)) "<label>Tag * <input name=tag required value=\"${value("tag")}\"></label>" else "") +

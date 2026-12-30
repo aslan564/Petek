@@ -13,6 +13,8 @@ package az.petek.orchestration.application
 
 import az.petek.agent.domain.ActionOutcome
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.FormField
+import az.petek.browser.domain.RealtimeTransport
 import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.CancellationException
 
@@ -22,15 +24,17 @@ import kotlinx.coroutines.CancellationException
  * request that could have done it, the outcome says so. A fact for whoever reads it: the outcome stays what it was.
  */
 internal object NothingSent {
-    /** The fields the browser itself holds a form back for. */
-    const val INVALID_FIELDS = "input:invalid, select:invalid, textarea:invalid"
+    private const val DONE = "(?:sent|submitted|saved|created|posted|registered)"
 
-    /** That something was sent, saved or created, in the four languages an agent writes. */
+    /**
+     * That something was sent, saved or created, in the four languages an agent writes; as something that was done, for a
+     * list also has "3 saved items" and a "created" column.
+     */
     private val SAID_DONE =
         Regex(
-            "\\b(?:sent|submitted|saved|created|posted|registered)\\b|" +
+            "\\b(?:I|we|was|were|been|successfully|and)\\s+$DONE\\b|\\b$DONE\\s+(?:the|an?|it|my|this)\\b|" +
                 "göndərildi|göndərdim|yaradıldı|yaratdım|saxlanıldı|saxladım|" +
-                "отправ(?:ил|лен)|созда(?:л|н)|сохран(?:ил|[её]н)|" +
+                "(?:отправил|отправлен|создал|создан|сохранил|сохран[её]н)[аоы]?(?!\\p{L})|" +
                 "gönderildi|gönderdim|oluşturuldu|oluşturdum|kaydedildi|kaydettim",
             RegexOption.IGNORE_CASE,
         )
@@ -44,8 +48,8 @@ internal object NothingSent {
         if (!SAID_DONE.containsMatchIn(outcome.summary)) return outcome
         val invalid =
             try {
-                if (session.mutations(since).isNotEmpty()) return outcome
-                session.count(INVALID_FIELDS)
+                if (session.mutations(since).isNotEmpty() || maySendUnseen(session)) return outcome
+                session.count(FormField.INVALID)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -55,5 +59,11 @@ internal object NothingSent {
         return outcome.copy(
             summary = "${outcome.summary} The browser saw no request to the site that saves something during this step$fields.",
         )
+    }
+
+    /** Whether the page can send something [BrowserSession.mutations] does not tell: elsewhere, over a socket, or not answered yet. */
+    private suspend fun maySendUnseen(session: BrowserSession): Boolean {
+        val seen = session.networkObservation()
+        return seen.pendingCalls > 0 || seen.otherOrigins.isNotEmpty() || RealtimeTransport.WEBSOCKET in seen.transports
     }
 }

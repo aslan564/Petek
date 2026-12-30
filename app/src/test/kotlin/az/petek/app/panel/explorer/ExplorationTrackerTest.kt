@@ -242,6 +242,9 @@ class ExplorationTrackerTest {
         val counted = ExplorerFixtures.summary(pageBudgetReached = true, pagesUnread = 12)
         tracker().apply { apply(ExplorerFixtures.finished(counted)) }.view(at(1)).message shouldBe
             "Səhifə limiti (40) doldu; tapılan 12 səhifəyə baxılmadı."
+        val lost = ExplorerFixtures.summary(pagesLost = 7)
+        tracker().apply { apply(ExplorerFixtures.finished(lost)) }.view(at(1)).message shouldBe
+            "Kəşfiyyatın brauzeri yarıda itdi; tapılan 7 səhifəyə baxılmadı."
     }
 
     @Test

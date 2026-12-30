@@ -79,7 +79,7 @@ internal class SessionCalls(
     private fun givenUpFailure(
         action: String,
         cause: BrowserActionException? = null,
-    ) = BrowserContextLostException("$action failed: the page did not answer, so its browser was given up", cause)
+    ) = BrowserContextLostException("$action failed: the page did not answer, so its browser was given up", cause, started = cause != null)
 
     private fun closedFailure() = BrowserActionException("browser session '$label' is closed")
 

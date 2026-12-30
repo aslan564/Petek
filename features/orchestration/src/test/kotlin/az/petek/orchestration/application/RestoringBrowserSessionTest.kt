@@ -57,12 +57,13 @@ class RestoringBrowserSessionTest {
     /** Plays a crashed page: the calls [FakeBrowserSession.failOn] names fail as a lost context. */
     private class LosingContext(
         val fake: FakeBrowserSession,
+        val started: Boolean = false,
     ) : BrowserSession by fake {
         override suspend fun clickSelector(selector: String) {
             try {
                 fake.clickSelector(selector)
             } catch (e: BrowserActionException) {
-                throw BrowserContextLostException("Target crashed", e)
+                throw BrowserContextLostException("Target crashed", e, started)
             }
         }
 
@@ -170,6 +171,35 @@ class RestoringBrowserSessionTest {
             shouldThrow<BrowserActionException> { session.downloads(before, 1.seconds) }
             session.downloads(clock.now(), 1.seconds) shouldBe listOf(file)
         }
+
+    @Test
+    fun `a press that a page never answered may have been taken, so it is not made again in the new browser`() =
+        runBlocking<Unit> {
+            val session = RestoringBrowserSession(LosingContext(first, started = true), { fresh() }, { _, _, _ -> }, clock)
+            session.navigate("/orders/7")
+
+            val failure = shouldThrow<BrowserActionException> { session.clickSelector("#pay") }
+
+            failure.message shouldBe "Target crashed; it is not known whether it was done, so it was not done again"
+            (failure is BrowserContextLostException) shouldBe false
+            opened.single().actions shouldContainExactly listOf("navigate /orders/7")
+            session.active shouldBe opened.single()
+        }
+
+    @Test
+    fun `what the lost browser had sent is not known, a request after it was opened again is`() =
+        runBlocking<Unit> {
+            val session = session()
+            val before = clock.now()
+            session.clickSelector("#save")
+            clock.advance(1.seconds)
+            val after = clock.now()
+
+            shouldThrow<BrowserActionException> { session.mutations(before) }
+            session.mutations(after).shouldBeEmpty()
+        }
+
+    private fun fresh() = FakeBrowserSession("a07").also { opened += it }
 
     @Test
     fun `after the allowed restores the loss reaches the caller`() =

@@ -48,7 +48,7 @@ import kotlin.time.Duration
  * A tester's session that survives a crashed browser context (docs/PLAN.md Faza 3): when a call fails with
  * [BrowserContextLostException], [reopen] gives a new context for the same identity (with its saved `storage_state`
  * when the tester had signed in, so it is still signed in), the page the tester was on is opened again, [onRestored]
- * records it, and the call is made once more. At most [maxRestores] times per run; after that the loss is final and
+ * records it, and the call is made once more, unless it acts on a page that stopped answering ([BrowserContextLostException.started]). At most [maxRestores] times per run; after that the loss is final and
  * the exception reaches the caller as before. The old context is closed quietly. Every other failure passes through.
  */
 internal class RestoringBrowserSession(
@@ -96,6 +96,20 @@ internal class RestoringBrowserSession(
         }
     }
 
+    /**
+     * [call] acts on the page, so it may have written something before the page stopped answering: the browser is opened
+     * again, but the call is not made twice.
+     */
+    private suspend fun <T> acting(call: suspend (BrowserSession) -> T): T =
+        guarded { session ->
+            try {
+                call(session)
+            } catch (e: BrowserContextLostException) {
+                if (!e.started || !restore(session, e)) throw e
+                throw BrowserActionException("${e.message}; it is not known whether it was done, so it was not done again", e)
+            }
+        }
+
     /** True when a new context is in place (by this call or by a concurrent one that saw the same loss). */
     private suspend fun restore(
         lost: BrowserSession,
@@ -119,6 +133,8 @@ internal class RestoringBrowserSession(
             true
         }
 
+    private fun reopenedSince(since: HarnessTimestamp): Boolean = restoredAt?.let { it.monotonicNanos >= since.monotonicNanos } == true
+
     override suspend fun navigate(pathOrUrl: String) {
         guarded { it.navigate(pathOrUrl) }
         lastUrl = pathOrUrl
@@ -126,12 +142,12 @@ internal class RestoringBrowserSession(
 
     override suspend fun snapshot(): PageSnapshot = guarded { it.snapshot() }
 
-    override suspend fun click(ref: Int) = guarded { it.click(ref) }
+    override suspend fun click(ref: Int) = acting { it.click(ref) }
 
     override suspend fun press(
         ref: Int,
         key: String,
-    ) = guarded { it.press(ref, key) }
+    ) = acting { it.press(ref, key) }
 
     override fun takeDownloadNote(): String? = current.takeDownloadNote()
 
@@ -141,8 +157,7 @@ internal class RestoringBrowserSession(
         patience: Duration,
         named: Regex?,
     ): List<DownloadedFile> {
-        val reopened = restoredAt
-        if (reopened != null && reopened.monotonicNanos >= since.monotonicNanos) {
+        if (reopenedSince(since)) {
             throw BrowserActionException("the browser was opened again meanwhile, so the files it had brought are not known")
         }
         return current.downloads(since, patience, named)
@@ -152,18 +167,18 @@ internal class RestoringBrowserSession(
         ref: Int,
         text: String,
         submit: Boolean,
-    ) = guarded { it.fill(ref, text, submit) }
+    ) = acting { it.fill(ref, text, submit) }
 
     override suspend fun select(
         ref: Int,
         option: String,
-    ) = guarded { it.select(ref, option) }
+    ) = acting { it.select(ref, option) }
 
-    override suspend fun clickSelector(selector: String) = guarded { it.clickSelector(selector) }
+    override suspend fun clickSelector(selector: String) = acting { it.clickSelector(selector) }
 
     override suspend fun hoverSelector(selector: String) = guarded { it.hoverSelector(selector) }
 
-    override suspend fun doubleClickSelector(selector: String) = guarded { it.doubleClickSelector(selector) }
+    override suspend fun doubleClickSelector(selector: String) = acting { it.doubleClickSelector(selector) }
 
     override suspend fun keepOff(
         host: String,
@@ -185,27 +200,27 @@ internal class RestoringBrowserSession(
     override suspend fun upload(
         ref: Int,
         file: Path,
-    ) = guarded { it.upload(ref, file) }
+    ) = acting { it.upload(ref, file) }
 
     override suspend fun uploadSelector(
         selector: String,
         file: Path,
-    ) = guarded { it.uploadSelector(selector, file) }
+    ) = acting { it.uploadSelector(selector, file) }
 
     override suspend fun pressSelector(
         selector: String,
         key: String,
-    ) = guarded { it.pressSelector(selector, key) }
+    ) = acting { it.pressSelector(selector, key) }
 
     override suspend fun fillSelector(
         selector: String,
         text: String,
-    ) = guarded { it.fillSelector(selector, text) }
+    ) = acting { it.fillSelector(selector, text) }
 
     override suspend fun selectSelector(
         selector: String,
         option: String,
-    ) = guarded { it.selectSelector(selector, option) }
+    ) = acting { it.selectSelector(selector, option) }
 
     override suspend fun readText(selector: String): String? = guarded { it.readText(selector) }
 
@@ -261,13 +276,20 @@ internal class RestoringBrowserSession(
         method: String,
         path: String,
         body: String?,
-    ): HttpProbeResult = guarded { it.request(method, path, body) }
+    ): HttpProbeResult = acting { it.request(method, path, body) }
 
     override suspend fun networkObservation(): NetworkObservation = guarded { it.networkObservation() }
 
     override suspend fun drainDialogs(): List<DialogEvent> = guarded { it.drainDialogs() }
 
-    override suspend fun mutations(since: HarnessTimestamp): List<ObservedMutation> = guarded { it.mutations(since) }
+    // What the lost browser had sent is gone with it, and "nothing was sent" would be said of a form that was.
+    override suspend fun mutations(since: HarnessTimestamp): List<ObservedMutation> {
+        val sent = guarded { it.mutations(since) }
+        if (reopenedSince(since)) {
+            throw BrowserActionException("the browser was opened again meanwhile, so the requests it had sent are not known")
+        }
+        return sent
+    }
 
     override suspend fun health(
         since: HarnessTimestamp,

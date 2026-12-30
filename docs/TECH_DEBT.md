@@ -43,6 +43,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Cavab verməyən səhifə kəşfiyyatda:** sonsuz dövrəyə girən səhifənin brauzeri 150 saniyədən sonra bağlanır
   (`ConfinedThread`). Run-da tester yeni brauzerdə davam edir, kəşfiyyatçının sessiyası isə yenidən açılmır: o rolun gəzintisi
   orada bitir. Playwright-ın sürücü prosesi onun daxili sahəsindən oxunur, ona görə Playwright yenilənəndə `FrozenPageTest` keçməlidir.
+  İki kiçik boşluq: (1) sürücü bağlananda Playwright yazma qoruyucularını səhifədən bir an tez götürür, bu anda səhifənin
+  taymerlə göndərdiyi yazı keçə bilər; (2) basış anında brauzer çöksə (donmasa), basış yeni brauzerdə təkrar edilir.
 - **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
   gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
 - **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not

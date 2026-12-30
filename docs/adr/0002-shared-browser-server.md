@@ -55,7 +55,7 @@ one class (`PlaywrightDriver`) and covered by tests that start the real server, 
 
 ## Consequences
 - Easier: 30 agents in one Chromium; a crashed agent does not kill the browser.
-- Harder: a cancelled call keeps its session thread busy until Playwright's own timeout; `stop()` has a grace period.
+- Harder: a cancelled call keeps its session thread busy until Playwright's own timeout, or, where a page never answers, until the session's own driver process is ended (150 s after the call's own wait); `stop()` has a grace period.
 - Revisit: Windows argument quoting for the server launch is untested; dialogs (`confirm()`) are auto-dismissed by Playwright. Decide whether to auto-accept and record them.
 
 ## Action Items

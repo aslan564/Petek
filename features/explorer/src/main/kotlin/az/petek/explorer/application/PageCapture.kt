@@ -12,6 +12,7 @@
 package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.awaitDrawn
@@ -217,6 +218,8 @@ internal class PageCapture(
         try {
             block()
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: BrowserContextLostException) {
             throw e
         } catch (e: BrowserActionException) {
             logger.warn { "Could not take the $what of $explorationId: ${e.message}" }

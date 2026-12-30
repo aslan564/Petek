@@ -52,7 +52,7 @@ class PartsSite : AutoCloseable {
         const main = document.querySelector('main');
         const button = (id, text) => Object.assign(document.createElement('button'), { id, textContent: text });
         const BACK = button('back', 'Back'), NEXT = button('next', HABITS.has('pays') ? 'Continue to payment' : 'Next'), CREATE = button('create', 'Create account');
-        let data = {}, at = OWN ? Math.max(0, PATHS.indexOf(location.pathname)) : 0;
+        let left = false, data = {}, at = OWN ? Math.max(0, PATHS.indexOf(location.pathname)) : 0;
         const go = (to) => { at = Math.min(to, 2); if (OWN) history.pushState({}, '', PATHS[at]); draw(); };
         function draw(said) {
           const field = ([name, label, type]) => '<label for="' + name + '">' + label + ' *</label><input id="' + name + '" type="' + (type || 'text') + '" value="' + (data[name] || '') + '">';
@@ -61,6 +61,7 @@ class PartsSite : AutoCloseable {
           main.innerHTML = '<h1>Part ' + (at + 1) + '</h1>' + PARTS[at].map(field).join('') + '<p>' + (said || '') + '</p>' +
             (at === 2 ? PARTS.flat().filter(([name]) => name !== 'secret' || DEFECTS.has('shows password')).map(([name, label]) => '<div>' + label + '</div><div>' + shown(name) + '</div>').join('') : '');
           // The button stays the same one in the same place, so a second quick press finds the next part's.
+          if (HABITS.has('covers the way on') && left) main.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;z-index:9"></div>');
           main.firstChild.after(...[at < 2 ? NEXT : CREATE, at && !HABITS.has('has no way back') && BACK].filter(Boolean));
         }
         const read = () => PARTS[at].forEach(([name]) => { data[name] = document.getElementById(name).value; });
@@ -70,6 +71,7 @@ class PartsSite : AutoCloseable {
           if (event.target.id === 'next') onward();
           if (event.target.id === 'back') {
             if (DEFECTS.has('forgets on back')) data = {};
+            left = true;
             go(at - 1);
           }
         });

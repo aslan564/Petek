@@ -72,16 +72,28 @@ internal class FormPartsRunFunction(
             return FormParts.refusal(ShownList.pathOf(trace.currentUrl()), name, fields.map { "${it.label} ${it.names}" })
         }
 
-        suspend fun run(): ActionOutcome {
+        /** How many parts were sent. */
+        private var sent = 0
+
+        suspend fun run(): ActionOutcome =
+            try {
+                walked()
+            } catch (e: ControlCoveredException) {
+                // What was seen until then stands.
+                if (sent == 0) throw e
+                stopped = "something lay over what is to be pressed"
+                outcome(sent)
+            }
+
+        private suspend fun walked(): ActionOutcome {
             trace.open(page)
             if (!trace.waitFor(submit, FORM_WAIT)) return notJudged("its first part was not shown")
             var button: String? = submit
-            var part = 0
-            while (button != null && part < MOST_PARTS) {
+            while (button != null && sent < MOST_PARTS) {
                 val fields = fieldsOf(button)
                 val why = refusal(button, fields)
                 if (why != null) {
-                    if (part == 0) return notJudged(why)
+                    if (sent == 0) return notJudged(why)
                     button = null
                     stopped = why
                     break
@@ -89,14 +101,14 @@ internal class FormPartsRunFunction(
                 val values = valuesFor(fields)
                 val address = trace.currentUrl()
                 if (!send(button, fields, values)) break
-                part++
+                sent++
                 keptOnTheWayBack(fields, values, address)
                 button = onward()
             }
-            if (part == 0) return notJudged("the first part did not lead on with ordinary values")
+            if (sent == 0) return notJudged("the first part did not lead on with ordinary values")
             if (button == null && stopped == null) lastPart()
             skipped()
-            return outcome(part)
+            return outcome(sent)
         }
 
         private suspend fun fieldsOf(button: String): List<FormField> =
@@ -139,7 +151,7 @@ internal class FormPartsRunFunction(
             val apart = trace.currentUrl() != address
             val back = pressable(FormParts::leadsBack)
             if (back != null) {
-                trace.click(back)
+                notingCovered { trace.click(back) }
                 if (!compared(fields, values, "the form's own way back") || !onAgain(fields, values)) return
             }
             if (!apart) return
@@ -224,7 +236,7 @@ internal class FormPartsRunFunction(
                 if (!trace.waitFor(submit, FORM_WAIT)) return null
                 val fields = fieldsOf(submit)
                 val values = valuesFor(fields)
-                FormValues.fill(trace, fields, values)
+                notingCovered { FormValues.fill(trace, fields, values) }
                 val before = visibleLines(session)
                 val since = trace.now()
                 press(trace.selector(submit))
@@ -233,9 +245,11 @@ internal class FormPartsRunFunction(
                 val there = onward()?.let { fieldsOf(it).map { field -> field.selector }.toSet() }.orEmpty()
                 return there - fields.map { it.selector }.toSet()
             }
-            val once = arrived { button -> trace.paced("press $button") { session.clickSelector(button) } } ?: return
+            val once = arrived { button -> notingCovered { trace.paced("press $button") { session.clickSelector(button) } } } ?: return
             if (once.isEmpty()) return
-            val twice = arrived { button -> trace.paced("double-click $button") { session.doubleClickSelector(button) } } ?: return
+            val twice =
+                arrived { button -> notingCovered { trace.paced("double-click $button") { session.doubleClickSelector(button) } } }
+                    ?: return
             compared += QUICK
             if (once.none { it in twice || session.isSelectorVisible(it) }) {
                 trace.captureScreenshot()

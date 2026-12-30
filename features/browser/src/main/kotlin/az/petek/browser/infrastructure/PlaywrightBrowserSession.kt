@@ -14,7 +14,6 @@ package az.petek.browser.infrastructure
 import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
-import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
@@ -77,8 +76,6 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import kotlin.io.path.exists
 import kotlin.math.max
@@ -1673,6 +1670,7 @@ internal class PlaywrightBrowserSession private constructor(
                 if (!state.exists()) throw BrowserActionException("storage state file $state does not exist")
             }
             val thread = ConfinedThread("browser-${options.label}", hungAfter)
+            thread.breakOff = { logger.warn { "browser session '${options.label}' does not open, and there is no driver to end yet" } }
             val traffic = RealtimeTrafficRecorder()
             val dialogs = DialogRecorder()
             val site = SiteOrigins(options.baseUrl, options.observedApi)
@@ -1699,6 +1697,7 @@ internal class PlaywrightBrowserSession private constructor(
                             pending,
                             downloads,
                             writes,
+                            started = { driver -> thread.breakOff = { driver.destroyForcibly() } },
                         )
                     }
                 } catch (e: BrowserActionException) {

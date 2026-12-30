@@ -14,6 +14,9 @@ package az.petek.orchestration.application
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.FormField
+import az.petek.browser.domain.NetworkObservation
+import az.petek.browser.domain.RealtimeTransport
 import az.petek.campaign.domain.StepAction
 import az.petek.orchestration.testing.RunnerFixture
 import az.petek.orchestration.testing.VirtualClock
@@ -32,6 +35,7 @@ class RunnerNothingSentTest {
         wrote: Boolean = false,
         invalid: Int = 0,
         unreadable: Boolean = false,
+        network: NetworkObservation = QUIET,
     ): String? {
         var detail: String? = null
         runTest {
@@ -39,8 +43,9 @@ class RunnerNothingSentTest {
             f.agents.script = { _, runtime ->
                 val session = f.browser.session(runtime.identity.agentId.value)
                 if (wrote) session.mutated("POST", "/labels", 201)
-                if (invalid > 0) session.counts[NothingSent.INVALID_FIELDS] = invalid
+                if (invalid > 0) session.counts[FormField.INVALID] = invalid
                 if (unreadable) session.mutationsFailure = IllegalStateException("gone")
+                session.observation = network
                 said
             }
             f.runner().run(campaign(managers = 0, employees = 1, steps = listOf(step("label", employees(), action))))
@@ -82,7 +87,32 @@ class RunnerNothingSentTest {
     fun `nothing is added when a request went out, nothing was said to be sent, or the browser cannot say`() {
         detailOf(sent, wrote = true) shouldBe "The label was created"
         detailOf(sent, unreadable = true) shouldBe "The label was created"
-        val read = ActionOutcome(ActionStatus.SUCCEEDED, "The list shows three labels")
-        detailOf(read, StepAction.Do("Read the list")) shouldBe "The list shows three labels"
+    }
+
+    @Test
+    fun `a text that only speaks of saved or created things says nothing was sent by nobody`() {
+        val texts =
+            listOf(
+                "The list shows three labels",
+                "The list shows 3 saved items and their created date",
+                "12 registered users are listed",
+                "Есть кнопка «Создание» и «Сохранение»",
+                "Siyahıda üç etiket var",
+                "Kaydet düğmesi görünüyor",
+            )
+        texts.forEach { detailOf(ActionOutcome(ActionStatus.SUCCEEDED, it), StepAction.Do("Read the list")) shouldBe it }
+    }
+
+    @Test
+    fun `nothing is added when the page may have sent it where nobody looks`() {
+        listOf(
+            QUIET.copy(pendingCalls = 1),
+            QUIET.copy(otherOrigins = listOf("https://api.example.com")),
+            QUIET.copy(transports = setOf(RealtimeTransport.WEBSOCKET)),
+        ).forEach { detailOf(sent, network = it) shouldBe "The label was created" }
+    }
+
+    private companion object {
+        val QUIET = NetworkObservation(emptySet(), emptyList())
     }
 }

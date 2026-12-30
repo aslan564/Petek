@@ -744,7 +744,12 @@ data class FormField(
     val exact: Boolean = true,
     /** What the page shows in the field's own row, card or form, with what stands in its fields: which thing it belongs to. */
     val beside: String = "",
-)
+) {
+    companion object {
+        /** Selects the fields the browser itself calls empty or wrong, and holds their form back for. */
+        const val INVALID = "input:invalid, select:invalid, textarea:invalid"
+    }
+}
 
 /** Where an element stands in the browser window ([BrowserSession.windowPlace]), without scrolling. */
 data class WindowPlace(
@@ -1211,4 +1216,6 @@ class ClosedPageException(
 class BrowserContextLostException(
     message: String,
     cause: Throwable? = null,
+    /** The call had begun when its page stopped answering, so what it does may be done: only a call that reads is made again. */
+    val started: Boolean = false,
 ) : BrowserActionException(message, cause)
