@@ -57,6 +57,9 @@ internal class ListView(
         facts.lost && facts.saysNone && facts.rows.isEmpty() &&
             (facts.search != null || facts.ways.isNotEmpty())
 
+    /** The page has a search of its own beside something that is not known to be a list; only the search can be asked. */
+    val isSearchOnly: Boolean get() = facts.lost && !facts.saysNone && facts.rows.isEmpty() && facts.search?.opensThisPage == true
+
     /** What is wrong with the numbers the page gives for its rows; [most] as in [isWhole]. */
     fun wrongCount(most: Int): String? {
         val (sentence, shown, total) = stated ?: return null

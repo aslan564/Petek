@@ -138,6 +138,8 @@ data class ListSearch(
     val says: String = "",
     /** The button that searches; null when there is none, empty when nobody can tell which button does. */
     val submit: String? = null,
+    /** It says in so many words that it searches, and all its form can do is open this very page again. */
+    val opensThisPage: Boolean = false,
 )
 
 /** How the list is paged: selectors of what turns the page, null when it cannot be pressed now. */
