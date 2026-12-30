@@ -272,6 +272,7 @@
     if (!known) missing.add('#' + id);
   }
   return {
+    sizedForPhones: /width|initial-scale/i.test(document.querySelector('meta[name="viewport" i]')?.getAttribute('content') || ''),
     coveredButtons: coveredButtons(),
     overlaps: overlaps(),
     textOverlaps: textOverlaps(),

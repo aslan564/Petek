@@ -45,6 +45,7 @@ internal object PageFactsReading {
                     val url = alternate["url"] as? String ?: return@mapNotNull null
                     AlternateFact(language, url)
                 },
+            sizedForPhones = raw["sizedForPhones"] != false,
             coveredButtons = (raw["coveredButtons"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
             overlaps = overlaps(raw["overlaps"], redact),
             textOverlaps = overlaps(raw["textOverlaps"], redact),

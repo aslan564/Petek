@@ -99,6 +99,7 @@ class PageReadingTest {
     fun `a button under something fixed to the screen is told, and one that can be scrolled free is not`() =
         opened("/covered") { session ->
             session.pageFacts()!!.coveredButtons shouldBe listOf("Buy")
+            session.pageFacts()!!.sizedForPhones shouldBe false
 
             session.navigate("/bar")
             session.pageFacts()!!.coveredButtons shouldBe emptyList()

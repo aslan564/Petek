@@ -11,6 +11,7 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
@@ -139,6 +140,20 @@ class SiteHealthMessagesTest {
 
             held.run("site_health", mapOf("checks" to "console,mobile", "pages" to "/")).summary shouldBe
                 "1 problem(s): /: what 'Sort' opens begins 40 px outside a 375px screen (left)"
+        }
+
+    @Test
+    fun `a site that gives phones no width is told once for that, not for what only a narrow window shows`() =
+        runTest {
+            browser.overflow = 61
+            browser.facts = facts().copy(sizedForPhones = false, textOverlaps = listOf(OverlapFact("Powered by", "Help")))
+
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/a,/b")).summary shouldBe
+                "1 problem(s): /a has no viewport tag, so a phone shows it as wide as on a desktop and shrunk"
+
+            browser.overflow = 0
+            browser.facts = facts().copy(sizedForPhones = false)
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/a,/b")).status shouldBe ActionStatus.SUCCEEDED
         }
 
     @Test
