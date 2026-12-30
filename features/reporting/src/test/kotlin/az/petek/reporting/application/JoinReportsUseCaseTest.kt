@@ -113,6 +113,31 @@ class JoinReportsUseCaseTest {
         }
 
     @Test
+    fun `steps and findings of different scenarios stay apart, and a known issue is no plain pass`() =
+        runBlocking<Unit> {
+            val one = folder("one", "run_1", passes = false)
+            val two = folder("two", "run_2", passes = false)
+            val evidence = two.runs as InMemoryEvidence
+            evidence.create(evidence.latest()!!.copy(runId = RunId("run_9"), campaignName = "Other", startedAt = START.plusSeconds(9)))
+            val known = assertion("read", "a01", EvidenceSource.RECEIVER, Verdict.KNOWN_ISSUE, runId = RunId("run_9"))
+            evidence.step(step("read", "a01", runId = RunId("run_9")))
+            evidence.assertion(known)
+
+            val report = useCase.join(listOf(one, two), dir.resolve("joined")).report
+
+            val name =
+                report.runs[0]
+                    .model.run.campaignName
+            report.steps.associate { it.scenarioStep to it.outcomes } shouldBe
+                mapOf(
+                    "$name / join" to listOf(JoinedOutcome.PASSED, null),
+                    "$name / read" to listOf(JoinedOutcome.SITE, null),
+                    "Other / read" to listOf(null, JoinedOutcome.KNOWN_ISSUE),
+                )
+            report.findings.single().scenarioStep shouldBe "$name / read"
+        }
+
+    @Test
     fun `both formats name the folders, link the runs' own reports and keep the site's words harmless`() =
         runBlocking<Unit> {
             val one = folder("first folder", "run_1", passes = false)

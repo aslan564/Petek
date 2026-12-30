@@ -131,12 +131,13 @@ internal class RestoringBrowserSession(
     override suspend fun downloads(
         since: HarnessTimestamp,
         patience: Duration,
+        named: Regex?,
     ): List<DownloadedFile> {
         val reopened = restoredAt
         if (reopened != null && reopened.monotonicNanos >= since.monotonicNanos) {
             throw BrowserActionException("the browser was opened again meanwhile, so the files it had brought are not known")
         }
-        return current.downloads(since, patience)
+        return current.downloads(since, patience, named)
     }
 
     override suspend fun fill(

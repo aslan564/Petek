@@ -17,6 +17,7 @@ import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.BrowserTopology
 import az.petek.browser.domain.DialogType
+import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.LookArea
 import az.petek.browser.domain.LookAreaReason
 import az.petek.browser.domain.LookRequest
@@ -1563,6 +1564,45 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `another site's frame never passes for the site's own, whatever document it turns into`() =
+        withSession { session ->
+            session.navigate("/frames/disguised")
+
+            eventually(5.seconds) {
+                val frames = session.snapshot().frames.associateBy { it.label }
+                URI(frames.getValue("blob").address).host shouldBe "localhost"
+                frames.getValue("blank").address shouldBe ""
+                frames.getValue("refused").let { it.readable to it.address } shouldBe (false to "")
+            }
+            session.snapshot().frames.none { "127.0.0.1" in it.address } shouldBe true
+            val liar = session.snapshot().frames.single { it.label == "liar" }
+            liar.elements.none { it.name.length > 80 || '\n' in it.name } shouldBe true
+        }
+
+    @Test
+    fun `a list inside a frame is counted like one of the page, where its text is found`() =
+        withSession { session ->
+            session.navigate("/frames/list")
+
+            session.isTextVisible("Card 7") shouldBe true
+            session.rowsWith("Card 7")!!.rows shouldBe 2
+        }
+
+    @Test
+    fun `a file of another name is left alone, so it can still be waited for`() =
+        withSession { session ->
+            session.navigate("/export")
+            val begin = clock.now()
+            session.clickSelector("#two")
+            eventually(5.seconds) { session.downloads(begin, 1.seconds, Regex("csv$")).size shouldBe 2 }
+
+            session.downloads(begin, 1.seconds, Regex("csv$")).associate { it.name to it.failure } shouldBe
+                mapOf("slow.zip" to DownloadedFile.ANOTHER_NAME, "quick.csv" to null)
+            session.downloads(begin, 20.seconds, Regex("zip$")).associate { it.name to it.failure } shouldBe
+                mapOf("slow.zip" to null, "quick.csv" to null)
+        }
+
+    @Test
     fun `a frame that has not loaded is named, and holds neither the tester nor the end of the session`() =
         withSession { session ->
             session.navigate("/frames/waiting")
@@ -1582,6 +1622,18 @@ class PlaywrightBrowserSessionTest {
             session.navigate("/frames")
 
             session.watchText("old", "Çərçivə mətni", exact = false) shouldBe TextWatch.WasThere
+            session.watchText("new", "Ödənildi", exact = false) shouldBe TextWatch.NotYet
+            session.click(
+                session
+                    .snapshot()
+                    .frames
+                    .single()
+                    .elements
+                    .last()
+                    .ref,
+            )
+            session.waitForText("Ödənildi", 5.seconds).found shouldBe true
+            session.stopTextWatch("new") shouldBe TextWatch.Lost
             session.waitForText("Çərçivə mətni", 5.seconds).inFrame shouldBe true
             session.waitForText("Adi düymə", 5.seconds).inFrame shouldBe false
         }

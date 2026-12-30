@@ -54,13 +54,21 @@ internal class DownloadRecorder {
     fun since(
         since: HarnessTimestamp,
         patience: Duration,
+        named: Regex? = null,
     ): List<DownloadedFile> {
         val began = TimeSource.Monotonic.markNow()
         return entries
             .toList()
             .filter { it.at.monotonicNanos >= since.monotonicNanos }
             // One that never ends must not hide the finished one after it, so each gets a moment of its own.
-            .map { read(it, (patience - began.elapsedNow()).coerceAtLeast(LEAST_PATIENCE)) }
+            .map { entry ->
+                val name = nameOf(entry.download)
+                if (entry.file == null && named?.containsMatchIn(name) == false) {
+                    DownloadedFile(name, 0, null, entry.at, DownloadedFile.ANOTHER_NAME)
+                } else {
+                    read(entry, (patience - began.elapsedNow()).coerceAtLeast(LEAST_PATIENCE))
+                }
+            }
     }
 
     /** What [download] brought, waiting for it to end; [now] is when it started if nobody had noted it. */
@@ -69,7 +77,7 @@ internal class DownloadRecorder {
         now: HarnessTimestamp,
     ): DownloadedFile {
         started(download, now)
-        return read(entries.first { it.download === download }, CLICK_PATIENCE)
+        return read(entries.first { it.download === download }, DownloadedFile.LONGEST_WAIT)
     }
 
     private fun read(
@@ -82,7 +90,7 @@ internal class DownloadRecorder {
         entry: Entry,
         patience: Duration,
     ): DownloadedFile {
-        val name = shortened(entry.download.suggestedFilename().ifBlank { "download" })
+        val name = nameOf(entry.download)
         val copy = Files.createTempFile("petek-", ".download")
         var givenUp = false
         return try {
@@ -109,6 +117,8 @@ internal class DownloadRecorder {
         }
     }
 
+    private fun nameOf(download: Download): String = shortened(download.suggestedFilename().ifBlank { "download" })
+
     /** The site chooses the name; a file system would not take a longer one, and a pattern could go over it for ever. */
     private fun shortened(name: String): String =
         if (name.length <= MAX_NAME) name else name.take(MAX_NAME - EXTENSION) + name.takeLast(EXTENSION)
@@ -122,9 +132,6 @@ internal class DownloadRecorder {
         const val MAX_NAME = 200
         const val EXTENSION = 16
         val LEAST_PATIENCE = 1.seconds
-
-        /** A click waits this long for the file it brought; a `download` check may ask for no more (its validator). */
-        val CLICK_PATIENCE = 120.seconds
     }
 }
 

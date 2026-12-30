@@ -41,7 +41,7 @@ internal class DownloadCheck {
             val began = TimeSource.Monotonic.markNow()
             val files =
                 try {
-                    session.downloads(since, spec.within - waited)
+                    session.downloads(since, spec.within - waited, name)
                 } catch (e: BrowserActionException) {
                     return Outcome(Verdict.INCONCLUSIVE, null, "the downloaded files could not be read: ${e.message}")
                 }

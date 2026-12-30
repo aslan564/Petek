@@ -106,6 +106,7 @@ internal class JoinedText(
     fun outcome(value: JoinedOutcome?): String =
         when (value) {
             JoinedOutcome.PASSED -> "keçdi"
+            JoinedOutcome.KNOWN_ISSUE -> "keçdi, bilinən xəta ilə"
             JoinedOutcome.SITE -> "keçmədi: sayt"
             JoinedOutcome.AGENT -> "keçmədi: tester"
             JoinedOutcome.ENVIRONMENT -> "keçmədi: mühit"
@@ -204,7 +205,7 @@ class JoinedReportHtmlWriter : JoinedReportWriter {
         when (value) {
             JoinedOutcome.PASSED -> "ok"
             JoinedOutcome.SITE -> "bad"
-            JoinedOutcome.AGENT, JoinedOutcome.ENVIRONMENT -> "warn"
+            JoinedOutcome.AGENT, JoinedOutcome.ENVIRONMENT, JoinedOutcome.KNOWN_ISSUE -> "warn"
             null -> "muted"
         }
 

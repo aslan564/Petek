@@ -88,6 +88,15 @@ class DownloadTest {
         }
 
     @Test
+    fun `only the asked name is waited for, and no check may wait longer than the browser does`() =
+        runTest {
+            check()
+
+            session.downloadsAsked.map { it.first }.distinct() shouldBe listOf(spec.nameMatches)
+            Download.MAX_WITHIN shouldBe DownloadedFile.LONGEST_WAIT
+        }
+
+    @Test
     fun `without the moment the action began nothing is judged`() =
         runTest {
             session.downloaded = listOf(file("report-2026.xlsx"))

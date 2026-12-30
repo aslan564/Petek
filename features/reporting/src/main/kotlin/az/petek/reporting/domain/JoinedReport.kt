@@ -39,8 +39,10 @@ data class JoinedFinding(
     val testers: Int,
 )
 
-/** How a scenario step ended in one run; null in [JoinedStep.outcomes] when the run says nothing about it. */
-enum class JoinedOutcome { PASSED, SITE, AGENT, ENVIRONMENT }
+/**
+ * How a scenario step ended in one run ([KNOWN_ISSUE]: it passed, but the site still differs as a `known_issue` note says); null in [JoinedStep.outcomes] when the run says nothing about it.
+ */
+enum class JoinedOutcome { PASSED, KNOWN_ISSUE, SITE, AGENT, ENVIRONMENT }
 
 data class JoinedStep(
     val scenarioStep: String,
@@ -55,22 +57,36 @@ data class JoinedStep(
 class JoinedReport(
     val runs: List<JoinedRun>,
 ) {
+    /**
+     * The step as this report names it. Runs of different scenarios or sites may both have a step `login`, which are
+     * two steps and not one: then the scenario's name, or the site, stands before it.
+     */
+    private fun JoinedRun.named(step: String): String {
+        val others = runs.map { it.model.run }
+        val from =
+            listOfNotNull(
+                model.run.campaignName.takeIf { others.distinctBy { it.campaignName }.size > 1 },
+                model.run.target.takeIf { others.distinctBy { it.target }.size > 1 },
+            )
+        return (from + step).joinToString(" / ")
+    }
+
     /** The gravest of the runs' results: one failed run fails the whole. */
     val result: RunResult = runs.map { it.model.run.result }.minBy { GRAVITY.indexOf(it) }
 
     /** The site's first, then what a person should look at, then what Pətək could not do; most often seen first in each. */
     val findings: List<JoinedFinding> =
         runs
-            .flatMap { run -> run.model.findings.map { run.number to it } }
-            .groupBy { (_, finding) -> Triple(finding.findingClass, finding.scenarioStep, textOf(finding)) }
+            .flatMap { run -> run.model.findings.map { run to it } }
+            .groupBy { (run, finding) -> Triple(finding.findingClass, run.named(finding.scenarioStep), textOf(finding)) }
             .map { (key, seen) ->
                 JoinedFinding(
                     findingClass = key.first,
                     shelf = Shelf.of(seen.first().second),
                     scenarioStep = key.second,
                     text = key.third,
-                    runs = seen.map { it.first }.distinct().sorted(),
-                    testers = seen.mapNotNull { (run, finding) -> finding.agentId?.let { run to it } }.distinct().size,
+                    runs = seen.map { it.first.number }.distinct().sorted(),
+                    testers = seen.mapNotNull { (run, finding) -> finding.agentId?.let { run.number to it } }.distinct().size,
                 )
             }.sortedWith(
                 compareBy<JoinedFinding> { SHELVES.indexOf(it.shelf) }.thenByDescending { it.runs.size }.thenByDescending { it.testers },
@@ -83,20 +99,24 @@ class JoinedReport(
                 val judged = run.outcome.passed + run.outcome.failed.keys
                 run.model.steps
                     .map { it.scenarioStep }
-                    .filter { it in judged } + judged
+                    .filter { it in judged }
+                    .plus(judged)
+                    .map { run.named(it) }
             }.distinct()
             .map { step -> JoinedStep(step, runs.map { outcomeOf(it, step) }) }
 
     private fun outcomeOf(
         run: JoinedRun,
-        step: String,
-    ): JoinedOutcome? =
-        when (run.outcome.failed[step]) {
+        named: String,
+    ): JoinedOutcome? {
+        val step = (run.outcome.passed + run.outcome.failed.keys).firstOrNull { run.named(it) == named } ?: return null
+        return when (run.outcome.failed[step]) {
             FailureCause.SITE -> JoinedOutcome.SITE
             FailureCause.AGENT -> JoinedOutcome.AGENT
             FailureCause.ENVIRONMENT -> JoinedOutcome.ENVIRONMENT
-            null -> JoinedOutcome.PASSED.takeIf { step in run.outcome.passed }
+            null -> if (step in run.outcome.known) JoinedOutcome.KNOWN_ISSUE else JoinedOutcome.PASSED
         }
+    }
 
     /** The note of most classes is one sentence for all of a kind; what was seen (B) and what the site says (C) tell them apart. */
     private fun textOf(finding: FindingRecord): String {
