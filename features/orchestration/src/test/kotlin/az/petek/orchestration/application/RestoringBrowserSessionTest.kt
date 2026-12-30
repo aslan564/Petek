@@ -237,6 +237,8 @@ class RestoringBrowserSessionTest {
                 .keptOff
                 .single()
                 .first shouldBe "site.test"
+            // The press of the cancelled step is not made in it.
+            opened.single().actions.shouldBeEmpty()
         }
 
     private fun fresh() = FakeBrowserSession("a07").also { opened += it }

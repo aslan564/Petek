@@ -223,7 +223,7 @@ class SessionRunFunctionsTest {
             fixture.browser.visibleSelectors += fixture.runtime.target.resolveSelector("register.submit")
             fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
 
-            fixture.browser.visibleSelectors += "input[type=\"password\"]"
+            fixture.browser.visibleSelectors += TargetFlows.PASSWORD_FIELD
             fixture.run("verify_identity").failureReason shouldBe FailureReason.LOGIN_FAILED
 
             // An account page has a field for a new password beside the name.

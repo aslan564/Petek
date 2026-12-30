@@ -47,6 +47,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   taymerlə göndərdiyi yazı keçə bilər; (2) basış anında brauzer çöksə (donmasa), basış yeni brauzerdə təkrar edilir.
   Qeydiyyat düyməsi basılan anda səhifə donsa, `register_and_login` ikinci cəhddə formanı yenə göndərir: sayt birincini
   qəbul edibsə, «ünvan tutulub» deyir və bu, qeydiyyat xətası kimi yazılır.
+- **`verify_identity` və parolsuz giriş:** `session.user_name` girişin öz e-poçt sahəsini göstərirsə və səhifədə nə parol, nə kod
+  sahəsi varsa, rədd edilmiş formada qalan ünvan giriş sayılır. Profildə adı göstərən element yazılmalıdır.
 - **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
   gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
 - **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not

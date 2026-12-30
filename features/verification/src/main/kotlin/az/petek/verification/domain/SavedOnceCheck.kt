@@ -63,6 +63,7 @@ internal class SavedOnceCheck {
         if (after.alike > 1) return duplicate(result, after, input)
         if (still) return result.of(Verdict.PASSED, "there once, also after a reload", null)
 
+        val wrote = wrote(input)
         val undecided =
             when {
                 before.rows == 0 -> "the text stood in no list of the page"
@@ -70,7 +71,9 @@ internal class SavedOnceCheck {
                 pathOf(session.currentUrl()) != pathOf(address) -> "the page opened at another address"
                 after.view != before.view -> "the page opened another view"
                 before.partial || after.partial -> "the page shows only a part of its list"
-                !before.keeps && wroteNothing(input) -> "the page has no place to keep anything, neither a server nor the browser"
+                before.keeps -> null
+                wrote == null -> "the browser was opened again meanwhile, so nobody can tell whether the page sent it off"
+                !wrote -> "the page has no place to keep anything, neither a server nor the browser"
                 else -> null
             }
         if (undecided != null) {
@@ -120,16 +123,16 @@ internal class SavedOnceCheck {
         return result.of(Verdict.INCONCLUSIVE, observed, "the tester's page sent it more than once ($again), so the site may be right")
     }
 
-    private suspend fun wroteNothing(input: AssertionInput): Boolean {
-        val since = input.actionStartedAt ?: return true
+    /** Whether the page sent something that writes since the step began; null when nobody can tell. */
+    private suspend fun wrote(input: AssertionInput): Boolean? {
+        val since = input.actionStartedAt ?: return false
         return try {
             input.session
                 ?.mutations(since)
                 .orEmpty()
-                .isEmpty()
+                .isNotEmpty()
         } catch (e: RequestsUnknownException) {
-            // Nobody can tell, and only a page that is known to write is blamed for losing something.
-            e.seen.isEmpty()
+            true.takeIf { e.seen.isNotEmpty() }
         }
     }
 

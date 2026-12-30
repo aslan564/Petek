@@ -417,6 +417,21 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `a guessed page that stops answering ends the walk, not the exploration`() =
+        runTest {
+            site.page("/", "Mağaza") { text("Salam") }
+            site.page("/login", "Giriş") { text("Daxil ol") }
+            site.onSnapshot = { if (it == "/login") throw BrowserContextLostException("read the page failed", started = true) }
+
+            val result = useCase().execute(request())
+
+            result.record.status shouldBe ExplorationStatus.COMPLETED
+            result.record.summary!!
+                .notes
+                .count { "lost at /login" in it } shouldBe 1
+        }
+
+    @Test
     fun `a site that shows its first page at every address has no sign-in page to learn`() =
         runTest {
             val home: FakeSite.PageBuilder.() -> Unit = { link("Səbət", "/cart") }

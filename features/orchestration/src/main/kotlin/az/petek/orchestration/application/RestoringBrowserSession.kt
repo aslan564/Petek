@@ -40,6 +40,8 @@ import az.petek.browser.domain.WindowPlace
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -95,6 +97,8 @@ internal class RestoringBrowserSession(
             call(used)
         } catch (e: BrowserContextLostException) {
             if (!restore(used, e)) throw e
+            // The browser is opened again even for a step that was cancelled; what the step wanted is not done any more.
+            currentCoroutineContext().ensureActive()
             call(current)
         }
     }

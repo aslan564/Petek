@@ -59,7 +59,8 @@ internal class TargetFlows(
             }
         val email = trace.runtime.identity.email
         // A sign-in form that was refused still holds the address the tester typed.
-        if (text.isEmpty() && shown.equals(email, ignoreCase = true) && trace.runtime.session.isSelectorVisible(PASSWORD_FIELD)) {
+        val asks = suspend { trace.isVisible("verify.code") || trace.runtime.session.isSelectorVisible(PASSWORD_FIELD) }
+        if (text.isEmpty() && shown.equals(email, ignoreCase = true) && asks()) {
             throw RunFailure(FailureReason.LOGIN_FAILED, "Not signed in: ${trace.currentUrl()} still asks for it.")
         }
         val same = trace.probe("current user is '$expected'", { shown == expected || shown.equals(email, ignoreCase = true) }) { it }
@@ -135,8 +136,10 @@ internal class TargetFlows(
         /** Selector key of the signed-in user's name: the "logged in" sign every run function relies on. */
         const val USER_NAME = "session.user_name"
 
+        /** The password of an account that is there; an account page asks for a new one beside the address. */
+        const val PASSWORD_FIELD = "input[type=\"password\"]:not([autocomplete=\"new-password\"])"
+
         /** A page that shows one of these still asks who the visitor is. */
-        const val PASSWORD_FIELD = "input[type=\"password\"]"
         private val GATE_FIELDS =
             listOf("login.password", "login.email", "register.password", "register.submit", "verify.code", "verify.phone_code")
         private val SETTLED = 1.seconds

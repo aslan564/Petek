@@ -347,7 +347,13 @@ internal class CrawlPass(
                 return
             }
         }
-        if (link.guessed && showsNothingNew(load)) return
+        val nothingNew =
+            try {
+                link.guessed && showsNothingNew(load)
+            } catch (e: BrowserContextLostException) {
+                return browserLost(pattern, e)
+            }
+        if (nothingNew) return
         val readBefore = finalPattern in context.readPages
         // A page the seed brought (Faza 18) is opened for its links only; the page budget counts pages new to the model.
         val known = context.accumulator.seeded(finalPattern)

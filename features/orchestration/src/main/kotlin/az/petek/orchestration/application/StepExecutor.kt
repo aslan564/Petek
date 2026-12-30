@@ -390,7 +390,9 @@ internal class StepExecutor(
             }
             failureScreenshot(actor, performed.outcome)
             notePageErrors(actor, performed)
-            val succeeded = requests?.succeeded ?: performed.outcome.succeeded
+            // Where nobody can tell whether the site refused, nothing happened that others could wait for.
+            val succeeded =
+                requests?.succeeded ?: (performed.outcome.succeeded && (performed.outcome.judged || forbidden.isEmpty()))
             val emitted = if (succeeded) step.emits?.let { emit(actor, it, performed, templates, watchStart) } else null
             // In the checks: the object this actor emitted when the step emits, else the one it waited for; never another's.
             val lastId = if (step.emits != null) emitted?.event?.objectId else waited?.event?.objectId
@@ -1081,7 +1083,10 @@ internal class StepExecutor(
                 breach(actor.session.mutations(since))
             } catch (e: RequestsUnknownException) {
                 // The lost browser may have sent it and been answered, so an agent that gave up is no refusal by the site.
-                breach(e.seen) ?: return outcome.copy(
+                val seen = breach(e.seen)
+                // A stop that is no answer of the site (a timeout, a bot check, a lost AI) stays what it is.
+                if (seen == null && !outcome.succeeded && !isRefusal(outcome) && !stoppedByAgent(outcome)) return outcome
+                seen ?: return outcome.copy(
                     status = ActionStatus.SUCCEEDED,
                     failureReason = null,
                     judged = false,

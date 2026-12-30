@@ -25,6 +25,7 @@ import az.petek.orchestration.testing.admin
 import az.petek.orchestration.testing.campaign
 import az.petek.orchestration.testing.employees
 import az.petek.orchestration.testing.step
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -78,11 +79,12 @@ class ForbiddenRequestPathTest {
     private suspend fun forbiddenAfterRestore(
         f: RunnerFixture,
         seen: List<ObservedMutation>,
+        ended: ActionOutcome = ActionOutcome(ActionStatus.FAILED, "I could not delete it", failureReason = FailureReason.PROBLEM_REPORTED),
     ): String? {
         f.agents.script = { call, _ ->
             f.browser.session(call.agentId.value).mutationsFailure =
                 RequestsUnknownException("the browser was opened again meanwhile", seen)
-            ActionOutcome(ActionStatus.FAILED, "I could not delete it", failureReason = FailureReason.PROBLEM_REPORTED)
+            ended
         }
         val forbidden =
             step(
@@ -90,6 +92,7 @@ class ForbiddenRequestPathTest {
                 employees(),
                 StepAction.Do("Try to delete it"),
                 assertions = listOf(AssertionSpec.HttpStatus("/api/orders/7", "DELETE", 403)),
+                emits = "deleted",
             )
         f.runner().run(campaign(managers = 0, employees = 1, steps = listOf(forbidden)))
         return f.evidence.stepList
@@ -112,5 +115,17 @@ class ForbiddenRequestPathTest {
             val f = RunnerFixture(VirtualClock(testScheduler))
 
             forbiddenAfterRestore(f, emptyList()).orEmpty() shouldStartWith "Could not judge whether the site refuses it"
+            f.evidence.eventList.shouldBeEmpty()
+        }
+
+    @Test
+    fun `a stop that is no answer of the site stays what it is after the browser was replaced`() =
+        runTest {
+            for (reason in listOf(FailureReason.TIMEOUT, FailureReason.LLM_UNAVAILABLE, FailureReason.BROWSER_ERROR)) {
+                val f = RunnerFixture(VirtualClock(testScheduler))
+                val ended = ActionOutcome(ActionStatus.ERROR, "stopped", failureReason = reason)
+
+                forbiddenAfterRestore(f, emptyList(), ended).orEmpty() shouldStartWith reason.key
+            }
         }
 }

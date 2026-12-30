@@ -127,6 +127,21 @@ class SavedOnceTest {
         }
 
     @Test
+    fun `a page that lost the thing is not called one with no place to keep it when the requests are not known`() =
+        runTest {
+            shown()
+            goneAfterReload(TextRows(0, 0, ""))
+            page.rows[TEXT] = TextRows(1, 1, "", keeps = false)
+            page.mutationsFailure = RequestsUnknownException("the browser was opened again meanwhile", emptyList())
+
+            val input = assertionInput(session).copy(actionStartedAt = clock.now())
+            val result = evaluator.evaluate(listOf(spec), input).single()
+
+            result.verdict shouldBe Verdict.PASSED
+            result.note.orEmpty() shouldContain "the browser was opened again meanwhile"
+        }
+
+    @Test
     fun `a row gone after the reload was never kept`() =
         runTest {
             shown()
