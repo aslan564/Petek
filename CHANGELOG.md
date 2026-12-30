@@ -23,8 +23,8 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **A picture the tester's own proxy keeps away is advice, not a broken picture.** One of the site itself is still told, and so is
   one on a host nobody knows when the tester has no proxy.
 - **The account, telephone or code a field shows as its example is not typed itself**, only made-up digits in its form. A personal
-  number still is: it carries a check digit. What the explorer keeps of an example holds
-  nobody's name, address or number.
+  number still is: it carries a check digit. The explorer keeps only the form of an
+  example, but for one that is all the name its field has.
 - **A step that could not be judged tells the other testers of nothing it made.**
 - **A check whose page is closed to testers is "not evaluated"** instead of failed; signing in there still fails.
 

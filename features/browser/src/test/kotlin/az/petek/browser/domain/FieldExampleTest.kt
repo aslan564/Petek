@@ -109,7 +109,9 @@ class FieldExampleTest {
             "XK21NABZ00000000137010001944" to "AA00AAAA00000000000000000000",
             "4111-1111-1111 1234" to "1",
             "1985-03-12" to "2001-02-28",
-            "e.g. 95" to "95",
+            "e.g. 95" to "10",
+            "4821" to "1000",
+            "12.03.85" to "10.00.00",
             "SAVE10" to "AAAA00",
         ).filter { (example, kept) -> FieldExample.toKeep(example) != kept } shouldBe emptyMap()
     }
@@ -128,6 +130,9 @@ class FieldExampleTest {
                 "2026",
                 "1001-2002-9999",
                 "95",
+                "4821",
+                "0.00",
+                "12.03.85",
                 "20000",
                 "SAVE10",
             ) +

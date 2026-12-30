@@ -35,6 +35,8 @@ class LeastLengthTest {
             "Must be longer than 50 characters" to 51,
             "It must not be shorter than 50 characters" to 50,
             "50 characters or more" to 50,
+            "It cannot be shorter than 50 characters" to 50,
+            "It can't be longer than 500 characters" to null,
             "Не должно быть короче 50 символов" to 50,
             "Minimum 50, maximum 500 characters" to 50,
             "50 simvoldan az olmalıdır" to null,

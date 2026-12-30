@@ -49,6 +49,8 @@ object FieldExample {
     private val TELEPHONE =
         Regex("0\\d[\\d ().-]{6,14}|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{2}[ .-]?\\d{2}|\\+\\d[\\d() .xX#_-]{6,}|\\(\\d{3}\\)[\\d .xX#_-]{6,}")
     private const val FEWEST_OF_TELEPHONE = 9
+    private val ANY_DIGIT = Regex("\\d")
+    private val ANY_LETTER = Regex("\\p{L}")
     private const val LONGEST_KEPT = 6
 
     /** Its day is no month, so the order of a date stays readable. */
@@ -130,44 +132,18 @@ object FieldExample {
         val shown = shown(example)
         val code = code(example)
         return when {
-            isTelephone(example) -> {
-                NOBODYS_TELEPHONE
-            }
-
-            code == shown && YEARS.matches(shown) -> {
-                shown
-            }
-
-            code != null -> {
-                code.map { if (it.isDigit()) OPEN_SIGNS.first() else it }.joinToString("")
-            }
-
-            isDay(shown) -> {
-                day(shown, NOBODYS_DAY).orEmpty()
-            }
-
-            NUMBER.matches(shown) -> {
-                shown.takeIf { it.count(Char::isDigit) <= LONGEST_KEPT } ?: "1"
-            }
-
-            takesNoText(example) -> {
-                shown
-                    .map {
-                        if (it.isLetter()) {
-                            'A'
-                        } else if (it.isDigit()) {
-                            '0'
-                        } else {
-                            it
-                        }
-                    }.joinToString("")
-            }
-
-            else -> {
-                ""
-            }
+            isTelephone(example) -> NOBODYS_TELEPHONE
+            code == shown && YEARS.matches(shown) -> shown
+            code != null -> code.replace(ANY_DIGIT, OPEN_SIGNS.take(1))
+            isDay(shown) -> day(shown, NOBODYS_DAY).orEmpty()
+            NUMBER.matches(shown) -> if (shown.count(Char::isDigit) <= LONGEST_KEPT) "1" + formOf(shown).drop(1) else "1"
+            takesNoText(example) -> formOf(shown)
+            else -> ""
         }
     }
+
+    /** `AA-00` for "XK-21". */
+    private fun formOf(shown: String): String = shown.replace(ANY_LETTER, "A").replace(ANY_DIGIT, "0")
 
     private fun isDay(shown: String): Boolean = YEAR_FIRST.matches(shown) || YEAR_LAST.matches(shown)
 

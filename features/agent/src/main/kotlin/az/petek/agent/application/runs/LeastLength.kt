@@ -19,7 +19,7 @@ internal object LeastLength {
     private const val MOST = 1_000
     private const val COUNT = "(\\d{1,4})[\\s,-]*(?:characters?|chars|letters|symbols|simvol|hərf|символ|знак|букв|karakter|harf)"
     private const val LEAST =
-        "at least|min(?!u?te)\\p{L}{0,8}|(?:no|not|not be) (?:less|fewer|shorter) than|longer than|ən az|" +
+        "at least|min(?!u?te)\\p{L}{0,8}|(?:no|not|not be|cannot be|can.t be) (?:less|fewer|shorter) than|longer than|ən az|" +
             "не (?:должн\\p{L}{1,3} быть )?(?:менее|короче)|минимум|минимальн|en az"
 
     /** "50 characters or longer", "50 simvoldan az olmamalıdır", "50 karakterden kısa olamaz". */
@@ -30,7 +30,7 @@ internal object LeastLength {
     /** "no more than 500 characters long" is the other end of the rule; what stands beside it still counts. */
     private val MOST_SAID =
         Regex(
-            "(?:at most|no more than|up to|(?:no|not)(?: be)? longer than|(?<!no |not |not be )(?:less|fewer|shorter) than|" +
+            "(?:at most|no more than|up to|(?:no|not|can.t)(?: be)? longer than|(?<!no |not |not be |n.t be )(?:less|fewer|shorter) than|" +
                 "ma(?:x|ks)\\p{L}{0,6}|ən çox|не более|не длиннее|максимум|en fazla)[^\\d\\n]{0,15}$COUNT(?: long)?",
             RegexOption.IGNORE_CASE,
         )

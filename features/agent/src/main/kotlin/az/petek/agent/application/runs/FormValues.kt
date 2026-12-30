@@ -142,7 +142,7 @@ internal object FormValues {
     }
 
     private fun namesAccount(field: FormField): Boolean =
-        kindOf(field) == "email" || (field.type == "text" && ACCOUNT.containsMatchIn(field.label))
+        saidKindOf(field) == "email" || (field.type == "text" && ACCOUNT.containsMatchIn(field.label))
 
     /** The field that says how many are taken, when the form has exactly one of them. */
     fun quantity(fields: List<FormField>): FormField? =

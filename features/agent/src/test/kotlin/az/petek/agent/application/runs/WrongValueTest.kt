@@ -32,4 +32,15 @@ class WrongValueTest {
         wrong("E-mail", "jane@company.example") shouldBe listOf("petek@")
         wrong("Telephone", "0123456789") shouldBe listOf("abcdefg")
     }
+
+    @Test
+    fun `an example address beside a password makes no account form`() {
+        val password = FormField("#p", "password", "Password", optional = false)
+
+        FormValues.signsUp(
+            listOf(FormField("#to", "text", "Recipient", optional = false, example = "jane@company.example"), password),
+        ) shouldBe
+            false
+        FormValues.signsUp(listOf(FormField("#to", "text", "E-mail", optional = false), password)) shouldBe true
+    }
 }
