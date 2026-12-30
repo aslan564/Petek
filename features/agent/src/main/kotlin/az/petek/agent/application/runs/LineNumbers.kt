@@ -34,7 +34,7 @@ internal class LineNumbers private constructor(
             .filter { it.isNotEmpty() }
 
     companion object {
-        private val DIGITS = Regex("\\d+(?:[ \\u00A0\\u202F'.,]\\d+)*")
+        private val DIGITS = Regex("\\d++(?:[ \\u00A0\\u202F'.,]\\d++)*+")
         private const val MASK = "#"
         private const val MAX_WORDS = 60
 

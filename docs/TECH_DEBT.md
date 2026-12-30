@@ -103,10 +103,25 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `//` ilə başlaya bilər (`RunTrace.open`), belə link açılmamalıdır.
 - **`list_checks`-də yarıda qalan sınaq:** sınaq xəta ilə bitəndə onun saxlanan sorğuları növbəti sınağın hesabına yazıla bilər, onda
   növbəti sınaq səhvən "qiymətləndirilmədi" sayılır (`ListChecksRunFunction.judge`, `ListDriver.stopped`).
+- **`list_checks` və başqa sayta aparan səhifə:** ünvan açılandan sonra səhifə başqa sayta yönəldirsə, `ListDriver.first` bunu görmür və
+  axtarış sözləri o sayta yazıla bilər (yazan sorğular onsuz da saxlanır). Açılan ünvan yoxlanan saytla tutuşdurulmalıdır.
+- **`list_checks`, bir dəfə görünən fərq:** fərq yalnız ilk dəfə görünübsə, sınağın adı yenə də düzgün işləyənlərin arasında qala bilər
+  (`ListChecksRunFunction.attempt`, `journal.keep`).
 - **`ListPages.listPageOf`:** obyekt səhifəsinə aparan ilk siyahını yalnız başqa rol görübsə, hamıya açıq ikinci siyahı seçilmir. İndiki
   kəşfiyyatda belə model yaranmır, çünki siyahılar yalnız qonağın gəzintisində yazılır.
 - **Səhifənin proqram xətasından sonra nə dayanır:** hesabat xətanın oxuyan üçün mənasını yazır, amma dayanan hissəni (məsələn,
   yenilənməyən sayğacı) özü tapmır. Bunun üçün səhifə dəyişəndən sonra yenidən yüklənib əvvəlki hal ilə tutuşdurulmalıdır.
+- **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
+  doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
+- **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud
+  birinci səhifədə də tək `0` varsa (səbət nişanı), səhifə səhvən "boş" deyilir. Aralıqsız keçid sətri (`Previous12Next`) isə
+  cümlə sayılır və səhifə qiymətləndirilmir.
+- **Düşmən səhifədə yavaşlıq:** `WordMatching.fold` yüz minlərlə qarışıq vurğu işarəsində, `SiteNumbers.of` bir sətirdə on
+  minlərlə ayrı rəqəmdə saniyələrlə işləyə bilər; söz uzunluğuna hədd qoyulmalı, rəqəmdən əvvəl yalnız iki işarəyə baxılmalıdır.
+- **«Kəsilib» yoxlaması (`page-facts.js`, `clippedTexts`):** səhifənin altında qalan menyunun, yalnız işarələrə yığılmış
+  menyunun, bir sətirlik bağlı menyunun, səhifənin yuxarısında gözləyən və `clip-path` ilə gizlədilən menyunun sözləri hələ
+  də kəsilmiş sayıla bilər. Hündür sətirdə (şəkilli siyahı) və ya birbaşa `body`-də heçə sıxılmış ad, sondan başlayan
+  sürüşən hissədə (`rtl`, `column-reverse`) ekrandan kənar kəsilmiş mətn isə deyilmir.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
   bunu ayırmaq üçün səhifə yenidən açılıb sahə bir də oxunmalıdır. `/.well-known` və `/-admin` ünvanı göstərişdən oxunmur,
   `/{id}/admin` isə `/admin` kimi oxunur; cəm qeyd adları ("Qeydlərinizi yazın") tanınmır. `double_click`: məbləğli forma

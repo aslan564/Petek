@@ -37,7 +37,10 @@ internal class ListFactsReading(
             controls = raw.maps("controls").mapNotNull(::control),
             ways = raw.maps("ways").map(::way),
             chips = raw.maps("chips").map(::way),
-            search = (raw["search"] as? Map<*, *>)?.let { ListSearch(it.text("selector"), it.text("says"), it["submit"] as? String) },
+            search =
+                (raw["search"] as? Map<*, *>)?.let {
+                    ListSearch(it.text("selector"), it.text("says"), it["submit"] as? String, opensThisPage = it["own"] == true)
+                },
             lines = raw.texts("lines"),
             paging =
                 ListPaging(
