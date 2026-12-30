@@ -1085,7 +1085,9 @@ internal class StepExecutor(
                 // The lost browser may have sent it and been answered, so an agent that gave up is no refusal by the site.
                 val seen = breach(e.seen)
                 // Only an agent that gave up may pass for a refusal; a timeout, a bot check or a lost AI stays what it is.
-                if (seen == null && !isRefusal(outcome) && !stoppedByAgent(outcome)) return outcome
+                if (seen == null && !isRefusal(outcome) && !stoppedByAgent(outcome)) {
+                    return if (outcome.succeeded) outcome.copy(summary = "${outcome.summary} (${e.message})") else outcome
+                }
                 seen ?: return outcome.copy(
                     status = ActionStatus.SUCCEEDED,
                     failureReason = null,

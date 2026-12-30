@@ -119,6 +119,17 @@ class ForbiddenRequestPathTest {
         }
 
     @Test
+    fun `a success after the browser was replaced keeps its event and says what is not known`() =
+        runTest {
+            val f = RunnerFixture(VirtualClock(testScheduler))
+
+            val detail = forbiddenAfterRestore(f, emptyList(), ActionOutcome(ActionStatus.SUCCEEDED, "ok"))
+
+            detail shouldBe "ok (the browser was opened again meanwhile)"
+            f.evidence.eventList.map { it.name } shouldBe listOf("deleted")
+        }
+
+    @Test
     fun `a stop that is no answer of the site stays what it is after the browser was replaced`() =
         runTest {
             for (reason in listOf(FailureReason.TIMEOUT, FailureReason.LLM_UNAVAILABLE, FailureReason.BROWSER_ERROR)) {

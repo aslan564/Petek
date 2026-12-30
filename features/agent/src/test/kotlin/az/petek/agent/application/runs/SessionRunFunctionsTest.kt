@@ -224,7 +224,7 @@ class SessionRunFunctionsTest {
             fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
 
             val asking =
-                listOf("login.password", "verify.code").map(fixture.runtime.target::resolveSelector) +
+                listOf("login.password", "register.password", "verify.code").map(fixture.runtime.target::resolveSelector) +
                     "input[type=\"password\"]:not([autocomplete=\"new-password\"])"
             for (field in asking) {
                 fixture.browser.visibleSelectors += field

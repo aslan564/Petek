@@ -49,7 +49,7 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   qəbul edibsə, «ünvan tutulub» deyir və bu, qeydiyyat xətası kimi yazılır.
 - **`verify_identity` və parolsuz giriş:** `session.user_name` girişin öz e-poçt sahəsini göstərirsə və səhifədə nə parol, nə kod
   sahəsi varsa, rədd edilmiş formada qalan ünvan giriş sayılır. Hesab səhifəsində e-poçtun yanında cari parol
-  sahəsi varsa, əksinə, girmiş tester «girməyib» sayılır. Hər iki halda profildə adı göstərən element yazılmalıdır.
+  və ya profilin `register.password` seçicisinə uyğun sahə varsa, əksinə, girmiş tester «girməyib» sayılır. Hər iki halda profildə adı göstərən element yazılmalıdır.
 - **Adsız `download` yoxlaması:** `name_matches` olmayan qısa yoxlama addımın bütün fayllarını gözləyir və vaxtı bitəndə
   gələn böyük faylı ləğv edir, sonrakı yoxlama onu tapmır. Bir addımda bir neçə `download` varsa, hamısına ad yazılmalıdır.
 - **Çərçivəli səhifə oxunarkən dəyişəndə:** səhifə məhz `contentFrame()` anında başqa ünvana keçsə, Playwright "Element is not
