@@ -145,6 +145,8 @@ data class FieldModel(
     val options: List<String> = emptyList(),
     /** Words stood in the field when the page was opened: somebody's text, or the site's own suggestion. */
     val prefilled: Boolean = false,
+    /** What the page shows in the field while it is empty (its placeholder). */
+    val example: String = "",
 ) {
     /** Identity of the field within its form across versions. */
     val key: String get() = name.ifBlank { testId ?: label }

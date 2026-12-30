@@ -128,6 +128,26 @@ class LooseFormsTest {
     }
 
     @Test
+    fun `a button that goes back a step sends no form, whatever sign stands before it`() {
+        for (back in listOf("Previous", "← Previous", "Prev", "« Əvvəlki", "Предыдущая", "Önceki")) {
+            forms("""<main><div><label><input type="checkbox" name="read"> Mark as read</label><button>$back</button></div></main>""")
+                .shouldBeEmpty()
+        }
+    }
+
+    @Test
+    fun `a coupon is sent by the button beside it, not by the one that ends the order`() {
+        forms(
+            """<main><div><div><input name="promo" placeholder="Promo code..."><button aria-label="Apply promo code"></button></div>
+            <p>Total 5</p><button class="primary">Checkout</button></div></main>""",
+        ) shouldBe listOf(listOf("promo") to "Apply promo code")
+        // Any other field is sent by the main button; what stands beside it only helps to fill it in.
+        forms(
+            """<main><div><div><input name="city"><button>Find me</button></div><button class="primary">Save</button></div></main>""",
+        ) shouldBe listOf(listOf("city") to "Save")
+    }
+
+    @Test
     fun `a button of the whole page, one before its fields and one that decides or cancels send no form`() {
         val search = """<div><input name="q"><button>Find</button></div>"""
         val note = """<div><textarea name="note"></textarea><button>Cancel</button><button>Comment</button><button>Preview</button></div>"""

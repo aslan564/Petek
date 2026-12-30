@@ -11,6 +11,8 @@
 
 package az.petek.explorer.application
 
+import az.petek.browser.domain.FieldExample
+import az.petek.browser.domain.FieldWords
 import az.petek.browser.domain.FormParts
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.ActorExpressionParser
@@ -1080,7 +1082,10 @@ internal class ScenarioComposer(
 
     /** Whether a text of the tester's own fits the field: no amount, date, phone number, code or address of one kind. */
     private fun takesText(field: FieldModel): Boolean =
-        field.type in setOf("text", "textarea") && !FormClassifier.SHAPED.containsMatchIn("${field.label} ${field.name}")
+        field.type in setOf("text", "textarea") && !FormClassifier.SHAPED.containsMatchIn("${field.label} ${field.name}") &&
+            !FieldWords.COUPON.containsMatchIn("${field.label} ${field.name}") && !FieldExample.isCode(field.example) &&
+            // An input the page says nothing of may as well be a number of pieces.
+            (field.type == "textarea" || (field.label + field.name + field.example).isNotBlank())
 
     /**
      * The step that creates an object with [action] (made once per action; the first per resource is its creator),

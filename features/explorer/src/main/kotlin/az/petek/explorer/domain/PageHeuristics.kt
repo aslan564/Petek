@@ -321,6 +321,7 @@ object PageHeuristics {
                 selector = fieldSelector(field, scopeAction, accessibleName),
                 options = field.options.take(MAX_OPTIONS),
                 prefilled = field.ref?.let(elements::get)?.let(::holdsWords) == true,
+                example = field.placeholder.orEmpty(),
             )
         }
 

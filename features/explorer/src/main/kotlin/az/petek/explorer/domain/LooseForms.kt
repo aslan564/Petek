@@ -12,6 +12,7 @@
 package az.petek.explorer.domain
 
 import az.petek.browser.domain.EndingWords
+import az.petek.browser.domain.FieldWords
 
 /**
  * The forms of a page that is built without `<form>`, as many single-page apps are: a button sends the fields of the
@@ -62,7 +63,10 @@ object LooseForms {
         ) + EndingWords.DELETES + EndingWords.CLOSES
 
     /** "Back" is no part of "Geri bildirim" (feedback) or "Geri arama" (a call back): it is the whole button or goes somewhere. */
-    private val BACK = setOf("back", "geri", "назад")
+    private val BACK =
+        setOf("back", "geri", "назад", "previous", "prev", "əvvəlki", "предыдущий", "предыдущая", "предыдущее", "önceki")
+            .map(Keywords::fold)
+            .toSet()
     private val GOING_BACK = listOf("go back", "back to", "geri dön", "geri git", "geri qayıt", "вернуться назад")
 
     private val RESET = setOf("reset", "sıfırla", "сбросить")
@@ -114,7 +118,7 @@ object LooseForms {
                 .filterNot { (own, button) ->
                     own.singleOrNull()?.let(FormClassifier::searches) == true && !FormClassifier.searches(button)
                 }.groupBy({ it.first }, { it.second })
-                .map { (own, around) -> own to checkNotNull(FormClassifier.mainButton(around)) }
+                .map { (own, around) -> own to (besideCoupon(own, around) ?: checkNotNull(FormClassifier.mainButton(around))) }
         val all = groups.map { it.first }
         return groups
             .filter { (own, _) -> !joins(own, all) && all.none { it.size > own.size && it.containsAll(own) && !joins(it, all) } }
@@ -129,6 +133,26 @@ object LooseForms {
                     buttons = listOf(button.copy(type = "submit")),
                 )
             }
+    }
+
+    /** The button nearest a lone coupon field: the one that ends the order stands around it, too, and sends no coupon. */
+    private fun besideCoupon(
+        own: List<ScannedField>,
+        around: List<ScannedButton>,
+    ): ScannedButton? {
+        val field = own.singleOrNull() ?: return null
+        if (listOfNotNull(
+                field.name,
+                field.id,
+                field.label,
+                field.ariaLabel,
+                field.placeholder,
+            ).none(FieldWords.COUPON::containsMatchIn)
+        ) {
+            return null
+        }
+        val parts = field.place?.around.orEmpty()
+        return around.maxByOrNull { button -> parts.count { it in button.place?.around.orEmpty() } }
     }
 
     /** Whether [own] is nothing but the fields of several other groups together. */
@@ -149,7 +173,7 @@ object LooseForms {
         val says = Keywords.fold(button.text.trim())
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.
         return says.any(Char::isLetter) && !button.chooses && !namesLanguage(says) && button.type != "reset" &&
-            says !in BACK && GOING_BACK.none { Keywords.containsPhrase(button.text, it) } &&
+            says.trim { !it.isLetter() } !in BACK && GOING_BACK.none { Keywords.containsPhrase(button.text, it) } &&
             !Keywords.containsStem(words, NOT_SENDING) && (!Keywords.containsStem(words, RESET) || Keywords.containsStem(words, RENEWED)) &&
             FormClassifier.buttonKind(words).let { it !in DECIDING || it == ActionKind.APPROVE }
     }
