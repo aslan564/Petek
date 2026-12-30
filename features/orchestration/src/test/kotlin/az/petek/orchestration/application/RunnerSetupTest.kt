@@ -38,6 +38,7 @@ import az.petek.orchestration.testing.everyoneButAdmin
 import az.petek.orchestration.testing.setupStep
 import az.petek.orchestration.testing.step
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
@@ -50,6 +51,8 @@ class RunnerSetupTest {
     private fun TestScope.fixture() = RunnerFixture(VirtualClock(testScheduler))
 
     private val mailTimeout = ActionOutcome(ActionStatus.FAILED, "no e-mail within 60s", failureReason = FailureReason.MAIL_TIMEOUT)
+
+    private val ok = ActionOutcome(ActionStatus.SUCCEEDED, "ok")
 
     private fun setup() =
         listOf(
@@ -107,17 +110,113 @@ class RunnerSetupTest {
             f.agents.script = { call, _ ->
                 when (call.scenarioStep) {
                     "look" -> ActionOutcome(ActionStatus.ERROR, "Timeout 15000ms", failureReason = FailureReason.BROWSER_ERROR)
-                    "form" -> ActionOutcome(ActionStatus.SUCCEEDED, "could not judge the form: it was not shown")
+                    "form" -> ActionOutcome(ActionStatus.SUCCEEDED, "could not judge the form: it was not shown", judged = false)
                     else -> ActionOutcome(ActionStatus.SUCCEEDED, "ok")
                 }
             }
-            val look = setupStep("look", everyoneButAdmin(), StepAction.Run("site_health"))
+            // The checks of the step change nothing: a look is a look.
+            val look =
+                setupStep("look", everyoneButAdmin(), StepAction.Run("site_health"))
+                    .copy(assertions = listOf(AssertionSpec.Oracle("/test/x", null, null, null)))
             val form = step("form", employees(), StepAction.Run("form_trials"))
 
             f.runner().run(campaign(setup = listOf(look) + setup(), steps = listOf(form, step("work", everyoneButAdmin()))))
 
             f.agents.callsFor("work").size shouldBe f.agents.callsFor("look").size
             f.steps("form", StepKind.RUN).map { it.status }.distinct() shouldBe listOf(StepStatus.SKIPPED)
+        }
+
+    private val lostSignIn = ActionOutcome(ActionStatus.FAILED, "The login page shows no form", failureReason = FailureReason.LOGIN_FAILED)
+
+    @Test
+    fun `a tester lost at the sign-in gets one more try at it, and one that gets in then is not held against the site`() =
+        runTest {
+            val f = fixture()
+            var tries = 0
+            f.agents.script = { call, _ ->
+                if (call.scenarioStep == "join" && call.agentId == AgentId("a03") && ++tries == 1) lostSignIn else ok
+            }
+            val join = setupStep("join", everyoneButAdmin(), StepAction.Run("register_and_login"))
+
+            val summary = f.runner().run(campaign(setup = listOf(join), steps = listOf(step("work", everyoneButAdmin()))))
+
+            // Its account is there already: the second try signs in, it does not sign up again.
+            f.agents
+                .callsFor("join")
+                .filter { it.agentId == AgentId("a03") }
+                .map { it.action } shouldBe
+                listOf(StepAction.Run("register_and_login"), StepAction.Run("login"))
+            f.agents.callsFor("work").map { it.agentId.value } shouldContain "a03"
+            f.steps("join", StepKind.RUN).filter { it.agentId == AgentId("a03") }.let { (first, second) ->
+                first.status shouldBe StepStatus.SKIPPED
+                first.detail!! shouldContain "login_failed: The login page shows no form"
+                second.status shouldBe StepStatus.PASSED
+                second.correlationId shouldBe first.correlationId
+            }
+            summary.outcome shouldBe RunOutcome.PASSED
+        }
+
+    @Test
+    fun `a sign-in that fails twice takes the tester out, and no other failure is tried again`() =
+        runTest {
+            val f = fixture()
+            f.agents.script = { call, _ ->
+                when (call.agentId) {
+                    AgentId("a03") -> lostSignIn
+                    AgentId("a04") -> mailTimeout
+                    else -> ok
+                }
+            }
+            val login = setupStep("login", everyoneButAdmin(), StepAction.Run("login"))
+
+            val summary = f.runner().run(campaign(setup = listOf(login), steps = listOf(step("work", everyoneButAdmin()))))
+
+            f.agents.callsFor("login").count { it.agentId == AgentId("a03") } shouldBe 2
+            f.agents.callsFor("login").count { it.agentId == AgentId("a04") } shouldBe 1
+            f.agents.callsFor("work").map { it.agentId.value } shouldNotContain "a03"
+            f.identities.statusReasons[summary.runId to AgentId("a03")] shouldBe "login_failed"
+            f.steps("login", StepKind.RUN).filter { it.agentId == AgentId("a03") }.map { it.status } shouldBe
+                listOf(StepStatus.SKIPPED, StepStatus.FAILED)
+            summary.stepsFailed shouldBe 2
+        }
+
+    @Test
+    fun `the owner's second try at the sign-in comes before the run is given up`() =
+        runTest {
+            val f = fixture()
+            var tries = 0
+            f.agents.script = { call, _ -> if (call.scenarioStep == "login" && ++tries == 1) lostSignIn else ok }
+            val login = setupStep("login", admin(), StepAction.Run("login"))
+
+            f.runner().run(campaign(setup = listOf(login), steps = listOf(step("work", admin())))).outcome shouldBe RunOutcome.PASSED
+        }
+
+    @Test
+    fun `a sign-in the scenario expects to be refused is never tried again`() =
+        runTest {
+            val f = fixture()
+            f.agents.script = { _, _ -> lostSignIn }
+            val refused = setupStep("refused", employees("IT"), StepAction.Run("login", mapOf("expect" to "refused")))
+
+            f.runner().run(campaign(setup = listOf(refused)))
+
+            f.agents
+                .callsFor("refused")
+                .groupBy { it.agentId }
+                .values
+                .map { it.size }
+                .distinct() shouldBe listOf(1)
+        }
+
+    @Test
+    fun `an agent whose own words are 'could not judge' did its work, only a check's flag says otherwise`() =
+        runTest {
+            val f = fixture()
+            f.agents.script = { _, _ -> ActionOutcome(ActionStatus.SUCCEEDED, "could not judge the colours, but the note was sent") }
+
+            f.runner().run(campaign(steps = listOf(step("note", admin()))))
+
+            f.steps("note").single().status shouldBe StepStatus.PASSED
         }
 
     @Test

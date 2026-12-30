@@ -74,6 +74,7 @@ internal class StepEvidence(
         snapshotHash: String? = null,
         snapshotVersion: Int? = null,
         timePages: Boolean = true,
+        judged: Boolean = true,
     ): StepId {
         val endedAt = clock.now()
         val stepId = ids.stepId()
@@ -94,6 +95,7 @@ internal class StepEvidence(
                 correlationId = step.correlationId,
                 snapshotHash = snapshotHash,
                 snapshotVersion = snapshotVersion,
+                judged = judged,
             ),
         )
         val opened = openedPages(runtime)

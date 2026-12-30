@@ -112,6 +112,9 @@ internal object StepTable : Table("step") {
     val snapshotHash = text("snapshot_hash").nullable()
     val snapshotVersion = integer("snapshot_version").nullable()
 
+    /** Added later (2026-12-30): empty in steps stored before, whose detail says it in words (`createMissing`). */
+    val judged = bool("judged").nullable()
+
     override val primaryKey = PrimaryKey(seq)
 
     init {

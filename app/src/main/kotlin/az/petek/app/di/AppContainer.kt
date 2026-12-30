@@ -51,6 +51,7 @@ import az.petek.campaign.domain.DefaultTemplateRenderer
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.infrastructure.YamlCampaignSource
 import az.petek.capacity.application.RecommendCapacityUseCase
+import az.petek.capacity.domain.CapacityRecommendation
 import az.petek.capacity.domain.HostResourceProbe
 import az.petek.capacity.infrastructure.SystemHostResourceProbe
 import az.petek.core.ids.IdGenerator
@@ -405,7 +406,8 @@ class AppContainer(
     /** How many testers this machine's memory carries at once: above it a run stops unless the owner allows it. */
     private suspend fun memoryCapacity(headless: Boolean): Int = capacity(headless).memoryBound.coerceAtLeast(1)
 
-    private suspend fun capacity(headless: Boolean) =
+    /** What this machine carries with [headless] browsers, as every run measures it at its start. */
+    suspend fun capacity(headless: Boolean = config.browserHeadless): CapacityRecommendation =
         RecommendCapacityUseCase(hostResources).execute(contextsPerBrowser = browserConfig(headless).contextsPerBrowser)
 
     /**

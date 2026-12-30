@@ -838,6 +838,8 @@ class PanelRunsTest {
                                 API_CAMPAIGN.substringBefore("target_profile:") + "setup:" +
                                 API_CAMPAIGN.substringAfter("setup:").substringBefore("    assert:"),
                         ),
+                    // With a token the run would ask the site's test API for its company, over the network.
+                    testToken = null,
                     ownership = OwnershipTestKit.openForTesting(FakeHarnessClock(), "practice.example"),
                 ).also { open += it }
 

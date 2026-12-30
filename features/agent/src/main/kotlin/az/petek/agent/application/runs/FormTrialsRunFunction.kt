@@ -19,7 +19,6 @@ import az.petek.agent.domain.ContactPolicy
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
-import az.petek.evidence.domain.NOT_JUDGED
 import java.math.BigDecimal
 import java.time.ZoneOffset
 
@@ -65,7 +64,7 @@ internal class FormTrialsRunFunction(
             val trials = args.filterKeys { TRIAL.matches(it) }.values.map(FormTrial::read)
             if (trials.isEmpty()) throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$name needs a trial_1 argument")
             val fields =
-                formOn(page, submit) ?: return@execute succeeded("$NOT_JUDGED the form: $submit was not shown on ${addressOf(page)}.")
+                formOn(page, submit) ?: return@execute couldNotJudge("the form", "$submit was not shown on ${addressOf(page)}.")
             // Whoever is signed in stays so: a form that adds an account is then the site's own.
             val signsUp = FormValues.signsUp(fields) && !signedIn()
             val form = Form(page, submit, FormTrial.values(args["valid"].orEmpty()), signsUp)
@@ -173,9 +172,8 @@ internal class FormTrialsRunFunction(
         val rest = leftOut(strangers) + untold(tried.size - judged, trials.size, filled)
         val where = addressOf(form.page)
         if (broken.isEmpty()) {
-            return succeeded(
-                if (judged == 0) "$NOT_JUDGED the form on $where:$rest" else "$where did as $judged trials of its form say.$rest",
-            )
+            if (judged == 0) return couldNotJudge("the form on $where", rest.trim())
+            return succeeded("$where did as $judged trials of its form say.$rest")
         }
         val reason = if (broken.any { it.ruled }) FailureReason.RULE_BROKEN else FailureReason.UNEXPECTED_RESULT
         // What the page's own words settle comes first.

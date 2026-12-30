@@ -52,6 +52,7 @@ import az.petek.evidence.domain.AssertionRecord
 import az.petek.evidence.domain.EventReceipt
 import az.petek.evidence.domain.EventRecord
 import az.petek.evidence.domain.EvidenceRecorder
+import az.petek.evidence.domain.FailureKeyGroups
 import az.petek.evidence.domain.PAGE_ERRORS_ACTION
 import az.petek.evidence.domain.SKIP_ACTION
 import az.petek.evidence.domain.SkipDetail
@@ -79,12 +80,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URI
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration
 
@@ -158,7 +161,47 @@ internal class StepExecutor(
     private val board: AgentBoard get() = services.board
     private val tasks: TaskBoard get() = services.tasks
 
-    suspend fun execute(step: ScenarioStep): StepResult = executeStep(step).also { if (it.failed) run.stepFailed(step.id) }
+    /** The sign-ins that failed in the step now running and are tried once more after it, by tester. */
+    private val putOff = ConcurrentHashMap<AgentId, PutOff>()
+
+    private class PutOff(
+        val action: StepAction.Run,
+        val correlationId: CorrelationId,
+    )
+
+    suspend fun execute(step: ScenarioStep): StepResult =
+        signInAgain(executeStep(step)).also {
+            if (it.failed) run.stepFailed(step.id)
+        }
+
+    /**
+     * The testers [result]'s step lost at the sign-in ([SignInAgain]) try it once more, one after another, once everyone
+     * else is through: a machine or a site that was too busy for all of them at once is not any more. The second try is
+     * recorded under the first one's correlation id, and its result is the tester's result of the step.
+     */
+    private suspend fun signInAgain(result: StepResult): StepResult {
+        if (putOff.isEmpty()) return result
+        delay(SignInAgain.PAUSE)
+        val actors =
+            result.actors.map { first ->
+                val agentId = first.identity.agentId
+                val later = putOff.remove(agentId) ?: return@map first
+                val step = result.step.copy(action = later.action)
+                val second =
+                    withContext(services.diagnostics.of(run.runId, agentId)) {
+                        coroutineScope {
+                            val pacer = StartPacer(this, Pacing.NONE, listOf(agentId))
+                            try {
+                                runActor(step, first.identity, ActorShare.ALONE, null, null, pacer, later.correlationId)
+                            } finally {
+                                pacer.close()
+                            }
+                        }
+                    }
+                (second as ActorRun.Settled).result
+            }
+        return result.copy(actors = actors)
+    }
 
     private suspend fun executeStep(step: ScenarioStep): StepResult {
         board.stepStarted(step.id)
@@ -249,12 +292,21 @@ internal class StepExecutor(
         barrier: StartBarrier?,
         race: AssertionSpec.OnlyOneSucceeds?,
         pacer: StartPacer,
+        /** The correlation id of the first try when this is the second one ([signInAgain]). */
+        secondTryOf: CorrelationId? = null,
     ): ActorRun {
         var arrived = false
         var ownScreen: Viewport? = null
         try {
             val actor =
-                ActorContext(step, identity, run.sessions.getValue(identity.agentId), run.agents.getValue(identity.agentId), share)
+                ActorContext(
+                    step,
+                    identity,
+                    run.sessions.getValue(identity.agentId),
+                    run.agents.getValue(identity.agentId),
+                    share,
+                    secondTryOf ?: ids.correlationId(),
+                )
             // The step's requests carry its correlation id when the owner turned the header on (Faza 14).
             actor.session.setCorrelationId(actor.correlationId.value)
             ownScreen = step.screen?.let { resize(actor.session, Viewport(it.width, it.height)) }
@@ -299,7 +351,14 @@ internal class StepExecutor(
                     perform(actor, action, templates, forbidden, watchStart)
                 }
             val requests = if (race != null && watchStart != null) requestsOf(actor, race, watchStart) else null
-            if (requests == null) recordAction(actor, performed, actionRecord(step, performed.outcome, race = null, lost = null))
+            val again = if (secondTryOf == null) SignInAgain.action(step, identity, performed.outcome) else null
+            if (again != null) {
+                putOff[identity.agentId] = PutOff(again, actor.correlationId)
+                val detail = "${detailOf(performed.outcome)}; the sign-in is tried once more when the others are through"
+                recordAction(actor, performed, ActionRecord(StepStatus.SKIPPED, detail, Tally.NONE))
+            } else if (requests == null) {
+                recordAction(actor, performed, actionRecord(step, performed.outcome, race = null, lost = null))
+            }
             failureScreenshot(actor, performed.outcome)
             notePageErrors(actor, performed)
             val succeeded = requests?.succeeded ?: performed.outcome.succeeded
@@ -858,6 +917,7 @@ internal class StepExecutor(
             record.tally,
             stepId = actor.stepId,
             endedAt = performed.endedAt,
+            judged = performed.outcome.judged,
         )
         run.settle(actor.step.id, actor.agentId)
     }
@@ -1636,10 +1696,10 @@ internal class StepExecutor(
         val session: BrowserSession,
         val agent: TesterAgent,
         val share: ActorShare,
+        val correlationId: CorrelationId,
     ) {
         val agentId = identity.agentId
         val stepId: StepId = ids.stepId()
-        val correlationId: CorrelationId = ids.correlationId()
     }
 
     /** One actor's run of a step: final ([Settled]), or waiting for the other racers to be judged ([Raced]). */
@@ -1809,17 +1869,14 @@ internal class StepExecutor(
 
         /** Failures with a reason of their own, whatever page was open meanwhile. */
         val NOT_ABOUT_THE_PAGE: Set<FailureReason?> =
-            setOf(
-                FailureReason.RATE_LIMITED,
-                FailureReason.BOT_CHECK,
-                FailureReason.LLM_UNAVAILABLE,
-                FailureReason.COST_LIMIT,
-                FailureReason.MAIL_TIMEOUT,
-                FailureReason.MAIL_UNAVAILABLE,
-                FailureReason.OFF_SITE,
-                FailureReason.WRONG_TEXT,
-                FailureReason.MISSING_PREREQUISITE,
-            )
+            FailureReason.entries.filter { it.key in FailureKeyGroups.SURROUNDINGS }.toSet() +
+                setOf(
+                    FailureReason.COST_LIMIT,
+                    FailureReason.MAIL_TIMEOUT,
+                    FailureReason.OFF_SITE,
+                    FailureReason.WRONG_TEXT,
+                    FailureReason.MISSING_PREREQUISITE,
+                )
 
         fun statusOf(outcome: ActionOutcome): StepStatus =
             when (outcome.status) {

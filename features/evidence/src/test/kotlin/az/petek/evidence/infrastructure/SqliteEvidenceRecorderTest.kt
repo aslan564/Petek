@@ -384,6 +384,28 @@ class SqliteEvidenceRecorderTest {
         }
 
     @Test
+    fun `whether a check could judge is kept, and a step stored before that was kept is told by its words`() =
+        runTest {
+            val told =
+                step(
+                    "stp_1",
+                ).copy(kind = StepKind.RUN, status = StepStatus.SKIPPED, detail = "could not judge the form: gone", judged = false)
+            val words = step("stp_2").copy(kind = StepKind.DO, detail = "could not judge the colours, the note was sent")
+            SqliteDatabase.open(dir.resolve("petek.db")).use { db ->
+                val store = SqliteEvidenceStore(db)
+                store.step(told)
+                store.step(words)
+                store.steps(RUN) shouldContainExactlyInAnyOrder listOf(told, words)
+                db.write { exec("ALTER TABLE step DROP COLUMN judged") }
+            }
+
+            SqliteDatabase.open(dir.resolve("petek.db")).use { db ->
+                SqliteEvidenceStore(db).steps(RUN).associate { it.stepId.value to it.judged } shouldBe
+                    mapOf("stp_1" to false, "stp_2" to true)
+            }
+        }
+
+    @Test
     fun `evidence survives closing and reopening the database`() =
         runTest {
             val record = step("stp_1")

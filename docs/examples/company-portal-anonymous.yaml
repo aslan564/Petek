@@ -17,6 +17,7 @@ campaign:
   pacing: {start_stagger_ms: 1500}        # per-IP limits: the actors of a step start 1.5 s apart
 
 target_profile:
+  # Nobody signs in here, so no session.user_name is named; with a sign-in and no such element: names_user: false
   local_storage:
     "portal:domain_dialog_dismissed": "1"  # no "Use your own server?" dialog on the first visit
     "portal:lang": az
