@@ -41,5 +41,6 @@ class OpenSiteRunTest {
     fun `a wave larger than the run holds only the run's testers`() {
         tooMany(10, 10, RoleQuota(1, 3, 6)) shouldBe false
         tooMany(5, 50, RoleQuota(1, 1, 3)) shouldBe false
+        tooMany(40, Int.MAX_VALUE, RoleQuota(1, 1, 38)) shouldBe true
     }
 }

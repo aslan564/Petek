@@ -11,13 +11,14 @@
 
 package az.petek.app.diagnostics
 
-import az.petek.core.io.readWithin
+import az.petek.ownership.infrastructure.readWithin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
@@ -32,6 +33,8 @@ sealed interface HttpCheck {
         val headers: Map<String, String> = emptyMap(),
         /** The start of the body ([HttpProbe.BODY_BYTES] unless asked otherwise) as text. */
         val bodyStart: String = "",
+        /** False when the body was still coming when its time was up; [bodyStart] is empty then. */
+        val bodyComplete: Boolean = true,
     ) : HttpCheck {
         val isRedirect: Boolean get() = status / 100 == 3
 
@@ -80,7 +83,12 @@ class HttpProbe(
             }
         return try {
             val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).await()
-            val body = response.body().readWithin(bodyBytes, timeout)
+            val body =
+                try {
+                    response.body().readWithin(bodyBytes, timeout)
+                } catch (_: HttpTimeoutException) {
+                    null
+                }
             HttpCheck.Answered(
                 status = response.statusCode(),
                 location = response.headers().firstValue("Location").orElse(null),
@@ -88,7 +96,8 @@ class HttpProbe(
                     response.headers().map().entries.associate { (name, values) ->
                         name.lowercase() to values.firstOrNull().orEmpty()
                     },
-                bodyStart = body.decodeToString(),
+                bodyStart = body?.decodeToString().orEmpty(),
+                bodyComplete = body != null,
             )
         } catch (e: CancellationException) {
             throw e

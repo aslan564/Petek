@@ -18,10 +18,17 @@ Code is reviewed **before it is pushed**, and pushed before it is merged (the ow
 | 6 | Merge | the owner does it |
 
 If stage 4 or a comment on the pull request leads to another change, that change starts at stage 1 again; only what it
-changed is reviewed again. `.githooks/pre-push` refuses a push of code whose content did not pass stage 4; the first
-`./gradlew build` in a clone installs it. A change of `*.md` files alone needs one reader and no gate. Skipping the hook
-(`--no-verify`) takes the owner's word for that push. The hook believes the record it is given: it stops forgetting,
-not lying.
+changed is reviewed again.
+
+**The hook.** `.githooks/pre-push` refuses a push of code whose content did not pass stage 4. `./gradlew build` copies it
+into the clone's git directory (on Windows run `sh scripts/install-hooks.sh` in Git Bash) and leaves a hook of your own
+alone: call ours from it. Every commit of the push counts, also a file that came and went again. Skipping the hook
+(`--no-verify`) takes the owner's word for that push. The hook believes the record it is given: it stops forgetting, not
+lying.
+
+**Documentation.** A change of `*.md` files alone needs one reader and no gate, also on top of commits that passed.
+Markdown the product ships or tests read is code: everything under a `src/` directory, `docs/TESTER_GUIDE*.md` and
+`docs/TARGET_CONTRACT.md`.
 
 ## Three reviewers
 
@@ -95,7 +102,8 @@ If fixing means changing the architecture or a rule, the owner decides first.
 `scripts/gate.sh template` prints an empty record: one line per reviewer (the range that was read and how many findings)
 and a table with finding, severity, reviewer (A, B or C) and outcome (fixed in which commit, not confirmed and why, or
 moved to `docs/TECH_DEBT.md`; `open` while it is not answered). The same text goes into the pull request. "No findings"
-is written out too. A stage that was not run is written as not run.
+is written out too. `scripts/gate.sh review` refuses a record with a reviewer missing or not run, an unknown severity, or
+a serious finding whose outcome is not `fixed in <commit>` or `not confirmed: <why>`.
 
 ## Lessons
 

@@ -4,64 +4,96 @@
 #   scripts/gate.sh check            build, lint, unit, architecture and end-to-end tests of the committed state
 #   scripts/gate.sh review <file>    records the three reviews of the committed state, written down in <file>
 #   scripts/gate.sh status           what the committed state still lacks
-#   scripts/gate.sh template         an empty review record
+#   scripts/gate.sh template         an empty review record; keep the filled-in one outside the work tree
 #
 # What passed is remembered per content (git tree), in the git directory of this clone, so it is never committed and a
-# later change has to pass again. `.githooks/pre-push` refuses a push without both.
+# later change has to pass again. The pre-push hook (.githooks/pre-push) refuses a push without both.
 set -eu
-
-root=$(git rev-parse --show-toplevel)
-marks=$(git rev-parse --git-common-dir)/petek-gate
-cd "$root"
 
 fail() {
     echo "gate: $*" >&2
     exit 1
 }
 
+record=${2:-}
+case "$record" in "" | /*) ;; *) record=$(pwd)/$record ;; esac
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+marks=$(git rev-parse --git-common-dir)/petek-gate
+
 clean() {
-    [ -z "$(git status --porcelain)" ] || fail "commit first: the gate judges what is committed, and the work tree has other changes"
+    changes=$(git status --porcelain)
+    [ -z "$changes" ] || fail "commit first: the gate judges what is committed, and the work tree also has
+$changes"
 }
 
 tree() {
     git rev-parse "$1^{tree}"
 }
 
-# The record must answer for all three reviewers and leave nothing serious open.
+# The record answers for all three reviewers, and every serious finding in it has an end.
 complete() {
-    for reviewer in A B C; do
-        grep -Eq "^Reviewer $reviewer: *[^ ]" "$1" || fail "$1 has no filled-in line 'Reviewer $reviewer: <what was read, how many findings>'"
-    done
-    if grep -Eiq '^\|.*\| *(blocker|major) *\|.*\| *open' "$1"; then
-        fail "$1 has an open blocker or major finding: fix it, or show that it is not one"
-    fi
+    tr -d '\r*`' <"$1" | awk '
+        function trim(text) { gsub(/^[ \t]+|[ \t]+$/, "", text); return text }
+        function wrong(why) { print "gate: " why > "/dev/stderr"; bad = 1 }
+        /^[ \t]*Reviewer [ABC]:/ {
+            line = trim($0)
+            said = tolower(trim(substr(line, 12)))
+            if (said != "" && said !~ /^not run/) read[substr(line, 10, 1)] = 1
+            next
+        }
+        /\|/ {
+            line = trim($0)
+            sub(/^\|/, "", line)
+            sub(/\|$/, "", line)
+            cells = split(line, cell, "|")
+            if (cells < 4) { wrong("a row needs finding, severity, reviewer and outcome: " $0); next }
+            outcome = trim(cell[cells])
+            severity = tolower(trim(cell[cells - 2]))
+            if (severity == "severity" || severity ~ /^:?-+:?$/) next
+            if (severity !~ /^(blocker|major|minor)$/) wrong("the severity is blocker, major or minor: " $0)
+            else if (outcome == "" || tolower(outcome) ~ /^open/) wrong("no outcome yet: " $0)
+            else if (severity != "minor" && tolower(outcome) !~ /^(fixed in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]|not confirmed: *[^ ])/)
+                wrong("a serious finding ends with \"fixed in <commit>\" or \"not confirmed: <why>\": " $0)
+        }
+        END {
+            for (at = 1; at <= 3; at++) {
+                who = substr("ABC", at, 1)
+                if (!read[who]) wrong("no line \"Reviewer " who ": <what was read, how many findings>\"")
+            }
+            exit bad
+        }'
 }
 
 case "${1:-status}" in
 check)
     clean
+    tested=$(tree HEAD)
+    # Test names, and so class files, have letters outside a to z.
+    [ "$(locale charmap 2>/dev/null)" = UTF-8 ] || export LC_ALL=C.UTF-8
+    sh scripts/test-gate.sh
     ./gradlew spotlessCheck build --console=plain
     ./gradlew e2eTest --console=plain
     clean
+    [ "$(tree HEAD)" = "$tested" ] || fail "something was committed while the tests ran, so they say nothing about it: run it again"
     mkdir -p "$marks"
-    : >"$marks/$(tree HEAD).check"
+    : >"$marks/$tested.check"
     echo "gate: check passed for $(git rev-parse --short HEAD)"
     ;;
 review)
-    [ $# -eq 2 ] && [ -f "$2" ] || fail "usage: scripts/gate.sh review <file>, start from scripts/gate.sh template"
+    [ -f "$record" ] || fail "usage: scripts/gate.sh review <file>, start from scripts/gate.sh template"
     clean
-    complete "$2"
+    complete "$record" || exit 1
     mkdir -p "$marks"
-    cp "$2" "$marks/$(tree HEAD).review"
+    cp "$record" "$marks/$(tree HEAD).review"
     echo "gate: review recorded for $(git rev-parse --short HEAD)"
     ;;
 status)
-    commit=${2:-HEAD}
     missing=""
-    [ -f "$marks/$(tree "$commit").check" ] || missing="scripts/gate.sh check"
-    [ -f "$marks/$(tree "$commit").review" ] || missing="${missing:+$missing, }scripts/gate.sh review <file>"
-    [ -z "$missing" ] || fail "$(git rev-parse --short "$commit") still needs: $missing (docs/CODE_REVIEW.md)"
-    echo "gate: $(git rev-parse --short "$commit") passed"
+    [ -f "$marks/$(tree HEAD).check" ] || missing="scripts/gate.sh check"
+    [ -f "$marks/$(tree HEAD).review" ] || missing="${missing:+$missing, }scripts/gate.sh review <file>"
+    [ -z "$missing" ] || fail "$(git rev-parse --short HEAD) still needs: $missing (docs/CODE_REVIEW.md)"
+    echo "gate: $(git rev-parse --short HEAD) passed"
     ;;
 template)
     cat <<'RECORD'

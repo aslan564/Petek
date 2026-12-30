@@ -91,7 +91,7 @@ class HttpProbeTest {
     }
 
     @Test
-    fun `an answer that never ends is no answer`() =
+    fun `an answer whose body never ends is still an answer, said to be incomplete`() =
         runBlocking<Unit> {
             val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).also { it.start() }
             server.createContext("/") { exchange ->
@@ -113,7 +113,9 @@ class HttpProbeTest {
             val answer = HttpProbe(timeout = 1.seconds).use { it.get(URI("http://127.0.0.1:${server.address.port}/")) }
 
             (started.elapsedNow() < 5.seconds) shouldBe true
-            answer.shouldBeInstanceOf<HttpCheck.Unreachable>().error shouldContain "did not end within 1s"
+            val answered = answer.shouldBeInstanceOf<HttpCheck.Answered>()
+            answered.status shouldBe 200
+            answered.bodyComplete shouldBe false
             server.stop(0)
         }
 

@@ -14,16 +14,17 @@
 
 ## Verification
 
-- [ ] `scripts/gate.sh check` passes on the last commit (build, lint, architecture and code rules, unit and end-to-end tests)
+- [ ] `scripts/gate.sh check` passes on the last commit (build, lint, architecture and code rules, unit and end-to-end
+      tests), or the change is documentation only (docs/CODE_REVIEW.md)
 - [ ] New behaviour has tests (fakes from `testFixtures`, no mocking library)
 
 ## Review
 
 <!-- docs/CODE_REVIEW.md: the record given to `scripts/gate.sh review`. "No findings" is written out too. -->
 
-Reviewer A (architecture and design):
-Reviewer B (correctness and tests):
-Reviewer C (security and target safety):
+Reviewer A:
+Reviewer B:
+Reviewer C:
 
 | Finding | Severity | Reviewer | Outcome |
 |---|---|---|---|

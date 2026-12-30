@@ -26,7 +26,7 @@ class RobotsFileTest {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).also { it.start() }
     private val site = URI("http://127.0.0.1:${server.address.port}/shop/")
     private val http = HttpProbe()
-    private val robots = RobotsFile(http)
+    private val robots = RobotsFile({ http.get(it) }, { true })
 
     @AfterEach
     fun stop() {
@@ -112,5 +112,37 @@ class RobotsFileTest {
             server.removeContext("/robots.txt")
             redirect("/robots.txt", null)
             shouldThrow<PetekException> { robots.rules(site) }.message.orEmpty() shouldContain "HTTP 301"
+        }
+
+    /** The rules of `https://shop.example` when its file moved [to] there; hosts ending in `.internal` are local. */
+    private suspend fun movedTo(to: String): String {
+        val answers = mapOf(URI("https://shop.example/robots.txt") to HttpCheck.Answered(301, to))
+        val asked = mutableListOf<URI>()
+        val file =
+            RobotsFile(
+                {
+                    asked += it
+                    answers[it] ?: HttpCheck.Answered(200, null)
+                },
+                { it.endsWith(".internal") },
+            )
+        val refusal = runCatching { file.rules(URI("https://shop.example/")) }.exceptionOrNull()
+        return "${asked.size} asked: ${refusal?.message.orEmpty()}"
+    }
+
+    @Test
+    fun `a public site cannot send Petek into the local network or off an encrypted connection`() =
+        runTest {
+            movedTo("https://db.internal/") shouldContain "1 asked: https://shop.example/robots.txt sends to a local address"
+            movedTo("http://shop.example/r.txt") shouldContain "1 asked: https://shop.example/robots.txt sends to an unencrypted address"
+            movedTo("https://www.shop.example/robots.txt") shouldBe "2 asked: "
+        }
+
+    @Test
+    fun `a file that did not arrive whole stops the run`() =
+        runTest {
+            val half = RobotsFile({ HttpCheck.Answered(200, null, bodyComplete = false) }, { true })
+
+            shouldThrow<PetekException> { half.rules(site) }.message.orEmpty() shouldContain "did not arrive whole"
         }
 }

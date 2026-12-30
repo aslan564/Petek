@@ -25,7 +25,7 @@ for a reviewer to notice.
   see, such as blocking calls in use cases or ASCII-only word boundaries next to other letters.
 - **Review before push** (`docs/CODE_REVIEW.md`, the owner's rule of 2026-12-30): three separate reviewers (architecture,
   correctness, security), findings proved by a failing test and fixed, then `scripts/gate.sh`; `.githooks/pre-push`,
-  installed by `./gradlew build`, refuses code that did not pass.
+  copied into the clone by `./gradlew build`, refuses code that did not pass. `scripts/test-gate.sh` tests all three.
 - **Coverage.** Kover measures it per module and aggregated at the root; no threshold is set (owner, 2026-12-21).
 - **Tests without mocks.** Fakes in `testFixtures` (`FakeBrowserSession`, `ScriptedLlmClient`, `InMemoryEvidence`,
   `FakeMailbox`, `FakeTargetOracle`, `FakeHarnessClock`) keep tests honest about ports.

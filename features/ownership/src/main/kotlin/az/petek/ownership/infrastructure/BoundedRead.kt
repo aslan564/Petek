@@ -9,13 +9,13 @@
  * See the License for the specific language governing permissions and limitations under the License.
  */
 
-package az.petek.core.io
+package az.petek.ownership.infrastructure
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.io.InputStream
+import java.net.http.HttpTimeoutException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -23,7 +23,7 @@ import kotlin.time.Duration
 
 /**
  * The first [maxBytes] of this stream, which is closed afterwards. Whoever sends slower than [within] allows, a byte now
- * and then, is given up with an [IOException]: a server must not hold a run for as long as it likes. Real time, since the
+ * and then, is given up with an [HttpTimeoutException]: a server must not hold a run for as long as it likes. Real time, since the
  * other end is a real one.
  */
 suspend fun InputStream.readWithin(
@@ -35,7 +35,7 @@ suspend fun InputStream.readWithin(
         try {
             read.orTimeout(within.inWholeMilliseconds, TimeUnit.MILLISECONDS).await()
         } catch (e: TimeoutException) {
-            throw IOException("the answer did not end within $within", e)
+            throw HttpTimeoutException("the answer did not end within $within").apply { initCause(e) }
         } finally {
             // Also ends a read that is still waiting.
             close()
