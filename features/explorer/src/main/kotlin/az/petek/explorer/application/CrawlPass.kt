@@ -12,6 +12,7 @@
 package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.OwnNetwork
@@ -108,6 +109,9 @@ internal class CrawlPass(
     /** Patterns that led to a page past the limit. */
     private val cut = HashSet<String>()
     private var goingOn = false
+
+    /** The browser of this pass is gone, so no page can be opened any more. */
+    private var lost = false
     private val queuedPatterns = HashSet<String>()
     private val visitedPatterns = HashSet<String>()
 
@@ -189,6 +193,10 @@ internal class CrawlPass(
             // Between pages: a cancelled exploration (e.g. stopped from the panel) ends here, not after the whole pass.
             currentCoroutineContext().ensureActive()
             if (context.deadlinePassed()) break
+            if (lost) {
+                context.pagesUnread += frontier.map { UrlPatterns.of(it.url) }.filter { it !in visitedPatterns }
+                break
+            }
             if (budget.wholeRun) {
                 val link = frontier.poll()
                 if (mayOpen(link)) visit(link) else later += link
@@ -297,6 +305,12 @@ internal class CrawlPass(
                 load(link.url)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: BrowserContextLostException) {
+                // Nothing was asked of the site, by this page or by any after it.
+                lost = true
+                context.pagesUnread += pattern
+                context.notes += "$role: the browser was lost before $pattern, so the pages after it were not read (${e.message})"
+                return
             } catch (e: BrowserActionException) {
                 if (OwnNetwork.failed(e.message.orEmpty())) {
                     context.notes += "$role: $pattern was not opened: the network of this machine was away (${e.message})"
