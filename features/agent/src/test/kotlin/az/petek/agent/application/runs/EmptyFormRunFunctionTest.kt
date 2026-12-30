@@ -17,6 +17,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import az.petek.evidence.domain.StepStatus
@@ -646,9 +647,57 @@ class EmptyFormRunFunctionTest {
                     it.summary shouldContain "may be cleared"
                 }
             }
+            for (label in listOf("Введите заметку", "Notunuzu yazın")) ofOneField(label, keeps = true).judged shouldBe false
             ofOneField("Note", keeps = false).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
-            for (label in listOf("Name", "Comment", "Notebook", "Qeydiyyat")) {
+            for (label in listOf("Name", "Comment", "Notebook", "Qeydiyyat", "Credit note number")) {
                 ofOneField(label, keeps = true).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            }
+        }
+
+    @Test
+    fun `a note whose form is gone once it is saved is judged as before, without asking for the form again`() =
+        runTest {
+            for (refuses in listOf(false, true)) {
+                var gone = false
+                val form = listOf(name.copy(label = "Note"))
+                val leaving =
+                    RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { page ->
+                        object : BrowserSession by page {
+                            override suspend fun formFields(submitSelector: String): List<FormField> =
+                                if (gone) throw BrowserActionException("no button within 15 s") else form
+                        }
+                    })
+                val site = leaving.browser
+                site.visibleSelectors += SEND
+                var said = ""
+                var text = "Order"
+                site.snapshotProvider = { PageSnapshot(site.url, "", emptyList(), text) }
+                site.onAction = { action ->
+                    when {
+                        action.startsWith("navigate") -> {
+                            leaving.clock.advance(1.seconds)
+                            gone = false
+                            site.visibleSelectors += SEND
+                            text = "Order"
+                        }
+
+                        action.startsWith("fillSelector #name=") -> {
+                            said = action.substringAfter('=')
+                        }
+
+                        action == "clickSelector $SEND" -> {
+                            val refused = refuses && said.isBlank()
+                            site.mutated("POST", "/notes", if (refused) 422 else 200)
+                            text = if (refused) "Order\nWrite something" else "Saved"
+                            gone = !refused
+                            if (gone) site.visibleSelectors -= SEND
+                        }
+                    }
+                }
+
+                val outcome = leaving.run("empty_form", mapOf("page" to "/order", "submit" to SEND))
+
+                outcome.failureReason shouldBe if (refuses) null else FailureReason.EMPTY_FORM_ACCEPTED
             }
         }
 

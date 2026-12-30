@@ -89,7 +89,8 @@ baskets, forms in several parts, lists and its own records much further.
 - **Addresses that begin with a sign are read whole:** `/-/admin/users`, `/~sam`, `/@sam`. The first was read as
   `/admin/users`, so neither "test" nor "do not touch" met the page.
 - **A note that stays in its field may be cleared.** `empty_form` no longer calls it a defect that a form of one field takes an
-  empty note, when the field holds the note after it was saved. A note that is added to a list still has to say something.
+  empty note, when the field still holds the note once it is saved. A note that leaves its field, as one added to a list does,
+  still has to say something.
 - **`empty_form` tries more wrong values:** a name of spaces, letters for a telephone number or a post code, half a person, an
   address cut off at its `@`. **`double_click` watches the balance:** an amount taken twice is told although no list shows it.
 - **`page_checks` finds a sentence written twice,** one right under the other (`repeats`), and tells the same missing heading

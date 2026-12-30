@@ -123,14 +123,15 @@ internal class EmptyFormRunFunction(
         val filled =
             again(form)
                 ?: return notJudged("$submit was not shown on ${addressOf(page)} a second time")
-        val note = keptNote(form, fields)
+        // Read before the page is opened again, and only where it matters: a form that is gone would be waited for.
+        val note = if (empty.sameAs(filled)) keptNote(form, fields) else null
         // A site without a server answers in words alone: words that say it is done, and that the empty form did not get.
         val told = filled.done && !empty.sameAs(filled)
         if (!filled.confirmed && !told) {
             RefusalWords.problem(filled, fields)?.let { return failed(FailureReason.UNEXPECTED_RESULT, "${addressOf(page)}: $it.") }
             return notJudged("the filled form was not clearly accepted either (${filled.describe()})")
         }
-        if (note != null && empty.sameAs(filled)) {
+        if (note != null) {
             return notJudged("${named(listOf(note))} is a note that stays in its field, so it may be cleared (${empty.describe()})")
         }
         var taken: Pair<List<FormField>, FormResult>? = if (empty.sameAs(filled)) texts to empty else null
@@ -197,8 +198,9 @@ internal class EmptyFormRunFunction(
         fields: List<FormField>,
     ): FormField? {
         val field = fields.singleOrNull()?.takeIf { !it.required && SiteWords.NOTE.containsMatchIn(it.label) } ?: return null
+        if (!isVisible(form.submit)) return null
         val now = act("read what the note's field holds") { runtime.session.formFields(form.submit) }.orEmpty()
-        return field.takeIf { now.any { it.selector == field.selector && it.value.isNotEmpty() } }
+        return field.takeIf { now.any { it.selector == field.selector && it.value == form.values[field.selector] } }
     }
 
     private suspend fun RunTrace.wrongTaken(

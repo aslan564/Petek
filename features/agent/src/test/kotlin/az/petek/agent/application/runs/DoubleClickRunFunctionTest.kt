@@ -248,6 +248,24 @@ class DoubleClickRunFunctionTest {
         }
 
     @Test
+    fun `beside an amount the list is read again once the page is opened anew, where a second row may show`() =
+        runTest {
+            var saved = false
+            browser.forms[SEND] =
+                listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
+                if (action == "doubleClickSelector $SEND") {
+                    saved = true
+                    browser.rows[text] = TextRows(1, alike = 1, view = "")
+                }
+                if (saved && action.startsWith("navigate ")) browser.rows[text] = TextRows(2, alike = 2, view = "")
+            }
+
+            run().failureReason shouldBe FailureReason.SAVED_TWICE
+        }
+
+    @Test
     fun `an amount taken twice is told although the list shows one entry`() =
         runTest {
             var money = 5000

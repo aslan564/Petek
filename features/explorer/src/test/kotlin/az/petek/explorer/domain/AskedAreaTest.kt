@@ -42,6 +42,8 @@ class AskedAreaTest {
         area.covers("/admin/users") shouldBe false
         area.forbids("/-/admin/keys") shouldBe true
         area.forbids("/admin/keys") shouldBe false
+        AskedArea.of("Do not touch /-/", URI("https://site.test/")).forbids("/-/admin/users") shouldBe true
+        AskedArea.of("Write to /@ or /~ today", URI("https://site.test/")).leads shouldBe false
     }
 
     @Test

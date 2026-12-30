@@ -104,8 +104,13 @@ internal class DoubleClickRunFunction(
                 text
                     ?.takeIf { it == mark || landed == from || landed == pathOf(addressOf(list)) }
                     ?.let { rows(it) }
-            val twoRows = saved != null && saved.alike > 1 && saved.rows - had > 1
-            sum?.takeUnless { twoRows }?.let { twice(it, stood, page, submit, sent) }?.let { return@execute it }
+            if (sum != null && !saved.isTwiceMoreThan(had)) {
+                twice(sum, stood, page, submit, sent)?.let { return@execute it }
+                // The page may have been opened anew for that, and may show a second row only now.
+                if (text != null && (text == mark || pathOf(currentUrl()) == pathOf(addressOf(list)))) {
+                    saved = listOfNotNull(saved, rows(text)).maxByOrNull { it.rows }
+                }
+            }
             if (text ==
                 null
             ) {
@@ -126,7 +131,7 @@ internal class DoubleClickRunFunction(
                     notJudged("no list shows what was sent ($sent)")
                 }
 
-                saved.alike > 1 && added > 1 -> {
+                saved.isTwiceMoreThan(had) -> {
                     captureScreenshot()
                     failed(
                         FailureReason.SAVED_TWICE,
@@ -168,6 +173,9 @@ internal class DoubleClickRunFunction(
                 "'$words' moved by ${both.toPlainString()} ($sent).",
         )
     }
+
+    /** Whether these rows hold two that say the same, less the [had] ones that stood there before. */
+    private fun TextRows?.isTwiceMoreThan(had: Int): Boolean = this != null && alike > 1 && rows - had > 1
 
     /** An amount that is told from a count by its size, where the field leaves it open: twice 17 is not found by chance. */
     private fun told(field: FormField): Pair<String, String>? {
