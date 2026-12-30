@@ -94,6 +94,7 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   qeydin öz səhifəsinə aparanda və `list` ayrıca verilibsə, siyahıya bir də baxılmır.
 - **Sahələrin dəyərinin xırdaları (0.12.3 kod yoxlaması):** kupon sözləri dörd yerdədir (`FieldWords.COUPON`, `EmptyFormRunFunction`, `form-fields.js`,
   `LooseForms`), yeni dildə hamısı yenilənməlidir; «Saat» və «Gün» vahid sayılmır (saat həm vaxtdır, həm saat sayı);
+  adsız sahənin adı kimi kəşfiyyat hələ yer tutan mətni (`placeholder`) olduğu kimi saxlayır (`PageHeuristics`);
   `empty_form` sınağın ortasında testerlərə bağlı səhifəyə düşsə, o ana qədər tapdığını da demir (`form_trials` deyir).
 - **Mağazanın üç kartı** (stok yarışı, səbət və giriş, birdəfəlik kupon; Faza 19): universal yazılır və Pətəkin öz
   neytral saxta mağazası ilə (`testing/`, qayda 12) sınanır; sahibin demo mağazası yalnız sahibin öz yoxlamasıdır.

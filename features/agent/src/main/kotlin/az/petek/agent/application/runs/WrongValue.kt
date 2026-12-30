@@ -31,13 +31,13 @@ internal data class WrongValue(
          * The wrong values to try in [fields] one after the other, beside an empty field, a text that is no address at all
          * and a number below zero, which `empty_form` tries first. Only values that are wrong on any site: a telephone number
          * or a post code of letters alone, a part of a thing or of a year, a required text of spaces, an address cut off
-         * at its `@`.
+         * at its `@`. What a field takes is told by the words on it: its example alone forbids nothing.
          */
         fun of(fields: List<FormField>): List<WrongValue> {
             val asked = fields.filter { !it.optional }
             val typed = asked.filter { it.type == "text" || it.type == "tel" || it.type == "email" }
 
-            fun first(kind: String) = typed.firstOrNull { FormValues.kindOf(it) == kind }
+            fun first(kind: String) = typed.firstOrNull { FormValues.saidKindOf(it) == kind }
             return listOfNotNull(
                 first("email")?.let { WrongValue(it, CUT_ADDRESS, "an address cut off at its '@'", FailureReason.WRONG_EMAIL_ACCEPTED) },
                 asked

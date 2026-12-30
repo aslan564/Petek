@@ -105,10 +105,43 @@ class FieldExampleTest {
             "Jane Roe" to "",
             "jane@company.example" to "",
             "050 123 45 67" to "+1 (555) 000-0000",
-            "4000 1234 5678 9010" to "1234 5678 9012 3456",
+            "4000 1234 5678 9010" to "NNNN NNNN NNNN NNNN",
+            "XK21NABZ00000000137010001944" to "AA00AAAA00000000000000000000",
+            "4111-1111-1111 1234" to "1",
+            "1985-03-12" to "2001-02-28",
             "e.g. 95" to "95",
-            "SAVE10" to "SAVE10",
+            "SAVE10" to "AAAA00",
         ).filter { (example, kept) -> FieldExample.toKeep(example) != kept } shouldBe emptyMap()
+    }
+
+    @Test
+    fun `what is kept of an example says the same as the example`() {
+        val date = LocalDate.of(2031, 2, 3)
+        val examples =
+            listOf(
+                "XXX XXX",
+                "NN-NNN",
+                "5xx xxx xx xx",
+                "0000 00",
+                "6-digit code",
+                "1234",
+                "2026",
+                "1001-2002-9999",
+                "95",
+                "20000",
+                "SAVE10",
+            ) +
+                listOf("31.12.2026", "12/31/2026", "050 123 45 67", "Jane Roe")
+
+        fun read(example: String) =
+            listOf(
+                FieldExample.code(example),
+                FieldExample.day(example, date),
+                FieldExample.isTelephone(example),
+                FieldExample.isNumber(example),
+            ) +
+                FieldExample.takesNoText(example)
+        examples.filter { read(FieldExample.toKeep(it)) != read(it) } shouldBe emptyList()
     }
 
     @Test

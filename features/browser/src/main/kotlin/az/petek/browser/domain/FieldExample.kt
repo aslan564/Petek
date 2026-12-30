@@ -49,6 +49,10 @@ object FieldExample {
     private val TELEPHONE =
         Regex("0\\d[\\d ().-]{6,14}|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{2}[ .-]?\\d{2}|\\+\\d[\\d() .xX#_-]{6,}|\\(\\d{3}\\)[\\d .xX#_-]{6,}")
     private const val FEWEST_OF_TELEPHONE = 9
+    private const val LONGEST_KEPT = 6
+
+    /** Its day is no month, so the order of a date stays readable. */
+    private val NOBODYS_DAY = LocalDate.of(2001, 2, 28)
     private const val NOBODYS_TELEPHONE = "+1 (555) 000-0000"
 
     /** "5 digits", "6-digit code", "6 rəqəmli kod", "16 haneli", "6-значный код". */
@@ -120,14 +124,50 @@ object FieldExample {
 
     /**
      * As much of [example] as tells what the field takes, for a file that is kept: a signed-in page may show somebody's own name,
-     * address or number there. Words say nothing about the value and are left out.
+     * address or number there. Read again, it says the same: a code keeps its form alone (`NNNN-NNNN`), words are left out.
      */
-    fun toKeep(example: String): String =
-        when {
-            isTelephone(example) -> NOBODYS_TELEPHONE
-            takesNoText(example) -> code(example) ?: shown(example)
-            else -> ""
+    fun toKeep(example: String): String {
+        val shown = shown(example)
+        val code = code(example)
+        return when {
+            isTelephone(example) -> {
+                NOBODYS_TELEPHONE
+            }
+
+            code == shown && YEARS.matches(shown) -> {
+                shown
+            }
+
+            code != null -> {
+                code.map { if (it.isDigit()) OPEN_SIGNS.first() else it }.joinToString("")
+            }
+
+            isDay(shown) -> {
+                day(shown, NOBODYS_DAY).orEmpty()
+            }
+
+            NUMBER.matches(shown) -> {
+                shown.takeIf { it.count(Char::isDigit) <= LONGEST_KEPT } ?: "1"
+            }
+
+            takesNoText(example) -> {
+                shown
+                    .map {
+                        if (it.isLetter()) {
+                            'A'
+                        } else if (it.isDigit()) {
+                            '0'
+                        } else {
+                            it
+                        }
+                    }.joinToString("")
+            }
+
+            else -> {
+                ""
+            }
         }
+    }
 
     private fun isDay(shown: String): Boolean = YEAR_FIRST.matches(shown) || YEAR_LAST.matches(shown)
 

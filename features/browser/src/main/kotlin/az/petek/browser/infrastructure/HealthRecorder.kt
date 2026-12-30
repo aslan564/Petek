@@ -154,7 +154,7 @@ internal class HealthRecorder(
             return
         }
         if (OwnNetwork.keptAway(error.orEmpty())) {
-            synchronized(lock) { if (keptAway.size < capacity) keptAway += url }
+            synchronized(lock) { if (keptAway.size < capacity && url.length <= MAX_ADDRESS) keptAway += url }
         }
         val request = requestOnSite(method, url) ?: return
         if (error == HIDDEN_FAILURE && synchronized(lock) { hidden.remove(request) }) return
@@ -214,6 +214,8 @@ internal class HealthRecorder(
         const val MAX_TEXT = 300
 
         val UNREACHED = Regex("Failed to fetch|NetworkError|Network Error|Load failed|Loading (CSS )?chunk|dynamically imported module")
+
+        const val MAX_ADDRESS = 4_000
 
         /** How Chromium starts the console error of a resource that did not load. */
         const val FAILED_RESOURCE = "Failed to load resource"

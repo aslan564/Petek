@@ -388,11 +388,11 @@ internal class StepExecutor(
             }
             failureScreenshot(actor, performed.outcome)
             notePageErrors(actor, performed)
-            val succeeded = requests?.succeeded ?: performed.outcome.succeeded
             // Nobody made anything on a page the tester was kept off, so there is nothing to tell the others of; in a race the
             // site's own answer says that it was made, however the action ended.
             val made =
-                requests?.succeeded ?: (succeeded && performed.outcome.judged && unfinished(performed.outcome, step.action) == null)
+                requests?.succeeded
+                    ?: (performed.outcome.succeeded && performed.outcome.judged && unfinished(performed.outcome, step.action) == null)
             val emitted = if (made) step.emits?.let { emit(actor, it, performed, templates, watchStart) } else null
             // In the checks: the object this actor emitted when the step emits, else the one it waited for; never another's.
             val lastId = if (step.emits != null) emitted?.event?.objectId else waited?.event?.objectId

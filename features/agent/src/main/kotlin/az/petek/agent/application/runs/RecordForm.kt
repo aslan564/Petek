@@ -42,7 +42,7 @@ internal class RecordForm private constructor(
     val shaped: List<FormField> =
         fields.filter { it.type == "text" && it != name && FormValues.kindOf(it) == "text" && it !in others }
 
-    val numbers: List<FormField> = fields.filter { it.type == "number" || FormValues.kindOf(it) == "number" }
+    val numbers: List<FormField> = fields.filter { it.type == "number" || FormValues.saidKindOf(it) == "number" }
 
     /** Lists whose choice does not decide where, or whether, a record is shown. */
     val choices: List<FormField> =

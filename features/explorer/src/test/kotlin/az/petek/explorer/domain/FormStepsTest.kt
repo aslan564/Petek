@@ -32,8 +32,8 @@ class FormStepsTest {
 
     @Test
     fun `every next day of a form is a later one`() {
-        values(field("From", "date"), field("To", "date"), field("Back", example = "31.12.2026")) shouldBe
-            listOf("2031-01-31", "2031-02-01", "02.02.2031")
+        values(field("From", "date"), field("Date of birth", "date"), field("To", "date"), field("Back", example = "31.12.2026")) shouldBe
+            listOf("2031-01-31", "1990-01-15", "2031-02-01", "02.02.2031")
     }
 
     @Test

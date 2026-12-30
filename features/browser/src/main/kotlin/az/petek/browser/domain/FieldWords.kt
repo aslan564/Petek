@@ -11,6 +11,8 @@
 
 package az.petek.browser.domain
 
+import java.time.LocalDate
+
 /** Fields that take one kind of value only, by the words on them, and a value every site takes there. */
 object FieldWords {
     /** "Yaşayış ünvanı" (home address) begins like an age and is none. */
@@ -28,6 +30,14 @@ object FieldWords {
 
     /** "CVV", "PIN", "SMS-код": digits that count nothing. */
     val CODE = Regex("(?<!\\p{L})(?:cvv2?|cvc2?|csc|pin|code|kodu?|код)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    val BIRTH =
+        Regex(
+            "birth(?!day (?:party|event|cake))|(?<!\\p{L})(?:dob(?!\\p{L})|doğum|doğulduğ|təvəllüd|рожден)",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** The birthday of a grown person. */
+    val BIRTHDAY: LocalDate = LocalDate.of(1990, 1, 15)
     private val CHILD =
         Regex("child|(?<!\\p{L})kids?(?!\\p{L})|uşa[qğ]|реб[её]н|(?<!\\p{L})дет(?:и|ей|ск)|çocu[kğ]", RegexOption.IGNORE_CASE)
     private const val CHILDS_AGE = "5"

@@ -49,8 +49,10 @@ object FormSteps {
         var day = today
         return form.fields
             .mapNotNull { field ->
-                if (field.type == "date" || (field.type == "text" && FieldExample.day(field.example, day) != null)) day = day.plusDays(1)
-                valueOf(field, day)?.let { field.selector to it }
+                val isDay = field.type == "date" || (field.type == "text" && FieldExample.day(field.example, day) != null)
+                val isBirth = isDay && FieldWords.BIRTH.containsMatchIn("${field.label} ${field.name}")
+                if (isDay && !isBirth) day = day.plusDays(1)
+                valueOf(field, if (isBirth) FieldWords.BIRTHDAY else day)?.let { field.selector to it }
             }.toMap()
     }
 

@@ -18,7 +18,6 @@ import az.petek.browser.domain.FormField
 import az.petek.core.time.HarnessTimestamp
 import az.petek.identity.domain.Identity
 import java.math.BigDecimal
-import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** Harmless values for the fields of a form that code fills in (`empty_form`, `double_click`). */
@@ -82,8 +81,6 @@ internal object FormValues {
             "(?:.*\\()?\\s*(?:(?:minute|hour|day|week|month|year)s|mins|dəqiqə|минут[аы]?|час(?:ы|ов)|дн(?:и|ей)|dakika)[\\s)*:]*",
             RegexOption.IGNORE_CASE,
         )
-    private val BIRTH = startsWith("dob(?!\\p{L})|doğum|doğulduğ|təvəllüd|рожден", anywhere = "birth(?!day (?:party|event|cake))")
-    private val BIRTHDAY = LocalDate.of(1990, 1, 15)
 
     /** A plain text field whose example shows a day. */
     private const val DAY = "day"
@@ -171,7 +168,7 @@ internal object FormValues {
         // A stay ends after it began: every next day of the form is a later one.
         val days =
             fields
-                .filter { (it.type in DAYS || kindOf(it) == DAY) && !says(it, BIRTH) }
+                .filter { (it.type in DAYS || kindOf(it) == DAY) && !says(it, FieldWords.BIRTH) }
                 .withIndex()
                 .associate { (at, field) -> field.selector to today.plusDays(at + 1L) }
         return fields
@@ -190,9 +187,9 @@ internal object FormValues {
 
                         "colour" -> field.value.trim().ifEmpty { USUAL_COLOUR }
 
-                        "date" -> within(field, "${days[field.selector] ?: BIRTHDAY}")
+                        "date" -> within(field, "${days[field.selector] ?: FieldWords.BIRTHDAY}")
 
-                        "datetime-local" -> within(field, "${days[field.selector] ?: BIRTHDAY}T10:00")
+                        "datetime-local" -> within(field, "${days[field.selector] ?: FieldWords.BIRTHDAY}T10:00")
 
                         "time" -> "10:00"
 
@@ -200,9 +197,9 @@ internal object FormValues {
 
                         "personal number" -> personalNumber(field)
 
-                        DAY -> FieldExample.day(field.example, days[field.selector] ?: BIRTHDAY)
+                        DAY -> FieldExample.day(field.example, days[field.selector] ?: FieldWords.BIRTHDAY)
 
-                        "code" -> FieldExample.code(field.example, named = says(field, FieldWords.CODE))
+                        "code" -> code(field)
 
                         "post code" -> FieldWords.USUAL_POST_CODE
 
@@ -254,6 +251,16 @@ internal object FormValues {
         if (example.length in USUAL_DIGITS..MOST_DIGITS) return example
         val length = field.length.takeIf { it > 0 }?.coerceAtMost(MOST_DIGITS) ?: USUAL_DIGITS
         return DIGITS.repeat(length / DIGITS.length + 1).take(length)
+    }
+
+    /** What already stands there, or digits in the form of the example where the field takes such a number. */
+    private fun code(field: FormField): String? {
+        val made = FieldExample.code(field.example, named = says(field, FieldWords.CODE))
+        val number = made?.toBigDecimalOrNull() ?: return made
+        val fits =
+            field.value.none { it in '1'..'9' } && field.max.toBigDecimalOrNull().let { it == null || number <= it } &&
+                field.min.toBigDecimalOrNull().let { it == null || number >= it }
+        return if (fits || !field.numeric) made else number(field)
     }
 
     /** What already stands there when that is a number the field takes, else the least it takes, 1 at the lowest. */
@@ -322,7 +329,15 @@ internal object FormValues {
         when {
             field.type != "text" -> field.type
             isColour(field) -> "colour"
-            else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: kindOfExample(field) ?: if (field.numeric) "number" else field.type
+            else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: kindOfExample(field) ?: saidKindOf(field)
+        }
+
+    /** As [kindOf], but an example proves nothing: a user name may look like an address and need not be one. */
+    fun saidKindOf(field: FormField): String =
+        when {
+            field.type != "text" -> field.type
+            isColour(field) -> "colour"
+            else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: if (field.numeric) "number" else field.type
         }
 
     /** A colour written as a code (`#3366cc`): its placeholder says so, or its name does and it holds no more than that. */
@@ -339,7 +354,7 @@ internal object FormValues {
         return when {
             FieldExample.isTelephone(example) -> "tel"
             MAIL_EXAMPLE.matches(example) -> "email"
-            FieldExample.day(example, BIRTHDAY) != null -> DAY
+            FieldExample.day(example, FieldWords.BIRTHDAY) != null -> DAY
             FieldExample.code(example, named = says(field, FieldWords.CODE)) != null -> "code"
             FieldExample.isNumber(example) -> "number"
             else -> null

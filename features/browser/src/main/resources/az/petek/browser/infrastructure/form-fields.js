@@ -52,7 +52,9 @@
     'войти', 'зарегистрироваться', 'сохранить', 'отправить', 'создать', 'обновить', 'оплатить', 'заказать', 'подписаться', 'добавить$',
     'giris yap', 'kayit ol', 'kaydol', 'kaydet', 'guncelle', 'olustur', 'siparis ver', 'abone ol', 'ekle$',
   ].map(plain).join('|') + ')( |$)');
-  const sends = (el) => visible(el) && SENDS.test(plain(called(el)));
+  // "Send code", "Verify phone" and "Order by date" only help to fill in the form they stand in.
+  const HELPS = /^(send|gonder|отправить) .*(code|kod|код)|^.+ (phone|photo|picture|image|history|by|foto|fotograf|sekil|telefon|фото|телефон)( |$)/;
+  const sends = (el) => visible(el) && SENDS.test(plain(called(el))) && !HELPS.test(plain(called(el)));
   const MOST = 300;
   const isAfter = (el, other) => !!(other.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   const ownOf = (part, all) => {
