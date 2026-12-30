@@ -52,13 +52,20 @@ internal class PlaywrightHandles private constructor(
     val page: Page,
     private val another: (state: String, shown: ViewportSize?, way: OnlyWayOut) -> BrowserContext,
     private val sockets: ProxiedSockets,
+    /** The scripts that stayed away from this session's own pages. */
+    val missing: MissingScripts,
 ) {
+    /** The ways out of the copies made so far, so that none outlives the session. */
+    private val ways = mutableListOf<OnlyWayOut>()
+
     /**
      * A new context like this one, with what the site keeps in this one now and the page as large as it is shown here. It gets
      * out through [OnlyWayOut] alone, and [closings] keep it off what this one is kept off; the caller closes both.
      */
     fun copy(closings: List<(BrowserContext) -> Unit>): Pair<BrowserContext, OnlyWayOut> {
         val way = OnlyWayOut(sockets::connect)
+        ways.removeIf { it.isClosed }
+        ways += way
         var copy: BrowserContext? = null
         try {
             copy = another(context.storageState(), page.viewportSize(), way)
@@ -73,6 +80,7 @@ internal class PlaywrightHandles private constructor(
 
     /** Closes in dependency order and keeps going when a step fails, so the driver process always ends. */
     fun release() {
+        ways.forEach { it.close() }
         listOf<Pair<String, () -> Unit>>(
             "context" to { context.close() },
             "browser" to { browser.close() },
@@ -119,6 +127,7 @@ internal class PlaywrightHandles private constructor(
                 context.addInitScript(BundledScripts.pageWatch)
                 // Before the first page, so that a file opened in a tab of its own is noted too.
                 downloads?.let { files -> context.onPage { tab -> tab.onDownload { files.started(it, clock.now()) } } }
+                val missing = MissingScripts().also { it.watch(context) }
                 val page = context.newPage()
                 observeRealtimeTraffic(page, traffic, clock)
                 observeMutations(page, mutations, clock)
@@ -157,7 +166,15 @@ internal class PlaywrightHandles private constructor(
                         copy.addInitScript(BundledScripts.pageWatch)
                     }
                 }
-                return PlaywrightHandles(playwright, browser, context, page, another, ProxiedSockets(options.proxy))
+                return PlaywrightHandles(
+                    playwright,
+                    browser,
+                    context,
+                    page,
+                    another,
+                    ProxiedSockets(options.proxy, options.baseUrl),
+                    missing,
+                )
             } catch (e: Exception) {
                 runCatching { playwright.close() }
                 throw e

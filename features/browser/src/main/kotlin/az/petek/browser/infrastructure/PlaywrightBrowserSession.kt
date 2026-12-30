@@ -713,14 +713,15 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun layersOutside(): List<LayerFact> =
         perform("open the page's menus") { LayersReading.of(page) { SecretRedactor.redactText(it, masked()) } }
 
-    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial =
+    override suspend fun buttonTrial(): ButtonTrial =
         perform("copy the browser") {
             PlaywrightButtonTrial(
                 copy = { handles.copy(closings) },
                 sessions = capturedSessionStorage(),
-                hold = { HeldWrites(it, passing(asked).filterNot(HeldWrites::renewsSession).toSet(), writes.all()) },
+                missing = handles.missing::all,
                 redact = { SecretRedactor.redactText(it, masked()) },
                 thread = { action, block -> perform(action) { block() } },
+                later = thread::later,
             )
         }
 

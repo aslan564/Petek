@@ -10,8 +10,9 @@
  */
 
 // What on the page looks as if it could be pressed, in page order, each marked `[data-petek-press="N"]`: buttons, links that
-// lead to no address (`#`), and parts the pointer turns into a hand on. Returns `[{selector, name, looks, beside, passed}]`:
-// `beside` is one for all of a row of like controls, `menu` says that it stands in a menu or at the head of the page, `passed` says why pressing it proves nothing. Presses nothing.
+// lead to no address (`#`), and parts the pointer turns into a hand on. Returns `[{selector, name, looks, beside, menu, filled, passed}]`:
+// `beside` is one for all of a row of like controls, `menu` says that it stands in a menu or at the head of the page, `filled`
+// that a field beside it holds something, `passed` says why pressing it proves nothing. Presses nothing.
 () => {
   const MARK = 'data-petek-press';
   const CONTROL = 'button, [role="button"], input[type="button"], a, [role="link"], [role="menuitem"], [role="tab"]';
@@ -37,25 +38,42 @@
   // password?") needs no field, and a part of the page with many buttons is no form.
   // Right beside the field such a row of buttons belongs to it, as under a message being written; further out it does not.
   const isEmpty = (field) => !words(field.value === undefined ? field.textContent : field.value);
-  const besideEmptyField = (el) => {
-    if (el.tagName === 'A') return false;
+  const besideField = (el) => {
+    if (el.tagName === 'A') return '';
     for (let at = el.parentElement, up = 0; at && at !== document.body && up < 3; at = at.parentElement, up++) {
       const fields = Array.from(at.querySelectorAll(TYPED)).filter(shown);
-      if (fields.length > 0) return (at.querySelectorAll('button, [role="button"]').length <= (up === 0 ? 6 : 3)) && fields.some(isEmpty);
+      if (fields.length > 0) {
+        if (at.querySelectorAll('button, [role="button"]').length > (up === 0 ? 6 : 3)) return '';
+        return fields.some(isEmpty) ? 'empty' : 'filled';
+      }
       // Something has to be ticked first: what to compare, what to vote for.
       const ticks = Array.from(at.querySelectorAll('input[type="checkbox"], input[type="radio"]')).filter((box) => shown(box) || box.closest('label'));
-      if (ticks.length > 0) return !ticks.some((box) => box.checked);
+      if (ticks.length > 0) return ticks.some((box) => box.checked) ? '' : 'empty';
     }
-    return false;
+    return '';
   };
-  const why = (el, style) => {
+  // One choice is made already, one line is in order whatever it is sorted by, and what only looks like something to press and
+  // stands alone may be the one that is chosen: its likes are real links, or there are none.
+  const isAlone = (el, looks, place) => {
+    if (el.getAttribute('role') === 'tab') return place.querySelectorAll('[role="tab"]').length < 2;
+    const head = el.closest('th, [role="columnheader"]');
+    if (head) return ((head.closest('table, [role="table"], [role="grid"]') || head).querySelectorAll('td:first-child, [role="row"] > [role="gridcell"]:first-child').length < 2);
+    if (!looks) return false;
+    return Array.from(place.querySelectorAll('a[href]')).some((link) => link.getAttribute('href') !== '#') ||
+      Array.from(place.querySelectorAll('*')).filter((one) => one.tagName === el.tagName && getComputedStyle(one).cursor === 'pointer' &&
+        getComputedStyle(one.parentElement).cursor !== 'pointer').length < 2;
+  };
+  const why = (el, style, looks, place) => {
     if (isOff(el, style)) return 'disabled';
     if (isChosen(el)) return 'chosen';
     const name = nameOf(el);
     if (!name) return 'nameless';
     if (heading && name.toLowerCase() === heading) return 'here';
     if (el.form && (el.type === 'submit' || el.type === 'reset') && el.form.querySelector(TYPED)) return 'form';
-    return besideEmptyField(el) ? 'field' : '';
+    // Its hint is what comes up: the browser draws it where nobody else looks.
+    if (looks && el.title && words(el.title) !== name) return 'hint';
+    if (isAlone(el, looks, place)) return 'alone';
+    return besideField(el) === 'empty' ? 'field' : '';
   };
   document.querySelectorAll(`[${MARK}]`).forEach((el) => el.removeAttribute(MARK));
   const MENU = 'header, nav, [role="navigation"], [role="banner"], [role="menubar"], [role="menu"]';
@@ -83,7 +101,7 @@
     const row = rows.get(place);
     if (!row.has(kind)) row.set(kind, number);
     const menu = el.closest(MENU) !== null;
-    found.push({ selector: `[${MARK}="${number}"]`, name: nameOf(el), looks, beside: row.get(kind), menu, passed: why(el, style) });
+    found.push({ selector: `[${MARK}="${number}"]`, name: nameOf(el), looks, beside: row.get(kind), menu, filled: besideField(el) === 'filled', passed: why(el, style, looks, place) });
   };
   for (const el of document.body.querySelectorAll('*')) {
     if (found.length >= MOST) break;

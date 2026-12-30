@@ -17,12 +17,12 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The only way out of one browser context: a SOCKS5 proxy of its own on this machine, whose door can be [shut]. A route sees
  * what a page asks for, but not what goes through a WebSocket of a worker, a SharedWorker, a page loaded ahead or a message sent
- * after the page is gone; all of it has to pass here, so a shut door is a promise. It passes bytes on and reads none.
+ * after the page is gone; all of it has to pass here, so a shut door is a promise. It passes bytes on and reads none. It is safe
+ * to call from any thread.
  */
 internal class OnlyWayOut(
     /** Connects to a host and port for the browser. */
@@ -30,7 +30,6 @@ internal class OnlyWayOut(
 ) : AutoCloseable {
     private val door = ServerSocket(0, WAITING, InetAddress.getLoopbackAddress())
     private val passing = ConcurrentHashMap.newKeySet<Socket>()
-    private val turnedAway = AtomicInteger()
 
     @Volatile
     private var isShut = false
@@ -40,7 +39,12 @@ internal class OnlyWayOut(
     init {
         Thread.ofVirtual().name("way-out").start {
             while (!door.isClosed) {
-                val browser = runCatching { door.accept() }.getOrNull() ?: continue
+                val browser = runCatching { door.accept() }.getOrNull()
+                if (browser == null) {
+                    // Closed, or nothing is left to open: asking again at once would only burn the processor.
+                    Thread.sleep(NEXT_TRY_MS)
+                    continue
+                }
                 Thread.ofVirtual().name("way-out-one").start { serve(browser) }
             }
         }
@@ -52,8 +56,7 @@ internal class OnlyWayOut(
         passing.forEach(::end)
     }
 
-    /** How many times something wanted to get out since this was last asked, the door being shut. */
-    fun turnedAway(): Int = turnedAway.getAndSet(0)
+    val isClosed: Boolean get() = door.isClosed
 
     override fun close() {
         shut()
@@ -65,14 +68,12 @@ internal class OnlyWayOut(
             try {
                 passing += browser
                 val (host, port) = wanted(browser)
-                if (isShut) {
-                    turnedAway.incrementAndGet()
-                    return browser.getOutputStream().write(reply(NOT_ALLOWED))
-                }
+                if (isShut) return browser.getOutputStream().write(reply(NOT_ALLOWED))
                 val site =
                     try {
                         connect(host, port)
-                    } catch (_: IOException) {
+                    } catch (_: Exception) {
+                        // A name or a proxy nothing can be made of is no other case for the browser.
                         return browser.getOutputStream().write(reply(UNREACHABLE))
                     }
                 site.use {
@@ -113,27 +114,14 @@ internal class OnlyWayOut(
     /** The place the browser asks for (RFC 1928), by name: the name is looked up on this side. */
     private fun wanted(browser: Socket): Pair<String, Int> {
         val input = browser.getInputStream()
-        input.exactly(1)
-        input.exactly(
-            input
-                .exactly(1)
-                .first()
-                .toUByte()
-                .toInt(),
-        )
+        if (input.number() != VERSION.toInt() || OPEN_TO_ALL !in input.exactly(input.number())) throw IOException("no SOCKS5 client")
         browser.getOutputStream().write(byteArrayOf(VERSION, 0))
-        val kind = input.exactly(HEAD).last()
+        val head = input.exactly(HEAD)
+        if (head[0] != VERSION || head[1] != CONNECT) throw IOException("only connecting is done here")
         val host =
-            when (kind) {
+            when (head.last()) {
                 NAME -> {
-                    input
-                        .exactly(
-                            input
-                                .exactly(1)
-                                .first()
-                                .toUByte()
-                                .toInt(),
-                        ).decodeToString()
+                    input.exactly(input.number()).decodeToString()
                 }
 
                 IPV4 -> {
@@ -148,15 +136,15 @@ internal class OnlyWayOut(
                     throw IOException("an address of an unknown kind")
                 }
             }
-        val (high, low) = input.exactly(2).map { it.toUByte().toInt() }
-        return host to (high * BYTE + low)
+        return host to (input.number() * BYTE + input.number())
     }
-
-    private fun InputStream.exactly(count: Int): ByteArray = readNBytes(count).also { if (it.size < count) throw IOException("cut short") }
 
     private companion object {
         const val WAITING = 200
+        const val NEXT_TRY_MS = 50L
         const val VERSION: Byte = 5
+        const val OPEN_TO_ALL: Byte = 0
+        const val CONNECT: Byte = 1
         const val FINE: Byte = 0
         const val NOT_ALLOWED: Byte = 2
         const val UNREACHABLE: Byte = 4
@@ -171,3 +159,9 @@ internal class OnlyWayOut(
         fun reply(code: Byte) = byteArrayOf(VERSION, code, 0, IPV4, 0, 0, 0, 0, 0, 0)
     }
 }
+
+/** The next [count] bytes, all of them. */
+internal fun InputStream.exactly(count: Int): ByteArray = readNBytes(count).also { if (it.size < count) throw IOException("cut short") }
+
+/** The next byte as a number. */
+internal fun InputStream.number(): Int = read().also { if (it < 0) throw IOException("cut short") }

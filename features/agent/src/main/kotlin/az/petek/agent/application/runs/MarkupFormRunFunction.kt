@@ -24,17 +24,19 @@ import kotlin.time.Duration.Companion.milliseconds
 /**
  * `markup_form`: a tester types a harmless tag nobody knows (`<petek-1a2b-1>Petek 1a2bx1</petek-1a2b-1>`) into the text fields of the form
  * that the button `submit` of `page` sends. A site shows it as the text it is, takes it out or turns it down. One that makes an
- * element of it would do the same with the script of a stranger, and that is told (`markup_run`), with the field it was typed
+ * element of it may do the same with the script of a stranger, and that is told (`markup_run`), with the field it was typed
  * in. The tag does nothing: it has no script, no address and no look of its own. That the text stayed a text is said only when
  * it was seen somewhere; else nobody can tell (another tester may be the one who is shown it).
  *
  * Looked for as it is typed (a preview), after the form is sent, on the parts after it when its own button leads on, which are
  * passed as long as they only lead on too ([FormParts]), and on `page` and `list` (optional) opened anew. A field that asks for code is left alone. A site that
  * refuses such a name gets a plain one the second time, with the tag in its longer texts only, and one that refuses that too
- * gets plain words alone: that the tag is why is said only when those are taken.
+ * gets plain words alone: that the tag is why is said only when those are taken. A form that opens an account is sent by a
+ * browser that is signed out, each time for a new one ([AccountForms]).
  */
 internal class MarkupFormRunFunction(
     private val engine: RunEngine,
+    private val accounts: AccountForms,
 ) : RunFunction {
     override val name: String = RunFunctions.MARKUP_FORM
 
@@ -50,11 +52,12 @@ internal class MarkupFormRunFunction(
             if (list != null && !list.startsWith("/")) {
                 throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$name: the list argument must start with '/'")
             }
-            Markup(this, needed("page"), needed("submit"), list, tagOf(this, step)).run()
+            Markup(this, accounts, needed("page"), needed("submit"), list, tagOf(this, step)).run()
         }
 
     private class Markup(
         private val trace: RunTrace,
+        private val accounts: AccountForms,
         private val page: String,
         private val submit: String,
         private val list: String?,
@@ -69,9 +72,27 @@ internal class MarkupFormRunFunction(
         private val shown = LinkedHashSet<String>()
         private var count = 0
 
+        /** Whether the form opens an account, and how often it was sent: every account has a name of its own. */
+        private var signsUp = false
+        private var sends = 0
+
         suspend fun run(): ActionOutcome {
             val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
             if (first.none(::takesMarkup)) return notJudged("it has no field for free text")
+            signsUp = accounts.opens(trace, page, first)
+            return accounts.around(trace, signsUp) { judge(if (signsUp) signedOut() else first) }
+        }
+
+        /** The form as a browser nobody is signed in to is shown it. */
+        private suspend fun signedOut(): List<FormField> {
+            session.forgetSignIn()
+            return trace.formOn(page, submit).orEmpty()
+        }
+
+        private suspend fun formAgain(): List<FormField>? = if (signsUp) signedOut().ifEmpty { null } else trace.formOn(page, submit)
+
+        private suspend fun judge(first: List<FormField>): ActionOutcome {
+            if (first.none(::takesMarkup)) return notJudged("the form was not shown to a browser that is signed out")
             val sent = go(first, ::takesMarkup)
             if (typed.isEmpty()) return notJudged("its fields take no text that long")
             sent.found?.let { return told(it) }
@@ -79,7 +100,7 @@ internal class MarkupFormRunFunction(
             if (taken.ruled && first.any { it.type == LONG_TEXT && takesMarkup(it) } &&
                 first.any { it.type != LONG_TEXT && takesMarkup(it) }
             ) {
-                val again = trace.formOn(page, submit) ?: return notJudged("the form was not shown again")
+                val again = formAgain() ?: return notJudged("the form was not shown again")
                 val second = go(again) { it.type == LONG_TEXT && takesMarkup(it) }
                 second.found?.let { return told(it) }
                 taken = second.result
@@ -87,9 +108,10 @@ internal class MarkupFormRunFunction(
             if (taken.turnedDown && !taken.ruled) {
                 return notJudged("it was not taken, and the site did not say that the tag is why (${taken.describe()})")
             }
-            if (taken.ruled) {
+            // Words that read like a refusal are none when the site took what was sent: then its pages tell.
+            if (taken.ruled && taken.writes.none { it.status < REFUSED_FROM }) {
                 // A site that turns down plain words too, or whose good news reads like a refusal, says nothing about the tag.
-                val again = trace.formOn(page, submit) ?: return notJudged("the form was not shown again")
+                val again = formAgain() ?: return notJudged("the form was not shown again")
                 val plain = go(again) { false }.result
                 if (!plain.turnedDown) {
                     return succeeded("The form on ${trace.addressOf(page)} does not take a tag in a text (${taken.describe()}).")
@@ -134,12 +156,15 @@ internal class MarkupFormRunFunction(
             val leadsOn = FormParts.leadsOn(session.readText(submit).orEmpty()) && trace.whyNotPassed(submit, first) == null
             while (true) {
                 val values = valuesFor(fields, marked)
+                // Nothing takes a tag: a record of it would be made for nothing.
+                if (typed.isEmpty()) return Sent(EMPTY, null)
                 FormValues.fill(trace, fields, values)
                 delay(PREVIEW)
                 madeOf()?.let { return Sent(EMPTY, "$it while it is typed") }
                 val result = trace.sendForm(button, fields, values)
                 madeOf()?.let { return Sent(result, "$it once the form is sent") }
-                look()
+                // What still stands beside the form is its own preview, not what the site made of the text.
+                if (result.moved || result.left) look()
                 // After a form of one part comes a page of its own, whose "Next" and "Review" belong to something else.
                 if (!leadsOn || ++parts >= MOST_PARTS || !(result.moved || result.left)) return Sent(result, null)
                 button = trace.onward() ?: return Sent(result, null)
@@ -158,10 +183,10 @@ internal class MarkupFormRunFunction(
             marked: (FormField) -> Boolean,
         ): Map<String, String> {
             val identity = trace.runtime.identity
-            val signsUp = FormValues.signsUp(fields)
+            sends++
             val usual =
                 FormValues.of(fields, identity, trace.now(), PLAIN, signsUp) +
-                    if (signsUp) FormValues.newAccount(fields, identity, tag.substringAfter('-')) else emptyMap()
+                    if (signsUp) FormValues.newAccount(fields, identity, "${tag.substringAfter('-')}$sends") else emptyMap()
             val texts =
                 fields.filter(marked).filter { usual[it.selector] == PLAIN }.mapNotNull { field ->
                     val own = "$tag-${count + 1}"
@@ -183,7 +208,7 @@ internal class MarkupFormRunFunction(
                 FailureReason.MARKUP_RUN,
                 "the form on ${trace.addressOf(
                     page,
-                )}: a tag typed into $what. The script of a stranger would run there for whoever opens it.",
+                )}: a tag typed into $what. The script of a stranger may run there for whoever opens it.",
             )
         }
 

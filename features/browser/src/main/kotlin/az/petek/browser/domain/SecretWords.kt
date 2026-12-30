@@ -22,13 +22,29 @@ data class OpenField(
     val beside: List<String> = emptyList(),
 )
 
-/** Tells by its words whether a field is for a secret. `form-fields.js` and `is-secret-field.js` ask the same inside of a page. */
+/** A box to tick, or a field, by what it says; [filled] when it is ticked or holds something. */
+data class AskedOfVisitor(
+    val label: String,
+    /** The kind of field as HTML names it: `checkbox`, `email`, `password`. */
+    val type: String,
+    val filled: Boolean = false,
+    /** What the page tells the browser it is for (`autocomplete`). */
+    val purpose: String = "",
+)
+
+/** A box that was ticked when the page opened, with [beside], what else its form asks. */
+data class GivenConsent(
+    val label: String,
+    val beside: List<AskedOfVisitor> = emptyList(),
+)
+
+/**
+ * Tells by its words whether a field is for a secret. `form-fields.js` asks a like question inside of a page, for a password a
+ * tester has to type; `is-secret-field.js` goes by what the page itself says of a field.
+ */
 object SecretWords {
     private val PASSWORD =
-        Regex(
-            "password|passwd|passphrase|pwd|parol|şifr|sifr[ei]|парол|contrase|passwort|(^|[^a-z])pass($|[^a-z])",
-            RegexOption.IGNORE_CASE,
-        )
+        Regex("password|passwd|passphrase|pwd|parol|şifr|sifr[ei]|парол|contrase|passwort|^pass$", RegexOption.IGNORE_CASE)
 
     /** The end of a label or a name of its own: "pinned" is another word. */
     private val PIN = Regex("(?<!\\p{L})(?:pin|пин)(?:[ -]?(?:kodu?|code|код))?$", RegexOption.IGNORE_CASE)
@@ -46,7 +62,15 @@ object SecretWords {
         )
 
     /** A code that is good once, or the "PIN code" of a town: everybody may read it. */
-    private val NO_SECRET_CODE = Regex("pin-?_?code|postal|(?<!\\p{L})(?:zip|otp|sms|area)|verif|one-?time", RegexOption.IGNORE_CASE)
+    private val NO_SECRET_CODE = Regex("pin-?_?code|postal|(?<!\\p{L})(?:zip|area)", RegexOption.IGNORE_CASE)
+
+    /** Good once, and read off another screen while it is typed. Folded. */
+    private val ONCE =
+        Regex(
+            "one-?_? ?time|(?<!\\p{L})(?:otp|sms|смс|2fa|totp)(?!\\p{L})|verif|birdefelik|bir defelik|tek ?kullan|tek seferlik|одноразов|" +
+                "из (?:письма|сообщения)|unica folosinta|de unica|token|crypt|шифрован|(?<!\\p{L})sifrele",
+            RegexOption.IGNORE_CASE,
+        )
     private val ADDRESS =
         Regex("address|city|town|state|country|unvan|seher|küçə|kuce|адрес|город|улиц|adres|sehir|oras|strada", RegexOption.IGNORE_CASE)
 
@@ -65,6 +89,7 @@ object SecretWords {
     fun shouldHide(field: OpenField): Boolean {
         val label = WordMatching.fold(field.label)
         if (label.isEmpty() || label.split(' ').size > MOST_WORDS || ABOUT.containsMatchIn(label)) return false
+        if (ONCE.containsMatchIn(label) || ONCE.containsMatchIn(field.names)) return false
         if (field.purpose in setOf("one-time-code", "postal-code")) return false
         return saysPassword(label) || (PIN.containsMatchIn(label) && isOfMoney(field))
     }

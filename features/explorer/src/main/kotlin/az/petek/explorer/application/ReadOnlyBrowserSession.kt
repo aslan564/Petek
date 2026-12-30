@@ -77,7 +77,7 @@ internal class ReadOnlyBrowserSession(
 
     override suspend fun layersOutside(): List<LayerFact> = refuse("opening menus")
 
-    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? = refuse("pressing buttons")
+    override suspend fun buttonTrial(): ButtonTrial? = refuse("pressing buttons")
 
     override suspend fun click(ref: Int) = refuse("click")
 

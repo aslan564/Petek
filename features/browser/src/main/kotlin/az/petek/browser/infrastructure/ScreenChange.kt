@@ -50,16 +50,16 @@ internal class ScreenChange(
 
     /**
      * Whether [now] looks different anywhere but in what moves, in [own], the pressed button itself, whose colour under the
-     * pointer and frame of the focus say nothing, and in [aside], the parts known to change now and then. A screen of which too
-     * little is left to look at counts as different: nobody can tell.
+     * pointer and frame of the focus say nothing, and in [aside], the parts known to change now and then; null when too little of
+     * the screen is left to look at, so that nobody can tell.
      */
     fun differs(
         now: ByteArray,
         own: List<Area>,
         aside: List<Area> = emptyList(),
-    ): Boolean {
-        if (moving.count { it } > moving.size * MOST_MOVING) return true
-        if (aside.isNotEmpty() && covered(aside) > MOST_ASIDE) return true
+    ): Boolean? {
+        if (moving.count { it } > moving.size * MOST_MOVING) return null
+        if (aside.isNotEmpty() && covered(aside) > MOST_ASIDE) return null
         val out = own + aside
         var changed = 0
         forEachChange(before, read(now)) { at ->

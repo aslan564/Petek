@@ -660,8 +660,8 @@ data class PageFacts(
     val openFields: List<OpenField> = emptyList(),
     /** What the page's parts are headed with, in page order; nothing of its menus. */
     val sectionHeadings: List<String> = emptyList(),
-    /** Boxes of a sign-up form that agree to advertising and stand ticked when the page opens, by their words. */
-    val givenConsents: List<String> = emptyList(),
+    /** The boxes ticked when the page opens; what one agrees to is told by its words. */
+    val givenConsents: List<GivenConsent> = emptyList(),
 )
 
 /** The control (or text) [name] lies under the control (or text) [over]. */
@@ -1082,11 +1082,8 @@ interface BrowserSession {
      */
     suspend fun layersOutside(): List<LayerFact> = emptyList()
 
-    /**
-     * Buttons pressed only to see that they do something, in copies of this session's browser; null when it cannot make one.
-     * [asked] are the writes the page sends by being opened (`POST /search`), let out again while it opens.
-     */
-    suspend fun buttonTrial(asked: Set<String> = emptySet()): ButtonTrial? = null
+    /** Buttons pressed only to see that they do something, in copies of this session's browser; null when it cannot make one. */
+    suspend fun buttonTrial(): ButtonTrial? = null
 
     /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */
     suspend fun rowsWith(text: String): TextRows? = null

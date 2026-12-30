@@ -35,6 +35,15 @@ class SecretWordsTest {
             "Name",
             "",
             "Compass",
+            "Boarding pass number",
+            "One-time password",
+            "OTP password",
+            "Одноразовый пароль",
+            "Пароль из SMS",
+            "SMS şifrəsi",
+            "Birdəfəlik şifrə",
+            "Tek kullanımlık şifre",
+            "Şifrələmə açarı",
             "I do not want a new password",
         ).forEach { hides(it) shouldBe false }
     }
@@ -44,6 +53,8 @@ class SecretWordsTest {
         hides("PIN", "IBAN", "Amount") shouldBe true
         hides("PIN kod", "Kartın nömrəsi") shouldBe true
         hides("PIN", "password") shouldBe true
+        hides("Password", names = "otp") shouldBe false
+        hides("Pass") shouldBe true
         hides("PIN") shouldBe false
         hides("PIN", "Name") shouldBe false
         hides("PIN code", "City", "Card number") shouldBe false

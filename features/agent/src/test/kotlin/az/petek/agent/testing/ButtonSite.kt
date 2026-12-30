@@ -63,8 +63,11 @@ class ButtonSite(
         ${"<div><div class=\"card\">Blue mug</div><div class=\"card\">Red mug</div><div class=\"card\">Green mug</div></div>".takeIf {
             "cards" in defects
         }.orEmpty()}
-        ${"<div><div class=\"card\">Leyla 4539 8842 1100 4824</div></div>".takeIf { "numbers" in defects }.orEmpty()}
+        ${"<div><div class=\"card\">Leyla 4539 8842 1100 4824</div><div class=\"card\">Kamran</div></div>".takeIf {
+            "numbers" in defects
+        }.orEmpty()}
         ${HONEST.takeIf { "honest" in habits }.orEmpty()}
+        ${RESTING.takeIf { "rests" in habits }.orEmpty()}
         ${LEAVING.takeIf { "says goodbye" in habits }.orEmpty()}
         ${COUNTED.takeIf { "counts clicks" in habits }.orEmpty()}
         ${MOVING.takeIf { "moves by itself" in habits }.orEmpty()}
@@ -99,7 +102,7 @@ class ButtonSite(
         const val HONEST = """
         <style>.sub{display:none} .hov:hover + .sub, .foc:focus + .sub{display:block} .toast{opacity:0;transition:opacity 1s} .toast.in{opacity:1}</style>
         <ul><li><button onclick="say('view', 'A table')">Table view</button></li><li><button onclick="say('view', 'A board')">Board view</button></li></ul><p id="view">A table</p>
-        <div><a href="#">English</a> <a href="#" onclick="location.href = '/az'; return false">Azərbaycanca</a></div>
+        <div><a href="#">Prices</a> <a href="#" onclick="location.href = '/az'; return false">Reviews</a></div>
         <div><div class="card" onclick="say('pay', 'Pay by cash')">By cash</div><div class="card" onclick="say('pay', 'Pay by card')">By card</div></div><p id="pay">Pay by cash</p>
         <div><a href="#" class="hov">Products</a><div class="sub">Mugs and plates</div></div>
         <div><button class="foc">Our people</button><div class="sub">Leyla and Kamran</div></div>
@@ -122,6 +125,19 @@ class ButtonSite(
         setInterval(() => say('ticks', ++passed), 250);
         setTimeout(() => { document.getElementById('late').onclick = () => say('view', 'A map'); }, 3500);
         </script>"""
+
+        /** Each rightly does nothing now, and nothing but its place or its words says so. */
+        const val RESTING = """
+        <p><span style="cursor:pointer">Azərbaycan</span> <a href="/en">English</a></p>
+        <p><a href="#">Русский</a> <a href="/tr">Türkçe</a></p>
+        <p><span style="cursor:pointer">Bakı</span> <a href="/ganja">Gəncə</a></p>
+        <p><span style="cursor:pointer" title="Two years, for every mug">Warranty</span></p>
+        <p><select><option>Every colour</option></select><button>Show results</button></p>
+        <p><input value="7"><button>Calculate</button></p>
+        <p><button>Mark all as read</button> <button>Select all</button> <button>More</button></p>
+        <div role="tablist"><button role="tab">Description</button></div>
+        <table><tr><th style="cursor:pointer">Customer</th><th style="cursor:pointer">Amount due</th></tr><tr><td>Leyla</td><td>7</td></tr></table>
+        <div><div class="card">Cash on delivery</div></div>"""
 
         /** What a page sends as it is left, in every way it can, and an address that does something. */
         const val LEAVING = """
@@ -149,7 +165,7 @@ class ButtonSite(
         <script>
         let ticks = 0;
         setInterval(() => { document.getElementById('clock').textContent = ++ticks; }, 300);
-        setInterval(() => { document.querySelectorAll('#slides b').forEach((it) => { it.hidden = !it.hidden; }); }, 900);
+        setInterval(() => { document.querySelectorAll('#slides b').forEach((it) => { it.hidden = !it.hidden; }); }, 1500);
         </script>"""
         const val LATE = """
         <button onclick="setTimeout(() => { this.after(' Here it is'); }, 2000)">Work it out</button>"""

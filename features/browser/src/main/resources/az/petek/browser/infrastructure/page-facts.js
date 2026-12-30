@@ -311,27 +311,18 @@
       beside: fieldsOf(scopeOf(field)).filter((it) => it !== field && it.type !== 'hidden').slice(0, 30)
         .map((it) => (it.type === 'password' ? 'password' : `${labels.get(it).slice(0, 60)} ${it.name || ''}`.trim())),
     }));
-  const ADVERTISING = /newsletter|marketing|promotion|promo(?!\p{L})|special offers|(?:offers|deals|news|updates) (?:and|by|via|from|from us)|advertis|reklam|kampaniya|endirim|xəbər bülleten|(?:təklif|yenilik)lər|рассылк|реклам|акци(?:и|ях)|предложени|kampanya|bülten|fırsat|oferte|promo[țt]i|noutăț/iu;
-  const TERMS = /terms|conditions|privacy|şərt|qayda|razıyam|услови|правил|соглас|koşul|sözleşme|termeni|condi[țt]i/iu;
-  // "I do not want your offers", ticked, agrees to nothing.
-  const REFUSES = /(?<!\p{L})(?:not|don'?t|no|never|istəmirəm|göndərməyin|не|istemiyorum|gönderme|nu)(?!\p{L})/iu;
-  // On the page of somebody's settings such a box shows what they chose before; where an account is made they chose nothing yet:
-  // nothing is filled in, no password from before is asked for, and a new one or the terms are.
-  // The words of SecretWords, for a password field that shows what is typed.
-  const PASSWORD = /passw|passphrase|pwd|parol|[sş][iİı]fr|парол|contrase/i;
-  const BEFORE = /current|old|cari|köhnə|indiki|текущ|стар|mevcut|eski/i;
-  const signsUp = (scope) => {
-    const typed = fieldsOf(scope).filter((it) => ['text', 'email', 'tel', 'password'].includes(it.type) && visible(it));
-    const secrets = typed.filter((it) => it.type === 'password' || PASSWORD.test(labels.get(it)));
-    return secrets.length > 0 && typed.every((it) => !it.value) &&
-      !secrets.some((it) => it.autocomplete === 'current-password' || BEFORE.test(labels.get(it)));
-  };
-  const givenConsents = () => inputs.filter((box) => box.type === 'checkbox' && box.checked && !box.disabled)
-    .filter((box) => ADVERTISING.test(labels.get(box)) && !REFUSES.test(labels.get(box)))
-    .filter((box) => {
-      const scope = scopeOf(box);
-      return fieldsOf(scope).some((it) => it !== box && it.type === 'checkbox' && !it.checked && TERMS.test(labels.get(it))) || signsUp(scope);
-    }).map((box) => labels.get(box).slice(0, 80)).slice(0, 3);
+  // The boxes ticked as the page opened, with what else their form asks; what they mean is decided outside of the page.
+  const givenConsents = () => inputs.filter((box) => box.type === 'checkbox' && box.checked && !box.disabled && labels.get(box))
+    .slice(0, 20).map((box) => ({
+      label: labels.get(box).slice(0, 120),
+      beside: fieldsOf(scopeOf(box)).filter((it) => it !== box && it.type !== 'hidden' && (it.type === 'checkbox' || visible(it))).slice(0, 40)
+        .map((it) => ({
+          label: labels.get(it).slice(0, 120),
+          type: it.type,
+          filled: it.type === 'checkbox' ? it.checked : Boolean(it.value),
+          purpose: it.autocomplete || '',
+        })),
+    }));
   // What stands over a part of the page, and not in its menu or in a link to somewhere else.
   const sectionHeadings = () => Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, caption, legend, [role="heading"]')).slice(0, 200)
     .filter((el) => visible(el) && !el.closest('nav, a, button, [role="navigation"], [role="menu"]') && !el.querySelector('a, button'))

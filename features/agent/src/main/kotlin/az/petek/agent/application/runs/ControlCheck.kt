@@ -17,10 +17,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.PageControl
 import az.petek.browser.domain.PressAnswer
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -43,6 +40,9 @@ internal class ControlCheck(
     /** Silent buttons of a menu by name, with the page: the place one is at leads nowhere, so another page has to agree. */
     private val ofMenu = LinkedHashMap<String, String>()
     private var pressed = 0
+
+    /** Of those the ones that did something. */
+    private var judged = 0
     private var gone = 0
     private var leftOver = 0
 
@@ -60,14 +60,16 @@ internal class ControlCheck(
 
     /** Presses what [page] has to press; why it was not judged, or not to its end, or null. */
     private suspend fun look(page: String): String? {
-        val since = trace.now()
         if (!trace.opens(page)) return "it could not be opened"
         val address = session.currentUrl()
-        val asked = session.mutations(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
-        val trial = session.buttonTrial(asked) ?: return "the browser cannot tell"
+        val trial = session.buttonTrial() ?: return "the browser cannot tell"
         return try {
             val first = trace.act("watch $page and read its buttons") { trial.open(address, WATCHED) }
             when {
+                first.missing.isNotEmpty() -> {
+                    "a script of it did not come a second time"
+                }
+
                 first.stopped.isNotEmpty() -> {
                     "it wants to send something as soon as it opens"
                 }
@@ -84,15 +86,7 @@ internal class ControlCheck(
         } catch (e: BrowserActionException) {
             "the browser stopped there (${e.message})"
         } finally {
-            withContext(NonCancellable) { throwAway(trial) }
-        }
-    }
-
-    private suspend fun throwAway(trial: ButtonTrial) {
-        try {
-            withTimeoutOrNull(CLOSING) { trial.close() }
-        } catch (_: BrowserActionException) {
-            // It ends with the session then.
+            trial.close()
         }
     }
 
@@ -107,7 +101,12 @@ internal class ControlCheck(
         val found: Boolean,
         val answer: PressAnswer? = null,
     ) {
-        val silent get() = found && answer == null
+        val verdict get() =
+            when {
+                !found || answer?.sure == false -> Verdict.NOT_JUDGED
+                answer == null -> Verdict.SILENT
+                else -> Verdict.ANSWERED
+            }
     }
 
     private enum class Verdict { SILENT, ANSWERED, NOT_JUDGED }
@@ -133,9 +132,18 @@ internal class ControlCheck(
                     // Two of a row of like things tell enough.
                     if (control.looksOnly && silent.count { it.looksOnly && it.beside == control.beside } >= ALIKE) continue
                     when (judge(control)) {
-                        Verdict.SILENT -> silent += control
-                        Verdict.ANSWERED -> ofMenu -= control.name
-                        Verdict.NOT_JUDGED -> gone++
+                        Verdict.SILENT -> {
+                            silent += control
+                        }
+
+                        Verdict.ANSWERED -> {
+                            judged++
+                            ofMenu -= control.name
+                        }
+
+                        Verdict.NOT_JUDGED -> {
+                            gone++
+                        }
                     }
                 }
             } finally {
@@ -144,25 +152,37 @@ internal class ControlCheck(
         }
 
         private suspend fun judge(control: PageControl): Verdict {
-            val first = if (reopen()) press(control, FIRST_WAIT) else Pressed(false)
+            val first = anew(control, FIRST_WAIT)
             if (!first.found) return Verdict.NOT_JUDGED
             pressed++
-            if (!first.silent) return Verdict.ANSWERED
-            if (!reopen()) return Verdict.NOT_JUDGED
+            if (first.verdict == Verdict.ANSWERED) return Verdict.ANSWERED
             // The page may have needed longer to wake up than the first press left it.
-            delay(WATCHED)
-            val second = press(control, SECOND_WAIT)
-            return when {
-                !second.found -> Verdict.NOT_JUDGED
-                !second.silent -> Verdict.ANSWERED
-                else -> amongOthers(control)
+            val second = anew(control, SECOND_WAIT, WATCHED).verdict
+            return if (second == Verdict.SILENT) amongOthers(control) else second
+        }
+
+        /**
+         * Presses [control] on the page opened anew and left alone for [awake]. What the page may have done by itself just then is
+         * chance, so such a press is made again; what comes with every press is the button's or not, which nobody can tell.
+         */
+        private suspend fun anew(
+            control: PageControl,
+            wait: Duration,
+            awake: Duration = Duration.ZERO,
+        ): Pressed {
+            repeat(TRIES) {
+                if (!reopen()) return Pressed(false)
+                delay(awake)
+                val now = press(control, wait)
+                if (now.answer?.sure != false) return now
             }
+            return Pressed(true, UNSURE)
         }
 
         /** Opens the page anew; whether it came up as it did before. */
         private suspend fun reopen(): Boolean {
             val now = trace.paced("open $page anew to press on it", { it.address }) { trial.open(address) }
-            return samePlace(now.address, address) && now.stopped.isEmpty()
+            return samePlace(now.address, address) && now.stopped.isEmpty() && now.missing.isEmpty()
         }
 
         /** One of every kind of button, the page's own order kept: a list of forty things has forty buttons that do the same. */
@@ -208,12 +228,12 @@ internal class ControlCheck(
         private suspend fun amongOthers(control: PageControl): Verdict {
             val others = controls.filter { it.beside == control.beside && it.name != control.name && ControlWords.mayBePressed(it) }
             for (other in others.take(ALIKE)) {
-                val answer = (if (reopen()) press(other, FIRST_WAIT) else Pressed(false)).answer ?: continue
+                val answer = anew(other, FIRST_WAIT).answer ?: continue
+                if (!answer.sure) return Verdict.NOT_JUDGED
                 if (answer.leads) return Verdict.ANSWERED
-                val again = press(control, SECOND_WAIT)
+                val again = press(control, SECOND_WAIT).verdict
                 // Gone now: nobody can say what it would do.
-                if (!again.found) return Verdict.NOT_JUDGED
-                if (!again.silent) return Verdict.ANSWERED
+                if (again != Verdict.SILENT) return again
             }
             return Verdict.SILENT
         }
@@ -258,8 +278,10 @@ internal class ControlCheck(
                         "; ",
                     ) { (name, page) -> "'${ControlWords.shown(name)}' of the menu does nothing on $page, which may be its own page" }
                     .ifEmpty { null },
-                "$gone could not be pressed".takeIf { gone > 0 },
-                "${passedOver.size} were not pressed, as they may rightly do nothing now".takeIf { passedOver.isNotEmpty() },
+                "$gone could not be judged".takeIf { gone > 0 },
+                passedOver.take(FEW).joinToString { "'${ControlWords.shown(it)}'" }.ifEmpty { null }?.let {
+                    "${passedOver.size} were not pressed, as they may rightly do nothing now ($it${if (passedOver.size > FEW) ", …" else ""})"
+                },
                 "$leftOver more were not pressed for want of time".takeIf { leftOver > 0 },
             ).joinToString("; ").let { if (it.isEmpty()) "" else " $it." }
         if (problems.isNotEmpty()) {
@@ -268,9 +290,13 @@ internal class ControlCheck(
             trace.captureScreenshot()
             return failed(FailureReason.CONTROL_DEAD, "${problems.size} problem(s): ${problems.take(MAX_LISTED).joinToString("; ")}.$rest")
         }
-        if (pressed == 0) return couldNotJudge("the buttons of ${pages.joinToString()}", "none could be tried.$rest")
+        if (pressed == 0 ||
+            (judged == 0 && ofMenu.isEmpty())
+        ) {
+            return couldNotJudge("the buttons of ${pages.joinToString()}", "none could be tried.$rest")
+        }
         val silent = if (ofMenu.isEmpty()) "each did something" else "each but those of the menu did something"
-        return succeeded("Pressed $pressed button(s) of ${pages.size - unread.size} page(s): $silent.$rest")
+        return succeeded("Pressed ${judged + ofMenu.size} button(s) of ${pages.size - unread.size} page(s): $silent.$rest")
     }
 
     private companion object {
@@ -278,7 +304,11 @@ internal class ControlCheck(
         val WATCHED = 5500.milliseconds
         val FIRST_WAIT = 1200.milliseconds
         val SECOND_WAIT = 3.seconds
-        val CLOSING = 10.seconds
+        val UNSURE = PressAnswer("something that may come by itself", sure = false)
+
+        /** The most presses of a button on a page that may have answered by itself. */
+        const val TRIES = 3
+        const val FEW = 5
         const val ALIKE = 2
         const val MAX_LISTED = 12
     }

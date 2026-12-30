@@ -11,6 +11,8 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.AskedOfVisitor
+import az.petek.browser.domain.GivenConsent
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.ListRow
 import az.petek.browser.domain.OpenField
@@ -26,6 +28,9 @@ import java.time.Instant
 
 class DateOrderAndPrivacyTest {
     private companion object {
+        val MAIL = AskedOfVisitor("E-mail", "email")
+        val TERMS = AskedOfVisitor("I accept the terms", "checkbox")
+        val NOTHING = PageFacts("", emptyList(), null, "en", emptyList(), emptyList(), emptyList())
         val NOW: Instant = Instant.parse("2025-11-01T10:00:00Z")
     }
 
@@ -117,6 +122,9 @@ class DateOrderAndPrivacyTest {
                 "Donate to card 4539 8842 1100 4824",
                 "Yardım üçün kart: 4539 8842 1100 4824",
                 "Card 5500 0000 0000 0004",
+                "Ödəniş üçün kart: 4539 8842 1100 4824",
+                "Переведите на карту 4539 8842 1100 4824",
+                "Send the money to card 4539 8842 1100 4824",
                 "Discount card 4539 8842 1100 4824",
                 "Endirim kartı 4539 8842 1100 4824",
                 // No bank's number, on a page that speaks of a club.
@@ -140,11 +148,36 @@ class DateOrderAndPrivacyTest {
                 emptyList(),
                 emptyList(),
                 openFields = listOf(OpenField("PIN", beside = listOf("Card number")), OpenField("PIN code", beside = listOf("City"))),
-                givenConsents = listOf("Send me offers"),
+                givenConsents = listOf(GivenConsent("Send me special offers", listOf(MAIL, TERMS))),
             )
         val said = told("", facts)
         said.size shouldBe 2
         said[0] shouldContain "'PIN'"
-        said[1] shouldContain "'Send me offers' ticked"
+        said[1] shouldContain "'Send me special offers' ticked"
+    }
+
+    @Test
+    fun `a box ticked where nobody makes an account is somebody's own choice`() {
+        val typed = MAIL.copy(filled = true)
+        val secret = AskedOfVisitor("New password", "password")
+
+        fun told(
+            label: String,
+            vararg beside: AskedOfVisitor,
+        ) = withClue("$label beside ${beside.toList()}") {
+            told("", NOTHING.copy(givenConsents = listOf(GivenConsent(label, beside.toList())))).size
+        }
+        told("Newsletter", MAIL, secret) shouldBe 1
+        told("Endirim və kampaniyalar barədə yaz", MAIL, TERMS.copy(label = "Şərtlərlə razıyam")) shouldBe 1
+        told("Newsletter", typed, secret) shouldBe 0
+        told("Newsletter", MAIL, secret, AskedOfVisitor("Current password", "password")) shouldBe 0
+        told("I do not want special offers", MAIL, TERMS) shouldBe 0
+        told("Remember me", MAIL, secret) shouldBe 0
+        // Settings and filters: no account is made there.
+        told("Marketing e-mails", AskedOfVisitor("Tell me when the terms change", "checkbox")) shouldBe 0
+        told("Special offers", AskedOfVisitor("Privacy mode: hide my profile", "checkbox")) shouldBe 0
+        told("Endirimli məhsullar", AskedOfVisitor("Şərtsiz qaytarma", "checkbox")) shouldBe 0
+        told("Newsletter", secret, AskedOfVisitor("Repeat it", "password")) shouldBe 0
+        told("Marketing", MAIL, AskedOfVisitor("Tell me when the terms change", "checkbox")) shouldBe 0
     }
 }

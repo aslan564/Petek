@@ -18,10 +18,17 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
+import java.nio.file.Path
+import java.security.KeyStore
 import java.util.concurrent.CompletableFuture
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
 
 /** The way a copy of a browser takes to a site: past a proxy as the tester's own browser goes, and shut at once. */
 class ProxiedSocketsTest {
@@ -65,7 +72,7 @@ class ProxiedSocketsTest {
     @Test
     fun `a shut way out ends what is under way and lets nothing more through`() {
         Listening("hello", readsHead = false).use { site ->
-            OnlyWayOut(ProxiedSockets(null) { _, _ -> null }::connect).use { way ->
+            OnlyWayOut(ProxiedSockets(null, environment = { _, _ -> null })::connect).use { way ->
                 val at = BrowserProxy(way.address)
                 ProxiedSockets(at).connect("127.0.0.1", site.port).use { open ->
                     open.getInputStream().readNBytes(5).decodeToString() shouldBe "hello"
@@ -74,8 +81,103 @@ class ProxiedSocketsTest {
                     runCatching { open.getInputStream().read() }.getOrDefault(-1) shouldBe -1
                 }
                 shouldThrow<IOException> { ProxiedSockets(at).connect("127.0.0.1", site.port) }
-                way.turnedAway() shouldBe 1
+                way.isClosed shouldBe false
             }
+        }
+    }
+
+    @Test
+    fun `a name nothing can be made of is no way out, and the next one is served`() {
+        val names = mutableListOf<String>()
+        OnlyWayOut { host, _ ->
+            names += host
+            error("no address for $host")
+        }.use { way ->
+            repeat(2) {
+                shouldThrow<IOException> { ProxiedSockets(BrowserProxy(way.address)).connect("my_files.example", 443) }
+            }
+            names shouldBe listOf("my_files.example", "my_files.example")
+        }
+        EnvironmentProxy.forHost(true, "my_files.example", mapOf("HTTPS_PROXY" to "http://proxy.test:3128"))?.proxy?.server shouldBe
+            "http://proxy.test:3128"
+    }
+
+    @Test
+    fun `who is no SOCKS5 client is not served`() {
+        OnlyWayOut { _, _ -> error("nobody goes anywhere") }.use { way ->
+            Socket(InetAddress.getLoopbackAddress(), way.address.substringAfterLast(':').toInt()).use { other ->
+                other.getOutputStream().write(byteArrayOf(4, 1, 0, 80, 127, 0, 0, 1, 0))
+                runCatching { other.getInputStream().read() }.getOrDefault(-1) shouldBe -1
+            }
+        }
+    }
+
+    /** A SOCKS5 proxy that wants a password; what it was told, byte by byte. */
+    private fun socksThatAsks(ask: Byte): Pair<ServerSocket, CompletableFuture<List<Byte>>> {
+        val door = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+        val told = CompletableFuture<List<Byte>>()
+        Thread.ofVirtual().start {
+            door.accept().use { socket ->
+                val input = socket.getInputStream()
+                val offered = input.exactly(2).let { input.exactly(it[1].toInt()) }.toList()
+                socket.getOutputStream().write(byteArrayOf(5, ask))
+                if (ask !in offered) {
+                    told.complete(offered + input.readAllBytes().toList())
+                    return@use
+                }
+                input.exactly(1)
+                val said = input.exactly(input.number()) + input.exactly(input.number())
+                socket.getOutputStream().write(byteArrayOf(1, 0))
+                input.exactly(4)
+                input.exactly(input.number() + 2)
+                socket.getOutputStream().write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0) + "hello".toByteArray())
+                told.complete(said.toList())
+            }
+        }
+        return door to told
+    }
+
+    @Test
+    fun `a SOCKS proxy hears the tester's own words, and without any nothing about this machine`() {
+        socksThatAsks(2).let { (door, told) ->
+            val own = BrowserProxy("socks5://127.0.0.1:${door.localPort}", "tester", Secret("word"))
+            ProxiedSockets(own).connect("site.test", 443).use { it.getInputStream().readNBytes(5).decodeToString() shouldBe "hello" }
+            told.get().toByteArray().decodeToString() shouldBe "testerword"
+            door.close()
+        }
+        socksThatAsks(2).let { (door, told) ->
+            shouldThrow<IOException> { ProxiedSockets(BrowserProxy("socks5://127.0.0.1:${door.localPort}")).connect("site.test", 443) }
+            told.get() shouldBe listOf<Byte>(0)
+            door.close()
+        }
+    }
+
+    @Test
+    fun `a proxy with papers for another name hears no password`(
+        @TempDir folder: Path,
+    ) {
+        val store = folder.resolve("papers.p12")
+        val made =
+            ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+                *"-genkeypair -alias it -keyalg EC -dname CN=other.test -ext san=dns:other.test -storetype PKCS12 -storepass papers1"
+                    .split(
+                        ' ',
+                    ).toTypedArray(),
+                "-keystore",
+                store.toString(),
+            ).redirectErrorStream(true).start()
+        made.waitFor() shouldBe 0
+        val keys = KeyStore.getInstance(store.toFile(), "papers1".toCharArray())
+        val papers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, "papers1".toCharArray()) }
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(keys) }
+        val context = SSLContext.getInstance("TLS").apply { init(papers.keyManagers, trust.trustManagers, null) }
+        context.serverSocketFactory.createServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { door ->
+            val heard = CompletableFuture<Int>()
+            Thread.ofVirtual().start { door.accept().use { heard.complete(runCatching { it.getInputStream().read() }.getOrDefault(-1)) } }
+            val own = BrowserProxy("https://localhost:${door.localPort}", "tester", Secret("word"))
+            shouldThrow<IOException> { ProxiedSockets(own, tls = { context.socketFactory }).connect("site.test", 443) }
+            heard.get() shouldBe -1
         }
     }
 }

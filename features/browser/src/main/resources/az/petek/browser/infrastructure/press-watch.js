@@ -12,13 +12,21 @@
 // Watches what a press can bring about inside a page: parts that come, go or change, another address, a window, a copied or
 // kept value, sound, scrolling, a question to the browser, a focus elsewhere. Requests are seen outside of it. `known` lists what
 // changes by itself (`moving()` of a watch nobody pressed anything under): a clock or a carousel is no answer to a press.
-// `begin(selector)` starts the counting right before the press and `answer()` tells the first thing that happened since, or null.
+// `begin(selector)` starts the counting right before the press and `answer()` tells the first thing that happened since, or null; `maybe()` says
+// whether something known came right with the press, which may have been its doing.
 (known) => {
   if (window.__petekPress) window.__petekPress.stop();
   const NOT_SEEN = ['SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE', 'HEAD', 'NOSCRIPT', 'TEMPLATE'];
   const own = new Set(known || []);
   const answers = [];
   const changes = [];
+  // Whether something that also comes by itself came right with the press: that may have been the button's doing.
+  let maybe = false;
+  let pressedAt = -1;
+  const AT_ONCE = 100;
+  const withThePress = () => counting && pressedAt >= 0 && performance.now() - pressedAt < AT_ONCE;
+  const onPress = () => { pressedAt = performance.now(); };
+  ['pointerdown', 'click'].forEach((name) => window.addEventListener(name, onPress, true));
   let counting = false;
   let pressed = null;
   let seenBefore = new Set();
@@ -32,7 +40,8 @@
   const learn = (key) => { if (own.size < MOST) own.add(cut(key)); };
   const tell = (what, key) => {
     if (learns) learn(key);
-    else if (counting && !own.has(cut(key)) && answers.length < 5) answers.push(what);
+    else if (own.has(cut(key))) maybe = maybe || withThePress();
+    else if (counting && answers.length < 5) answers.push(what);
   };
   const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
   const path = (el) => {
@@ -55,8 +64,16 @@
   const isRipple = (change) => pressed && change.type === 'childList' && pressed.contains(change.target) &&
     [...change.addedNodes, ...change.removedNodes].every((node) => !(node.textContent || '').trim() &&
       !(node.querySelector && (node.matches('svg, img') || node.querySelector('svg, img'))));
+  // A clock goes on whatever is pressed: the same words with another number.
+  const words = (nodes) => Array.from(nodes).map((node) => (node.nodeType === Node.TEXT_NODE ? node.data.replace(/\d+/g, '#') : '<>')).join('');
+  const isTick = (change) => (change.type === 'characterData' ? change.oldValue.replace(/\d+/g, '#') === change.target.data.replace(/\d+/g, '#')
+    : change.type === 'childList' && !words(change.addedNodes).includes('<>') && words(change.addedNodes) === words(change.removedNodes));
+  // What the pressed button only wears while it is held down is no answer; what it keeps is.
+  const wornBefore = new Map();
   const isSeen = (change) => {
     const el = elementOf(change.target);
+    if (change.type === 'attributes' && change.target === pressed &&
+      (pressed.getAttribute(change.attributeName) || '') === (wornBefore.get(change.attributeName) || '')) return false;
     if (change.type !== 'childList') return seenBefore.has(el) || seen(el);
     const said = (node) => node.nodeType === Node.TEXT_NODE && node.data.trim().length > 0;
     return Array.from(change.addedNodes).some((node) => (node.nodeType === Node.ELEMENT_NODE ? seen(node) : said(node) && seen(el))) ||
@@ -68,11 +85,12 @@
       if (!el || (change.type === 'attributes' && change.oldValue === change.target.getAttribute(change.attributeName))) continue;
       const keys = keysOf(change, el);
       if (learns) keys.forEach(learn);
-      else if (counting && !keys.every((key) => own.has(cut(key))) && !isRipple(change) && changes.length < 2000) changes.push(change);
+      else if (keys.every((key) => own.has(cut(key)))) maybe = maybe || (withThePress() && !isTick(change));
+      else if (counting && !isRipple(change) && changes.length < 2000) changes.push(change);
     }
   });
   const observe = (root) => {
-    observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true });
+    observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true, characterDataOldValue: true });
     root.querySelectorAll('*').forEach((el) => el.shadowRoot && observe(el.shadowRoot));
   };
   observe(document);
@@ -110,6 +128,13 @@
   if (navigator.mediaDevices) ['getUserMedia', 'getDisplayMedia'].forEach((name) => hook(navigator.mediaDevices, name));
   if (window.AudioScheduledSourceNode) hook(AudioScheduledSourceNode.prototype, 'start');
   if (window.HTMLMediaElement) hook(HTMLMediaElement.prototype, 'play');
+  // What the browser asks the person, or does for them, in a window of its own.
+  ['showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker'].forEach((name) => hook(window, name));
+  if (navigator.credentials) ['get', 'create'].forEach((name) => hook(navigator.credentials, name));
+  for (const device of ['bluetooth', 'usb', 'serial', 'hid']) hook(navigator[device], device === 'usb' || device === 'bluetooth' || device === 'hid' ? 'requestDevice' : 'requestPort');
+  for (const [name, does] of [['PaymentRequest', 'show'], ['EyeDropper', 'open'], ['SpeechRecognition', 'start'], ['webkitSpeechRecognition', 'start'],
+    ['HTMLVideoElement', 'requestPictureInPicture'], ['BroadcastChannel', 'postMessage'], ['IDBObjectStore', 'put'], ['IDBObjectStore', 'add'],
+    ['IDBObjectStore', 'delete']]) if (window[name]) hook(window[name].prototype, does);
   if (window.speechSynthesis) hook(Object.getPrototypeOf(speechSynthesis), 'speak');
   ['requestFullscreen', 'scrollIntoView', 'scrollTo', 'scrollBy'].forEach((name) => hook(Element.prototype, name));
   ['scrollTo', 'scrollBy', 'scroll'].forEach((name) => hook(window, name));
@@ -156,26 +181,64 @@
     });
     const parts = Array.from(el.children).filter(seen).map((child) => child.getBoundingClientRect());
     const box = el.getBoundingClientRect();
-    if (el.children.length === 0) return [box];
+    // A large part with nothing in it is where notices come up, not something that moves.
+    if (el.children.length === 0) return texts.length === 0 && !el.matches('canvas, video, img, svg') && box.width * box.height > innerWidth * innerHeight / 4 ? [] : [box];
     const within = [...texts, ...parts].filter((one) => one.width > 0 && one.height > 0);
     if (within.length === 0) return [];
     const top = Math.min(...within.map((one) => one.y));
     return [{ x: box.x, y: top, width: box.width, height: Math.max(...within.map((one) => one.y + one.height)) - top }];
   };
+  // A part that is there but shows nothing yet: folded up to no height, drawn to nothing, or put beside the screen.
+  const isOpen = (el) => {
+    const box = el.getBoundingClientRect();
+    return box.width >= 2 && box.height >= 2 && box.right + scrollX > 0 && box.bottom + scrollY > 0;
+  };
+  // Words a style puts before or after a part, as a hint does: no part of the page itself.
+  const hintsOf = (el) => ['::before', '::after'].map((which) => {
+    const style = getComputedStyle(el, which);
+    if (!/[\p{L}\d]/u.test(style.content.replace(/^(none|normal)$/, '')) || style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < 0.1) return '';
+    return style.transform === 'matrix(0, 0, 0, 0, 0, 0)' ? '' : style.content;
+  }).join('|');
+  const nearest = (el) => {
+    const near = [el, ...Array.from(el.querySelectorAll('*')).slice(0, 20)];
+    for (let at = el.parentElement, up = 0; at && up < 3; at = at.parentElement, up++) near.push(at);
+    return near;
+  };
+  let coming = null;
+  let openBefore = new Set();
+  let hintsBefore = '';
+  let aroundIt = [];
   window.__petekPress = {
     moving: () => { keptAnew().forEach(learn); return Array.from(own); },
     boxes: () => movingParts().flatMap(shownIn).map((box) => [box.x, box.y, box.width, box.height]),
     // The pointer comes: `shown` tells whether that alone brought up something, as over a menu.
-    comes: () => { seenBefore = new Set(Array.from(document.querySelectorAll('*')).filter(seen)); },
+    comes: (selector) => {
+      coming = document.querySelector(selector);
+      openBefore = new Set(Array.from(document.querySelectorAll('*')).filter((el) => seen(el) && isOpen(el)));
+      hintsBefore = coming ? nearest(coming).map(hintsOf).join() : '';
+      aroundIt = [];
+      for (let at = coming; at && at !== document.body; at = at.parentElement) {
+        const box = at.getBoundingClientRect();
+        if (at !== coming && box.width * box.height > innerWidth * innerHeight / 2) break;
+        aroundIt.push([box.x, box.y, box.width, box.height]);
+      }
+    },
+    // The control and what it stands in, as they were before the pointer came: such a row is coloured under it.
+    around: () => aroundIt,
     shown: () => {
       const parts = movingParts();
-      return Array.from(document.querySelectorAll('*')).some((el) => seen(el) && !seenBefore.has(el) && !parts.some((part) => part.contains(el)));
+      if (coming && coming.isConnected && nearest(coming).map(hintsOf).join() !== hintsBefore) return true;
+      return Array.from(document.querySelectorAll('*'))
+        .some((el) => seen(el) && isOpen(el) && (el.textContent.trim() || el.matches('img, svg, canvas')) && !openBefore.has(el) && !parts.some((part) => part.contains(el)));
     },
     begin: (selector) => {
       pressed = document.querySelector(selector);
       seenBefore = new Set(Array.from(document.querySelectorAll('*')).filter(seen));
       valuesBefore = values();
       keptBefore = kept();
+      Array.from(pressed ? pressed.attributes : []).forEach((one) => wornBefore.set(one.name, one.value));
+      maybe = false;
+      pressedAt = -1;
       observer.takeRecords();
       counting = true;
     },
@@ -187,12 +250,14 @@
       if (values() !== valuesBefore) return 'a field changed';
       return keptAnew().some((name) => !own.has(cut(name))) ? 'something was kept' : null;
     },
+    maybe: () => maybe,
     stop: () => {
       observer.disconnect();
       undo.forEach((back) => back());
       EVENTS.forEach((name) => document.removeEventListener(name, onEvent, true));
       if (window.navigation) navigation.removeEventListener('navigate', onNavigate);
       window.removeEventListener('click', onClick, true);
+      ['pointerdown', 'click'].forEach((name) => window.removeEventListener(name, onPress, true));
       delete window.__petekPress;
     },
   };

@@ -11,6 +11,7 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.UnsafeLinks
 import com.microsoft.playwright.BrowserContext
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.Request
@@ -27,6 +28,8 @@ internal class HeldWrites(
     /** Writes that pass all the same, as `POST https://site.example/search`, when they ask what one of [opening] asked. */
     private val passing: Set<String> = emptySet(),
     private val opening: List<SentWrite> = emptyList(),
+    /** Whether a POST passes that asks for a page of a list, a search or a filter and says nothing else ([ReadingBodies.asks]). */
+    private val questions: Boolean = false,
 ) {
     private val stopped = mutableListOf<String>()
 
@@ -36,7 +39,7 @@ internal class HeldWrites(
         Consumer<Route> { route ->
             val request = route.request()
             when {
-                !everything && (reads(request) || passes(request)) -> {
+                !everything && (reads(request) || passes(request) || (questions && asks(request))) -> {
                     route.fallback()
                 }
 
@@ -93,6 +96,10 @@ internal class HeldWrites(
         return !isGraphQl(name, body) && opening.any { it.name == name && ReadingBodies.alike(it.body, body) }
     }
 
+    private fun asks(request: Request): Boolean =
+        request.method() == "POST" && !UnsafeLinks.looksUnsafe(PageWrites.nameOf(request)) &&
+            PageWrites.bodyOf(request)?.let(ReadingBodies::asks) == true
+
     private fun reads(request: Request): Boolean =
         request.method().uppercase() in READING ||
             (request.method() == "POST" && runCatching { request.postData() }.getOrNull()?.let(::isGraphQlQuery) == true)
@@ -114,16 +121,6 @@ internal class HeldWrites(
 
         private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")
-
-        /** A key that is given once: whoever asks for a new one in a tester's name takes away the tester's own. */
-        private val RENEWS =
-            Regex(
-                "(?:^|[/_.-])(?:auth\\w*|oauth2?|o?token|refresh\\w*|renew\\w*|sessions?|(?:log|sign)-?(?:in|out)|sso)(?:$|[/_.-])",
-                RegexOption.IGNORE_CASE,
-            )
-
-        /** Whether [name], as `POST https://site.example/auth/refresh`, may change who is signed in. */
-        fun renewsSession(name: String): Boolean = RENEWS.containsMatchIn(name.substringAfter("://").substringAfter('/', ""))
 
         /** Whether [body], sent to [address], speaks GraphQL. */
         fun isGraphQl(

@@ -19,23 +19,29 @@ import az.petek.agent.testing.NoteSite
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.browser.domain.FormField
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.infrastructure.PlaywrightBrowserEngine
 import az.petek.core.time.SystemHarnessClock
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.time.Duration.Companion.seconds
 
 /** `markup_form` against [NoteSite] in real Chromium: a site that keeps a text a text has nothing to tell. */
@@ -130,6 +136,32 @@ class MarkupFormRunFunctionTest {
             // Good news in words of a refusal: the pages are looked at all the same.
             type(NoteSite(setOf("text"), setOf("sad good news")), "/new", "/notes").told(FailureReason.MARKUP_RUN, "'Text'")
         }
+
+    @Test
+    fun `a password of the site's own never gets the tester's, and an account is opened by somebody signed out, each time a new one`(
+        @TempDir folder: Path,
+    ) = runTest {
+        val saved = Files.writeString(folder.resolve("session.json"), "{}")
+        val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, savedSession = saved)
+        val browser = fixture.browser
+        browser.visibleSelectors += "#send"
+        browser.forms["#send"] =
+            listOf(
+                FormField("#user", "text", "User name", optional = false),
+                FormField("#secret", "password", "Password", optional = false),
+                FormField("#about", "text", "About", optional = false),
+            )
+        browser.onAction = { if (it.startsWith("clickSelector #send")) browser.mutated("POST", "/saved", 422) }
+
+        fixture.run("markup_form", mapOf("page" to "/admin/mail-server", "submit" to "#send"))
+        browser.actions.none { it == "forgetSignIn" } shouldBe true
+        browser.actions.none { fixture.identity.password.reveal() in it } shouldBe true
+
+        fixture.run("markup_form", mapOf("page" to "/register", "submit" to "#send"))
+        browser.actions.count { it == "forgetSignIn" } shouldBeGreaterThan 1
+        val names = browser.actions.filter { it.startsWith("fillSelector #user=petek") }
+        withClue(browser.actions.toList()) { names.distinct().size shouldBeGreaterThan 1 }
+    }
 
     @Test
     fun `only what was seen as a text is said to have stayed one`() =

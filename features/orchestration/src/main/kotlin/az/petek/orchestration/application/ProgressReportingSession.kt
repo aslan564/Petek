@@ -239,8 +239,8 @@ internal class ProgressReportingSession(
 
     override suspend fun layersOutside(): List<LayerFact> = tracked { delegate.layersOutside() }
 
-    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? =
-        tracked { delegate.buttonTrial(asked) }?.let { trial ->
+    override suspend fun buttonTrial(): ButtonTrial? =
+        tracked { delegate.buttonTrial() }?.let { trial ->
             object : ButtonTrial {
                 override suspend fun open(
                     address: String,
@@ -254,7 +254,7 @@ internal class ProgressReportingSession(
                     within: Duration,
                 ): PressAnswer? = tracked { trial.press(selector, within) }
 
-                override suspend fun close() = tracked { trial.close() }
+                override fun close() = trial.close()
             }
         }
 

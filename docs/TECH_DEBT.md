@@ -83,9 +83,14 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   basılmır; siyahının üstündəki "Sil" təsdiqsiz işləyirsə, deyilmir. Menyunun susan düyməsi yalnız iki səhifədə susanda
   deyilir. Nüsxə brauzerə cookie, `localStorage` və `sessionStorage` keçir, `IndexedDB` yox: girişi orada saxlayan saytda
   düymələr qonaq kimi basılır. `markup_form` yalnız öz yazdığı brauzerdə baxır, başqa rolun səhifəsinə yox; `record_checks`
-  eyni sahəyə yazdığı teqin itdiyini `record_wrong` kimi ayrıca deyə bilər. Zəng (WebRTC) və `SharedWorker` nüsxədə
+  eyni sahəyə yazdığı teqin itdiyini `record_wrong` kimi ayrıca deyə bilər. Zəng (WebRTC) və `Worker` nüsxədə
   açılmır, belə düymə "cavab verdi" sayılır; səhifə onlarla açılırsa, düymələri qiymətləndirilmir. Açılışda `GET` ilə açar yeniləyən
   sayt testerin girişini poza bilər. `ScenarioComposer`-in köməkçiləri `ControlSteps.kt` üçün açılıb; fayl bölünəndə daraldılmalıdır.
+  Açılışda adi `POST` ilə məlumat oxuyan (gövdəsində səhifə,
+  sıra və ya axtarış sözü olmayan) saytın düymələri qiymətləndirilmir. Özü hərəkət edən karuselin düymələri də. Cari şəhər və ya
+  valyuta düymədirsə və adı siyahıda yoxdursa, səhvən ölü deyilə bilər. Nüsxənin yerli SOCKS qapısı parolsuzdur (Chromium SOCKS
+  parolunu dəstəkləmir): nüsxə açıq olanda, ilk basışa qədər, bu maşının başqa istifadəçisi ondan keçə bilər; parollu HTTP qapısı
+  bunu bağlayar. Nüsxə maşının proksisindən adi `http` saytına da CONNECT ilə keçir, bəzi proksilər bunu rədd edir.
   Parolun gücünü göstərən zolaq, geri sayan saat və saat qurşağı hələ yoxlanmır.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və
   `postgres://ad:parol@host` şəklini yox; belə `before_run` düşəndə sirr sübutda, loqda və `abortReason`-da görünür.

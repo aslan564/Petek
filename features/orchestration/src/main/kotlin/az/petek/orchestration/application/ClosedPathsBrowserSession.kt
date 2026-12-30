@@ -82,8 +82,8 @@ class ClosedPathsBrowserSession(
     // It opens the page's menus.
     override suspend fun layersOutside(): List<LayerFact> = acting { delegate.layersOutside() }
 
-    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? =
-        delegate.buttonTrial(asked)?.let { trial ->
+    override suspend fun buttonTrial(): ButtonTrial? =
+        delegate.buttonTrial()?.let { trial ->
             object : ButtonTrial by trial {
                 override suspend fun open(
                     address: String,

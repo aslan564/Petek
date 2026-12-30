@@ -12,6 +12,7 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.AskedOfVisitor
 import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
@@ -350,26 +351,39 @@ class PageReadingTest {
 
     private suspend fun BrowserSession.openSecrets() = pageFacts()?.openFields?.filter(SecretWords::shouldHide)?.map { it.label }
 
+    private suspend fun BrowserSession.given() = pageFacts()?.givenConsents?.map { it.label }
+
     @Test
     fun `the headings of a page's parts are read without its menu and its links`() {
         opened("/headed") { session -> session.pageFacts()?.sectionHeadings shouldBe listOf("Shop", "Latest orders", "Prices") }
     }
 
     @Test
-    fun `an open password and a consent given ahead are read, a hidden, a filled in or another field is not`() {
+    fun `an open password and a box ticked ahead are read with its form, a hidden, a filled in or another field is not`() {
         opened("/open-secrets") { session ->
             session.openSecrets() shouldBe listOf("Password", "PIN", "Şifrəniz")
-            session.pageFacts()?.givenConsents shouldBe listOf("Send me special offers")
+            session.given() shouldBe listOf("Send me special offers")
         }
         opened("/kept-secrets") { session ->
             session.openSecrets() shouldBe emptyList()
-            session.pageFacts()?.givenConsents shouldBe emptyList()
+            session.given() shouldBe listOf("Remember me", "Newsletter")
         }
         opened("/other-open-secrets") { session ->
             session.openSecrets() shouldBe listOf("ŞİFRƏ", "Şifrəni təkrarlayın", "Contraseña")
-            session.pageFacts()?.givenConsents shouldBe listOf("Endirim və kampaniyalar barədə yaz")
+            session.given() shouldBe listOf("Endirim və kampaniyalar barədə yaz")
         }
-        opened("/own-choices") { session -> session.pageFacts()?.givenConsents shouldBe emptyList() }
+        opened("/own-choices") { session ->
+            session
+                .pageFacts()
+                ?.givenConsents
+                ?.last()
+                ?.beside shouldBe
+                listOf(
+                    AskedOfVisitor("E-mail", "email", filled = true),
+                    AskedOfVisitor("Password", "password"),
+                    AskedOfVisitor("I accept the terms", "checkbox"),
+                )
+        }
     }
 
     @Test
@@ -396,7 +410,7 @@ class PageReadingTest {
                     listOf("Shop", "here"),
                     listOf("Send", "form"),
                     listOf("Find", "field"),
-                    listOf("Blue mug", "looks"),
+                    listOf("Blue mug", "alone", "looks"),
                 )
         }
 
@@ -591,12 +605,8 @@ class PageReadingTest {
                     "<label>Contraseña <input></label>" +
                     "<label><input type=checkbox checked> Endirim və kampaniyalar barədə yaz</label></form></main>",
                 "/own-choices" to
-                    "<main><form><label>Current password <input type=password></label><label>New password <input type=password></label>" +
-                    "<label><input type=checkbox checked> Newsletter</label></form>" +
-                    "<form><label>E-mail <input value=a@b.test></label><label>Password <input type=password></label>" +
-                    "<label><input type=checkbox checked> Send me special offers</label></form>" +
-                    "<form><label>E-mail <input></label><label>Password <input type=password></label>" +
-                    "<label><input type=checkbox checked> I do not want special offers</label>" +
+                    "<main><form><label>E-mail <input type=email value=a@b.test></label><label>Password <input type=password></label>" +
+                    "<label><input type=checkbox checked> Send me special offers</label>" +
                     "<label><input type=checkbox> I accept the terms</label></form></main>",
                 "/to-press" to
                     "<main><h1>Shop</h1><button>Go</button><a href='#'>Forgot it?</a>" +

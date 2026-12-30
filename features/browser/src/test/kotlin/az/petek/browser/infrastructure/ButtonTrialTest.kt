@@ -33,6 +33,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -41,6 +42,7 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -53,6 +55,9 @@ class ButtonTrialTest {
 
     /** What reached the site but for its pages. */
     private val reached = ConcurrentLinkedQueue<String>()
+
+    /** How often a script was asked for that comes only once. */
+    private val onceAsked = AtomicInteger()
     private val site =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -61,7 +66,16 @@ class ButtonTrialTest {
                 val body = PAGES[path] ?: SCRIPTS[path] ?: "[]"
                 if (path !in PAGES && path !in SCRIPTS && path != "/favicon.ico") reached += "${exchange.requestMethod} $path"
                 exchange.responseHeaders.add("Content-Type", if (path in SCRIPTS) "text/javascript" else "text/html; charset=utf-8")
-                exchange.sendResponseHeaders(200, body.toByteArray().size.toLong())
+                exchange.sendResponseHeaders(
+                    if (path == "/once.js" &&
+                        onceAsked.incrementAndGet() > 1
+                    ) {
+                        429
+                    } else {
+                        200
+                    },
+                    body.toByteArray().size.toLong(),
+                )
                 exchange.responseBody.use { it.write(body.toByteArray()) }
             }
             start()
@@ -85,7 +99,7 @@ class ButtonTrialTest {
         val session = sessions.open(SessionOptions("tester", base, viewport = viewport, defaultTimeout = 5.seconds))
         return try {
             session.navigate(page)
-            val trial = session.buttonTrial(setOf("POST /auth/refresh")).shouldNotBeNull()
+            val trial = session.buttonTrial().shouldNotBeNull()
             try {
                 body(trial, session.currentUrl())
             } finally {
@@ -103,6 +117,16 @@ class ButtonTrialTest {
     ): PressAnswer? {
         val control = open(address).controls.single { it.name == name }
         return press(control.selector, within)
+    }
+
+    /** Pressed again, as `control_checks` does, while the page may have answered by itself just then. */
+    private suspend fun ButtonTrial.pressSurely(
+        name: String,
+        address: String,
+        within: Duration,
+    ): PressAnswer? {
+        repeat(5) { press(name, address, within).let { if (it?.sure != false) return it } }
+        return PressAnswer("never sure", sure = false)
     }
 
     @Test
@@ -127,14 +151,110 @@ class ButtonTrialTest {
         }
 
     @Test
-    fun `what the page asks for by itself is an answer when the button asks for it too`() =
+    fun `what the page asks for by itself says nothing about a button that asks for it too, another question does`() =
         runBlocking<Unit> {
             on("/polls") { trial, address ->
                 trial.open(address, watched = 2.seconds)
-                trial.press("Any news", address) shouldBe PressAnswer("a request", leads = true)
-                trial.press("Look it up", address)?.what shouldBe "a request"
+                trial.press("Any news", address)?.sure shouldBe false
+                trial.press("Look it up", address) shouldBe PressAnswer("a request")
                 // Once is chance: the page may ask for its news at that very moment.
-                List(3) { trial.press("Nothing at all", address) }.count { it == null }.let { withClue(it) { (it >= 1) shouldBe true } }
+                List(3) { trial.press("Nothing at all", address) }.let {
+                    withClue(it) {
+                        it.none { one ->
+                            one?.sure == true
+                        } shouldBe true
+                    }
+                }
+            }
+            // News since the last time are the same question, whatever it says.
+            on("/polls-since") { trial, address ->
+                trial.open(address, watched = 1.seconds)
+                (trial.press("Nothing at all", address)?.sure ?: false) shouldBe false
+            }
+        }
+
+    @Test
+    fun `what opens under the pointer is an answer however it was hidden`() =
+        runBlocking<Unit> {
+            on("/under-the-pointer") { trial, address ->
+                trial.open(address, watched = 500.milliseconds)
+                for (name in listOf("Folded", "Flat", "Beside", "Warranty")) {
+                    withClue(name) { trial.press(name, address)?.sure shouldBe true }
+                }
+                withClue("a menu cut out of sight") { trial.press("Cut", address)?.sure shouldBe false }
+                withClue("a line under the name") { trial.press("Underlined", address).shouldBeNull() }
+            }
+        }
+
+    @Test
+    fun `the button of something that also moves by itself is neither fine nor dead`() =
+        runBlocking<Unit> {
+            on("/slides") { trial, address ->
+                trial.open(address, watched = 3.seconds)
+                trial.press("Slide 3", address)?.sure shouldBe false
+                // Only held down: it looks as before once it is let go.
+                trial.press("Pushed", address).let { withClue(it) { (it?.sure ?: false) shouldBe false } }
+            }
+        }
+
+    @Test
+    fun `a page that says it lost its news says nothing about a button`() =
+        runBlocking<Unit> {
+            on("/loses-news") { trial, address ->
+                trial.open(address, watched = 1.seconds)
+                trial.press("Dead", address, within = 1200.milliseconds).let { withClue(it) { (it?.sure ?: false) shouldBe false } }
+            }
+        }
+
+    @Test
+    fun `what a page writes as it opens is sent by the tester's own page alone, a question is asked again`() =
+        runBlocking<Unit> {
+            on("/drafts") { trial, address -> trial.open(address).stopped shouldHaveSize 1 }
+            reached.count { it == "POST /api/drafts" } shouldBe 1
+            on("/listed") { trial, address -> trial.open(address).stopped.shouldBeEmpty() }
+            reached.count { it == "POST /api/list" } shouldBe 2
+        }
+
+    @Test
+    fun `a page that opens a worker or a window by itself sends nothing through them`() =
+        runBlocking<Unit> {
+            on("/works-at-once") { trial, address -> trial.open(address).stopped shouldHaveSize 1 }
+            on("/window-at-once") { trial, address -> trial.open(address) }
+            delay(300.milliseconds)
+            // The tester's own page did both.
+            reached.filter { "/once/" in it } shouldBe listOf("GET /once/socket", "GET /once/window")
+        }
+
+    @Test
+    fun `a script that comes to the tester alone is told`() =
+        runBlocking<Unit> {
+            on("/needs-once") { trial, address -> trial.open(address).missing shouldHaveSize 1 }
+        }
+
+    @Test
+    fun `a page that never comes to rest under the pointer is given up, and so is the session`() =
+        runBlocking<Unit> {
+            withTimeout(60.seconds) {
+                on("/hangs-under-the-pointer") { trial, address ->
+                    shouldThrow<BrowserActionException> { trial.press("Go", address) }
+                }
+            }
+        }
+
+    @Test
+    fun `a copy is kept off a closed page like the tester`() =
+        runBlocking<Unit> {
+            val base = URI("http://127.0.0.1:${site.address.port}")
+            val session = sessions.open(SessionOptions("tester", base, defaultTimeout = 5.seconds))
+            try {
+                session.keepOff("127.0.0.1") { "/closed" in it }
+                session.navigate("/narrow")
+                val trial = session.buttonTrial().shouldNotBeNull()
+                runCatching { trial.open("$base/closed/page") }
+                trial.close()
+                reached.filter { "/closed" in it }.shouldBeEmpty()
+            } finally {
+                session.close()
             }
         }
 
@@ -147,8 +267,8 @@ class ButtonTrialTest {
                 trial.press("Keep it", address).shouldNotBeNull()
                 trial.press("report.txt", address, within = 300.milliseconds).shouldNotBeNull()
                 trial.press("Tell me", address).shouldNotBeNull()
-                trial.press("Dead", address, within = 300.milliseconds).shouldBeNull()
-                trial.press("a card of nothing", address, within = 300.milliseconds).shouldBeNull()
+                trial.pressSurely("Dead", address, within = 300.milliseconds).shouldBeNull()
+                trial.pressSurely("a card of nothing", address, within = 300.milliseconds).shouldBeNull()
             }
         }
 
@@ -163,6 +283,7 @@ class ButtonTrialTest {
     fun `a page that never comes to rest after a press is given up, and the next one opens`() =
         runBlocking<Unit> {
             on("/quiet") { trial, address ->
+                trial.open(address, watched = 2.seconds)
                 shouldThrow<BrowserActionException> { trial.press("Hang", address) }
                 trial.press("Keep it", address).shouldNotBeNull()
             }
@@ -189,7 +310,7 @@ class ButtonTrialTest {
         const val SOCKET = "location.origin.replace('http', 'ws')"
 
         /** What a press may do that no page shows. */
-        val UNSEEN = setOf("worker socket", "worker of a text", "later", "ahead", "frame socket", "as it goes")
+        val UNSEEN = setOf("later", "ahead", "frame socket", "as it goes")
 
         /** Ways to send something, by the name of their button. */
         val WAYS =
@@ -222,6 +343,8 @@ class ButtonTrialTest {
             )
         val SCRIPTS =
             mapOf(
+                "/once.js" to "document.querySelector('button').onclick = () => document.body.append('Here')",
+                "/socket-at-once.js" to "new WebSocket($SOCKET + '/once/socket')",
                 "/worker.js" to "fetch('/hit/worker', {method: 'POST', body: 'x'}).catch(() => {})",
                 "/worker-socket.js" to "new WebSocket($SOCKET + '/hit/worker-socket')",
             )
@@ -275,6 +398,57 @@ class ButtonTrialTest {
                     document.getElementById('open').onclick = () => { if (innerWidth < 600) out.textContent = 'Opened'; };
                     </script>
                     """,
+                "/polls-since" to
+                    "<!doctype html><title>Polls</title><button>Nothing at all</button>" +
+                    "<script>setInterval(() => fetch('/api/news?since=' + Date.now()).catch(() => {}), 400)</script>",
+                "/under-the-pointer" to
+                    """
+                    <!doctype html><title>Under the pointer</title><style>
+                    div{height:60px} .on{position:absolute;margin:0;background:#eee;pointer-events:none}
+                    .folded{max-height:0;overflow:hidden} div:hover>.folded{max-height:300px}
+                    .flat{transform:scaleY(0)} div:hover>.flat{transform:none}
+                    .beside{left:-9999px} div:hover>.beside{left:40px}
+                    .cut{clip-path:inset(100%)} div:hover>.cut{clip-path:none}
+                    [data-tip]:hover::after{content:attr(data-tip);position:absolute}
+                    .line{position:relative} .line::after{content:'';position:absolute;left:0;bottom:0;height:2px;width:0;background:red}
+                    .line:hover::after{width:100%}
+                    </style>
+                    <div><button>Folded</button><p class="on folded">Mugs and plates</p></div>
+                    <div><button>Flat</button><p class="on flat">Mugs and plates</p></div>
+                    <div><button>Beside</button><p class="on beside">Mugs and plates</p></div>
+                    <div><button>Cut</button><p class="on cut" style="margin-top:60px">Mugs<br>plates<br>bowls</p></div>
+                    <div><button data-tip="Two years">Warranty</button></div>
+                    <div><button class="line">Underlined</button></div>""",
+                "/slides" to
+                    """
+                    <!doctype html><title>Slides</title><style>.slide{display:none} .slide.now{display:block} .held{color:red}</style>
+                    <section><p class="slide now">One</p><p class="slide">Two</p><p class="slide">Three</p></section>
+                    <nav><button>Slide 1</button> <button>Slide 2</button> <button>Slide 3</button></nav>
+                    <p><button id=pushed>Pushed</button></p>
+                    <script>
+                    let at = 0; const slides = document.querySelectorAll('.slide');
+                    const go = (to) => { slides[at].classList.remove('now'); at = to; slides[at].classList.add('now'); };
+                    setInterval(() => go((at + 1) % 3), 900);
+                    document.querySelectorAll('nav button').forEach((it, to) => { it.onclick = () => go(to); });
+                    pushed.onmousedown = () => pushed.classList.add('held'); onmouseup = () => pushed.classList.remove('held');
+                    </script>""",
+                "/loses-news" to
+                    """
+                    <!doctype html><title>News</title><p><button>Dead</button></p><p id=lost hidden>Connection lost</p>
+                    <script>setInterval(() => fetch('/api/news').catch(() => { lost.hidden = false; }), 700);</script>""",
+                "/drafts" to
+                    "<!doctype html><title>Draft</title><button>Go</button>" +
+                    "<script>fetch('/api/drafts', {method: 'POST', body: '{}'}).catch(() => {})</script>",
+                "/listed" to
+                    "<!doctype html><title>List</title><button>Go</button>" +
+                    "<script>fetch('/api/list', {method: 'POST', body: '{\"page\":1,\"sort\":\"name\"}'}).catch(() => {})</script>",
+                "/works-at-once" to
+                    "<!doctype html><title>Works</title><button>Go</button><script>if (window.name !== 'x') new Worker('/socket-at-once.js')</script>",
+                "/window-at-once" to "<!doctype html><title>Window</title><button>Go</button><script>window.open('/once/window')</script>",
+                "/needs-once" to "<!doctype html><title>Once</title><button>Go</button><script src='/once.js'></script>",
+                "/hangs-under-the-pointer" to
+                    "<!doctype html><title>Hangs</title><p style='height:300px'></p><button>Go</button>" +
+                    "<script>onmousemove = () => { for (;;) {} };</script>",
                 "/renews" to
                     "<!doctype html><title>Renews</title><button>Go</button><script>fetch('/auth/refresh', {method: 'POST'})</script>",
                 "/choices" to

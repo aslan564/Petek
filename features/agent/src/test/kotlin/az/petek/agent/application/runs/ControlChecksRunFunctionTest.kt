@@ -141,6 +141,17 @@ class ControlChecksRunFunctionTest {
         }
 
     @Test
+    fun `what rightly does nothing now is not told, only counted`() =
+        runBlocking<Unit> {
+            press(ButtonSite(habits = setOf("short", "rests"))).run {
+                fine()
+                withClue(summary) { summary shouldContain "may rightly do nothing now ('" }
+            }
+            press(ButtonSite(defects = setOf("button"), habits = setOf("short", "rests")))
+                .told(FailureReason.CONTROL_DEAD, "1 problem(s): /: 'Shop now' does nothing")
+        }
+
+    @Test
     fun `nothing a press or a page being left sends gets out, and the tester stays signed in`() =
         runBlocking<Unit> {
             val site = ButtonSite(habits = setOf("short", "says goodbye"))
@@ -212,6 +223,57 @@ class ControlChecksRunFunctionTest {
         }
 
     @Test
+    fun `a button whose page may have answered by itself is neither fine nor dead, by chance it is asked again`() =
+        runBlocking<Unit> {
+            val maybe = PressAnswer("a change", sure = false)
+            val row =
+                PageControls(listOf(PageControl("#two", "Second slide", beside = 1), PageControl("#three", "Third slide", beside = 1)))
+            val (always, _) =
+                fake {
+                    controls = row
+                    pressAnswers["#two"] = listOf(maybe)
+                    // Silent itself, but what stands beside it cannot be told.
+                    pressAnswers["#three"] = listOf(null)
+                }
+            always.fine()
+            always.judged shouldBe false
+            withClue(always.summary) { always.summary shouldContain "2 could not be judged" }
+            val (once, _) =
+                fake {
+                    controls = PageControls(listOf(PageControl("#one", "Shop now", beside = 1)))
+                    pressAnswers["#one"] = listOf(null, maybe, null)
+                }
+            once.told(FailureReason.CONTROL_DEAD, "'Shop now' does nothing")
+        }
+
+    @Test
+    fun `a page whose script did not come a second time is not judged`() =
+        runBlocking<Unit> {
+            val (outcome, _) =
+                fake { controls = PageControls(listOf(PageControl("#one", "Shop now")), missing = listOf("https://portal.example/app.js")) }
+            outcome.fine()
+            outcome.judged shouldBe false
+        }
+
+    @Test
+    fun `only the words themselves keep a button from being pressed, not a longer name that holds one`() =
+        runBlocking<Unit> {
+            val (outcome, _) =
+                fake {
+                    controls =
+                        PageControls(
+                            listOf("Learn more", "More", "Top offers", "EN").mapIndexed {
+                                at,
+                                it,
+                                ->
+                                PageControl("#b$at", it, beside = at)
+                            },
+                        )
+                }
+            outcome.told(FailureReason.CONTROL_DEAD, "2 problem(s)", "'Learn more'", "'Top offers'", "2 were not pressed", "'More', 'EN'")
+        }
+
+    @Test
     fun `a page that opens elsewhere the second time judges no button`() =
         runBlocking<Unit> {
             for (there in listOf("https://portal.example/login", "https://sign-in.example/")) {
@@ -221,7 +283,7 @@ class ControlChecksRunFunctionTest {
                         trialLands[3] = there
                     }
                 outcome.fine()
-                withClue(outcome.summary) { outcome.summary shouldContain "1 could not be pressed" }
+                withClue(outcome.summary) { outcome.summary shouldContain "1 could not be judged" }
                 // Pressed once, and not on the page it came to.
                 session.actions.count { "press #one" in it } shouldBe 1
             }

@@ -18,62 +18,43 @@ import az.petek.browser.domain.WordMatching
 
 /** Which controls of a page are worth a press, by what they say: one that may rightly do nothing now, or that ends something, is not. */
 internal object ControlWords {
-    /** On a page just opened there is nothing yet to clear, to undo or to go back to. */
+    private fun folded(words: String) = WordMatching.words(words).map(WordMatching::fold).toSet()
+
+    /** On a page just opened there is nothing yet to clear, to undo or to go back to, and today's week or all of it is shown. */
     private val NOTHING_YET =
-        setOf("clear", "reset", "refresh", "reload", "retry", "undo", "redo", "back", "previous", "prev", "first", "last", "latest") +
-            setOf("next", "more", "top", "cancel", "stop", "pause", "home", "skip", "dismiss", "apply", "save", "update", "filter") +
-            setOf(
-                "təmizlə",
-                "sıfırla",
-                "yenilə",
-                "geri",
-                "əvvəlki",
-                "növbəti",
-                "sonrakı",
-                "ləğv",
-                "yuxarı",
-                "saxla",
-                "tətbiq",
-                "dayandır",
-            ) +
-            setOf("daha", "əsas", "ilk", "son", "keç") +
-            setOf("очистить", "сбросить", "обновить", "назад", "предыдущая", "предыдущий", "следующая", "следующий", "отмена", "отменить") +
-            setOf("наверх", "вверх", "сохранить", "применить", "главная", "стоп", "пауза", "ещё", "еще", "далее", "пропустить") +
-            setOf(
-                "temizle",
-                "sıfırla",
-                "yenile",
-                "önceki",
-                "sonraki",
-                "iptal",
-                "yukarı",
-                "kaydet",
-                "uygula",
-                "anasayfa",
-                "durdur",
-                "atla",
-            ) +
-            // What stands already on a page just opened: today's week, everything shown, nothing chosen.
-            setOf("today", "collapse", "expand", "deselect", "unselect", "hide", "fit", "azi", "bugün", "сегодня") +
-            setOf("gizlət", "yığ", "genişləndir", "свернуть", "развернуть", "скрыть", "gizle", "daralt", "genişlet") +
-            setOf(
-                "curăță",
-                "șterge",
-                "resetează",
-                "actualizează",
-                "reîncarcă",
-                "înapoi",
-                "anterior",
-                "anteriorul",
-                "următor",
-                "următorul",
-            ) +
-            setOf("următoarea", "mai", "sus", "anulează", "oprește", "acasă", "salvează", "aplică", "astăzi", "restrânge", "extinde") +
-            setOf("ascunde", "omite", "ultimul", "primul", "filtrează")
-    private val FOLDED = NOTHING_YET.map(WordMatching::fold).toSet()
+        folded(
+            "clear reset refresh reload retry undo redo back previous prev next cancel stop pause skip dismiss apply save update filter " +
+                "today collapse expand deselect unselect hide fit",
+        ) +
+            folded("təmizlə sıfırla yenilə geri əvvəlki növbəti sonrakı ləğv yuxarı saxla tətbiq dayandır gizlət yığ genişləndir") +
+            folded("очистить сбросить обновить назад предыдущая предыдущий следующая следующий отмена отменить наверх вверх сохранить") +
+            folded("применить главная стоп пауза далее пропустить сегодня свернуть развернуть скрыть") +
+            folded("temizle sıfırla yenile önceki sonraki iptal yukarı kaydet uygula anasayfa durdur atla bugün gizle daralt genişlet") +
+            folded("curăță șterge resetează actualizează reîncarcă înapoi anterior anteriorul următor următorul următoarea anulează") +
+            folded("oprește acasă salvează aplică azi astăzi restrânge extinde ascunde omite filtrează") +
+            // Nothing is new on a page where everything was read.
+            folded("mark unread işarələ oxunmuş отметить прочитанные прочитано işaretle okundu marchează citite")
+
+    /** The same, when nothing else is said but where to: "Learn more" and "Top offers" are other things. */
+    private val NOTHING_YET_ALONE =
+        folded("more top first last latest home daha əsas ilk son ещё еще mai sus ultimul primul") +
+            folded("page to the səhifə страница sayfa pagina")
+
+    /** What such a button works out or looks for in the fields beside it may be shown already. */
+    private val WORKS_OUT =
+        folded(
+            "calculate compute convert search find show compare hesabla çevir axtar tap göstər рассчитать посчитать найти поиск искать",
+        ) +
+            folded("показать hesapla dönüştür ara bul göster calculează caută arată convertește")
+    private val CHOOSES = folded("select choose seç выбрать selectează alege")
+
+    /** Names of languages and currencies: the one the page is in leads nowhere, and nothing else says which one that is. */
+    private val SPOKEN_OR_PAID =
+        folded("english azərbaycan azərbaycanca русский türkçe română deutsch français español italiano українська polski العربية") +
+            folded("az en ru tr ro de fr es it uk ua pl ar eng aze rus tur rom azn usd eur gbp rub try ron manat")
 
     /** A choice of these alone is what a page opens with; "View all" is another thing. */
-    private val EVERYTHING = setOf("all", "hamısı", "все", "всё", "tümü", "hepsi", "toate").map(WordMatching::fold).toSet()
+    private val EVERYTHING = folded("all hamısı hamısını все всё tümü tümünü hepsi hepsini toate tot")
 
     /** The page one starts from, which is often the page one is on, and the day one is in. */
     private val HERE =
@@ -87,12 +68,18 @@ internal object ControlWords {
     fun worthAPress(control: PageControl): Boolean {
         val name = control.name
         return control.passed == null && name.count(Char::isLetter) >= MIN_LETTERS && !HERE.containsMatchIn(name) &&
-            WordMatching.words(name).map(WordMatching::fold).let { said ->
-                said.none { it in FOLDED } && said.singleOrNull() !in EVERYTHING
-            } &&
+            !mayDoNothing(WordMatching.words(name).map(WordMatching::fold), control.besideField) &&
             !UnsafeLinks.looksUnsafe(name) && !EndingWords.cancelsAnything(name) &&
             !WordMatching.containsStem(name, EndingWords.CLOSES)
     }
+
+    private fun mayDoNothing(
+        said: List<String>,
+        besideField: Boolean,
+    ): Boolean =
+        said.any { it in NOTHING_YET } || said.all { it in NOTHING_YET_ALONE } || said.all { it in SPOKEN_OR_PAID } ||
+            said.singleOrNull() in EVERYTHING || (said.any { it in EVERYTHING } && said.any { it in CHOOSES }) ||
+            (besideField && said.any { it in WORKS_OUT })
 
     /** Whether [control] can stand for another choice of the same row: only what it may do counts, not whether it must do something. */
     fun mayBePressed(control: PageControl): Boolean = control.passed == null && !UnsafeLinks.looksUnsafe(control.name)

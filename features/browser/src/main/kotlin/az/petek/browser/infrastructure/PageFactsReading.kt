@@ -12,6 +12,8 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.AlternateFact
+import az.petek.browser.domain.AskedOfVisitor
+import az.petek.browser.domain.GivenConsent
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
 import az.petek.browser.domain.OpenField
@@ -60,7 +62,21 @@ internal object PageFactsReading {
                     )
                 },
             sectionHeadings = (raw["sectionHeadings"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
-            givenConsents = (raw["givenConsents"] as? List<*>).orEmpty().filterIsInstance<String>().map(redact),
+            givenConsents =
+                (raw["givenConsents"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map { box ->
+                    GivenConsent(
+                        label = redact(box["label"] as? String ?: ""),
+                        beside =
+                            (box["beside"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map {
+                                AskedOfVisitor(
+                                    label = redact(it["label"] as? String ?: ""),
+                                    type = it["type"] as? String ?: "",
+                                    filled = it["filled"] == true,
+                                    purpose = it["purpose"] as? String ?: "",
+                                )
+                            },
+                    )
+                },
         )
 
     private fun overlaps(

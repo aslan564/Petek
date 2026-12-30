@@ -452,8 +452,7 @@ class FakeBrowserSession(
     /** Where a trial's opening ends up, by its place, for one that does not stay on the page asked for. */
     val trialLands = ConcurrentHashMap<Int, String>()
 
-    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? =
-        if (controls == null && controlsByUrl.isEmpty()) null else FakeButtonTrial()
+    override suspend fun buttonTrial(): ButtonTrial? = if (controls == null && controlsByUrl.isEmpty()) null else FakeButtonTrial()
 
     private inner class FakeButtonTrial : ButtonTrial {
         private var opened = 0
@@ -487,7 +486,7 @@ class FakeBrowserSession(
             return answers.first()
         }
 
-        override suspend fun close() = record("throw the trial away")
+        override fun close() = record("throw the trial away")
     }
 
     /** What [pageTiming] reports for the current page, by URL, else [timing]; null plays a session that cannot read it. */

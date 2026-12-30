@@ -306,7 +306,7 @@ internal class RestoringBrowserSession(
 
     override suspend fun layersOutside(): List<LayerFact> = guarded { it.layersOutside() }
 
-    override suspend fun buttonTrial(asked: Set<String>): ButtonTrial? = guarded { it.buttonTrial(asked) }
+    override suspend fun buttonTrial(): ButtonTrial? = guarded { it.buttonTrial() }
 
     override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
 

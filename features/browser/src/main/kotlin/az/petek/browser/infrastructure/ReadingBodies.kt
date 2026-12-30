@@ -30,8 +30,19 @@ internal object ReadingBodies {
             setOf("order", "orderby", "dir", "direction", "asc", "desc", "filter", "filters", "where", "facets") +
             setOf("q", "query", "search", "term", "keyword", "keywords", "status", "state", "category", "categories") +
             setOf("token", "csrf", "csrftoken", "csrfmiddlewaretoken", "authenticitytoken")
+
+    /** Those that only a question has: `{"status":"online"}` tells something. */
+    private val ASKING =
+        setOf("page", "pageindex", "pagenumber", "pagesize", "perpage", "limit", "offset", "cursor", "sort", "sorting", "sortby") +
+            setOf("sortdir", "sortfield", "sortorder", "orderby", "filter", "filters", "q", "query", "search", "keyword", "keywords")
     private val KEYS = Regex("[.\\[\\]]+")
     private val FORM = Regex("[^=&\\s{\"]+=[^&\\s]*(?:&[^=&\\s]+=[^&\\s]*)*")
+
+    /** Whether [body] is nothing but a question by itself, whatever was asked before: a page of a list, a search, a filter. */
+    fun asks(body: String): Boolean {
+        val said = leavesOf(body) ?: return false
+        return said.keys.all { it.isIn(READING) } && said.keys.any { it.isIn(ASKING) } && said.values.none { UnsafeLinks.looksUnsafe(it) }
+    }
 
     fun alike(
         opening: String,
@@ -41,11 +52,11 @@ internal object ReadingBodies {
         val before = leavesOf(opening) ?: return false
         val now = leavesOf(body) ?: return false
         return (before.keys + now.keys).all { key ->
-            before[key] == now[key] || (reads(key) && !UnsafeLinks.looksUnsafe(now[key].orEmpty()))
+            before[key] == now[key] || (key.isIn(READING) && !UnsafeLinks.looksUnsafe(now[key].orEmpty()))
         }
     }
 
-    private fun reads(key: String): Boolean = key.split(KEYS).any { part -> part.lowercase().filter { it != '_' && it != '-' } in READING }
+    private fun String.isIn(words: Set<String>) = split(KEYS).any { part -> part.lowercase().filter { it != '_' && it != '-' } in words }
 
     /** Every value of [body] by where it stands (`filter.status`); null when it is neither JSON nor a form. */
     private fun leavesOf(body: String): Map<String, String>? =

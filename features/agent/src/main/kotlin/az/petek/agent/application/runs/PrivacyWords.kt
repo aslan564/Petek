@@ -11,6 +11,7 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.GivenConsent
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.SecretWords
 
@@ -22,15 +23,36 @@ internal object PrivacyWords {
     /** A number to try the page with, a picture of a card, or one that is meant to be known: where to send a gift. */
     private val NO_SECRET =
         Regex(
-            "(?<!\\p{L})(?:tests?|examples?|sample|demo|gift|loyalty|bonus|vouchers?|coupons?|library|member|donat|charit|transfer to|" +
-                "nümunə|hədiyyə|sınaq|kitabxana|yardım|ianə|köçür|пример|тестов|подароч|бонусн|библиотеч|пожертв|перевод|помощ|" +
-                "örnek|hediye|kütüphane|bağış|havale|discount|club|reward|endirim|klub|скидочн|клубн|накопит|indirim|kulüp|reducer|fidel)",
+            "(?<!\\p{L})(?:tests?|examples?|sample|demo|gift|loyalty|" +
+                "bonus|vouchers?|coupons?|library|member|donat|charit|" +
+                "nümunə|hədiyyə|sınaq|kitabxana|yardım|ianə|пример|тестов|подароч|бонусн|библиотеч|пожертв|помощ|" +
+                "örnek|hediye|kütüphane|bağış|discount|club|reward|endirim|klub|скидочн|клубн|накопит|indirim|kulüp|reducer|fidel|" +
+                // A card meant to be paid to is shown on purpose.
+                "(?:pay|send|transfer) (?:it |(?:the )?money )?to|payment to|köçür|ödəniş üçün|ödəyin|göndər|перевод|перевед|перечисл|" +
+                "реквизит|оплат\\p{L}* на|havale|gönder|ödeme için|plăti|transfer)",
             RegexOption.IGNORE_CASE,
         )
     private val KNOWN_FOR_TESTS =
         setOf("4242424242424242", "4111111111111111", "5555555555554444", "4000000000000002", "4012888888881881", "5105105105105100") +
             setOf("5500000000000004", "2223003122003222", "5200828282828210")
     private const val AROUND = 2
+    private val ADVERTISING =
+        Regex(
+            "newsletter|marketing|promotion|promo(?!\\p{L})|special offers|(?:offers|deals|news|updates) (?:and|by|via|from)|advertis|" +
+                "reklam|kampaniya|endirim|xəbər bülleten|(?:təklif|yenilik)lər|рассылк|реклам|акци(?:и|ях)|предложени|" +
+                "kampanya|bülten|fırsat|oferte|promo[țt]i|noutăț",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** "I do not want your offers", ticked, agrees to nothing. */
+    private val REFUSES =
+        Regex("(?<!\\p{L})(?:not|don'?t|no|never|istəmirəm|göndərməyin|не|istemiyorum|gönderme|nu)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    private val AGREES =
+        Regex("agree|accept|consent|razı|qəbul|согла|принима|kabul|onaylı|sunt de acord|accept", RegexOption.IGNORE_CASE)
+    private val BEFORE = Regex("current|old|cari|köhnə|indiki|текущ|стар|mevcut|eski|actual|vech", RegexOption.IGNORE_CASE)
+    private val TYPED = setOf("text", "email", "tel", "password")
+    private val REACHED = setOf("email", "tel")
+    private val REACH = Regex("e-?mail|e-?poçt|e-?posta|почт|phone|telefon|телефон", RegexOption.IGNORE_CASE)
 
     /** The page itself calls it a card's number in the same line; the picture of a card shows its number alone. */
     private val SAID = Regex("(?:card(?:ul)?|kart(?:ı|ınız)?|карт[аыуе]?)(?: (?:number|no|nömrəsi))?[ :]{1,3}$", RegexOption.IGNORE_CASE)
@@ -47,7 +69,25 @@ internal object PrivacyWords {
             "shows what is typed into '${it.label}' to whoever looks at the screen (the field is no password field)"
         } +
             listOfNotNull(wholeCard(visibleText)) +
-            facts.givenConsents.map { "has the box '$it' ticked before the visitor agreed to anything" }
+            facts.givenConsents.filter(::isGivenAhead).take(MOST_FIELDS).map {
+                "has the box '${it.label}' ticked before the visitor agreed to anything"
+            }
+
+    /**
+     * Whether [box] agrees to advertising where an account is made: the visitor chose nothing there yet. On a page of settings or
+     * filters such a box shows what somebody chose before, so a mail or a phone has to be asked for, with a new password or
+     * the terms to agree to, and nothing may be filled in.
+     */
+    private fun isGivenAhead(box: GivenConsent): Boolean {
+        if (!ADVERTISING.containsMatchIn(box.label) || REFUSES.containsMatchIn(box.label)) return false
+        val (ticks, typed) = box.beside.partition { it.type == "checkbox" }
+        val asked = typed.filter { it.type in TYPED }
+        val secrets = asked.filter { it.type == "password" || SecretWords.saysPassword(it.label) }
+        val reached = asked.any { it.type in REACHED || REACH.containsMatchIn(it.label) }
+        return reached && asked.none { it.filled } &&
+            secrets.none { it.purpose == "current-password" || BEFORE.containsMatchIn(it.label) } &&
+            (secrets.isNotEmpty() || ticks.any { !it.filled && AGREES.containsMatchIn(it.label) })
+    }
 
     /** [text] with the digits of every number as long as a card's hidden but for the last four. */
     fun withoutNumbers(text: String): String = LONG_NUMBER.replace(text) { "…" + it.value.filter(Char::isDigit).takeLast(SHOWN) }
