@@ -160,6 +160,7 @@ class HtmlScannerTest {
                 .type
 
         type("<input name='userPassword'>") shouldBe "password"
+        type("<input name='user_pass'>") shouldBe "password"
         type("<label for='p'>Parolun təkrarı</label><input id='p' type='text'>") shouldBe "password"
         type("<input name='passport'>") shouldBe "text"
         type("<input name='compass'>") shouldBe "text"

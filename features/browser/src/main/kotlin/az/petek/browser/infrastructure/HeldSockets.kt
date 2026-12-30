@@ -19,7 +19,8 @@ import com.microsoft.playwright.PlaywrightException
 
 /**
  * Keeps every page the tab [page] shows from opening a WebSocket until [release]: what goes through one is seen by nobody
- * here. A page that wants one gets the browser's own refusal, and [wanted] is told its address. Session thread only.
+ * here. A page that wants one gets the browser's own refusal, or with [SILENT] one that never gets through, and `wanted` is told
+ * its address. Session thread only.
  */
 internal class HeldSockets private constructor(
     private val page: Page,
@@ -34,7 +35,10 @@ internal class HeldSockets private constructor(
 
     companion object {
         private const val TELL = "__petekSocketWanted"
-        private const val HOLD =
+
+        /** For a page that has to run on as if it had its socket. It is put in for good. */
+        val SILENT = BundledScripts.silentSocket
+        const val HOLD =
             "(() => { if (window.__petekFreeSockets) return true; const real = window.WebSocket; " +
                 "window.WebSocket = class extends real { constructor(url) { " +
                 "try { window.$TELL(String(url).split('?')[0]); } catch (e) {} " +
@@ -51,6 +55,7 @@ internal class HeldSockets private constructor(
         /** Null when the browser cannot promise it (not Chromium). */
         fun of(
             page: Page,
+            hold: String = HOLD,
             wanted: (String) -> Unit,
         ): HeldSockets? {
             val browser = runCatching { page.context().newCDPSession(page) }.getOrNull() ?: return null
@@ -62,10 +67,10 @@ internal class HeldSockets private constructor(
                 browser.send("Runtime.enable")
                 browser.send("Runtime.addBinding", JsonObject().apply { addProperty("name", TELL) })
                 browser.send("Page.enable")
-                val script = browser.send("Page.addScriptToEvaluateOnNewDocument", JsonObject().apply { addProperty("source", HOLD) })
+                val script = browser.send("Page.addScriptToEvaluateOnNewDocument", JsonObject().apply { addProperty("source", hold) })
                 HeldSockets(page, browser, script.get("identifier").asString).also {
                     held = it
-                    page.frames().forEach(::holdIn)
+                    page.frames().forEach { frame -> holdIn(frame, hold) }
                 }
             } catch (_: PlaywrightException) {
                 held?.release() ?: runCatching { browser.detach() }
@@ -74,9 +79,12 @@ internal class HeldSockets private constructor(
         }
 
         /** A frame that went away meanwhile, or whose page did not begin to arrive yet (a map further down), opens nothing. */
-        private fun holdIn(frame: Frame) {
+        private fun holdIn(
+            frame: Frame,
+            hold: String,
+        ) {
             try {
-                within(frame, HOLD)
+                within(frame, hold)
             } catch (e: PlaywrightException) {
                 if (!frame.isDetached && frame.url().isNotEmpty()) throw e
             }

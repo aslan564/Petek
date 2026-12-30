@@ -247,6 +247,31 @@ class ControlChecksRunFunctionTest {
         }
 
     @Test
+    fun `when only buttons of the menu were pressed and none did anything, nothing was judged`() =
+        runBlocking<Unit> {
+            val (outcome, _) = fake { controls = PageControls(listOf(PageControl("#one", "Our story", inMenu = true))) }
+            outcome.fine()
+            withClue(outcome.summary) {
+                outcome.judged shouldBe false
+                outcome.summary shouldContain "'Our story' of the menu does nothing"
+                outcome.summary shouldNotContain "did something"
+            }
+        }
+
+    @Test
+    fun `a page that leads to another site is not pressed on`() =
+        runBlocking<Unit> {
+            val (outcome, session) =
+                fake {
+                    redirects["/"] = "https://sign-in.example/"
+                    controls = PageControls(listOf(PageControl("#one", "Shop now")))
+                }
+            outcome.fine()
+            withClue(outcome.summary) { outcome.summary shouldContain "it leads to another site" }
+            session.actions.none { "open a trial" in it } shouldBe true
+        }
+
+    @Test
     fun `a page whose script did not come a second time is not judged`() =
         runBlocking<Unit> {
             val (outcome, _) =

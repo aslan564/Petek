@@ -63,6 +63,13 @@ class ButtonTrialTest {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
             createContext("/") { exchange ->
                 val path = exchange.requestURI.path
+                if (path == "/stream") {
+                    exchange.responseHeaders.add("Content-Type", "text/event-stream")
+                    exchange.sendResponseHeaders(200, 0)
+                    exchange.responseBody.flush()
+                    Thread.sleep(8_000)
+                    return@createContext exchange.close()
+                }
                 val body = PAGES[path] ?: SCRIPTS[path] ?: "[]"
                 if (path !in PAGES && path !in SCRIPTS && path != "/favicon.ico") reached += "${exchange.requestMethod} $path"
                 exchange.responseHeaders.add("Content-Type", if (path in SCRIPTS) "text/javascript" else "text/html; charset=utf-8")
@@ -273,6 +280,73 @@ class ButtonTrialTest {
         }
 
     @Test
+    fun `a page of another site is not copied`() =
+        runBlocking<Unit> {
+            val session =
+                sessions.open(SessionOptions("tester", URI("http://127.0.0.1:${site.address.port}"), defaultTimeout = 5.seconds))
+            try {
+                session.navigate("http://localhost:${site.address.port}/narrow")
+                session.buttonTrial() shouldBe null
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `scripts that come only once the visitor moves the pointer or scrolls are there before a button is pressed`() =
+        runBlocking<Unit> {
+            on("/wakes-on-move") { trial, address -> trial.press("Menu", address)?.sure shouldBe true }
+            on("/wakes-on-scroll") { trial, address -> trial.press("Open", address)?.sure shouldBe true }
+        }
+
+    @Test
+    fun `a page whose script is asked for too late to come says nothing about its buttons`() =
+        runBlocking<Unit> {
+            on("/wakes-late") { trial, address ->
+                trial.open(address)
+                trial.press("button", within = 300.milliseconds)?.sure shouldBe false
+            }
+        }
+
+    @Test
+    fun `a page with a WebSocket keeps working, but silence there proves nothing`() =
+        runBlocking<Unit> {
+            on("/live") { trial, address ->
+                trial.press("Help", address) shouldBe PressAnswer("the page changed")
+                trial.press("Send", address).shouldNotBeNull()
+                trial.press("Dead", address)?.sure shouldBe false
+            }
+        }
+
+    @Test
+    fun `a button that leads to the page it stands on is neither fine nor dead, a link to nowhere is dead`() =
+        runBlocking<Unit> {
+            on("/same") { trial, address ->
+                trial.press("Demo Portal", address)?.sure shouldBe false
+                trial.press("Nowhere", address).shouldBeNull()
+            }
+        }
+
+    @Test
+    fun `what may be a counter or the site's own list of events is not taken for silence`() =
+        runBlocking<Unit> {
+            on("/calendar") { trial, address ->
+                trial.open(address, watched = 300.milliseconds)
+                trial.press("Add it", address)?.sure shouldBe false
+                trial.press("Dead", address).shouldBeNull()
+            }
+        }
+
+    @Test
+    fun `an icon that is swapped is an answer, a ring around the pointer is none`() =
+        runBlocking<Unit> {
+            on("/icons") { trial, address ->
+                trial.press("Favourite", address)?.sure shouldBe true
+                trial.press("Rings", address).shouldBeNull()
+            }
+        }
+
+    @Test
     fun `the copy is as wide as the tester's page`() =
         runBlocking<Unit> {
             on("/narrow", Viewport(390, 844)) { trial, address -> trial.press("Open", address).shouldNotBeNull() }
@@ -307,6 +381,8 @@ class ButtonTrialTest {
         }
 
     private companion object {
+        const val LOADS =
+            "const load = () => { const s = document.createElement('script'); s.src = '/menu.js'; document.head.append(s); }; "
         const val SOCKET = "location.origin.replace('http', 'ws')"
 
         /** What a press may do that no page shows. */
@@ -343,6 +419,7 @@ class ButtonTrialTest {
             )
         val SCRIPTS =
             mapOf(
+                "/menu.js" to "document.querySelector('button').onclick = () => document.body.append('Mugs')",
                 "/once.js" to "document.querySelector('button').onclick = () => document.body.append('Here')",
                 "/socket-at-once.js" to "new WebSocket($SOCKET + '/once/socket')",
                 "/worker.js" to "fetch('/hit/worker', {method: 'POST', body: 'x'}).catch(() => {})",
@@ -391,6 +468,42 @@ class ButtonTrialTest {
                     hang.onclick = () => { for (;;) {} };
                     </script>
                     """,
+                "/wakes-on-move" to
+                    "<!doctype html><title>Wakes</title><p style='height:200px'></p><button>Menu</button><script>$LOADS" +
+                    "addEventListener('mousemove', load, {once: true})</script>",
+                "/wakes-on-scroll" to
+                    "<!doctype html><title>Wakes</title><p style='height:3000px'></p><button>Open</button><script>$LOADS" +
+                    "new IntersectionObserver((all) => { if (all[0].isIntersecting) load(); })" +
+                    ".observe(document.querySelector('button'))</script>",
+                "/wakes-late" to
+                    "<!doctype html><title>Wakes</title><button>Open</button><script>$LOADS" +
+                    "const news = new EventSource('/stream'); news.onerror = () => { news.close(); load(); };</script>",
+                "/live" to
+                    """
+                    <!doctype html><title>Live</title><p><button id=help>Help</button></p><p><button id=send>Send</button></p>
+                    <p><button>Dead</button></p><p id=box hidden>Ask us</p>
+                    <script>
+                    const ws = new WebSocket(location.origin.replace('http', 'ws') + '/live-socket');
+                    ws.addEventListener('close', () => {});
+                    help.onclick = () => { box.hidden = false; };
+                    send.onclick = () => ws.send('hello');
+                    </script>""",
+                "/same" to
+                    """
+                    <!doctype html><title>Same</title><div><button id=logo>Demo Portal</button></div><p><a href="#">Nowhere</a></p>
+                    <script>logo.onclick = () => history.pushState({}, '', location.pathname);</script>""",
+                "/calendar" to
+                    """
+                    <!doctype html><title>Calendar</title><p><button id=add>Add it</button></p><p><button>Dead</button></p>
+                    <script>add.onclick = () => fetch('/api/events', {method: 'POST', body: '{}'}).catch(() => {});</script>""",
+                "/icons" to
+                    """
+                    <!doctype html><title>Icons</title><style>i{display:inline-block;width:20px;height:20px;background:#ccc}</style>
+                    <p><button id=heart aria-label="Favourite"><i class="far"></i></button></p><p><button id=rings>Rings</button></p>
+                    <script>
+                    heart.onclick = () => { const it = document.createElement('i'); it.className = 'fas'; heart.firstChild.replaceWith(it); };
+                    rings.onclick = () => { const it = document.createElement('span'); rings.append(it); setTimeout(() => it.remove(), 200); };
+                    </script>""",
                 "/narrow" to
                     """
                     <!doctype html><title>Narrow</title><button id=open>Open</button><p id=out></p>

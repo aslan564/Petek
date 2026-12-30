@@ -30,6 +30,25 @@ class ReadingBodiesTest {
             """{"page":1,"title":"Draft"}""",
             """{"query":"delete everything"}""",
             """{"from":"AZ21","to":"AZ22"}""",
+            """{"order":{"product":5,"qty":1},"page":1}""",
+            """{"query":{"name":"x","price":5}}""",
+            """{"page":"/pricing"}""",
         ).forEach { withClue(it) { ReadingBodies.asks(it) shouldBe false } }
+    }
+
+    @Test
+    fun `a question goes to an address that answers, not to one that keeps something`() {
+        fun asks(
+            name: String,
+            body: String,
+        ) = withClue("$name $body") { HeldWrites.isQuestion(name, body) }
+        asks("POST https://portal.example/api/list", """{"page":2}""") shouldBe true
+        asks("POST https://portal.example/graphql", """{"query":"mutation { markAllRead { ok } }"}""") shouldBe false
+        asks("POST https://portal.example/api", """{"query":"mutation { markAllRead { ok } }"}""") shouldBe false
+        asks("POST https://portal.example/graphql", """{"query":"markAllRead"}""") shouldBe false
+        asks("POST https://portal.example/api/preferences", """{"pageSize":50}""") shouldBe false
+        asks("POST https://portal.example/api/search-history", """{"search":"mug"}""") shouldBe false
+        asks("POST https://portal.example/api/views", """{"page":2}""") shouldBe false
+        asks("PUT https://portal.example/api/list", """{"page":2}""") shouldBe false
     }
 }

@@ -45,7 +45,23 @@ class SecretWordsTest {
             "Tek kullanımlık şifre",
             "Şifrələmə açarı",
             "I do not want a new password",
+            "Şifre sorusu",
+            "Parolun bərpası sualı",
+            "Şifrəli qeyd",
+            "Promo şifre",
+            "Dəvət şifrəsi",
+            "Webinar parolu",
+            "Müvəqqəti parol",
+            "Временный пароль",
+            "Temporary password",
         ).forEach { hides(it) shouldBe false }
+    }
+
+    @Test
+    fun `a name may hold the short word between marks, a label may not`() {
+        listOf("user_pass", "login-pass", "pass", "userPassword").forEach { withClue(it) { SecretWords.namesPassword(it) shouldBe true } }
+        listOf("passenger", "compass").forEach { withClue(it) { SecretWords.namesPassword(it) shouldBe false } }
+        hides("Boarding pass") shouldBe false
     }
 
     @Test

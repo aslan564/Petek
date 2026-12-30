@@ -62,7 +62,7 @@ internal class ControlCheck(
     private suspend fun look(page: String): String? {
         if (!trace.opens(page)) return "it could not be opened"
         val address = session.currentUrl()
-        val trial = session.buttonTrial() ?: return "the browser cannot tell"
+        val trial = session.buttonTrial() ?: return "it leads to another site, or the browser cannot tell"
         return try {
             val first = trace.act("watch $page and read its buttons") { trial.open(address, WATCHED) }
             when {
@@ -290,13 +290,11 @@ internal class ControlCheck(
             trace.captureScreenshot()
             return failed(FailureReason.CONTROL_DEAD, "${problems.size} problem(s): ${problems.take(MAX_LISTED).joinToString("; ")}.$rest")
         }
-        if (pressed == 0 ||
-            (judged == 0 && ofMenu.isEmpty())
-        ) {
-            return couldNotJudge("the buttons of ${pages.joinToString()}", "none could be tried.$rest")
+        if (judged == 0) {
+            val why = if (ofMenu.isEmpty()) "none could be tried" else "only buttons of the menu could be tried"
+            return couldNotJudge("the buttons of ${pages.joinToString()}", "$why.$rest")
         }
-        val silent = if (ofMenu.isEmpty()) "each did something" else "each but those of the menu did something"
-        return succeeded("Pressed ${judged + ofMenu.size} button(s) of ${pages.size - unread.size} page(s): $silent.$rest")
+        return succeeded("Pressed $judged button(s) of ${pages.size - unread.size} page(s): each did something.$rest")
     }
 
     private companion object {

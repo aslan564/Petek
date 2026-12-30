@@ -192,7 +192,7 @@ sonrakıların hamısını sındırır.
   düymələrinə brauzerin atılan nüsxəsində basır, saytda heç nəyi dəyişmir. O an haqlı olaraq heç nə etməyə bilənlərə (sönük,
   artıq seçilmiş, "Sıfırla", boş formanın düyməsi) basmır, sayını addımda yazır. Saytın yazını yazı kimi göstərdiyini yoxlamaq üçün
   `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` yazın (`list` aşağıdakı kimidir): formaya zərərsiz bir teq
-  yazır; sayt ondan səhifənin hissəsini düzəldirsə, keçmir. Formanı göndərən hər kəs kimi bir qeyd yaradır. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  yazır; sayt ondan səhifənin hissəsini düzəldirsə, keçmir. Formanı göndərən hər kəs kimi qeyd yaradır; sayt teqi rədd etsə, üç dəfəyə qədər. Neçə dəfə göndərdiyi və qalanı hansı sözlə tapmaq addımda yazılır. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
   (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
   `shows` mətni yeni olmalıdır: səhifədə forma doldurulmazdan əvvəl də olan mətn heç nə demir və yekunda bu yazılır.

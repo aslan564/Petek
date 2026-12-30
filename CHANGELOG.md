@@ -19,11 +19,12 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **Buttons and links that do nothing.** `control_checks` presses the buttons of a page and tells the ones after which nothing
   changes, nothing is asked of the site and nothing opens, tried again with more time. One that may rightly do nothing now
   (disabled, already chosen, "Reset", "Next") is not pressed, and the step says how many
-  those were and names a few. Neither is one told whose page moves or asks by itself so that nobody can tell: it counts as not
-  judged. The presses happen in a copy of the tester's browser that is thrown away, and nothing they send reaches the site; a
+  those were and names a few. Neither is one told whose page moves or asks by itself, or speaks through a WebSocket, so that nobody
+  can tell: it counts as not judged. The presses happen in a copy of the tester's browser that is thrown away, and nothing they send reaches the site; a
   page that writes something as it opens is not opened for them a second time.
 - **Texts that the site runs as code.** `markup_form` types a tag without any effect into a form and tells a site that makes a
-  part of its page of it. It sends no script and no other attack. A site that shows the text to nobody is not judged.
+  part of its page of it. It sends no script and no other attack, leaves a form
+  alone that holds somebody's text, and says how often it sent one and how to find what it left. A site that shows the text to nobody is not judged.
 - **"Could not judge" of `form_parts` and `basket_checks`** no longer counts as a check that passed.
 - **Dates in the order of their first digits.** `order` tells a list where 02.03 stands before 15.01 because the day was
   compared, not the date, and a list called newest first whose dates run the other way.

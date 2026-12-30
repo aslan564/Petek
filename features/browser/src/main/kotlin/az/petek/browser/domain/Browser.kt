@@ -1082,7 +1082,10 @@ interface BrowserSession {
      */
     suspend fun layersOutside(): List<LayerFact> = emptyList()
 
-    /** Buttons pressed only to see that they do something, in copies of this session's browser; null when it cannot make one. */
+    /**
+     * Buttons pressed only to see that they do something, in copies of this session's browser; null when it cannot make one, or
+     * when the page shown is another site's, as a sign-in service is.
+     */
     suspend fun buttonTrial(): ButtonTrial? = null
 
     /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */

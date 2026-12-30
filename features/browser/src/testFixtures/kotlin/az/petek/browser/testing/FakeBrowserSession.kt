@@ -90,9 +90,12 @@ class FakeBrowserSession(
         onAction(action)
     }
 
+    /** Where the site sends whoever asks for an address. */
+    val redirects = ConcurrentHashMap<String, String>()
+
     override suspend fun navigate(pathOrUrl: String) {
         record("navigate $pathOrUrl")
-        url = pathOrUrl
+        url = redirects[pathOrUrl] ?: pathOrUrl
         // A new page: the watches of the old one are gone with it.
         watches.clear()
     }
@@ -452,7 +455,8 @@ class FakeBrowserSession(
     /** Where a trial's opening ends up, by its place, for one that does not stay on the page asked for. */
     val trialLands = ConcurrentHashMap<Int, String>()
 
-    override suspend fun buttonTrial(): ButtonTrial? = if (controls == null && controlsByUrl.isEmpty()) null else FakeButtonTrial()
+    override suspend fun buttonTrial(): ButtonTrial? =
+        if ((controls == null && controlsByUrl.isEmpty()) || redirects.containsValue(url)) null else FakeButtonTrial()
 
     private inner class FakeButtonTrial : ButtonTrial {
         private var opened = 0

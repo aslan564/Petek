@@ -164,6 +164,33 @@ class MarkupFormRunFunctionTest {
     }
 
     @Test
+    fun `what the form left on the site is named with every outcome`() =
+        runBlocking<Unit> {
+            for ((habit, times) in listOf("shows" to 1, "plain names" to 2)) {
+                val site = NoteSite(habits = setOf(habit))
+                val outcome = type(site, "/new", "/notes")
+                withClue(outcome.summary) { outcome.summary shouldContain Regex("sent $times time\\(s\\).*petek-[a-z0-9]+") }
+            }
+            type(NoteSite(setOf("text")), "/new", "/notes").summary shouldContain Regex("sent 1 time\\(s\\).*petek-[a-z0-9]+")
+        }
+
+    @Test
+    fun `a form that holds somebody's text already is not written over`() =
+        runTest {
+            val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
+            fixture.browser.visibleSelectors += "#send"
+            fixture.browser.forms["#send"] =
+                listOf(
+                    FormField("#title", "text", "Title", optional = false, value = "Our prices"),
+                    FormField("#text", "textarea", "Text", optional = false),
+                )
+            val outcome = fixture.run("markup_form", mapOf("page" to "/notes/1/edit", "submit" to "#send"))
+            outcome.judged shouldBe false
+            outcome.summary shouldContain "holds a text already"
+            fixture.browser.actions.none { it.startsWith("fillSelector") || it.startsWith("clickSelector") } shouldBe true
+        }
+
+    @Test
     fun `only what was seen as a text is said to have stayed one`() =
         runBlocking<Unit> {
             val outcome = type(NoteSite(habits = setOf("titles only")), "/new", "/notes")

@@ -212,8 +212,8 @@ object HtmlScanner {
 
         /** Some pages ask for a password in a plain text field; form-fields.js of the browser says the same. */
         private fun asksPassword(label: String?): Boolean =
-            listOf("name", "id", "placeholder", "aria-label").any { SecretWords.saysPassword(attributes[it].orEmpty()) } ||
-                SecretWords.saysPassword(label.orEmpty())
+            listOf("name", "id", "placeholder", "aria-label").any { SecretWords.namesPassword(attributes[it].orEmpty()) } ||
+                SecretWords.namesPassword(label.orEmpty())
 
         fun build(labelsFor: Map<String, String>): ScannedField {
             val id = attributes["id"]?.takeIf { it.isNotBlank() }

@@ -165,7 +165,7 @@ petek run suite.yaml
   these pages in a copy of the browser that is thrown away, and changes nothing on the site. Those that may rightly do nothing
   just then (disabled, already chosen, "Reset", the button of an empty form) are not pressed; the step says how many. To see that the site shows a text as a text add
   `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` (`list` as below): it types a harmless tag and fails when
-  the site makes a part of its page of it. It saves a record, like anybody who sends the form.
+  the site makes a part of its page of it. It saves a record like anybody who sends the form, up to three where the tag is turned down; the step says how many and how to find them.
   For a page with rules of its own (limits, fees, totals) write what must happen:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
   A text in `shows` must be new: one the page showed before the form was filled in says nothing, and the summary says so.

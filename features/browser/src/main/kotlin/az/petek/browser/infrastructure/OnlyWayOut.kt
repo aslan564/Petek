@@ -67,7 +67,10 @@ internal class OnlyWayOut(
         browser.use {
             try {
                 passing += browser
+                // The browser says at once where it wants to go; whoever says nothing is somebody else.
+                browser.soTimeout = GREETING_MS
                 val (host, port) = wanted(browser)
+                browser.soTimeout = 0
                 if (isShut) return browser.getOutputStream().write(reply(NOT_ALLOWED))
                 val site =
                     try {
@@ -141,6 +144,7 @@ internal class OnlyWayOut(
 
     private companion object {
         const val WAITING = 200
+        const val GREETING_MS = 10_000
         const val NEXT_TRY_MS = 50L
         const val VERSION: Byte = 5
         const val OPEN_TO_ALL: Byte = 0

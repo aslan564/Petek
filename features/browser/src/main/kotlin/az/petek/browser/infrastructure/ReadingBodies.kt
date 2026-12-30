@@ -35,13 +35,29 @@ internal object ReadingBodies {
     private val ASKING =
         setOf("page", "pageindex", "pagenumber", "pagesize", "perpage", "limit", "offset", "cursor", "sort", "sorting", "sortby") +
             setOf("sortdir", "sortfield", "sortorder", "orderby", "filter", "filters", "q", "query", "search", "keyword", "keywords")
+    private val FILTERS = setOf("filter", "filters", "where")
+
+    /** These are numbers in a question; `{"page":"/prices"}` tells what was looked at. */
+    private val COUNTED = setOf("page", "pageindex", "pagenumber", "pagesize", "perpage", "limit", "offset")
+    private val NUMBER = Regex("\"?\\d+\"?")
     private val KEYS = Regex("[.\\[\\]]+")
     private val FORM = Regex("[^=&\\s{\"]+=[^&\\s]*(?:&[^=&\\s]+=[^&\\s]*)*")
 
     /** Whether [body] is nothing but a question by itself, whatever was asked before: a page of a list, a search, a filter. */
     fun asks(body: String): Boolean {
         val said = leavesOf(body) ?: return false
-        return said.keys.all { it.isIn(READING) } && said.keys.any { it.isIn(ASKING) } && said.values.none { UnsafeLinks.looksUnsafe(it) }
+        return said.keys.all { it.isAsked() } && said.keys.any { it.isIn(ASKING) } &&
+            said.none { (key, value) ->
+                UnsafeLinks.looksUnsafe(value) ||
+                    (named(key.split(KEYS).last()) in COUNTED && !NUMBER.matches(value))
+            }
+    }
+
+    /** The word itself has to be one of a question; what stands under it only where a filter is meant: `order` may be goods. */
+    private fun String.isAsked(): Boolean {
+        val parts = split(KEYS).filter { it.isNotEmpty() }
+        val last = parts.lastOrNull { part -> part.any { !it.isDigit() } } ?: return false
+        return named(last) in READING || parts.any { named(it) in FILTERS }
     }
 
     fun alike(
@@ -56,7 +72,9 @@ internal object ReadingBodies {
         }
     }
 
-    private fun String.isIn(words: Set<String>) = split(KEYS).any { part -> part.lowercase().filter { it != '_' && it != '-' } in words }
+    private fun String.isIn(words: Set<String>) = split(KEYS).any { part -> named(part) in words }
+
+    private fun named(part: String) = part.lowercase().filter { it != '_' && it != '-' }
 
     /** Every value of [body] by where it stands (`filter.status`); null when it is neither JSON nor a form. */
     private fun leavesOf(body: String): Map<String, String>? =

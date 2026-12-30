@@ -41,7 +41,15 @@ internal object DateOrder {
     private val TALK =
         Regex(
             "messag|comment|chat|repl(?:y|ies)|conversation|mesaj|ismarış|şərh|söhbət|yazışma|rəy|сообщени|коммент|чат|ответ|" +
-                "yorum|sohbet|comentari|discu[țt]i",
+                "yorum|sohbet|comentari|discu[țt]i|review|отзыв|recenzi|değerlendirme",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** In order of when somebody did something to a thing, not of the day the thing shows. */
+    private val TOUCHED =
+        Regex(
+            "add(?:ed|itions)|view|visited|opened|updat|chang|edit|əlavə|baxıl|yenilən|dəyiş|добавл|просмотр|обновл|измен|" +
+                "eklen|görüntülen|güncellen|değiş|adăugat|vizualizat|actualizat|modific",
             RegexOption.IGNORE_CASE,
         )
     private const val MOST_WORDS = 4
@@ -49,7 +57,9 @@ internal object DateOrder {
 
     /** So many different days stand in the order of their letters by chance in one list of some hundreds. */
     private const val MIN_AS_TEXT = 6
-    private const val MIN_LATEST = 3
+
+    /** Rows in order of something else stand so by chance in one of a hundred lists. */
+    private const val MIN_LATEST = 5
     private const val MOST_YEARS = 3
     private const val YEAR = 4
     private const val A_DAY = 86_400
@@ -113,7 +123,7 @@ internal object DateOrder {
         // The nearest heading is the list's own: one further up heads something else.
         val heading = lines.subList(maxOf(0, first - HEADING_ABOVE), first).lastOrNull { it in headings } ?: return null
         val claims = LATEST.containsMatchIn(heading) && heading.split(' ').size in 2..MOST_WORDS
-        if (!claims || LAST_DAY.containsMatchIn(heading) || TALK.containsMatchIn(heading)) return null
+        if (!claims || listOf(LAST_DAY, TALK, TOUCHED).any { it.containsMatchIn(heading) }) return null
         // Said once for every entry it is the entry's own label.
         if (lines.count { it == heading } > 1 || ShownList.OTHER_ORDER.containsMatchIn(visibleText)) return null
         return "calls a list \"$heading\", but it starts with the oldest (${days.first()} before ${days.last()})"

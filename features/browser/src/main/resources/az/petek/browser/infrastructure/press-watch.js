@@ -60,8 +60,10 @@
   const keysOf = (change, el) => (change.type === 'childList'
     ? [...change.addedNodes, ...change.removedNodes].map((node) => `part ${path(el)}|${looksOf(node)}|${saysOf(node)}`)
     : [`look ${placeOf(el)} ${change.attributeName || ''}`]);
-  // The ring a pressed button draws around the pointer comes with every press, whatever the button does.
+  // The ring a pressed button draws around the pointer comes with every press, whatever the button does. A sign that stood in it
+  // before and is gone was swapped for another.
   const isRipple = (change) => pressed && change.type === 'childList' && pressed.contains(change.target) &&
+    !Array.from(change.removedNodes).some((node) => seenBefore.has(node)) &&
     [...change.addedNodes, ...change.removedNodes].every((node) => !(node.textContent || '').trim() &&
       !(node.querySelector && (node.matches('svg, img') || node.querySelector('svg, img'))));
   // A clock goes on whatever is pressed: the same words with another number.
@@ -145,7 +147,11 @@
   hook(HTMLInputElement.prototype, 'showPicker', true);
   const bare = (address) => address.replace(/#$/, '');
   const here = bare(location.href);
-  const onNavigate = (event) => { if (bare(event.destination.url) !== here) tell('another address', 'address'); };
+  // Led to where one is already, a page has nothing to show: such a button is not dead. `#` alone leads nowhere.
+  const onNavigate = (event) => {
+    if (bare(event.destination.url) !== here) tell('another address', 'address');
+    else if (counting && !event.destination.url.endsWith('#')) maybe = true;
+  };
   if (window.navigation) navigation.addEventListener('navigate', onNavigate);
   const values = () => JSON.stringify(Array.from(document.querySelectorAll('input, textarea, select, details, dialog, progress, video, audio'))
     .map((el) => [el.value, el.checked, el.open, el.paused, el.type]));

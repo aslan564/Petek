@@ -51,13 +51,17 @@ object SecretWords {
 
     /**
      * Words about a password that are no password (its hint, its rules), one that is meant to be handed on (of a meeting, of a
-     * guest network), and the personal number some papers call a PIN. Folded, like what they are looked for in.
+     * guest network, of an invitation, for the first day), and the personal number
+     * some papers call a PIN. Folded, like what they are looked for in.
      */
     private val ABOUT =
         Regex(
             "hint|name|(?<!\\p{L})adi(?!\\p{L})|policy|length|uzunlu|strength|manager|generat|link|e-?mail|e-?poct|expir|reset|" +
                 "подсказ|длин|ipucu|\\?|meeting|wi-?fi|network|room|guest|toplanti|gorus|sebeke|otaq|конференц|сет[ьи]|" +
-                "vesiqe|sexsiyyet|kimlik|(?<!\\p{L})fin(?!\\p{L})",
+                "vesiqe|sexsiyyet|kimlik|" +
+                "sual|soru(?!mlu)|question|вопрос|intreb|invit|devet|davet|приглаш|promo|webinar|vebinar|" +
+                "lesson|(?<!\\p{L})ders|" +
+                "temporar|muveqqeti|gecici|временн|(?<!\\p{L})sifreli|(?<!\\p{L})fin(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
 
@@ -84,6 +88,12 @@ object SecretWords {
 
     /** Whether [text], a label or a name, speaks of a password. */
     fun saysPassword(text: String): Boolean = PASSWORD.containsMatchIn(text) || PASSWORD.containsMatchIn(WordMatching.fold(text))
+
+    /** The short word in a name, between marks: `user_pass`. In a label it is a ticket. */
+    private val SHORT = Regex("(^|[^a-z])pass($|[^a-z])", RegexOption.IGNORE_CASE)
+
+    /** Whether [name], as the code of a page calls a field, is a password's; `form-fields.js` says the same. */
+    fun namesPassword(name: String): Boolean = saysPassword(name) || SHORT.containsMatchIn(name)
 
     /** Whether [field] is for a password, or for the PIN of a card or an account. */
     fun shouldHide(field: OpenField): Boolean {

@@ -23,15 +23,18 @@ internal class MissingScripts {
     private val names = LinkedHashSet<String>()
 
     fun watch(context: BrowserContext) {
-        context.onResponse { if (it.status() >= FIRST_ERROR) note(it.request()) }
+        // One that came after all is missing no more: a server that had enough of being asked may have again.
+        context.onResponse { if (it.status() >= FIRST_ERROR) note(it.request()) else names -= nameOf(it.request()) }
         context.onRequestFailed { if (it.failure() != LEFT) note(it) }
     }
 
     fun all(): Set<String> = names.toSet()
 
     private fun note(request: Request) {
-        if (request.resourceType() == "script" && names.size < MOST) names += request.url().substringBefore('?')
+        if (request.resourceType() == "script" && names.size < MOST) names += nameOf(request)
     }
+
+    private fun nameOf(request: Request) = request.url().substringBefore('?')
 
     private companion object {
         const val FIRST_ERROR = 400

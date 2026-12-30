@@ -27,9 +27,11 @@ internal object PrivacyWords {
                 "bonus|vouchers?|coupons?|library|member|donat|charit|" +
                 "nümunə|hədiyyə|sınaq|kitabxana|yardım|ianə|пример|тестов|подароч|бонусн|библиотеч|пожертв|помощ|" +
                 "örnek|hediye|kütüphane|bağış|discount|club|reward|endirim|klub|скидочн|клубн|накопит|indirim|kulüp|reducer|fidel|" +
+                "лояльн|sadakat|sadiqlik|loialit|tələbə|öğrenci|student|студенч|fuel|yanacaq|топливн|yakıt|" +
                 // A card meant to be paid to is shown on purpose.
                 "(?:pay|send|transfer) (?:it |(?:the )?money )?to|payment to|köçür|ödəniş üçün|ödəyin|göndər|перевод|перевед|перечисл|" +
-                "реквизит|оплат\\p{L}* на|havale|gönder|ödeme için|plăti|transfer)",
+                "реквизит|rekvizit|rechizit|bank(?: account)? details|" +
+                "оплат\\p{L}* на|для оплат|ödəmə üçün|ödəniş üsul|havale|gönder|ödeme için|plăti|transfer)",
             RegexOption.IGNORE_CASE,
         )
     private val KNOWN_FOR_TESTS =
@@ -41,6 +43,15 @@ internal object PrivacyWords {
             "newsletter|marketing|promotion|promo(?!\\p{L})|special offers|(?:offers|deals|news|updates) (?:and|by|via|from)|advertis|" +
                 "reklam|kampaniya|endirim|xəbər bülleten|(?:təklif|yenilik)lər|рассылк|реклам|акци(?:и|ях)|предложени|" +
                 "kampanya|bülten|fırsat|oferte|promo[țt]i|noutăț",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** News of one's own order, or a card that gives a discount. */
+    private val OWN_BUSINESS =
+        Regex(
+            "(?<!\\p{L})(?:order|delivery|booking|account)s?(?!\\p{L})|sifariş|çatdırılma|заказ|" +
+                "достав|sipariş|teslimat|comen[zd]|livr|" +
+                "endirim kart|indirim kart|скидочн\\p{L}* карт|discount card",
             RegexOption.IGNORE_CASE,
         )
 
@@ -79,7 +90,7 @@ internal object PrivacyWords {
      * the terms to agree to, and nothing may be filled in.
      */
     private fun isGivenAhead(box: GivenConsent): Boolean {
-        if (!ADVERTISING.containsMatchIn(box.label) || REFUSES.containsMatchIn(box.label)) return false
+        if (!ADVERTISING.containsMatchIn(box.label) || listOf(REFUSES, OWN_BUSINESS).any { it.containsMatchIn(box.label) }) return false
         val (ticks, typed) = box.beside.partition { it.type == "checkbox" }
         val asked = typed.filter { it.type in TYPED }
         val secrets = asked.filter { it.type == "password" || SecretWords.saysPassword(it.label) }

@@ -59,16 +59,23 @@ class DateOrderAndPrivacyTest {
 
     @Test
     fun `a list called the latest that starts with the oldest is told`() {
-        val up = arrayOf("2025-07-01", "2025-08-12", "2025-09-30")
+        val up = arrayOf("2025-05-03", "2025-06-10", "2025-07-01", "2025-08-12", "2025-09-30")
         for (heading in listOf("Recent payments", "Son ödənişlər", "Последние платежи", "Latest orders")) {
             problem(heading, *up)!! shouldContain "calls a list \"$heading\", but it starts with the oldest"
         }
         problem("Recent payments", *up.reversedArray()).shouldBeNull()
+        // Three or four rows stand so by chance, when they are in order of something else.
+        problem("Recent payments", *up.drop(1).toTypedArray()).shouldBeNull()
+        // In order of when they came here, whatever day each of them shows.
+        for (heading in listOf("Recently added", "Recently viewed", "Recently updated", "Son əlavə edilənlər", "Недавно добавленные") +
+            listOf("Last viewed", "Latest reviews", "Последние отзывы", "Ultimele recenzii", "En son eklenenler")) {
+            problem(heading, *up).shouldBeNull()
+        }
         for (heading in listOf("Son ödəniş tarixi", "Son gün", "Son başvuru tarihi", "Последний срок", "Latest date")) {
             problem(heading, *up).shouldBeNull()
         }
         // The nearest of what is still to come stands first.
-        problem("Latest events", "2025-07-01", "2025-08-12", "2026-01-30").shouldBeNull()
+        problem("Latest events", "2025-05-03", "2025-06-10", "2025-07-01", "2025-08-12", "2026-01-30").shouldBeNull()
         // The page says another order, or calls every entry so.
         problem("Recent payments\nSort by date", *up).shouldBeNull()
         problem("Son ödəniş\nSon ödəniş", *up).shouldBeNull()
@@ -79,7 +86,7 @@ class DateOrderAndPrivacyTest {
 
     @Test
     fun `only the heading nearest to the list speaks for it, and talk is read from the oldest down`() {
-        val up = arrayOf("2025-07-01", "2025-08-12", "2025-09-30")
+        val up = arrayOf("2025-05-03", "2025-06-10", "2025-07-01", "2025-08-12", "2025-09-30")
 
         fun under(
             lines: String,
@@ -127,6 +134,17 @@ class DateOrderAndPrivacyTest {
                 "Send the money to card 4539 8842 1100 4824",
                 "Discount card 4539 8842 1100 4824",
                 "Endirim kartı 4539 8842 1100 4824",
+                "Bank rekvizitlərimiz\nKart nömrəsi: 4539 8842 1100 4824",
+                "Ödəniş üsulları\nKart: 4539 8842 1100 4824",
+                "Ödəmə üçün kart: 4539 8842 1100 4824",
+                "Для оплаты: карта 4539 8842 1100 4824",
+                "Rechizite bancare\nCard: 4539 8842 1100 4824",
+                "Our bank details\nCard number: 4539 8842 1100 4824",
+                "Карта лояльности 4539 8842 1100 4824",
+                "Sadakat kartı no: 4539 8842 1100 4824",
+                "Sadiqlik kartı 4539 8842 1100 4824",
+                "Tələbə kartı 4539 8842 1100 4824",
+                "Fuel card 4539 8842 1100 4824",
                 // No bank's number, on a page that speaks of a club.
                 "Our club\nPoints\nHistory\nMore\nCard 4539 8842 1100 4821",
                 // A number on a picture of a card, that no bank can have given.
@@ -173,6 +191,9 @@ class DateOrderAndPrivacyTest {
         told("Newsletter", MAIL, secret, AskedOfVisitor("Current password", "password")) shouldBe 0
         told("I do not want special offers", MAIL, TERMS) shouldBe 0
         told("Remember me", MAIL, secret) shouldBe 0
+        told("Order updates by SMS", MAIL, secret) shouldBe 0
+        told("Sifariş yenilikləri", MAIL, secret) shouldBe 0
+        told("Endirim kartım var", MAIL, secret) shouldBe 0
         // Settings and filters: no account is made there.
         told("Marketing e-mails", AskedOfVisitor("Tell me when the terms change", "checkbox")) shouldBe 0
         told("Special offers", AskedOfVisitor("Privacy mode: hide my profile", "checkbox")) shouldBe 0

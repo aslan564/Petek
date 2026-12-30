@@ -90,7 +90,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   sıra və ya axtarış sözü olmayan) saytın düymələri qiymətləndirilmir. Özü hərəkət edən karuselin düymələri də. Cari şəhər və ya
   valyuta düymədirsə və adı siyahıda yoxdursa, səhvən ölü deyilə bilər. Nüsxənin yerli SOCKS qapısı parolsuzdur (Chromium SOCKS
   parolunu dəstəkləmir): nüsxə açıq olanda, ilk basışa qədər, bu maşının başqa istifadəçisi ondan keçə bilər; parollu HTTP qapısı
-  bunu bağlayar. Nüsxə maşının proksisindən adi `http` saytına da CONNECT ilə keçir, bəzi proksilər bunu rədd edir.
+  bunu bağlayar. Səhifə açılanda özü başqa ünvana keçirsə,
+  gedərkən göndərdiyi mesaj (`pagehide`) və qabaqcadan yüklədiyi səhifə (speculation rules) nüsxədən çıxa bilər: qapı ilk
+  basışda bağlanır, marşrutlar isə bunları görmür. WebSocket açan səhifədə səssiz düymə qiymətləndirilmir. Nüsxə maşının proksisindən adi `http` saytına da CONNECT ilə keçir, bəzi proksilər bunu rədd edir.
   Parolun gücünü göstərən zolaq, geri sayan saat və saat qurşağı hələ yoxlanmır.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və
   `postgres://ad:parol@host` şəklini yox; belə `before_run` düşəndə sirr sübutda, loqda və `abortReason`-da görünür.

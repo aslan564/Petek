@@ -713,8 +713,15 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun layersOutside(): List<LayerFact> =
         perform("open the page's menus") { LayersReading.of(page) { SecretRedactor.redactText(it, masked()) } }
 
-    override suspend fun buttonTrial(): ButtonTrial =
+    override suspend fun buttonTrial(): ButtonTrial? =
         perform("copy the browser") {
+            fun hostOf(address: String) =
+                runCatching { URI(address).host }
+                    .getOrNull()
+                    .orEmpty()
+                    .lowercase()
+                    .removePrefix("www.")
+            if (hostOf(page.url().substringBefore('?').substringBefore('#')) != hostOf(options.baseUrl.toString())) return@perform null
             PlaywrightButtonTrial(
                 copy = { handles.copy(closings) },
                 sessions = capturedSessionStorage(),

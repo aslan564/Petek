@@ -76,9 +76,14 @@ internal class MarkupFormRunFunction(
         private var signsUp = false
         private var sends = 0
 
+        /** How often the button of the form was pressed. */
+        private var sent = 0
+
         suspend fun run(): ActionOutcome {
             val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
             if (first.none(::takesMarkup)) return notJudged("it has no field for free text")
+            // Somebody wrote it, and it would be written over.
+            first.firstOrNull { takesMarkup(it) && it.value.isNotBlank() }?.let { return notJudged("'${it.label}' holds a text already") }
             signsUp = accounts.opens(trace, page, first)
             return accounts.around(trace, signsUp) { judge(if (signsUp) signedOut() else first) }
         }
@@ -93,10 +98,10 @@ internal class MarkupFormRunFunction(
 
         private suspend fun judge(first: List<FormField>): ActionOutcome {
             if (first.none(::takesMarkup)) return notJudged("the form was not shown to a browser that is signed out")
-            val sent = go(first, ::takesMarkup)
+            val tried = go(first, ::takesMarkup)
             if (typed.isEmpty()) return notJudged("its fields take no text that long")
-            sent.found?.let { return told(it) }
-            var taken = sent.result
+            tried.found?.let { return told(it) }
+            var taken = tried.result
             if (taken.ruled && first.any { it.type == LONG_TEXT && takesMarkup(it) } &&
                 first.any { it.type != LONG_TEXT && takesMarkup(it) }
             ) {
@@ -114,7 +119,7 @@ internal class MarkupFormRunFunction(
                 val again = formAgain() ?: return notJudged("the form was not shown again")
                 val plain = go(again) { false }.result
                 if (!plain.turnedDown) {
-                    return succeeded("The form on ${trace.addressOf(page)} does not take a tag in a text (${taken.describe()}).")
+                    return succeeded("The form on ${trace.addressOf(page)} does not take a tag in a text (${taken.describe()}).${left()}")
                 }
             }
             for (address in listOfNotNull(list, page).distinct()) {
@@ -135,7 +140,9 @@ internal class MarkupFormRunFunction(
                     ?.let { " Not shown to this tester: ${it.joinToString()}." }
                     .orEmpty()
             return succeeded(
-                "What was typed into ${seen.distinct().joinToString()} of the form on ${trace.addressOf(page)} stayed a text.$rest",
+                "What was typed into ${seen.distinct().joinToString()} of the form on ${trace.addressOf(
+                    page,
+                )} stayed a text.$rest${left()}",
             )
         }
 
@@ -161,6 +168,7 @@ internal class MarkupFormRunFunction(
                 FormValues.fill(trace, fields, values)
                 delay(PREVIEW)
                 madeOf()?.let { return Sent(EMPTY, "$it while it is typed") }
+                if (button == submit) sent++
                 val result = trace.sendForm(button, fields, values)
                 madeOf()?.let { return Sent(result, "$it once the form is sent") }
                 // What still stands beside the form is its own preview, not what the site made of the text.
@@ -208,11 +216,14 @@ internal class MarkupFormRunFunction(
                 FailureReason.MARKUP_RUN,
                 "the form on ${trace.addressOf(
                     page,
-                )}: a tag typed into $what. The script of a stranger may run there for whoever opens it.",
+                )}: a tag typed into $what. The script of a stranger may run there for whoever opens it.${left()}",
             )
         }
 
-        private fun notJudged(why: String) = couldNotJudge("the form on ${trace.addressOf(page)}", "$why.")
+        private fun notJudged(why: String) = couldNotJudge("the form on ${trace.addressOf(page)}", "$why.${left()}")
+
+        /** What is left on the site, and by which word it is found. */
+        private fun left() = if (sent == 0) "" else " It was sent $sent time(s); what it left there holds '$tag' or '$PLAIN'."
     }
 
     private companion object {

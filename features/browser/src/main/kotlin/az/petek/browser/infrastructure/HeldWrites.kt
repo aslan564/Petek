@@ -19,22 +19,27 @@ import com.microsoft.playwright.Route
 import java.util.function.Consumer
 
 /**
- * Keeps everything the pages of [context] would write in the browser while a button is pressed only to see what it opens
- * ([PlaywrightBrowserSession.lookBehind]). Reading passes: GET, HEAD, OPTIONS, and a GraphQL query, which is sent as a POST.
- * Session thread only.
+ * Keeps everything the pages of [context] would write in the browser: while a button is pressed only to see what it opens
+ * ([PlaywrightBrowserSession.lookBehind]), and in the copy buttons are pressed in ([PlaywrightButtonTrial]). Reading passes: GET,
+ * HEAD, OPTIONS, a GraphQL query, which is sent as a POST, what [opening] asked before, and with [questions] a POST that only
+ * asks ([isQuestion]). After [holdEverything] nothing passes, reading neither. Session thread only.
  */
 internal class HeldWrites(
     private val context: BrowserContext,
     /** Writes that pass all the same, as `POST https://site.example/search`, when they ask what one of [opening] asked. */
     private val passing: Set<String> = emptySet(),
     private val opening: List<SentWrite> = emptyList(),
-    /** Whether a POST passes that asks for a page of a list, a search or a filter and says nothing else ([ReadingBodies.asks]). */
+    /** Whether a POST passes that asks for a page of a list, a search or a filter and says nothing else ([isQuestion]). */
     private val questions: Boolean = false,
 ) {
     private val stopped = mutableListOf<String>()
 
-    /** From now on nothing is let out, not even a question: `GET /tasks/1/archive` changes something as well. */
     var everything = false
+        private set
+
+    /** Whether a page here ever wanted a WebSocket: what it says through one, nobody hears. */
+    var wantedSocket = false
+        private set
     private val handler =
         Consumer<Route> { route ->
             val request = route.request()
@@ -63,9 +68,24 @@ internal class HeldWrites(
     /** What was stopped since this was last asked. */
     fun take(): List<String> = stopped.toList().also { stopped.clear() }
 
-    /** Keeps whatever [page] shows from opening a WebSocket; false when the browser cannot promise that. */
-    fun holdSockets(page: Page): Boolean {
-        sockets = HeldSockets.of(page) { stopped += "WEBSOCKET $it" }
+    /** From now on nothing is let out, not even a question: `GET /tasks/1/archive` changes something as well. There is no way back. */
+    fun holdEverything() {
+        everything = true
+    }
+
+    /**
+     * Keeps whatever [page] shows from opening a WebSocket, which it hears at once or, with [silently], never; false when the
+     * browser cannot promise that.
+     */
+    fun holdSockets(
+        page: Page,
+        silently: Boolean = false,
+    ): Boolean {
+        sockets =
+            HeldSockets.of(page, if (silently) HeldSockets.SILENT else HeldSockets.HOLD) {
+                wantedSocket = true
+                stopped += "WEBSOCKET $it"
+            }
         return sockets != null
     }
 
@@ -97,8 +117,8 @@ internal class HeldWrites(
     }
 
     private fun asks(request: Request): Boolean =
-        request.method() == "POST" && !UnsafeLinks.looksUnsafe(PageWrites.nameOf(request)) &&
-            PageWrites.bodyOf(request)?.let(ReadingBodies::asks) == true
+        // Nobody hears what a beacon brings, so it asks nothing.
+        request.resourceType() != "ping" && PageWrites.bodyOf(request)?.let { isQuestion(PageWrites.nameOf(request), it) } == true
 
     private fun reads(request: Request): Boolean =
         request.method().uppercase() in READING ||
@@ -118,6 +138,23 @@ internal class HeldWrites(
         // "query" is a word, GraphQL's opens a brace or says that it is a query.
         private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
+
+        /** An address that keeps what it is sent, however much it looks like a question. */
+        private val KEEPS =
+            Regex(
+                "histor|preferenc|setting|track|" +
+                    "(?<![a-z])(?:views?|log|logs|events?|recents?|saved?|favou?rites?|profile|session|state|visits?)(?![a-z])",
+                RegexOption.IGNORE_CASE,
+            )
+
+        /** Whether [body], sent by [name] (`POST https://site.example/list`), asks for a part of a list and changes nothing. */
+        fun isQuestion(
+            name: String,
+            body: String,
+        ): Boolean =
+            name.startsWith("POST ") && !UnsafeLinks.looksUnsafe(name) &&
+                !KEEPS.containsMatchIn(name.substringAfter("://").substringAfter('/', "")) &&
+                !isGraphQl(name, body) && ReadingBodies.asks(body)
 
         private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
         private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")
