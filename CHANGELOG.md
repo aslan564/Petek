@@ -20,6 +20,7 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 
 - **A field for a number, a code or a coupon is not expected to show a text of the tester's** ("the text was not seen").
 - **"Previous" sends no form.** A guide with a box to tick was opened as a form.
+- **A picture of another site that the tester's own network does not reach is advice, not a broken picture.**
 - **A check whose page is closed to testers is "not evaluated"** instead of failed; signing in there still fails.
 
 ## 0.12.2 (2026-12-30)

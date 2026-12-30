@@ -18,6 +18,7 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.AlternateFact
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FaintText
 import az.petek.browser.domain.HttpProbeResult
@@ -172,6 +173,24 @@ class PageChecksRunFunctionTest {
             outcome.summary shouldContain "links to https://gone.example/page, which answers 404"
             outcome.summary shouldNotContain "refuses.example/, which"
             outcome.summary shouldContain "1 link(s) to sites that refuse automated visitors were not judged"
+        }
+
+    @Test
+    fun `a picture of another site that this network does not reach is advice, one of the site itself is broken`() =
+        runTest {
+            val far = "https://pictures.example/tea.png"
+            browser.facts = clean().copy(images = listOf(ImageFact(far, "Tea", loaded = false)))
+            browser.onAction = { if (it == "request GET $far") throw BrowserActionException("GET $far failed: getaddrinfo ENOTFOUND") }
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "images", "pages" to "/"))
+
+            withClue(outcome.summary) {
+                outcome.status shouldBe ActionStatus.SUCCEEDED
+                outcome.summary shouldContain "the pictures from pictures.example could not be judged"
+            }
+
+            browser.onAction = { if (it == "request GET $far") throw BrowserActionException("GET $far failed: connect ECONNREFUSED") }
+            fixture.run("page_checks", mapOf("checks" to "images", "pages" to "/")).summary shouldContain "the image $far does not load"
         }
 
     @Test

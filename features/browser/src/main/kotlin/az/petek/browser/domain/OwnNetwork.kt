@@ -17,4 +17,20 @@ object OwnNetwork {
 
     /** Whether [error], as the browser words it, says that the tester's own network was away or changed. */
     fun failed(error: String): Boolean = ERRORS.any { it in error }
+
+    private val CLOSED_WAYS =
+        listOf(
+            "ENOTFOUND",
+            "EAI_AGAIN",
+            "ERR_NAME_NOT_RESOLVED",
+            "ERR_TUNNEL_CONNECTION_FAILED",
+            "ERR_PROXY_CONNECTION_FAILED",
+            "HTTP Tunneling",
+        )
+
+    /**
+     * Whether [error] of a request to another site may as well come from the tester's own network, which knows no such name
+     * or lets nobody through to it: a company's proxy, a closed test environment.
+     */
+    fun keepsAway(error: String): Boolean = CLOSED_WAYS.any { it in error }
 }
