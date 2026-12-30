@@ -161,7 +161,11 @@ object NewRecordForms {
         area: AskedArea,
     ): Boolean {
         val under = settingsOf(page)
-        val letsIn = under.any { part -> LETS_IN_BY_WORD.containsMatchIn(part) || WordMatching.words(part).any { it in LETS_IN } }
+        val letsIn =
+            under.any { part ->
+                LETS_IN_BY_WORD.containsMatchIn(part.replace(JOINED, "")) ||
+                    WordMatching.words(part).any { it in LETS_IN }
+            }
         return under.isNotEmpty() && !letsIn && area.covers(page.urlPattern) &&
             form.kind in setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
             form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
@@ -252,6 +256,7 @@ object NewRecordForms {
     }
 
     private val GLUED = Regex("(?<=[\\p{Ll}\\p{N}])(?=\\p{Lu})")
+    private val JOINED = Regex("[-_]")
     private val PATTERNS = listOf("rule", "rules", "pattern", "qayda", "şablon", "правил", "шаблон", "kural", "desen")
     private val KEPT =
         PATTERNS + listOf("tag", "tags", "label", "teq", "teqlər", "etiket", "тег", "теги", "метка", "метки", "метку")
@@ -260,7 +265,7 @@ object NewRecordForms {
     private val LETS_IN_BY_WORD =
         Regex(
             "key|pass|auth|token|secret|credential|saml|sso|ldap|2fa|mfa|factor|account|bank|payout|payment|billing|card|" +
-                "firewall|allowlist|whitelist|denylist|blacklist|automation|forward|integration|" +
+                "firewall|allowlist|whitelist|denylist|blocklist|blacklist|automation|forward|integration|" +
                 "açar|parol|şifrə|ключ|парол|anahtar|şifre",
             RegexOption.IGNORE_CASE,
         )
@@ -292,7 +297,6 @@ object NewRecordForms {
                 "redirects",
                 "domains",
                 "blocked",
-                "blocklist",
                 "bans",
                 "actions",
                 "runners",

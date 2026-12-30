@@ -189,6 +189,8 @@ class RecordStepsTest {
             Triple("/shop/settings/firewall", "Add rule", "Rule name"),
             Triple("/shop/settings/ip-allowlist", "Add rule", "Name"),
             Triple("/shop/settings/accessRules", "Save rule", "Name"),
+            Triple("/shop/settings/allow-list", "Add rule", "Name"),
+            Triple("/shop/settings/blockList", "Add rule", "Name"),
             Triple("/shop/settings/automations", "Add rule", "Name"),
             Triple("/shop/settings/tag-manager", "Save", "Container"),
         ).forEach { (path, button, label) ->
