@@ -25,32 +25,51 @@ object MaySend {
         urlPattern: String,
         reachableBy: Set<String>,
         vararg says: String,
-    ): String? =
-        when {
+    ): String? {
+        val texts = arrayOf(form.purpose, form.submitSelector.orEmpty(), form.actionPath.orEmpty(), form.opener.orEmpty(), *says)
+        return when {
             isOpenAdminPage(urlPattern, reachableBy) -> {
                 "it is on an administration page open to everybody"
             }
 
-            LinkPolicy.looksIrreversible(
-                form.purpose,
-                form.submitSelector.orEmpty(),
-                form.actionPath.orEmpty(),
-                form.opener.orEmpty(),
-                *says,
-            ) -> {
+            LinkPolicy.looksIrreversible(*texts) -> {
                 "it deletes or closes something for good"
+            }
+
+            cancels(*texts) -> {
+                CANCELS
             }
 
             else -> {
                 NotOurs.reason(form, urlPattern)
             }
         }
+    }
+
+    const val CANCELS = "it cancels an order or a subscription, or ends a session"
+
+    /** Whether one of [texts] (a button, its form, the address it sends to) cancels what somebody has ordered or subscribed to. */
+    fun cancels(vararg texts: String): Boolean = texts.any(EndingWords::cancels)
+
+    private val DECIDES = setOf(ActionKind.ASSIGN, ActionKind.APPROVE, ActionKind.REJECT)
+
+    /** Whether something of the [kind], which says [texts], decides about a thing: approves, rejects, hands on or closes it. */
+    fun decides(
+        kind: ActionKind,
+        vararg texts: String,
+    ): Boolean = kind in DECIDES || (kind == ActionKind.UPDATE && texts.any { Keywords.containsStem(it, EndingWords.CLOSES) })
 
     /** A page where the site is run, though anybody may open it: its forms change the site for everyone. */
     fun isOpenAdminPage(
         urlPattern: String,
         reachableBy: Set<String>,
     ): Boolean = SiteModelAccumulator.ANONYMOUS in reachableBy && LinkPolicy.isAdminPage(urlPattern)
+
+    /** Why the fields of [form] cannot be filled in by their selectors, or null when they can. */
+    fun mixUp(
+        form: FormModel,
+        page: PageModel,
+    ): String? = "its fields cannot be told apart on the page".takeIf { !isAddressable(form) || isMistakable(form, page) }
 
     /** Whether every field of [form] has a selector of its own; the choices of one question share a name. */
     fun isAddressable(form: FormModel): Boolean =

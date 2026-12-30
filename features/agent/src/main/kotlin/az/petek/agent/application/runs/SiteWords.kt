@@ -47,18 +47,27 @@ internal object SiteWords {
     /** "Error" in Turkish, which the town of Hatay also begins with. */
     private const val HATA = "(?<!\\p{L})hata(?!s[ıi]z|y(?!\\p{L}))"
 
+    /** Words before a word of success that turn it round: "Nothing was saved", "Not yet completed", "No changes were sent". */
+    private const val NOTHING =
+        "(?:not|n['’]t|never|without|nothing|(?<!\\p{L})no \\p{L}{1,20})(?: yet)?" +
+            "(?: (?:was|were|is|are|has|have|be|been))?(?: yet)?(?: been)?(?: \\p{L}{1,12}ly)? "
+
+    /** The same behind it: "Uğurla tamamlanmadı", "Başarılı değil". */
+    private const val WAS_NOT = "\\p{L}{0,8}\\s+(?:\\p{L}{1,20}\\s+)?(?:deyil|değil|\\p{L}{1,20}m[aəe](?:d[ıi]|y[ıi]b|m[ıi]ş))(?!\\p{L})"
+
     /** What a site says when it did what it was asked. */
     val DONE =
         Regex(
-            "(?<!un)success|thank you|thanks|" +
-                "(?<!not |n['’]t |not be |n['’]t be |not been |n['’]t been )" +
+            "(?<!un|$NOTHING)success|thank you|thanks|" +
+                "(?<!$NOTHING)" +
                 "\\b(?:saved|sent|received|created|completed|confirmed|submitted|added|booked|done)\\b$NO_TIME|" +
-                "uğur(?!suz)|təşəkkür|(?:saxlan(?:ıl)?dı|göndərildi|yaradıldı|tamamlandı|yeniləndi)$NO_TIME|qəbul (?:edildi|olundu)|" +
+                "uğur(?!suz|$WAS_NOT)|təşəkkür|" +
+                "(?:saxlan(?:ıl)?dı|göndərildi|yaradıldı|tamamlandı|yeniləndi)$NO_TIME|qəbul (?:edildi|olundu)|" +
                 "əlavə (?:edildi|olundu)$NO_TIME|" +
-                "(?<!не|без)успешн|спасибо|(?<!\\p{L})готово(?!\\p{L})|" +
-                "(?<!не |не был |не была |не было |не были )" +
+                "(?<!не|не |без)успешн|спасибо|(?<!\\p{L})готово(?!\\p{L})|" +
+                "(?<!(?:не|ничего)(?: был[аои]?)?(?: ещ[её])?(?: полностью)? )" +
                 "(?:сохран[её]н|отправлен|создан|добавлен|обновл[её]н|оформлен|принят)[аоы]?(?!\\p{L})$NO_TIME|" +
-                "başarı(?!sız)|teşekkür|(?:kaydedildi|gönderildi|oluşturuldu|eklendi|güncellendi|alındı(?!ğ))$NO_TIME|" +
+                "başarı(?!sız|$WAS_NOT)|teşekkür|(?:kaydedildi|gönderildi|oluşturuldu|eklendi|güncellendi|alındı(?!ğ))$NO_TIME|" +
                 "efectuat|succes(?!s)|mul[tț]umi|salvat|trimis|erfolgreich|gespeichert|danke|" +
                 "réussi|merci|enregistré|éxito|gracias|guardad|successo|grazie|sukces|zapisano",
             RegexOption.IGNORE_CASE,

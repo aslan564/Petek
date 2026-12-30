@@ -28,9 +28,14 @@ object ListPages {
     private const val SHORT = 24
     private val CHOICES =
         Regex(
-            "sort|order|filter|status|category|sırala|süzgəc|kateqoriya|filtre|kategori|durum(?!\\p{L})|сортир|фильтр|категор",
+            "(?<!\\p{L})(?:sort(?:s|ed|ing|by)?|order[ _-]?by|ordering|filter(?:s|ed|ing)?|status(?:es)?|categor(?:y|ies)|durum|" +
+                "(?:sırala|süzgəc|kateqoriya|filtre|kategori|сортир|фильтр|категор)\\p{L}*)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
+    private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
+
+    /** Whole words only: "Order now", "Border colour" and "Resort map" sort nothing. */
+    private fun chooses(words: String): Boolean = CHOICES.containsMatchIn(GLUED.replace(words, " "))
 
     /**
      * One page per template, those with the most to work with first: a page that offers a choice or a search, then a table,
@@ -51,14 +56,14 @@ object ListPages {
         model: SiteModel,
     ): Int {
         // A button that sorts or filters stands by a list, whatever the list is built of.
-        val sorts = model.actions.any { it.pageId == page.id && it.name.length <= SHORT && CHOICES.containsMatchIn(it.name) }
+        val sorts = model.actions.any { it.pageId == page.id && it.name.length <= SHORT && chooses(it.name) }
         val lists =
             sorts || page.lists.isNotEmpty() || model.pages.any { it.urlPattern == "${page.urlPattern.trimEnd('/')}/${UrlPatterns.ID}" }
         if (!page.table && (!lists || UrlPatterns.hasId(page.urlPattern))) return 0
         val chooses =
             sorts ||
                 page.forms.any { form ->
-                    form.fields.any { it.type == "search" || CHOICES.containsMatchIn("${it.name} ${it.label}") }
+                    form.fields.any { it.type == "search" || chooses("${it.name} ${it.label}") }
                 }
         return listOf(lists to 1, page.table to 2, chooses to 4).sumOf { (has, worth) -> if (has) worth else 0 }
     }

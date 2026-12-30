@@ -12,8 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.FormField
-import java.net.URLDecoder
-import java.text.Normalizer
+import az.petek.campaign.domain.AboutOthers
 import java.time.LocalDate
 
 /**
@@ -46,8 +45,12 @@ internal class RecordForm private constructor(
         run {
             val dates = fields.filter { it.type == "date" || it.type == "datetime-local" }
             val start = dates.singleOrNull { START.containsMatchIn(words(it)) && !END.containsMatchIn(words(it)) }
-            val end = dates.singleOrNull { END.containsMatchIn(words(it)) && !START.containsMatchIn(words(it)) }
-            if (start != null && end != null && start.type == end.type) start to end else null
+            val end =
+                dates.singleOrNull { field ->
+                    val said = words(field)
+                    listOf(END, LIMIT).any { it.containsMatchIn(said) } && !START.containsMatchIn(said)
+                }
+            if (start != null && end != null && start.type == end.type && belongTogether(start, end)) start to end else null
         }
 
     /** A period that ends after it starts. */
@@ -115,10 +118,47 @@ internal class RecordForm private constructor(
             )
         private val END =
             Regex(
-                "\\b(end|ends|finish|until|till|due|deadline|check-?out|return)\\b|end_|_end|due_|_until|bitmə|bitiş|son tarix|" +
-                    "(?<!\\p{L})(?:оконч|конец|срок)",
+                "\\b(end|ends|finish|check-?out|return)\\b|end_|_end|bitmə|bitiş|(?<!\\p{L})(?:оконч|конец)",
                 RegexOption.IGNORE_CASE,
             )
+
+        /** The last day for something, which is often another thing than what the start is about. */
+        private val LIMIT =
+            Regex(
+                "\\b(until|till|due|deadline)\\b|due_|_until|son tarix|(?<!\\p{L})срок",
+                RegexOption.IGNORE_CASE,
+            )
+        private val BARE_LIMIT = Regex("\\b(until|till)\\b", RegexOption.IGNORE_CASE)
+        private val DATE_WORDS =
+            setOf("date", "day", "time", "datetime", "the", "and", "for", "son", "tarix", "tarixi", "gün", "günü", "vaxt", "vaxtı") +
+                setOf("üçün", "дата", "день", "время", "для", "tarih", "tarihi", "için", "saat", "saati")
+        private const val LEAST_WORD = 3
+        private const val LEAST_STEM = 5
+        private val OTHER_THAN_LETTERS = Regex("[^\\p{L}]+")
+
+        /** An end is the end of what the start begins; a deadline is only when both name the same thing, or neither names any. */
+        private fun belongTogether(
+            start: FormField,
+            end: FormField,
+        ): Boolean {
+            if (END.containsMatchIn(words(end))) return true
+            val begins = thingsOf(start)
+            val limits = thingsOf(end)
+            if (begins.isEmpty() && limits.isEmpty()) return BARE_LIMIT.containsMatchIn(words(end))
+            return begins.any { one -> limits.any { other -> one == other || alike(one, other) || alike(other, one) } }
+        }
+
+        private fun alike(
+            stem: String,
+            word: String,
+        ): Boolean = stem.length >= LEAST_STEM && word.startsWith(stem)
+
+        /** The words of [field] that say of what it is the date. */
+        private fun thingsOf(field: FormField): List<String> =
+            OTHER_THAN_LETTERS.split(words(field).lowercase()).filter {
+                it.length >= LEAST_WORD && it !in DATE_WORDS && !START.containsMatchIn(it) && !LIMIT.containsMatchIn(it)
+            }
+
         private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
 
         /** What somebody else would feel, pay or be let in by: never a record to try things on. */
@@ -129,73 +169,21 @@ internal class RecordForm private constructor(
                     "kart numarası|(?<!\\p{L})izinler",
                 RegexOption.IGNORE_CASE,
             )
-        private val NOT_OUR_PAGES =
-            setOf(
-                "users",
-                "user",
-                "members",
-                "admins",
-                "accounts",
-                "roles",
-                "permissions",
-                "invitations",
-                "invites",
-                "invite",
-                "webhooks",
-                "hooks",
-                "integrations",
-                "payments",
-                "payment",
-                "pay",
-                "checkout",
-                "transfers",
-                "billing",
-                "settings",
-                "tokens",
-                "api-keys",
-                "login",
-                "signin",
-                "register",
-                "signup",
-                "password",
-                "unsubscribe",
-                "messages",
-                "emails",
-            ) +
-                setOf(
-                    "istifadeciler",
-                    "uzvler",
-                    "rollar",
-                    "icazeler",
-                    "devetler",
-                    "odenisler",
-                    "odenis",
-                    "kocurmeler",
-                    "mesajlar",
-                    "elaqe",
-                ) +
-                setOf("пользователи", "участники", "роли", "приглашения", "платежи", "оплата", "переводы", "сообщения", "контакты") +
-                setOf("kullanicilar", "uyeler", "roller", "izinler", "davetler", "odemeler", "odeme", "transferler", "iletisim", "abonelik")
-        private val NOT_OUR_BUTTONS =
-            Regex(
-                "delete|remove|destroy|\\bpay\\b|\\bbuy\\b|checkout|transfer|invite|\\bsend\\b|\\bsil\\b|" +
-                    "ödə|köçür|dəvət|göndər|удалить|оплат|перевести|пригласить|отправить|" +
-                    "(?<!\\p{L})öde|davet|gönder|satın al|kaldır(?!aç)|купить",
-                RegexOption.IGNORE_CASE,
-            )
 
-        /** Why the form of [submit] on [page] is left alone, or null. */
+        /** Why the form of [submit], a button that says [button], on [page] is left alone, or null. */
         fun refusal(
             page: String,
             submit: String,
             fields: List<FormField>,
+            button: String = "",
         ): String? {
-            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?').let(::plain)
+            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?')
+            val opener = page.substringAfter(RunTrace.PRESSED, "")
             return when {
                 fields.any { it.type == "password" } -> "its form asks for a password"
                 fields.any { NOT_FOR_TRIALS.containsMatchIn(words(it)) } -> "its form asks for a card, a connection or permissions"
-                path.split('/').any { it in NOT_OUR_PAGES } -> "its page is about people, access, money or messages"
-                NOT_OUR_BUTTONS.containsMatchIn(submit) -> "its button does more than save a record"
+                AboutOthers.page(path) -> "its page is about people, access, money or messages"
+                AboutOthers.button(submit, button, opener) -> "its button does more than save a record"
                 else -> null
             }
         }
@@ -212,15 +200,6 @@ internal class RecordForm private constructor(
                     ?: return null
             return RecordForm(fields, name).takeIf { name.value.isBlank() }
         }
-
-        /** An address as people read it, without the marks of its letters: `/İstifadəçilər` and `/istifadeciler` are one page. */
-        private fun plain(path: String): String {
-            val read = runCatching { URLDecoder.decode(path.replace("+", "%2B"), Charsets.UTF_8) }.getOrDefault(path)
-            val lower = read.lowercase().replace('ı', 'i').replace('ə', 'e')
-            return Normalizer.normalize(lower, Normalizer.Form.NFD).replace(MARKS, "")
-        }
-
-        private val MARKS = Regex("\\p{M}+")
 
         private fun words(field: FormField): String = GLUED.replace("${field.label} ${field.names}", " ")
 

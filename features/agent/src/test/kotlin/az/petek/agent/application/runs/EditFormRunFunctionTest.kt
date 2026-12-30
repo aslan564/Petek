@@ -184,7 +184,7 @@ class EditFormRunFunctionTest {
         runTest {
             val args = mapOf("page" to "/orders", "submit" to SAVE, "fields" to "own")
             val theirs = FormField("#a", "number", "Pieces", optional = false, value = "4", beside = "Mary's order Pieces 4")
-            val ours = theirs.copy(selector = "#b", beside = "Pətək yoxlaması 1 Pieces 4")
+            val ours = theirs.copy(selector = "#b", beside = "Pətək yoxlaması order-add x7k2-1 Pieces 4")
             browser.visibleSelectors += SAVE
             browser.forms[SAVE] = listOf(theirs)
 

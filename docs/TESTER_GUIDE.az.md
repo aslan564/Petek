@@ -192,7 +192,7 @@ sonrakıların hamısını sındırır.
   `run: {function: record_checks, args: {page: /items/new, submit: "#save", list: /items}}`. Forma siyahının üstündə və ya
   yanındadırsa, `list` yazılmaya bilər. Yaratdığı qeydlər saytda qalır, adları "Pətək" sözü ilə başlayır.
   Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
-  göndərmir; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
+  göndərmir, sifarişi və ya abunəliyi ləğv etmir. Yalnız özünün yaratdığını təsdiqləyir, rədd edir və ya bağlayır; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
   yoxlanmayanların arasında adı ilə göstərir.
 - `direct_url` başqa testerin obyektini açır. Saytın özü başqa testerə siyahıda göstərdiyi qeyd açıqdır, ona görə Pətək onu icazə
   boşluğu saymır: hesabatda qeydin başqalarından gizli olub-olmadığını yoxlaya bilmədiyi yazılır.

@@ -209,7 +209,7 @@ internal class TrialToucher(
                 "the form looks destructive"
             }
 
-            !MaySend.isAddressable(form) || MaySend.isMistakable(form, page) -> {
+            MaySend.mixUp(form, page) != null -> {
                 "its fields cannot be told apart from others on the page"
             }
 

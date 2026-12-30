@@ -55,4 +55,17 @@ class ListPagesTest {
     fun `a big site gets a few of them`() {
         of(*Array(30) { Models.page("/list$it").copy(table = true) }) shouldHaveSize ListPages.MAX
     }
+
+    @Test
+    fun `words that only hold a word of sorting make no list`() {
+        listOf("Order now", "My orders", "Pre-order", "Border colour", "Resort map").forEach { name ->
+            withButton(name) shouldHaveSize 0
+        }
+        listOf("Order by price", "Sort order", "Sorted by date", "Filters", "Sırala", "Сортировка", "Filtrele").forEach { name ->
+            withButton(name) shouldHaveSize 1
+        }
+    }
+
+    private fun withButton(name: String) =
+        ListPages.of(Models.model(listOf(Models.page("/about")), listOf(Models.action("go", ActionKind.OTHER, "/about", name = name))))
 }
