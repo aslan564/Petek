@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.ListWay
+import az.petek.browser.domain.WordMatching
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -399,7 +400,12 @@ internal class ListAddressTrials(
         )
     }
 
-    private fun isSentence(line: String) = line.lowercase().split(NO_LETTERS).any { it.isNotEmpty() && it !in PAGER }
+    /** Whether [line] says more than a pager does; a count of zero says it all. */
+    private fun isSentence(line: String) =
+        WordMatching.words(line).map(WordMatching::fold).any { word ->
+            word == ListDriver.NONE ||
+                (word.any(Char::isLetter) && word !in PAGER)
+        }
 
     /** What the rows can be searched by; any word does where there are none. */
     private fun words(): List<String> = if (base.isEmptyList) ANY_WORDS else base.rows.mapNotNull { ListWords.of(it, null) }.distinct()
@@ -423,8 +429,7 @@ internal class ListAddressTrials(
                 "go to the first last prev previous next newer older back page pages " +
                     "əvvəlki növbəti birinci sonuncu geri irəli səhifə səhifəyə " +
                     "önceki sonraki ilk son ileri sayfa sayfaya назад вперёд вперед далее предыдущая следующая первая последняя страница"
-            ).split(' ').toSet()
-        val NO_LETTERS = Regex("\\P{L}+")
+            ).split(' ').map(WordMatching::fold).toSet()
 
         const val MAX_CHOICES = 4
         const val MAX_VALUES = 3

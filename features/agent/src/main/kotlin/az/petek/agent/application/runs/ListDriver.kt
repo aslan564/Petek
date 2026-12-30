@@ -271,8 +271,8 @@ internal class ListDriver(
             .readText("body")
             .orEmpty()
             .lines()
-            .map { line -> line.trim().replace(NUMBER) { if (it.value.all { sign -> sign == '0' || !sign.isDigit() }) "0" else "1" } }
-            .filter { it.any(Char::isLetter) }
+            .map { line -> line.trim().replace(NUMBER) { if (it.value.all { sign -> sign == '0' || !sign.isDigit() }) NONE else "1" } }
+            .filter { it == NONE || it.any(Char::isLetter) }
             .toSet()
 
     /** The list as it was after its row [opened] was opened and left again. */
@@ -323,22 +323,25 @@ internal class ListDriver(
         ids == other.ids && address == other.address && facts.lines == other.facts.lines && facts.columns == other.facts.columns &&
             facts.rows.map { it.text } == other.facts.rows.map { it.text } && facts.lost == other.facts.lost
 
-    private companion object {
-        val GAP = 200.milliseconds
-        const val SOCKET = "WEBSOCKET "
+    companion object {
+        /** How [lines] writes a count of zero. */
+        const val NONE = "0"
+
+        private val GAP = 200.milliseconds
+        private const val SOCKET = "WEBSOCKET "
 
         /** Gives nothing back, so a page cannot make it slow or deep with a long row of numbers. */
-        val NUMBER = Regex("\\d++(?:[.,:]\\d++)*+")
-        val WORDS = listOf("value", "name", "title", "aria-label")
-        const val CALM = 2
+        private val NUMBER = Regex("\\d++(?:[.,:]\\d++)*+")
+        private val WORDS = listOf("value", "name", "title", "aria-label")
+        private const val CALM = 2
 
         /** A mark no list has. */
-        const val NO_LIST = "{\"kind\":\"none\"}"
-        const val LONG_CALM = 6
-        const val MAX_LOOKS = 60
-        const val MAX_OPENING = 15
+        private const val NO_LIST = "{\"kind\":\"none\"}"
+        private const val LONG_CALM = 6
+        private const val MAX_LOOKS = 60
+        private const val MAX_OPENING = 15
 
         /** The field an open menu puts the cursor in. */
-        const val TYPED_INTO = "input:focus"
+        private const val TYPED_INTO = "input:focus"
     }
 }

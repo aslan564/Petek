@@ -234,10 +234,11 @@ class ListChecksRunFunctionTest {
     }
 
     @Test
-    fun `a field the browser itself fills with what was typed last is no fault of the page`() {
-        for (page in listOf("/notes", "/marks")) {
-            val outcome = check(page, "state", "browser fills the field")
-            withClue("$page: ${outcome.summary}") { outcome.status shouldNotBe ActionStatus.FAILED }
+    fun `a field the browser itself fills with what was typed last, or that stays empty, is no fault of the page`() {
+        val fills = "browser fills the field"
+        for ((page, kind) in listOf("/notes" to fills, "/marks" to fills, "/marks" to "empties the field")) {
+            val outcome = check(page, "state", kind)
+            withClue("$page, $kind: ${outcome.summary}") { outcome.status shouldNotBe ActionStatus.FAILED }
             // Nobody can tell the browser's own doing from a page that forgot its field, so it is not called right either.
             outcome.summary shouldNotContain "the search field after going back"
         }
@@ -245,8 +246,8 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `a page after the last that says in unforeseen words that nothing is there is not judged`() {
-        for (kind in listOf(arrayOf("says it in the past"), arrayOf("blank past the end", "counts its rows"))) {
-            val outcome = check("/notes", "paging", *kind)
+        for (kind in listOf("says it in the past", "counts its rows", "counts apart")) {
+            val outcome = check("/notes", "paging", kind, "blank past the end".takeIf { "counts" in kind }.orEmpty())
             withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
             outcome.summary shouldNotContain "after the last"
         }

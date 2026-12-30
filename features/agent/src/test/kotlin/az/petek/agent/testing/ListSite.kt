@@ -317,15 +317,22 @@ class ListSite : AutoCloseable {
             </script>"""
     }
 
-    /** A page that puts the last word anybody searched for into its field, also when the visitor goes back to the word before. */
+    /** A page that puts the last word anybody searched for into its field, or none, when the visitor goes back to the word before. */
     private val remembers: String
         get() =
             """<script>(() => {
             const field = document.querySelector('[name=q]');
             const back = performance.getEntriesByType('navigation')[0].type === 'back_forward';
-            if (back) field.setAttribute('value', sessionStorage.last); else sessionStorage.last = field.value;
+            if (back) field.setAttribute('value', ${if (has(
+                    "empties the field",
+                )
+            ) {
+                "''"
+            } else {
+                "sessionStorage.last"
+            }}); else sessionStorage.last = field.value;
             })();</script>""".takeIf {
-                has("remembers the last word")
+                has("remembers the last word") || has("empties the field")
             }.orEmpty()
 
     /** A search over names in one column: with a single one there, nothing says that a list stands here. */
@@ -440,10 +447,26 @@ class ListSite : AutoCloseable {
         val none = if (shown.isEmpty() && !has("blank past the end")) "<p>$said</p>" else ""
         val counted =
             when {
-                has("counts its rows") -> "<p>${rows.size.takeIf { shown.isNotEmpty() } ?: 0} notes</p>"
-                has("looks another way") -> "<p>Made in ${page + 3} ms</p>" + (if (page > 1) "<p>« Previous page</p>" else "")
-                has("a long row of numbers") -> "<p>${"1,".repeat(5_000)}1 is a long row</p>"
-                else -> ""
+                has("counts its rows") -> {
+                    "<p>${rows.size.takeIf { shown.isNotEmpty() } ?: 0} notes</p>"
+                }
+
+                has("counts apart") -> {
+                    "<h3>Notes</h3><div>${rows.size.takeIf { shown.isNotEmpty() } ?: 0}</div>"
+                }
+
+                has("looks another way") -> {
+                    "<p>Made in ${page + 3} ms</p>" +
+                        (if (page > 1) "<p>« Previous page</p><p>İlk sayfa</p>" else "")
+                }
+
+                has("a long row of numbers") -> {
+                    "<p>${"1,".repeat(5_000)}1 is a long row</p>"
+                }
+
+                else -> {
+                    ""
+                }
             }
         val next = if (page * size < rows.size) "<a rel=next href='?${"state=$state&sort=$sort&page=${page + 1}"}'>Next</a>" else ""
         return "<h1>Notes</h1><ul class=tabs>$states</ul><div>$kinds</div><div>$tags</div>" +
