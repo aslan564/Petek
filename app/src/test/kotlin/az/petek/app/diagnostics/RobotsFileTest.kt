@@ -74,4 +74,43 @@ class RobotsFileTest {
             server.stop(0)
             shouldThrow<PetekException> { robots.rules(site) }.message.orEmpty() shouldContain "cannot be read"
         }
+
+    private fun redirect(
+        from: String,
+        to: String?,
+    ) {
+        server.createContext(from) { exchange ->
+            exchange.use {
+                if (to != null) it.responseHeaders.add("Location", to)
+                it.sendResponseHeaders(301, -1)
+            }
+        }
+    }
+
+    @Test
+    fun `a file that moved is read where it went`() =
+        runTest {
+            redirect("/robots.txt", "/moved.txt")
+            redirect("/moved.txt", "http://127.0.0.1:${server.address.port}/r.txt")
+            val rules = "User-agent: *\nDisallow: /checkout\n"
+            server.createContext("/r.txt") { exchange ->
+                exchange.use {
+                    it.sendResponseHeaders(200, rules.length.toLong())
+                    it.responseBody.write(rules.toByteArray())
+                }
+            }
+
+            robots.rules(site).allows("/checkout") shouldBe false
+        }
+
+    @Test
+    fun `a file that is moved in circles or to nowhere stops the run instead of closing nothing`() =
+        runTest {
+            redirect("/robots.txt", "/robots.txt")
+            shouldThrow<PetekException> { robots.rules(site) }.message.orEmpty() shouldContain "redirects"
+
+            server.removeContext("/robots.txt")
+            redirect("/robots.txt", null)
+            shouldThrow<PetekException> { robots.rules(site) }.message.orEmpty() shouldContain "HTTP 301"
+        }
 }

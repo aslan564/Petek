@@ -11,10 +11,9 @@
 
 package az.petek.ownership.infrastructure
 
+import az.petek.core.io.readWithin
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
@@ -86,7 +85,7 @@ internal class SameHostTextFile(
                     else -> {
                         val bytes =
                             try {
-                                withContext(Dispatchers.IO) { body.readNBytes(maxBytes + 1) }
+                                body.readWithin(maxBytes + 1, timeout)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {

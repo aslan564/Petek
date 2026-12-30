@@ -21,5 +21,14 @@ object OpenSiteRun {
     const val MAX_TESTERS = 10
 
     /** Whether [campaign] has more testers live at once than [MAX_TESTERS] and has to be resized to that many. */
-    fun hasTooManyTesters(campaign: Campaign): Boolean = (campaign.settings.waveSize ?: campaign.settings.testers) > MAX_TESTERS
+    fun hasTooManyTesters(campaign: Campaign): Boolean = mostAtOnce(campaign.settings) > MAX_TESTERS
+
+    /** A wave and whoever stays for all of them: the testers who are alone in their role (`wave_size` does not count them). */
+    private fun mostAtOnce(settings: CampaignSettings): Int {
+        val wave = settings.waveSize ?: return settings.testers
+        val residents =
+            settings.roles.counts.values
+                .count { it == 1 }
+        return minOf(settings.testers, wave + residents)
+    }
 }

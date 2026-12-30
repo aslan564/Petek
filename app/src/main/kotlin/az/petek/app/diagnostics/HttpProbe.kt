@@ -11,10 +11,9 @@
 
 package az.petek.app.diagnostics
 
+import az.petek.core.io.readWithin
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.withContext
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -81,7 +80,7 @@ class HttpProbe(
             }
         return try {
             val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).await()
-            val body = withContext(Dispatchers.IO) { response.body().use { it.readNBytes(bodyBytes) } }
+            val body = response.body().readWithin(bodyBytes, timeout)
             HttpCheck.Answered(
                 status = response.statusCode(),
                 location = response.headers().firstValue("Location").orElse(null),
