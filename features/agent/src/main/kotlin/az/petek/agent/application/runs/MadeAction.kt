@@ -31,6 +31,8 @@ internal class MadeAction private constructor(
     val said: String,
     /** What stood beside it to choose from. */
     val beside: List<String> = emptyList(),
+    /** What was ticked beside it then: the page may put it out of sight once it is applied. */
+    val ticked: List<String> = emptyList(),
 ) {
     /** The words this action chose: what was typed, the option, or the name of what was pressed. */
     val chosen: List<String> =
@@ -66,6 +68,11 @@ internal class MadeAction private constructor(
     val clears: Boolean
         get() = (action is AgentAction.Click && ClaimWords.clears(element.name)) || (typed == null && chosen.any(Choice::isAll))
 
+    /** Whether this takes away what [other] chose for sure: "All" ends the choices of its own group only. */
+    fun clears(other: MadeAction): Boolean =
+        (action is AgentAction.Click && ClaimWords.clears(element.name)) ||
+            (typed == null && !selects && chosen.any(Choice::isAll) && element.name in other.beside)
+
     /** The words with which this says how to compare; a button "More" says nothing of the kind. */
     val comparing: List<String>
         get() =
@@ -79,7 +86,8 @@ internal class MadeAction private constructor(
             }
 
     /** The same with [other] typed instead. */
-    fun typing(other: String): MadeAction = MadeAction((action as AgentAction.Type).copy(text = other), element, place, other, said, beside)
+    fun typing(other: String): MadeAction =
+        MadeAction((action as AgentAction.Type).copy(text = other), element, place, other, said, beside, ticked)
 
     val asksForEmpty: Boolean get() = typed == null && chosen.any(ClaimWords::saysEmpty)
 
@@ -112,6 +120,9 @@ internal class MadeAction private constructor(
     }
 
     companion object {
+        private const val CHECKED = "checked"
+        private const val RADIO = "radio"
+
         /** Null for what does nothing to the page, or cannot be made again. */
         fun of(
             action: AgentAction,
@@ -129,8 +140,10 @@ internal class MadeAction private constructor(
             // What stands in a frame is not looked for again: the next frame may be somebody else's.
             val element = page.elements.firstOrNull { it.ref == ref } ?: return null
             val place = page.elements.filter { it.isLike(element) }.indexOfFirst { it.ref == ref }
-            val beside = page.elements.filter { it.role == element.role && it.section == element.section }.map { it.name }
-            return MadeAction(action, element, place, text, action.describe(page), beside)
+            val group = page.elements.filter { it.role == element.role && it.section == element.section }
+            // Of round buttons only one is ever chosen.
+            val ticked = group.filter { it.value == CHECKED && it.role != RADIO && it.ref != ref }.map { it.name }
+            return MadeAction(action, element, place, text, action.describe(page), group.map { it.name }, ticked)
         }
 
         private fun PageElement.isLike(other: PageElement): Boolean =

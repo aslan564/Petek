@@ -63,7 +63,8 @@ internal object ClaimWords {
         ).split(' ')
     private val TREES =
         (
-            "category categories folder group parent section department location region kateqoriya qovluq qrup bölmə категория папка " +
+            "category categories folder group parent section department location region area type " +
+                "kind team növ tip komanda тип вид команда tür takım kateqoriya qovluq qrup bölmə категория папка " +
                 "группа раздел отдел kategori klasör grup bölüm"
         ).split(' ')
     private val UNIT = Regex("\\([^)]*\\)")
@@ -152,6 +153,27 @@ internal object ClaimWords {
         return if (said.isEmpty()) text.any { it in "<>≤≥≠=" } else said.all { it in COMPARING }
     }
 
+    /** Whether an option or a menu item [text] compares for sure: "Is empty", "≥"; "Empty" alone may empty something. */
+    fun onlyCompares(text: String): Boolean = compares(text) && WordMatching.words(text).size != 1
+
+    /** [text] without the words of [heading]. */
+    fun without(
+        text: String,
+        heading: String,
+    ): String {
+        val own = WordMatching.words(heading).map(WordMatching::fold).toSet()
+        // The signs of a comparison are no words, and stay.
+        return if (own.none { it in COMPARING }) {
+            text
+        } else {
+            WordMatching
+                .words(
+                    text,
+                ).filterNot { WordMatching.fold(it) in own }
+                .joinToString(" ")
+        }
+    }
+
     /** Whether a control called [name] turns the choice round: "Exclude selected". */
     fun turnsRound(name: String): Boolean = isNegated(name)
 
@@ -191,24 +213,6 @@ internal object ClaimWords {
     /** Things of these kinds hold others: what is filed under a part of the one chosen is there too. */
     fun isTree(heading: String): Boolean = heading.has(TREES)
 
-    /**
-     * Which of the [headings] a control that says [said] is about: the one whose words it says all, and more of them than of any
-     * other; empty when it names none, all of them when two are named alike.
-     */
-    fun columnsNamed(
-        said: String,
-        headings: List<String>,
-    ): List<String> {
-        val scored =
-            headings.mapNotNull { heading ->
-                val words = WordMatching.words(heading.replace(UNIT, " "))
-                val all = words.isNotEmpty() && words.all { WordMatching.containsStem(said, listOf(it)) }
-                (heading to words.size).takeIf { all }
-            }
-        val most = scored.maxOfOrNull { it.second } ?: return emptyList()
-        return scored.filter { it.second == most }.map { it.first }
-    }
-
     /** Whether [text], such as an address or the mark of a filter, says [value] as a whole. */
     fun isIn(
         text: String,
@@ -222,11 +226,12 @@ internal object ClaimWords {
     /** The words of [text], folded, one blank between them. */
     fun folded(text: String): String = WordMatching.words(text).joinToString(" ", transform = WordMatching::fold)
 
-    /** Whether [one] and [other] may be one word written in two ways: "Aliyev" and "Əliyev". */
+    /** Whether [one] and [other] may be one word written in two ways, or two forms of one: "Aliyev" and "Əliyev", "companies" and "company". */
     fun alike(
         one: String,
         other: String,
     ): Boolean {
+        if (one.commonPrefixWith(other).length >= MIN_STEM) return true
         if (minOf(one.length, other.length) < MIN_ALIKE) return one == other
         var row = IntArray(other.length + 1) { it }
         for (i in one.indices) {
@@ -237,10 +242,25 @@ internal object ClaimWords {
             }
             row = next
         }
-        return row.last() <= MAX_APART
+        return row.last() <= if (minOf(one.length, other.length) < MIN_LONG) 1 else MAX_APART
     }
 
-    private const val MIN_ALIKE = 5
+    /** Whether [one] and [other] are written in two alphabets: "Petrov" finds "Петров" where the search spells names over. */
+    fun inOtherLetters(
+        one: String,
+        other: String,
+    ): Boolean {
+        fun scripts(text: String) =
+            text
+                .filter(Char::isLetter)
+                .map { Character.UnicodeScript.of(it.code) }
+                .toSet()
+        return (scripts(one) - scripts(other)).isNotEmpty()
+    }
+
+    private const val MIN_STEM = 3
+    private const val MIN_ALIKE = 3
+    private const val MIN_LONG = 5
     private const val MAX_APART = 2
 
     private fun String.has(words: List<String>): Boolean {

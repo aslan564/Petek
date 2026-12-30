@@ -26,6 +26,7 @@ import az.petek.agent.testing.PlainAnswer
 import az.petek.agent.testing.PlainSite
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserEngineConfig
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.infrastructure.PlaywrightBrowserEngine
@@ -91,9 +92,10 @@ class SuspicionsRunFunctionTest {
         site: URI,
         vararg answers: String,
         page: String = "/jobs",
+        seen: (BrowserSession) -> BrowserSession = { it },
     ): Ran =
         runBlocking {
-            val session = sessions.open(SessionOptions("tester", site, defaultTimeout = 5.seconds))
+            val session = seen(sessions.open(SessionOptions("tester", site, defaultTimeout = 5.seconds)))
             var turn = 0
             val llm =
                 ScriptedLlmClient { request ->
@@ -940,7 +942,7 @@ class SuspicionsRunFunctionTest {
     fun `what cannot be chosen by itself may belong to what was chosen`() {
         for ((name, options, rows) in listOf(
             Triple("Status", "Open", "a, Open; b, In progress; c, Closed"),
-            Triple("Team", "Engineering", "a, Engineering; b, Backend; c, Closed"),
+            Triple("Crew", "Engineering", "a, Engineering; b, Backend; c, Closed"),
             Triple("Şöbə", "Texnologiya", "a, Texnologiya; b, Dəstək; c, Closed"),
             Triple("Rating", "4", "a, 4.0; b, 4.6; c, 2.0"),
         )) {
@@ -1062,12 +1064,184 @@ class SuspicionsRunFunctionTest {
             without("c"),
         ).tried { on(it.baseUrl, pick("Cost", "Is empty"), obeyed("Cost", "empty")).saysWrong("\"20\"") }
 
+    /** The browser as if the page asked for a connection of its own whenever it is opened. */
+    private class Connecting(
+        private val real: BrowserSession,
+    ) : BrowserSession by real {
+        override suspend fun stoppedWrites(): List<String> = real.stoppedWrites() + "WEBSOCKET ws://127.0.0.1/live"
+    }
+
     @Test
     fun `a page without a list is judged though it has an open connection`() =
         PlainSite { path, _ ->
+            page("<button type=button onclick=\"fetch('/api/x')\">Load</button>").takeIf { path == "/jobs" }
+                ?: PlainAnswer("boom", 500, "text/plain").takeIf { path == "/api/x" }
+        }.tried { on(it.baseUrl, click("Load"), suspect("breaks"), seen = ::Connecting).saysWrong("/api/x") }
+
+    @Test
+    fun `a field that an open connection may fill in again loses nothing`() =
+        PlainSite { path, _ ->
             page(
-                "<button type=button onclick=\"fetch('/api/x')\">Load</button>" +
-                    "<script>setInterval(() => { try { new WebSocket('ws://' + location.host + '/live') } catch (_) {} }, 60)</script>",
-            ).takeIf { path == "/jobs" } ?: PlainAnswer("boom", 500, "text/plain").takeIf { path == "/api/x" }
-        }.tried { on(it.baseUrl, click("Load"), suspect("breaks")).saysWrong("/api/x") }
+                "<label>Search <input id=q></label><script>const q = document.getElementById('q');" +
+                    "q.onkeydown = e => { if (e.key === 'Enter') history.replaceState(null, '', '?q=' + q.value) }</script>",
+            ).takeIf { path == "/jobs" }
+        }.tried {
+            val lost = arrayOf(type("Search", "Failed"), suspect("reload", "Failed"))
+            on(it.baseUrl, *lost).saysWrong("does not show")
+            on(it.baseUrl, *lost, seen = ::Connecting).saysNothingWrong("open connection")
+        }
+
+    @Test
+    fun `a choice may stand for all that is above it, or for a group`() {
+        for ((name, options, rows) in listOf(
+            Triple("Level", listOf("Warning", "Debug", "Info", "Error"), "a, Warning; b, Error; c, Debug"),
+            Triple("Capacity", listOf("4", "2", "8", "12"), "a, 4; b, 8; d, 12; c, 2"),
+            Triple("Rating", listOf("4 stars", "3 stars", "5 stars"), "a, 4 stars; b, 5 stars; c, 3 stars"),
+            Triple("Type", listOf("Vehicle", "Car", "House"), "a, Vehicle; b, Car; c, House"),
+        )) {
+            // The order they are offered in is the page's own.
+            val offered = if (name == "Level") listOf("Debug", "Info", "Warning", "Error") else options
+            healthy(
+                choosing(name, *offered.toTypedArray()),
+                "Name, $name",
+                rows,
+                without("c"),
+                if (name == "Type") "may be a part" else "above or below",
+                pick(name, options.first()),
+                obeyed(name, "is", options.first()),
+            )
+        }
+        healthy(
+            choosing("Status", "Done", "Failed"),
+            "Name, Status",
+            "Epic, Done; - child, Failed; Other, Done",
+            without("Other"),
+            "may be a part",
+            pick("Status", "Failed"),
+            obeyed("Status", "is", "Failed"),
+        )
+    }
+
+    @Test
+    fun `what is chosen out of sight counts too`() {
+        val rows = "a, Failed; b, Done; c, Queued"
+        val box = "<h2>Status</h2><label><input type=checkbox id=d checked>Done</label><label><input type=checkbox id=f>Failed</label>"
+        val apply = "at('m').onclick = () => { show(row => cell(row, 1) !== 'Queued'); at('p').remove();"
+        for (address in listOf("", "?status=done,failed")) {
+            healthy(
+                "<div id=p>$box</div><button type=button id=m>Apply</button><p id=mark></p>",
+                "Name, Status",
+                rows,
+                "$apply at('mark').innerHTML = '<input aria-label=Chosen value=Failed>'; history.replaceState(null, '', '/jobs$address'); };",
+                "something else that was chosen",
+                click("\"Failed\""),
+                click("Apply"),
+                obeyed("Status", "is", "Failed"),
+            )
+        }
+        healthy(
+            "<h2>Status</h2><button type=button class=active>Done</button><button type=button id=m>Failed</button>",
+            "Name, Status",
+            rows,
+            "at('m').onclick = () => { show(row => cell(row, 1) !== 'Queued'); history.replaceState(null, '', '?status=done,failed'); };",
+            "something else that was chosen",
+            click("\"Failed\""),
+            obeyed("Status", "is", "Failed"),
+        )
+    }
+
+    @Test
+    fun `All in another filter ends no choice`() =
+        healthy(
+            "<h2>Status</h2><button type=button id=o>Open</button><button type=button id=f>Failed</button>" +
+                "<h2>Country</h2><button type=button>All</button><button type=button>Peru</button>",
+            "Name, Status",
+            "a, Failed; b, Open; c, Queued",
+            "at('o').onclick = () => show(row => cell(row, 1) === 'Open');" +
+                "at('f').onclick = () => { show(row => cell(row, 1) !== 'Queued'); history.replaceState(null, '', '?s=failed'); };",
+            "something else that was chosen",
+            click("\"Open\""),
+            click("\"All\""),
+            click("\"Failed\""),
+            obeyed("Status", "is", "Failed"),
+        )
+
+    @Test
+    fun `a search may find other forms of a word and other ways to write a name`() {
+        for ((sought, found) in listOf(
+            "shoes" to "Running shoe",
+            "companies" to "Big company",
+            "Ali" to "Əli Kerimov",
+            "Jon" to "John Fox",
+            "Petrov" to "Петров",
+        )) {
+            healthy(
+                "<label>Name <input id=m></label>",
+                "Name, City",
+                "$sought, x; $found, y; Zeta, z",
+                without("Zeta"),
+                "may belong to",
+                type("Name", sought),
+                obeyed("Name", "contains", sought),
+            )
+        }
+    }
+
+    @Test
+    fun `a word of the column's own name sets no limit`() =
+        healthy(
+            "<label>Available from <input id=m></label>",
+            "Flat, Available from",
+            "a, 2024-02-01; b, 2024-04-10; c, 2024-09-01",
+            without("c"),
+            "does not say at_least",
+            type("Available from", "2024-05-01"),
+            obeyed("Available from", "at_least", "2024-05-01"),
+        )
+
+    @Test
+    fun `a total of hours at a rate, or of visitors who came twice, is no sum of the column`() {
+        for ((heads, line, why) in listOf(
+            Triple("Task, Hours, Rate", "Total: 9000", "a quantity of their own"),
+            Triple("Task, Width, Height", "Total: 9000", "multiplied"),
+            Triple("Day, Visitors, Orders", "Total: 120", "once"),
+        )) {
+            healthy(
+                choosing("Status", "Failed") + "<p id=t></p>",
+                heads,
+                "a, 100, 50; b, 40, 100; c, 7, 9",
+                "at('m').onchange = () => { show(row => cell(row, 0) !== 'c'); at('t').textContent = '$line'; };",
+                why,
+                pick("Status", "Failed"),
+                suspect("sum", line, ""","column":"${heads.split(", ")[if ("Visitors" in heads) 1 else 2]}""""),
+            )
+        }
+    }
+
+    @Test
+    fun `a reload may show fewer of the rows that were asked for`() =
+        healthy(
+            "<label>Search <input id=q></label><button type=button id=m>Load more</button><p id=said></p>",
+            "Name, Status",
+            "a, Failed; b, Failed; c, Done",
+            "const few = () => show(row => cell(row, 0) === 'a'); if (location.search) few();" +
+                "entered('q', word => { history.replaceState(null, '', '?q=' + word); few(); });" +
+                "at('m').onclick = () => show(row => cell(row, 1) === 'Failed');",
+            "may still go by",
+            type("Search", "Failed"),
+            click("Load more"),
+            suspect("reload", "Failed"),
+        )
+
+    @Test
+    fun `an option that may empty something is not chosen`() =
+        filtered(
+            "<label>With all <select id=m><option>Choose<option>Empty</select></label>",
+            listOf("Name", "Status"),
+            states,
+            "at('m').onchange = () => fetch('/api/hit');",
+        ).tried { site ->
+            on(site.baseUrl, pick("With all", "Empty"))
+            site.asked.filter { it.endsWith("/api/hit") } shouldBe emptyList()
+        }
 }

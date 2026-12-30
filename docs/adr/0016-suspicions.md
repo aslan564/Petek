@@ -20,7 +20,9 @@ fault, and a testing tool that reports what a model believes reports faults that
   "Search customers" says what the list holds, not where it looks), and the comparison ("at least", "is not"; `ClaimWords`). A page that never said it is not judged. Whether "min" leaves out the very value is never guessed.
 - **Every other reason goes first.** Numbers with units, days near midnight, cut texts, more pages, tax beside a total, results
   drawn elsewhere, a row whose value could not be chosen itself (it may belong to the one chosen), words a search takes apart, a
-  range typed backwards, a total or a count that was there before the choice, a second tick in the same filter, a choice not applied yet, a category that holds others, rows that come by a
+  other forms of a word, a name spelt in other letters, a choice that may stand for all above or below it ("Warning" and worse, 4 rooms
+  or more), a range typed backwards, a total or a count that was there before the choice, a total of hours at a rate or of visitors who came
+  twice, a count over several kinds, a second tick in the same filter (out of sight too), a choice not applied yet, a category or a type that holds others, rows that come by a
   connection that is held back, fields the browser fills in again on the way back: none of them is a finding. `finds` also needs a part of the
   text to find the row, which shows that the search looks there at all.
 - **It only looks.** Writing requests are held back in the browser as for `list_checks`, and a claim whose replay wanted to send one

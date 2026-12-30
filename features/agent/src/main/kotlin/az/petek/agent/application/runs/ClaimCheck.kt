@@ -86,7 +86,7 @@ internal class ClaimCheck(
             }
 
             is AgentAction.Select -> {
-                LOOKING.takeIf { ListActs.does(action.option) && !ClaimWords.compares(action.option) }
+                LOOKING.takeIf { ListActs.does(action.option) && !ClaimWords.onlyCompares(action.option) }
             }
 
             is AgentAction.Click -> {
@@ -97,7 +97,7 @@ internal class ClaimCheck(
             is AgentAction.Type -> {
                 LOOKING.takeIf {
                     snapshot.element(action.ref)?.tag == "select" && ListActs.does(action.text) &&
-                        !ClaimWords.compares(action.text)
+                        !ClaimWords.onlyCompares(action.text)
                 }
             }
 
@@ -118,11 +118,18 @@ internal class ClaimCheck(
      * seen by nobody but its name.
      */
     private fun mayAct(element: PageElement): Boolean {
+        // "Is empty" in a menu asks for the empty ones.
+        val asks = element.role !in PRESSED && ClaimWords.onlyCompares(element.name)
         val said =
-            listOfNotNull(element.name, element.description, element.value.takeIf { element.tag == "input" && element.role == BUTTON })
-        // "Is empty" in a menu asks for the empty ones; "Empty" alone may empty something.
-        val compares = ClaimWords.compares(element.name) && element.name.trim().any { !it.isLetter() }
-        if (element.role !in PRESSED) return said.any(ListActs::does) && !compares
+            listOfNotNull(
+                element.name.takeUnless { asks },
+                element.description,
+                element.value.takeIf {
+                    element.tag == "input" &&
+                        element.role == BUTTON
+                },
+            )
+        if (element.role !in PRESSED) return said.any(ListActs::does)
         if (element.inDialog && ClaimWords.closes(element.name)) return false
         return said.any(ListActs::sends) && !ClaimWords.narrows(element.name)
     }
@@ -254,6 +261,7 @@ internal class ClaimCheck(
         val returned = still(after)
         if (returned.url != before.url) return Answer.Untold("going back did not lead to the address before it")
         if (returned.standing(text) <= before.standing(text)) return Answer.Right("going back takes \"$text\" away")
+        if (driver.livesByConnection) return LIVES_ELSEWHERE
         return Answer.Wrong(
             "back ${text.plain()}",
             "after going back to ${ShownList.pathOf(returned.url)} the page still shows \"$text\" as chosen, as if nobody had gone back",
@@ -283,10 +291,12 @@ internal class ClaimCheck(
         }
         val kept = made[at].valueOn(after)
         if (!kept.isNullOrBlank() && kept != empty) return Answer.Untold("after a reload its field says \"$kept\"")
-        // An empty field above rows that are still the chosen ones, or beside words that name the choice, loses nothing.
+        // An empty field above rows that are still the chosen ones, or beside words that name the choice, loses nothing;
+        // nor do fewer of them, where more were asked for before.
         val now = list(rows?.facts?.mark)
-        val lost = if (rows == null || now == null) !ClaimWords.isIn(after.visibleText, text) else rows.ids != now.ids
+        val lost = if (rows == null || now == null) !ClaimWords.isIn(after.visibleText, text) else !rows.ids.containsAll(now.ids)
         if (!lost) return Answer.Untold("the page may still go by \"$text\" after a reload")
+        if (driver.livesByConnection) return LIVES_ELSEWHERE
         return Answer.Wrong("reload ${text.plain()}", "${ShownList.pathOf(after.url)} opened again does not show \"$text\" any more")
     }
 
@@ -309,6 +319,11 @@ internal class ClaimCheck(
     private fun stands(at: Int): Boolean =
         made.take(at).count { made[at].repeats(it) } % 2 == 0 &&
             made.drop(at + 1).none { it.replaces(made[at]) || it.repeats(made[at]) || it.clears }
+
+    /** Whether what action [at] chose may still be chosen beside the rest. */
+    private fun mayStand(at: Int): Boolean =
+        made.take(at).count { made[at].repeats(it) } % 2 == 0 &&
+            made.drop(at + 1).none { it.replaces(made[at]) || it.repeats(made[at]) || it.clears(made[at]) }
 
     private suspend fun breaks(): Answer {
         val onOpening = broken()
@@ -384,7 +399,10 @@ internal class ClaimCheck(
         val besides = controls.filter { it.group in group }
         val ticked = (now.filter { it.value == CHECKED }.map { it.name } + controls.filter { it.chosen }.map { it.label }).distinct()
         val picked = now.filter { it.role == COMBO }.mapNotNull { it.value }
-        val rest = made.withIndex().filter { (i, _) -> i != at && stands(i) }.map { it.value }
+        val rest = made.withIndex().filter { (i, _) -> i != at && mayStand(i) }.map { it.value }
+        val offered = select?.options?.map { it.label } ?: (chooser.beside + besides.map { it.label })
+        // What is out of sight may still be chosen, and the address says it.
+        val hidden = chooser.ticked + offered.filter { ClaimWords.isIn(view.address, it) }
         val opposite = OPPOSITE[comparison]
         return RowClaims.Choosing(
             field = select?.name ?: chooser.field,
@@ -399,9 +417,9 @@ internal class ClaimCheck(
                 rest.flatMap { it.comparing } + picked.filter(ClaimWords::compares) + ticked.filter(ClaimWords::turnsRound) +
                     if (chooser.asksForEmpty) chooser.chosen else emptyList(),
             others =
-                (rest.flatMap { it.chosen } + ticked + picked.flatMap { it.split(", ") })
+                (rest.flatMap { it.chosen } + ticked + hidden + picked.flatMap { it.split(", ") })
                     .filterNot { text -> chooser.chosen.any { ClaimWords.same(it, text) } },
-            offered = select?.options?.map { it.label } ?: (chooser.beside + besides.map { it.label }),
+            offered = offered,
             otherEnd =
                 rest
                     .filter { it.typed != null && opposite != null && ClaimWords.ask(opposite, listOf(it.field), it.typed) }
@@ -481,7 +499,7 @@ internal class ClaimCheck(
             return Answer.Untold("\"${claim.text}\" was there before the choice, so it may be about all there is")
         }
         return if (claim.relation == Relation.COUNT) {
-            RowClaims.count(claim.text, after, trail.most)
+            RowClaims.count(claim.text, after, trail.most, lines)
         } else {
             RowClaims.sum(claim.text, claim.column, after, trail.most, lines)
         }

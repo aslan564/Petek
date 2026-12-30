@@ -54,7 +54,29 @@ internal object RowClaims {
     private val CURRENCY = Regex("[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|tl|manat|руб)(?!\\p{L})\\.?", RegexOption.IGNORE_CASE)
     private val TOTAL = "total sum cəmi yekun məcmu toplam итого всего сумма".split(' ')
     private val BESIDE_TOTAL = "of the all grand overall in for ümumi общая общий genel".split(' ')
-    private val AMOUNT = "qty quantity amount units pcs ədəd say sayı miqdar количество кол шт adet miktar".split(' ')
+    private val AMOUNT =
+        (
+            "qty quantity amount units pcs hours hrs days nights stock count rate ədəd say sayı miqdar saat gün " +
+                "количество кол шт часы adet miktar"
+        ).split(' ')
+
+    /** Things that are the same ones from row to row: a total of them may count each once. */
+    private val UNIQUE =
+        (
+            "visitors users customers clients people members unique distinct ziyarətçi istifadəçi müştəri посетители " +
+                "пользователи клиенты уникальные ziyaretçi kullanıcı"
+        ).split(' ')
+
+    /** Columns whose values stand one above another: "Warning" may be chosen for all that is a warning or worse. */
+    private val SCALES =
+        (
+            "level severity priority importance urgency impact risk rating score stars grade size capacity seats guests rooms " +
+                "bedrooms bathrooms səviyyə prioritet reytinq qiymətləndirmə vaciblik ölçü tutum otaq уровень приоритет важность рейтинг " +
+                "оценка размер комнат seviye öncelik önem puan derece boyut kapasite oda"
+        ).split(' ')
+
+    /** "- child" under its parent, in a list that marks its branches in no other way. */
+    private val BRANCH = Regex("^\\s*[-–—└├↳›»]\\s*\\p{L}")
     private val EXTRA =
         (
             "vat tax taxes delivery shipping discount coupon fee tip rounding deposit paid balance ədv vergi çatdırılma endirim " +
@@ -105,7 +127,8 @@ internal object RowClaims {
         val comparison = claim.comparison ?: return Answer.Untold("the claim does not say what the cells must be")
         if (after.facts.rows.isEmpty()) return Answer.Untold("no row is shown")
         if (!choosing.isAbout(claim.column)) return Answer.Untold("nothing that was used names \"${claim.column}\" alone")
-        val said = choosing.said
+        // In "Available from" the word is the column's own and sets no limit.
+        val said = choosing.said.map { ClaimWords.without(it, claim.column) }
         if (!ClaimWords.ask(comparison, said, claim.value)) return Answer.Untold("what was used does not say ${comparison.key}")
         val index = after.columnCalled(claim.column) ?: return Answer.Untold("the list has no single column \"${claim.column}\"")
         val cells = after.textsOf(index) ?: return Answer.Untold("the rows do not line up with the headings")
@@ -125,11 +148,15 @@ internal object RowClaims {
         if (comparison in SAYS_IT && wrong.any { mayBelong(it, index, cells[it], claim.value, comparison, after, choosing) }) {
             return Answer.Untold("a row may be there for something else that was chosen, or for another of its cells")
         }
-        if ((comparison in SAYS_IT || comparison == Comparison.IS_NOT) && ClaimWords.isTree(claim.column)) {
+        val branches = after.facts.rows.any { it.nested } || after.textsOf(0).orEmpty().any(BRANCH::containsMatchIn)
+        if ((comparison in SAYS_IT || comparison == Comparison.IS_NOT) && (branches || ClaimWords.isTree(claim.column))) {
             return Answer.Untold("what stands in \"${claim.column}\" may be a part of \"${claim.value}\"")
         }
         if (comparison in SAYS_IT && wrong.any { mayMean(cells[it], claim.value, choosing) }) {
             return Answer.Untold("what else stands in \"${claim.column}\" may belong to \"${claim.value}\"")
+        }
+        if (comparison in SAYS_IT && !choosing.typed && mayStandForMore(wrong.map(cells::get), claim, choosing)) {
+            return Answer.Untold("\"${claim.value}\" may be chosen for all that is above or below it")
         }
         val shown = wrong.take(MAX_SHOWN).joinToString { "\"${cells[it].oneLine()}\"" }
         return Answer.Wrong(
@@ -182,7 +209,26 @@ internal object RowClaims {
         val digits = value.filter(Char::isDigit)
         if (digits.isNotEmpty() && digits in cell.filter(Char::isDigit)) return true
         val said = ClaimWords.folded(cell).split(' ')
-        return ClaimWords.folded(value).split(' ').any { word -> said.any { word in it || ClaimWords.alike(word, it) } }
+        return ClaimWords.folded(value).split(' ').any { word -> said.any { word in it || ClaimWords.alike(word, it) } } ||
+            ClaimWords.inOtherLetters(cell, value)
+    }
+
+    /** Whether all the [wrong] cells stand on one side of what was chosen: "4" for four rooms or more. */
+    private fun mayStandForMore(
+        wrong: List<String>,
+        claim: Claim,
+        choosing: Choosing,
+    ): Boolean {
+        val sides =
+            compared(wrong, ClaimWords.withoutCount(claim.value)) ?: run {
+                if (!says(claim.column, SCALES)) return false
+                val offered = choosing.offered.map(ClaimWords::withoutCount)
+
+                fun placeOf(text: String) = offered.indexOfFirst { ClaimWords.same(it, text) }
+                val chosen = placeOf(ClaimWords.withoutCount(claim.value))
+                wrong.map { cell -> placeOf(cell).takeIf { it >= 0 && chosen >= 0 }?.compareTo(chosen) }
+            }
+        return sides.any { it == null } || sides.distinct().size == 1
     }
 
     /** Whether [other], the end of the range on the other side of [value], stands on the wrong side of it, or may. */
@@ -410,7 +456,7 @@ internal object RowClaims {
     ): String? {
         fun ListCell.says() = text.lines().any { it.plain() == sought.plain() }
         val headings = view.facts.columns.map { it.text }
-        val named = ClaimWords.columnsNamed(field, headings)
+        val named = headings.filter { ClaimWords.isAbout(field, it) }
         val own = row.cells.indices.filter { row.cells[it].says() }
         val names = own.mapNotNull(headings::getOrNull).any { it in named }
         if (!names && (named.isNotEmpty() || ClaimWords.saysWhereItLooks(field))) return "the search says that it looks at something else"
@@ -451,9 +497,15 @@ internal object RowClaims {
         line: String,
         after: ListView,
         most: Int,
+        /** Everything the page says, line by line. */
+        page: List<String>,
     ): Answer {
         val said = ListView(after.facts.copy(lines = listOf(line)), after.address)
         val stated = said.stated ?: return Answer.Untold("\"$line\" does not clearly count the rows of the list")
+        // "7 results" over people and documents, beside "People 2" and "Documents 5".
+        if (addsUpWithOthers(stated.total, line, after, page)) {
+            return Answer.Untold("\"$line\" may count what is found of other kinds too")
+        }
         said.wrongCount(most)?.let { return Answer.Wrong("count ${stated.total} ${stated.shown} ${after.ids.size}", "the page $it") }
         val rows = after.ids.size
         val agrees = rows == (stated.shown ?: stated.total)
@@ -494,6 +546,9 @@ internal object RowClaims {
         val answers = readings.map { read -> added(read.dropLast(1), read.last()) }
         if (answers.any { it == Added.EQUAL }) return Answer.Right("\"$line\" is the sum of \"$column\"")
         if (answers.any { it != Added.OTHER }) return Answer.Untold("the total may be rounded, or leave out some of the rows")
+        val whole = readings.any { read -> read.last() >= read.dropLast(1).max() && read.last() < read.dropLast(1).reduce(BigDecimal::add) }
+        if (whole && (says(column, UNIQUE) || says(line, UNIQUE))) return Answer.Untold("the total may count each of \"$column\" once")
+        if (multiplies(after, total)) return Answer.Untold("\"$line\" is the sum of two columns multiplied")
         val others =
             after.facts.columns.indices
                 .filter { it != index }
@@ -529,6 +584,51 @@ internal object RowClaims {
         return ListValues.numbers(parts + total).any { read -> added(read.dropLast(1), read.last()) != Added.OTHER }
     }
 
+    /** Whether [total] is what two columns make, multiplied row by row: hours and a rate. */
+    private fun multiplies(
+        view: ListView,
+        total: String,
+    ): Boolean {
+        val columns =
+            view.facts.columns.indices.flatMap { at ->
+                val parts = view.textsOf(at).orEmpty().map { parted(it)?.first ?: return@flatMap emptyList() }
+                ListValues.numbers(parts).map { at to it }
+            }
+        val totals = ListValues.numbers(listOf(total)).map { it.single() }
+        return columns.any { (one, left) ->
+            columns.any { (other, right) ->
+                one < other && totals.any { sum -> added(left.zip(right) { a, b -> a * b }, sum) == Added.EQUAL }
+            }
+        }
+    }
+
+    /** Whether [total] is the rows of [view] and some of the other numbers the page names something by. */
+    private fun addsUpWithOthers(
+        total: Int?,
+        line: String,
+        view: ListView,
+        page: List<String>,
+    ): Boolean {
+        val missing = (total ?: return false) - view.ids.size
+        if (missing <= 0) return false
+        val rows = ownLines(view)
+        val numbers =
+            page
+                .map { it.plain() }
+                .filter { it !in rows && it != line.plain() && it.any(Char::isLetter) && it.length <= MAX_LABEL }
+                .mapNotNull { numbersIn(it).singleOrNull()?.toIntOrNull() }
+                .filter { it in 1..missing }
+                .take(MOST_ADDED)
+        return missing in numbers.fold(setOf(0)) { sums, number -> sums + sums.map { it + number } }
+    }
+
+    /** What the rows of [view] say, line by line. */
+    private fun ownLines(view: ListView): Set<String> =
+        view.facts.rows
+            .flatMap { row -> row.text.lines() + row.cells.map { it.text } + row.leaves }
+            .map { it.plain() }
+            .toSet()
+
     private enum class Added { EQUAL, PERHAPS, OTHER }
 
     private fun added(
@@ -555,11 +655,7 @@ internal object RowClaims {
         page: List<String>,
     ): Boolean {
         val lines = page.map { it.plain() }.filter { it.isNotEmpty() }
-        val rows =
-            view.facts.rows
-                .flatMap { row -> row.text.lines() + row.cells.map { it.text } + row.leaves }
-                .map { it.plain() }
-                .toSet()
+        val rows = ownLines(view)
         val whole = view.facts.rows.map { it.text.plain() }
         val at = lines.indexOf(line.plain())
         return lines.withIndex().any { (i, said) ->
@@ -591,5 +687,6 @@ internal object RowClaims {
     private const val MAX_SHOWN = 3
     private const val MAX_CHARS = 80
     private const val MOST_ADDED = 12
+    private const val MAX_LABEL = 40
     private const val NEAR = 4
 }

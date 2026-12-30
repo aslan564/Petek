@@ -204,6 +204,8 @@ class RowClaimsTest {
         (other("Maya Chen", 0, "Search by e-mail") == null) shouldBe false
         (other("Boris Petrov", 1) == null) shouldBe false
         (other("Boris Petrov", 1, "Search by name") == null) shouldBe false
+        // Its last word may be about a column that is called otherwise.
+        (other("Maya Chen", 0, "Search by name e-mail") == null) shouldBe false
     }
 
     @Test
@@ -273,12 +275,14 @@ class RowClaimsTest {
     fun `only a line that says what it counts is compared with the rows, and only where they are all there`() {
         val paged = view(all) { it.copy(paging = ListPaging(next = "#next")) }
 
-        RowClaims.count("5 results", view(all), 4).shouldBeInstanceOf<Answer.Wrong>()
-        RowClaims.count("3 results", view(all), 4).shouldBeInstanceOf<Answer.Right>()
-        RowClaims.count("57 results", paged, 4).shouldBeInstanceOf<Answer.Untold>()
-        RowClaims.count("Total orders: 57", view(all), 3).shouldBeInstanceOf<Answer.Untold>()
-        RowClaims.count("Failed: 1", view(all), 4).shouldBeInstanceOf<Answer.Untold>()
-        RowClaims.count("Jobs: 1.2k", view(all), 4).shouldBeInstanceOf<Answer.Untold>()
+        RowClaims.count("5 results", view(all), 4, emptyList()).shouldBeInstanceOf<Answer.Wrong>()
+        RowClaims.count("3 results", view(all), 4, emptyList()).shouldBeInstanceOf<Answer.Right>()
+        RowClaims.count("57 results", paged, 4, emptyList()).shouldBeInstanceOf<Answer.Untold>()
+        RowClaims.count("Total orders: 57", view(all), 3, emptyList()).shouldBeInstanceOf<Answer.Untold>()
+        RowClaims.count("Failed: 1", view(all), 4, emptyList()).shouldBeInstanceOf<Answer.Untold>()
+        RowClaims.count("5 results", view(all), 4, listOf("Jobs 3", "Notes 2")).shouldBeInstanceOf<Answer.Untold>()
+        RowClaims.count("5 results", view(all), 4, listOf("Jobs 3", "Notes 9")).shouldBeInstanceOf<Answer.Wrong>()
+        RowClaims.count("Jobs: 1.2k", view(all), 4, emptyList()).shouldBeInstanceOf<Answer.Untold>()
     }
 
     private fun page(text: String) = PageSnapshot("/jobs", "Jobs", emptyList(), text)
