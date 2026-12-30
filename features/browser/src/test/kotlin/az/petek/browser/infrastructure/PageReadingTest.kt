@@ -503,6 +503,7 @@ class PageReadingTest {
                 "/for-everybody" to
                     "<main><label>Name <input name=name required></label><label for=sum>Sum *</label><input id=sum aria-required=true>" +
                     "<input type=search placeholder=Search><input aria-label=Coupon name=c>" +
+                    "<header><h2>things to do</h2><input placeholder='What is next?'></header>" +
                     "<input type=checkbox id=ok><label for=ok>I agree</label>" +
                     "<div style='cursor:pointer'><a href='/mug'>Blue mug</a></div>" +
                     "<div role=button tabindex=0 style='cursor:pointer'>Green</div>" +

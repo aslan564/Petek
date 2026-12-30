@@ -33,7 +33,10 @@
     for (let at = el, up = 0; at && up < 3; at = at.parentElement, up++) {
       for (let before = at.previousElementSibling; before; before = before.previousElementSibling) {
         if (before.matches(FIELD) || before.querySelector(FIELD)) return '';
-        if (shown(before) && say(before)) return say(before);
+        if (!shown(before) || !say(before)) continue;
+        // A heading names the part it stands over; a field that says itself what to type needs no name from it.
+        const heads = before.matches('h1, h2, h3, h4, h5, h6, [role="heading"]') && flat(el.getAttribute('placeholder'));
+        return heads ? '' : say(before);
       }
       const label = at.parentElement && Array.from(at.parentElement.children).find((it) => it.tagName === 'LABEL' && shown(it));
       if (label && !label.control) return say(label);

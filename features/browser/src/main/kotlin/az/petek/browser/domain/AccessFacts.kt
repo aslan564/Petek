@@ -13,7 +13,7 @@ package az.petek.browser.domain
 
 /** What keeps a visitor who cannot see well, or works with the keyboard alone, from using a page. Names are as the page shows them. */
 data class AccessFacts(
-    /** Fields a screen reader has no name for; where a text stands beside one, that text. */
+    /** Fields without a label a screen reader could say; where a text stands beside one, that text. */
     val unnamedFields: List<String> = emptyList(),
     /** How many buttons and links have no name at all, and what stands around the first of them. */
     val unnamedControls: Int = 0,

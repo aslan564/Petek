@@ -115,7 +115,7 @@ class PageChecksRunFunctionTest {
             outcome.failureReason shouldBe FailureReason.UNHEALTHY_PAGE
             outcome.summary shouldContain "9 problem(s): /shop shows a number nobody rounded"
             listOf(
-                "has field(s) a screen reader has no name for: 'Sum'",
+                "has field(s) without a label a screen reader could say: 'Sum'",
                 "has 2 button(s) or link(s) without a name (near 'Blue mug')",
                 "has 9 part(s) only a mouse can press, the keyboard never reaches them: 'Blue mug', 'Green mug'",
                 "sends the Tab key back from 'Send' to 'Sum', which stands before it",

@@ -17,7 +17,7 @@ import az.petek.browser.domain.AccessFacts
 internal object AccessWords {
     fun problems(facts: AccessFacts): List<String> =
         listOfNotNull(
-            facts.unnamedFields.ifNotEmpty { "has field(s) a screen reader has no name for: ${quoted(it)}" },
+            facts.unnamedFields.ifNotEmpty { "has field(s) without a label a screen reader could say: ${quoted(it)}" },
             facts.unnamedControls.takeIf { it > 0 }?.let { count ->
                 "has $count button(s) or link(s) without a name" +
                     facts.nearUnnamed.ifNotEmpty { " (near ${quoted(it.take(2))})" }.orEmpty()

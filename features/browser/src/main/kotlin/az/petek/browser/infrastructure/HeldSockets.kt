@@ -43,7 +43,7 @@ internal class HeldSockets private constructor(
         private const val FREE = "(() => { if (window.__petekFreeSockets) window.__petekFreeSockets(); return true; })()"
 
         /** How long a frame that shows something gets to answer, and one whose page did not begin to arrive. */
-        private const val ANSWER_MS = 2_000.0
+        private const val ANSWER_MS = 5_000.0
         private const val EMPTY_ANSWER_MS = 300.0
         private const val POLLING_MS = 50.0
 
@@ -86,6 +86,11 @@ internal class HeldSockets private constructor(
             frame: Frame,
             script: String,
         ) {
+            // The page itself always has a document, however long a busy machine takes to answer for it.
+            if (frame.parentFrame() == null) {
+                frame.evaluate(script)
+                return
+            }
             val limit = if (frame.url().isEmpty()) EMPTY_ANSWER_MS else ANSWER_MS
             frame.waitForFunction(script, null, Frame.WaitForFunctionOptions().setTimeout(limit).setPollingInterval(POLLING_MS))
         }
