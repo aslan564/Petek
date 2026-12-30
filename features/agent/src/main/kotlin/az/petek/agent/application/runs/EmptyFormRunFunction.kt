@@ -18,6 +18,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.ObservedMutation
+import az.petek.evidence.domain.StepStatus
 import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.time.Duration.Companion.seconds
@@ -96,6 +97,9 @@ internal class EmptyFormRunFunction(
         val signsUp: Boolean,
     ) {
         var sent = 0
+
+        /** Sends that something lying over the button did not let through. */
+        var blocked = 0
     }
 
     private suspend fun RunTrace.judge(
@@ -136,7 +140,7 @@ internal class EmptyFormRunFunction(
         }
         var taken: Pair<List<FormField>, FormResult>? = if (empty.sameAs(filled)) texts to empty else null
         for (field in if (taken == null) alone else emptyList()) {
-            val without = again(form, field.emptied()) ?: continue
+            val without = more(form, field.emptied()) ?: continue
             if (without.sameAs(filled)) {
                 captureScreenshot()
                 taken = field to without
@@ -145,7 +149,7 @@ internal class EmptyFormRunFunction(
         }
         val wrongMail =
             mail
-                ?.let { again(form, mapOf(it.selector to NO_ADDRESS)) }
+                ?.let { more(form, mapOf(it.selector to NO_ADDRESS)) }
                 ?.takeIf { it.sameAs(filled) }
         val addressTaken =
             wrongMail?.let {
@@ -156,7 +160,7 @@ internal class EmptyFormRunFunction(
             }
         val mismatchTaken =
             repeated
-                ?.let { again(form, mapOf(it.selector to "${form.values[it.selector]}-2")) }
+                ?.let { more(form, mapOf(it.selector to "${form.values[it.selector]}-2")) }
                 ?.takeIf { it.sameAs(filled) }
                 ?.let {
                     captureScreenshot()
@@ -183,12 +187,13 @@ internal class EmptyFormRunFunction(
         addressTaken?.let { return failed(FailureReason.WRONG_EMAIL_ACCEPTED, also.joinToString(" Also: ")) }
         mismatchTaken?.let { return failed(FailureReason.PASSWORD_MISMATCH_ACCEPTED, also.joinToString(" Also: ")) }
         others.firstOrNull()?.let { (reason, _) -> return failed(reason, also.joinToString(" Also: ")) }
+        val untried = if (form.blocked == 0) "" else " ${form.blocked} of these could not be sent: something lay over the button."
         val refused =
             (if (mail == null) "" else ", nor with '$NO_ADDRESS' as the e-mail address") +
                 (if (repeated == null) "" else ", nor with another password in ${named(listOf(repeated))}") +
                 (counted ?: limited)?.let { ", nor with a wrong number in ${named(listOf(it))}" }.orEmpty()
         return succeeded(
-            "${addressOf(page)} did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).",
+            "${addressOf(page)} did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).$untried",
         )
     }
 
@@ -208,7 +213,7 @@ internal class EmptyFormRunFunction(
         filled: FormResult,
         wrong: WrongValue,
     ): Pair<FailureReason, String>? {
-        val result = again(form, mapOf(wrong.field.selector to wrong.value))?.takeIf { it.sameAs(filled) } ?: return null
+        val result = more(form, mapOf(wrong.field.selector to wrong.value))?.takeIf { it.sameAs(filled) } ?: return null
         captureScreenshot()
         return wrong.reason to
             "${addressOf(form.page)} accepted ${wrong.said} ('${wrong.value}') in ${named(listOf(wrong.field))} " +
@@ -225,7 +230,7 @@ internal class EmptyFormRunFunction(
         val found = mutableListOf<Pair<FailureReason, String>>()
         val name = named(listOf(counted))
         val page = form.page
-        again(form, mapOf(counted.selector to BELOW_ZERO))?.takeIf { it.sameAs(filled) }?.let {
+        more(form, mapOf(counted.selector to BELOW_ZERO))?.takeIf { it.sameAs(filled) }?.let {
             captureScreenshot()
             found +=
                 FailureReason.WRONG_NUMBER_ACCEPTED to
@@ -233,7 +238,7 @@ internal class EmptyFormRunFunction(
         }
         if (quantity == null) return found
         val before = left(form) ?: return found
-        val one = again(form)
+        val one = more(form)
         val after = left(form)
         if (one != null && one.sameAs(filled) && !one.waits && after == before) {
             captureScreenshot()
@@ -241,7 +246,7 @@ internal class EmptyFormRunFunction(
                 "${addressOf(page)} still says '${before.words}' after its form took ${form.values[quantity] ?: "one"} (${one.describe()})."
         }
         val most = (after ?: before).number
-        val over = again(form, mapOf(quantity to "${most + 1}"))
+        val over = more(form, mapOf(quantity to "${most + 1}"))
         if (over != null && over.sameAs(filled)) {
             captureScreenshot()
             found += FailureReason.WRONG_NUMBER_ACCEPTED to
@@ -257,7 +262,7 @@ internal class EmptyFormRunFunction(
         field: FormField,
     ): Pair<FailureReason, String>? {
         val over = (field.max.toBigDecimalOrNull() ?: return null).add(BigDecimal.ONE).toPlainString()
-        val result = again(form, mapOf(field.selector to over))?.takeIf { it.sameAs(filled) } ?: return null
+        val result = more(form, mapOf(field.selector to over))?.takeIf { it.sameAs(filled) } ?: return null
         captureScreenshot()
         return FailureReason.WRONG_NUMBER_ACCEPTED to
             "${addressOf(
@@ -272,10 +277,10 @@ internal class EmptyFormRunFunction(
         field: FormField,
     ): Pair<FailureReason, String>? {
         val before = balance(form) ?: return null
-        if (again(form)?.sameAs(filled) != true) return null
+        if (more(form)?.sameAs(filled) != true) return null
         val after = balance(form)?.takeIf { it < before && it.signum() >= 0 } ?: return null
         val over = after.setScale(0, RoundingMode.DOWN).add(BigDecimal.ONE).toPlainString()
-        val result = again(form, mapOf(field.selector to over))?.takeIf { it.sameAs(filled) } ?: return null
+        val result = more(form, mapOf(field.selector to over))?.takeIf { it.sameAs(filled) } ?: return null
         captureScreenshot()
         return FailureReason.WRONG_NUMBER_ACCEPTED to
             "${addressOf(
@@ -344,6 +349,19 @@ internal class EmptyFormRunFunction(
     private fun named(fields: List<FormField>): String = fields.joinToString { "'${it.label.ifEmpty { it.type }}'" }
 
     private fun List<FormField>.emptied(): Map<String, String> = associate { it.selector to "" }
+
+    /** [again] for one check more: what lies over the button leaves out that check, not what was found before it. */
+    private suspend fun RunTrace.more(
+        form: Form,
+        instead: Map<String, String> = emptyMap(),
+    ): FormResult? =
+        try {
+            again(form, instead)
+        } catch (e: ControlCoveredException) {
+            note("send the form once more", StepStatus.SKIPPED, e.message)
+            form.blocked++
+            null
+        }
 
     /** The filled form once more, with [instead] in place of some of its values. */
     private suspend fun RunTrace.again(

@@ -162,7 +162,8 @@ sequenceDiagram
    `ReportPdfPrinter` port; the app gives `PlaywrightPdfPrinter`, Chromium's own print of `share.html`). Its summary also names what the scenario left unchecked: the campaign's `coverage:`
    lines, recorded as a `SYSTEM` step (`coverage`) when the run starts, and every `run` step that could
    not judge: a check says so with `couldNotJudge(what, why)` (`RunEngine.kt`), which sets `ActionOutcome.judged = false`, kept as
-   `StepRecord.judged`. Such a step is `SKIPPED`, neither passed nor failed. The words `NOT_JUDGED` ("could not judge") alone
+   `StepRecord.judged`. Such a step is `SKIPPED`, neither passed nor failed. A form whose button or field something lies over
+   ends so too (`ControlCoveredException`), not as a `browser_error` of the site. The words `NOT_JUDGED` ("could not judge") alone
    decide nothing, except for rows written before that column existed. For a run started
    by `petek test` or the panel's one-button test the app also writes what the explorer noticed as a `SYSTEM` step
    (`explorer_notes`, `ExplorerNotes`); the report shows it as a section of its own and counts it nowhere.

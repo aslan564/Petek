@@ -63,7 +63,7 @@ internal class RunTrace(
     private val evidence: StepEvidence,
     val runtime: AgentRuntime,
     private val step: StepContext,
-    private val function: String,
+    val function: String,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private var lastSend: TimeMark? = null

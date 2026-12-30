@@ -400,7 +400,7 @@ internal class FormTrialsRunFunction(
         }
         val old = visibleLines(runtime.session)
         val since = now()
-        FormValues.fill(this, fields, values)
+        notingCovered { FormValues.fill(this, fields, values) }
         fields.lastOrNull { it.selector in values && it.type !in CHOSEN }?.let { press(it.selector, "Tab") }
         val (_, shown) = settle(runtime.session, since, old)
         val text = readable(values)

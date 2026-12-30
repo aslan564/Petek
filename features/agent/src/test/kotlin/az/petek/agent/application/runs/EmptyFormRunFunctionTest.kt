@@ -88,6 +88,7 @@ class EmptyFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "did not"
+            outcome.summary shouldContain "nothing was sent: the button stayed disabled"
             browser.actions.count { it == "clickSelector $SEND" } shouldBe 0
         }
 
@@ -165,6 +166,78 @@ class EmptyFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "did not"
+        }
+
+    @Test
+    fun `a button nobody can press says nothing about the site`() =
+        runTest {
+            site { }
+            val answers = browser.onAction
+            browser.onAction = { action ->
+                if (action == "clickSelector $SEND") throw BrowserActionException("failed: <div id=\"box\"> intercepts pointer events")
+                answers(action)
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.judged shouldBe false
+            outcome.failureReason shouldBe null
+            outcome.summary shouldContain "could not judge the empty form"
+            outcome.summary shouldContain "<div id=\"box\"> intercepts pointer events"
+        }
+
+    @Test
+    fun `a button that breaks for another reason stays a failure`() =
+        runTest {
+            site { }
+            val answers = browser.onAction
+            browser.onAction = { action ->
+                if (action == "clickSelector $SEND") throw BrowserActionException("failed: Timeout 1000ms exceeded")
+                answers(action)
+            }
+
+            run().failureReason shouldBe FailureReason.BROWSER_ERROR
+        }
+
+    @Test
+    fun `what the empty form showed stays told when something covers the button later on`() =
+        runTest {
+            browser.forms[SEND] = listOf(name.copy(required = true), mail)
+            var presses = 0
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) opened()
+                if (action == "clickSelector $SEND") {
+                    if (++presses > 2) throw BrowserActionException("failed: <div> intercepts pointer events")
+                    browser.mutated("POST", "/orders", 201)
+                    shown = "Order\nSaved"
+                }
+            }
+
+            val outcome = run()
+
+            outcome.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            outcome.status shouldBe ActionStatus.FAILED
+        }
+
+    @Test
+    fun `a pass says how many more forms could not be sent`() =
+        runTest {
+            var presses = 0
+            browser.forms[SEND] = listOf(name, mail)
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) opened()
+                if (action == "clickSelector $SEND") {
+                    if (++presses > 2) throw BrowserActionException("failed: <div> intercepts pointer events")
+                    browser.mutated("POST", "/orders", if (presses == 1) 422 else 201)
+                    shown = if (presses == 1) "Order\nName is required" else "Order\nSaved"
+                }
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "could not be sent: something lay over the button"
         }
 
     @Test

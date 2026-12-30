@@ -63,6 +63,8 @@ internal suspend fun RunTrace.outcomeOf(body: suspend RunTrace.() -> ActionOutco
         failed(FailureReason.MAIL_TIMEOUT, e.message.orEmpty())
     } catch (e: MailboxException) {
         ActionOutcome(ActionStatus.ERROR, "Test inbox unreachable: ${e.message}", failureReason = FailureReason.MAIL_UNAVAILABLE)
+    } catch (e: ControlCoveredException) {
+        couldNotJudge(CHECKED[function] ?: function, "something lies over what is to be pressed (${e.message}).")
     } catch (e: BrowserActionException) {
         failed(FailureReason.BROWSER_ERROR, "Browser error: ${e.message}")
     } catch (e: OracleException) {
@@ -72,6 +74,15 @@ internal suspend fun RunTrace.outcomeOf(body: suspend RunTrace.() -> ActionOutco
     } catch (e: Exception) {
         ActionOutcome(ActionStatus.ERROR, "Unexpected ${e::class.simpleName}: ${e.message}")
     }
+
+/** What a check of a form is about, in its own words ([couldNotJudge]). */
+private val CHECKED =
+    mapOf(
+        RunFunctions.EMPTY_FORM to "the empty form",
+        RunFunctions.DOUBLE_CLICK to "the double click",
+        RunFunctions.FORM_TRIALS to "the form",
+        RunFunctions.RECORD_CHECKS to "the records",
+    )
 
 /**
  * Detail of a recorded sub-action that threw [e]. An unreachable test inbox leads with `mail_unavailable:` like the
