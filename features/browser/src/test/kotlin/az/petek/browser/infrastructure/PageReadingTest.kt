@@ -315,6 +315,12 @@ class PageReadingTest {
         }
 
     @Test
+    fun `the words of a menu that is shut are not cut off, whichever way the page hides it`() =
+        opened("/menus-shut") { session ->
+            session.pageFacts()?.clippedTexts shouldBe listOf("Really cut before its end")
+        }
+
+    @Test
     fun `what a screen reader or a keyboard cannot use is told, and a page made for everybody has nothing of it`() {
         opened("/for-the-mouse") { session ->
             session.accessFacts() shouldBe
@@ -555,9 +561,19 @@ class PageReadingTest {
                     "<div style='overflow:hidden;text-overflow:ellipsis'><a href=/a>A file with a sign</a></div>" +
                     "<div style='overflow:hidden;text-overflow:ellipsis'><a href=/a>Open the page</a> <a href=/b>Delete</a></div>" +
                     "<div style='overflow:auto'>A wide text that can be scrolled</div>" +
-                    "<p style='width:0;overflow:hidden;text-overflow:ellipsis'><b>Squeezed to nothing</b></p>" +
+                    "<div><p style='width:0;overflow:hidden;text-overflow:ellipsis'><b>Squeezed to nothing</b></p></div>" +
                     "<p style='width:1px;overflow:hidden;position:absolute;text-overflow:ellipsis'>For screen readers only</p>" +
                     "<details style='position:relative'><summary>More</summary><span>One folded text</span></details>",
+                "/menus-shut" to
+                    "<style>a{display:block;white-space:nowrap;overflow:hidden}nav{overflow:hidden;height:60px}" +
+                    ".beside{position:absolute;left:-90px;width:80px}.under{position:absolute;top:80px;left:0;width:80px}" +
+                    ".short{text-overflow:ellipsis}main{position:relative;background:#fff;height:400px}</style>" +
+                    "<nav style='width:0'><div style='padding:8px'>" +
+                    "<p style='margin:0'><a class=short href=/a><b>Folded to nothing</b></a></p></div></nav>" +
+                    "<nav class=beside><a href=/b>Waiting beside the screen</a></nav>" +
+                    "<nav class=under><a href=/c>Lying under the page</a></nav>" +
+                    "<main><h1>Profile</h1><nav style='width:80px'><a href=/d>Really cut before its end</a></nav></main>" +
+                    "<section style='height:200px'><nav class=short style='width:0'><b>Folded beside the page</b></nav><p>Text</p></section>",
                 "/heading-covered" to
                     "<h1 style='position:relative;font:bold 16px monospace;width:100%'>All the people of this site (Total: 3)" +
                     "<a href=/new>Add a person</a></h1><style>h1 a{position:absolute;right:0;top:0;background:#080;color:#fff}</style>" +

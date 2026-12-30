@@ -146,25 +146,26 @@
     scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
     return found.slice(0, 10);
   };
+  // The part of a box that the parts around it let through.
+  const shownPart = (box, el) => {
+    const part = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+    for (const at of up(el)) {
+      const style = getComputedStyle(at);
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+      const edge = at.getBoundingClientRect();
+      part.left = Math.max(part.left, edge.left);
+      part.top = Math.max(part.top, edge.top);
+      part.right = Math.min(part.right, edge.right);
+      part.bottom = Math.min(part.bottom, edge.bottom);
+    }
+    return part;
+  };
   // Texts drawn over each other, so that neither can be read. Only what the page's own flow puts there
   // is told, and only the part of a text that is really shown counts (a long name may be cut off by its box).
   const MAX_TEXTS = 900;
   const textOverlaps = () => {
     const moving = document.getAnimations().filter((it) => it.playState === 'running' && it.effect && it.effect.target)
       .map((it) => it.effect.target);
-    const shownPart = (box, el) => {
-      const part = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
-      for (const at of up(el)) {
-        const style = getComputedStyle(at);
-        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
-        const edge = at.getBoundingClientRect();
-        part.left = Math.max(part.left, edge.left);
-        part.top = Math.max(part.top, edge.top);
-        part.right = Math.min(part.right, edge.right);
-        part.bottom = Math.min(part.bottom, edge.bottom);
-      }
-      return part;
-    };
     const size = (box) => Math.max(0, box.right - box.left) * Math.max(0, box.bottom - box.top);
     const texts = [];
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -225,6 +226,19 @@
   const clippedTexts = () => {
     const moving = document.getAnimations().filter((it) => it.playState === 'running' && it.effect && it.effect.target)
       .map((it) => it.effect.target);
+    // A menu that is shut keeps its words: squeezed to nothing, beside the screen or under the page.
+    const isSeen = (el) => {
+      const part = shownPart(el.getBoundingClientRect(), el);
+      const [left, right] = [Math.max(part.left, 0), Math.min(part.right, innerWidth)];
+      if (right - left < 12 || part.bottom - part.top < 6) return false;
+      const from = [scrollX, scrollY];
+      const middle = (part.top + part.bottom) / 2;
+      scrollTo({ left: from[0], top: Math.max(0, from[1] + middle - innerHeight / 2), behavior: 'instant' });
+      const down = from[1] - scrollY;
+      const at = [0.1, 0.5, 0.9].map((share) => document.elementFromPoint(left + (right - left) * share, middle + down));
+      scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
+      return at.some((it) => it && (el.contains(it) || it.contains(el)));
+    };
     const found = new Set();
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let count = 0; walk.nextNode() && count < MAX_TEXTS; count++) {
@@ -244,7 +258,11 @@
           if (style.webkitLineClamp !== 'none') return false;
           if (style.textOverflow !== 'clip') {
             // The sign tells that a text goes on, but not that a button behind it is gone, nor a text squeezed to nothing.
-            if (edge.width < 12) return style.position !== 'absolute' && box.width > 30;
+            if (edge.width < 12) {
+              const row = up(at).find((it) => it.getBoundingClientRect().width >= 12);
+              return style.position !== 'absolute' && box.width > 30 && !!row &&
+                row.getBoundingClientRect().height <= 4 * box.height && isSeen(row);
+            }
             const control = el.closest(CONTROL);
             const all = Array.from(at.querySelectorAll(CONTROL)).filter(visible);
             if (!control || !at.contains(control) || all.length < 2 || all[0] === control) return false;
@@ -252,7 +270,7 @@
           const high = Math.min(edge.bottom, box.bottom) - Math.max(edge.top, box.top);
           const seen = Math.min(edge.right, box.right) - Math.max(edge.left, box.left);
           if (high < box.height / 2 || seen < 6) return false;
-          if (box.right - edge.right > 5 || edge.left - box.left > 5) return true;
+          if (box.right - edge.right > 5 || edge.left - box.left > 5) return isSeen(at);
         }
         return false;
       });
