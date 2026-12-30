@@ -90,6 +90,7 @@ class ListSite : AutoCloseable {
                 path == "/notes" -> notes(query)
                 path == "/shop" -> shop()
                 path == "/plain" -> "<h1>About</h1><p>Nothing to list here.</p>"
+                path == "/stock" -> stock()
                 path == "/admin" -> admin()
                 path == "/mail" -> mail(query, exchange.requestURI.toString())
                 path == "/many" -> many()
@@ -120,6 +121,10 @@ class ListSite : AutoCloseable {
                 .filterNot { has("filter loses rows") && status == "Closed" && it.id % 3 == 0 }
                 .filter { if (has("search by case")) word in it.title else it.title.contains(word, ignoreCase = true) }
         if (has("search misses") && word.isNotEmpty()) rows = emptyList()
+        if (has("search knows single words") && ' ' in word.trim()) rows = emptyList()
+        // An empty field is sent as `q=`, a page opened by its menu has no `q` at all.
+        if (has("emptied search hides") && "q" in query && word.isEmpty()) rows = rows.filter { it.status == "Open" }
+        if (has("emptied search widens") && "q" !in query) rows = rows.filter { it.status == "Open" }
         if (has("search by owner") && word.isNotEmpty()) rows = offered.filter { it.owner.contains(word, ignoreCase = true) }
         val order: Comparator<Issue> =
             when (sort) {
@@ -308,8 +313,42 @@ class ListSite : AutoCloseable {
             const go = () => { const p = new URLSearchParams(); boxes.filter((b) => b.checked).forEach((b) => p.append('kind', b.value)); if (sort.value) p.set('sort', sort.value);
               history.pushState(null, '', location.pathname + (p.toString() ? '?' + p : '')); draw(); };
             boxes.forEach((b) => { b.onchange = go; }); sort.onchange = go;
-            window.onpopstate = () => { read(); draw(); };
+            window.onpopstate = () => { if (has('back is ignored')) return; read(); draw(); };
             read(); draw();
+            </script>"""
+    }
+
+    /** A table drawn in the browser with a range of prices and one of weights, applied by a button. */
+    private fun stock(): String {
+        val data =
+            issues
+                .mapIndexed {
+                    index,
+                    it,
+                    ->
+                    "{id:${it.id},n:'${it.title}',p:${(index * 37 % 90) + 5.5},w:${index * 11 % 40}}"
+                }.joinToString(",", "[", "]")
+        val planted = defects.joinToString(",", "[", "]") { "'$it'" }
+        val type = if (has("plain number fields")) "number" else "text"
+        return """<h1>Stock</h1>
+            <form id=prices><fieldset><legend>Price</legend><input name=min type=$type step=any placeholder=Min><input name=max type=$type step=any placeholder=Max>
+              <button>Apply</button></fieldset></form>
+            <p id=said role=alert></p>
+            <table><thead><tr><th>Name</th><th>Price</th><th>Weight</th></tr></thead><tbody id=rows></tbody></table>
+            <script>
+            const data = $data, planted = $planted, has = (d) => planted.includes(d), form = document.getElementById('prices');
+            const said = document.getElementById('said');
+            const read = (text) => has('stops at the comma') ? parseFloat(text) : Number(text.replaceAll(',', ''));
+            const draw = (rows) => { document.getElementById('rows').innerHTML = rows.map((r) => '<tr><td><a href="/issues/' + r.id + '">' + r.n + '</a></td><td>$' + r.p.toFixed(2) + '</td><td>' + r.w + '</td></tr>').join('') || '<tr><td colspan=3>No results found</td></tr>'; };
+            form.onsubmit = (event) => {
+              event.preventDefault(); said.textContent = '';
+              let least = form.min.value ? read(form.min.value) : -Infinity, most = form.max.value ? read(form.max.value) : Infinity;
+              if (least > most && has('refuses turned ranges')) { said.textContent = 'The least is more than the most'; return; }
+              if (least > most && (has('turns ranges') || has('shows the range turned'))) [least, most] = [most, least];
+              if (has('shows the range turned')) { form.min.value = least; form.max.value = most; }
+              draw(data.filter((r) => r.p >= least && (r.p <= most || has('knows no most')) && !(has('range loses rows') && r.id % 3 === 0)));
+            };
+            draw(data);
             </script>"""
     }
 

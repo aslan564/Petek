@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ListControl
+import az.petek.browser.domain.RangeFilter
 import az.petek.browser.domain.VisitCounters
 import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -257,6 +258,27 @@ internal class ListDriver(
     suspend fun back(): ListView? {
         trace.back()
         return settled(null)
+    }
+
+    /** The open pairs of fields that narrow the list to the numbers between them. */
+    suspend fun ranges(): List<RangeFilter> = session.rangeFilters()
+
+    /** Types [least] and [most] into [range] and applies them; null when they cannot be applied for sure. */
+    suspend fun narrow(
+        range: RangeFilter,
+        least: String,
+        most: String,
+        from: ListView,
+    ): ListView? {
+        trace.fill(range.least, least)
+        trace.fill(range.most, most)
+        val submit = range.submit
+        if (submit == null) {
+            trace.press(range.most, "Enter")
+            return settled(from).after(from)
+        }
+        if (submit.isEmpty() || !trace.isVisible(submit) || trace.isHeldBack(submit)) return null
+        return press(submit, from, sends = true)
     }
 
     /** What stands in the field [selector] now. */

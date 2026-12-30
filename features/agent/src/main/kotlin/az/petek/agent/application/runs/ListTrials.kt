@@ -37,7 +37,34 @@ internal class ListTrials(
             if (ListChecksRunFunction.PAGING in checks && base.facts.paging.next != null) add(ListTrial("the pages of the list", ::paging))
             if (ListChecksRunFunction.SEARCH in checks && base.facts.search != null) add(ListTrial("the search", ::search))
             addAll(ListAddressTrials(driver, base, journal).all(checks))
+            addAll(ListRangeTrials(driver, base, journal).all(checks))
+            addAll(ListOddTrials(driver, base, journal).all(checks))
+            addAll(ListReturnTrials(driver, base, journal).all(checks, changes()))
         }
+
+    /** What can be chosen here so that the rows change: the most telling filter, and a heading that sorts. */
+    private fun changes(): List<ListReturnTrials.Change> {
+        val shown =
+            base.rows
+                .flatMap { row -> row.leaves + row.cells.map { it.text } }
+                .map { with(Choice) { it.plain() } }
+                .toSet()
+        val choice =
+            base
+                .filterGroups()
+                .flatMap { it.second }
+                .firstOrNull { !it.chosen && !it.isAll && it.plain in shown && !ListActs.does(it.name) }
+        val heading =
+            base.facts.columns
+                .firstOrNull { it.press != null && it.text.isNotBlank() }
+                ?.text
+        return listOfNotNull(
+            choice?.let { made ->
+                ListReturnTrials.Change("'${made.name}'") { start -> start.choice(made)?.let { driver.choose(it, start) } }
+            },
+            heading?.let { name -> ListReturnTrials.Change("the sorting by '$name'") { start -> press(start, name) } },
+        )
+    }
 
     private suspend fun counts(): List<ListFinding> {
         val view = driver.start()

@@ -1085,6 +1085,9 @@ interface BrowserSession {
      */
     suspend fun listFacts(wanted: String? = null): ListFacts? = null
 
+    /** The open pairs of fields that narrow the page to the numbers between them; empty when it has none, or it cannot be told. */
+    suspend fun rangeFilters(): List<RangeFilter> = emptyList()
+
     /**
      * From now on every request that could change something on a server is stopped in the browser, until [releaseWrites];
      * those in [asked] (`POST /search`, as [ObservedMutation] names them) pass when they ask what the page now shown asked by

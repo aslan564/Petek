@@ -343,6 +343,15 @@ class PageReadingTest {
         }
 
     @Test
+    fun `two fields for the least and the most are a range with the words around them, a form that sends something is none`() =
+        opened("/ranges") { session ->
+            val ranges = session.rangeFilters()
+            ranges.map { listOf(it.least, it.most, it.submit) } shouldBe listOf(listOf("#a1", "#a2", "#go"), listOf("#b1", "#b2", null))
+            ranges.map { it.takesText } shouldBe listOf(true, false)
+            ranges.map { it.name } shouldBe listOf("Min Max Price Between and Apply filter", "weightFrom weightTo Weight")
+        }
+
+    @Test
     fun `a grid drawn on a canvas is read from the table inside it, and nothing of it can be pressed`() =
         opened("/drawn") { session ->
             val list = session.listFacts()!!
@@ -533,6 +542,13 @@ class PageReadingTest {
                     "<a href='?sort=new'>Newest</a> <a href='?sort=name'>Name</a>" +
                     "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
                 "/list-lone" to "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
+                "/ranges" to
+                    "<div><p>Price</p><p>Between</p><input id=a1 placeholder=Min> and <input id=a2 placeholder=Max>" +
+                    "<button id=go>Apply filter</button></div>" +
+                    "<fieldset><legend>Weight</legend><input id=b1 name=weightFrom type=number>" +
+                    "<input id=b2 name=weightTo type=number></fieldset>" +
+                    "<form method=post><input name=from placeholder=From><input name=to placeholder=To><button>Book</button></form>" +
+                    "<div><input placeholder=Min><input placeholder=Max><input placeholder=Name></div>",
                 "/list-pressed" to
                     listOf("One lamp", "Two lamps", "Old lamp").joinToString("", "<ul>", "</ul>") { "<li>$it <button>Edit</button></li>" },
                 "/list-heads" to

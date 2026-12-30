@@ -31,6 +31,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.RangeFilter
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
@@ -308,6 +309,8 @@ internal class RestoringBrowserSession(
     override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
 
     override suspend fun listFacts(wanted: String?): ListFacts? = guarded { it.listFacts(wanted) }
+
+    override suspend fun rangeFilters(): List<RangeFilter> = guarded { it.rangeFilters() }
 
     override suspend fun holdWrites(asked: Set<String>): Boolean = guarded { it.holdWrites(asked) }.also { held = asked.takeIf { _ -> it } }
 
