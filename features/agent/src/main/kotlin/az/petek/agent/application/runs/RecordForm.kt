@@ -71,7 +71,8 @@ internal class RecordForm private constructor(
         private val SHAPED =
             Regex(
                 "slug|\\bcode\\b|\\bkey\\b|\\bsku\\b|barcode|colou?r|\\bzip\\b|post(al)? ?code|\\burl\\b|link|website|domain|\\bhost\\b|" +
-                    "\\bip\\b|version|branch|\\bdate\\b|\\btime\\b|prefix|currency|country|locale|language|\\bkod\\b|rəng|poçt|tarix|vaxt|" +
+                    "\\bip\\b|version|branch|\\bdate\\b|\\btime\\b|prefix|currency|country|locale|language|" +
+                    "\\bkod\\b|rəng|poçt|tarix|vaxt|" +
                     "\\bкод\\b|цвет|индекс|дата|время|tags?\\b|labels?\\b",
                 RegexOption.IGNORE_CASE,
             )
@@ -79,7 +80,8 @@ internal class RecordForm private constructor(
         /** Choices a site hides, moves or hands on a record by. */
         private val DECIDING =
             Regex(
-                "status|state|stage|visib|privacy|access|publish|archiv|active|role|permission|assign|owner|parent|template|currency|country|" +
+                "status|state|stage|visib|privacy|access|publish|archiv|active|role|permission|assign|owner|parent|template|" +
+                    "currency|country|" +
                     "vəziyyət|görün|icazə|məsul|valyuta|ölkə|статус|состояни|видим|доступ|ответствен|валют|стран",
                 RegexOption.IGNORE_CASE,
             )
@@ -90,7 +92,8 @@ internal class RecordForm private constructor(
             )
         private val END =
             Regex(
-                "\\b(end|ends|finish|until|till|due|deadline|check-?out|return)\\b|end_|_end|due_|_until|bitmə|bitiş|son tarix|\\bоконч|\\bконец|\\bсрок",
+                "\\b(end|ends|finish|until|till|due|deadline|check-?out|return)\\b|end_|_end|due_|_until|bitmə|bitiş|son tarix|" +
+                    "\\bоконч|\\bконец|\\bсрок",
                 RegexOption.IGNORE_CASE,
             )
         private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
@@ -104,13 +107,41 @@ internal class RecordForm private constructor(
             )
         private val NOT_OUR_PAGES =
             setOf(
-                "users", "user", "members", "admins", "accounts", "roles", "permissions", "invitations", "invites", "invite",
-                "webhooks", "hooks", "integrations", "payments", "payment", "pay", "checkout", "transfers", "billing", "settings",
-                "tokens", "api-keys", "login", "signin", "register", "signup", "password", "unsubscribe", "messages", "emails",
+                "users",
+                "user",
+                "members",
+                "admins",
+                "accounts",
+                "roles",
+                "permissions",
+                "invitations",
+                "invites",
+                "invite",
+                "webhooks",
+                "hooks",
+                "integrations",
+                "payments",
+                "payment",
+                "pay",
+                "checkout",
+                "transfers",
+                "billing",
+                "settings",
+                "tokens",
+                "api-keys",
+                "login",
+                "signin",
+                "register",
+                "signup",
+                "password",
+                "unsubscribe",
+                "messages",
+                "emails",
             )
         private val NOT_OUR_BUTTONS =
             Regex(
-                "delete|remove|destroy|\\bpay\\b|\\bbuy\\b|checkout|transfer|invite|\\bsend\\b|\\bsil\\b|ödə|köçür|dəvət|göndər|удалить|оплат|перевести|пригласить|отправить",
+                "delete|remove|destroy|\\bpay\\b|\\bbuy\\b|checkout|transfer|invite|\\bsend\\b|\\bsil\\b|" +
+                    "ödə|köçür|dəvət|göndər|удалить|оплат|перевести|пригласить|отправить",
                 RegexOption.IGNORE_CASE,
             )
 

@@ -153,7 +153,7 @@ internal object RecordTexts {
             val after = rest.drop(same).trimStart()
             return when {
                 (same - 1..same).any { it >= 0 && ENTITY.matchesAt(rest, it) } -> Shown(TextFault.ESCAPED, rest.take(MAX_SHOWN))
-                after.startsWith("…") || after.startsWith("...") || same >= wanted.length - last.length && after.startsWith(".") -> null
+                after.startsWith("…") || after.startsWith("...") || (same >= wanted.length - last.length && after.startsWith(".")) -> null
                 else -> Shown(TextFault.CUT, rest.take(same).trim().take(MAX_SHOWN))
             }
         }
@@ -167,11 +167,16 @@ internal object RecordTexts {
         val untagged = blanks(TAG.replace(wanted, " "))
         return when {
             shown == wanted -> null
+
             // Some sites draw an emoji as a picture.
             shown == without(EMOJI, wanted) -> null
+
             ENTITY.containsMatchIn(shown) -> TextFault.ESCAPED
+
             blanks(shown) == untagged || without(EMOJI, shown) == without(EMOJI, untagged) -> TextFault.TAGS_GONE
+
             '\uFFFD' in shown || bare(shown) == bare(wanted) -> TextFault.LETTERS
+
             else -> TextFault.CHANGED
         }
     }

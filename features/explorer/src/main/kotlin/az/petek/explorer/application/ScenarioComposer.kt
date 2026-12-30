@@ -35,6 +35,7 @@ import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.NewRecordForms
 import az.petek.explorer.domain.NotOurs
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Resources
@@ -140,12 +141,15 @@ internal class ScenarioComposer(
         val covered = mutableListOf<CoveredIdea>()
         val skipped = mutableListOf<SkippedIdea>()
         val (siteWide, actions) = ideas.partition { it.pattern.siteWide }
-        val outcomes =
+        val ofActions =
             actions.map { idea ->
                 val action = model.action(idea.actionId)
                 idea to
                     if (action == null) Outcome.Skipped("the action is not in site model v${model.version}") else ideaSteps(idea, action)
-            } + siteChecks(siteWide)
+            }
+        // Before the checks of the pages, which end the run: following a record is more telling than one more look.
+        recordChecks()
+        val outcomes = ofActions + siteChecks(siteWide)
         formTrials()
         outcomes.forEach { (idea, outcome) ->
             when (outcome) {
@@ -222,6 +226,40 @@ internal class ScenarioComposer(
             TestPattern.DIRECT_URL -> directUrl(action, page)
             else -> Outcome.Skipped("${idea.pattern.name.lowercase()} is a site-wide check")
         }
+    }
+
+    /** One `record_checks` step per kind of record the site lets a tester make ([NewRecordForms]), whatever the ideas. */
+    private fun recordChecks() {
+        if (readOnly) return
+        NewRecordForms
+            .of(model)
+            .sortedByDescending {
+                Keywords.score(keywords, "${it.form.purpose} ${it.page.purpose} ${it.page.title} ${it.page.urlPattern}") >
+                    0
+            }.filter { literal(it.submit) && literal(it.form.opener.orEmpty()) && !rewritesText(it.form.kind, it.form, it.page) }
+            .take(MAX_RECORDS)
+            .forEach { (page, form, submit, list) ->
+                val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
+                val role =
+                    action?.let(::actorRole) ?: campaignRoles(page.reachableBy).firstOrNull { settings.team.count(it) > 0 }
+                        ?: return@forEach
+                val (address, _) = objectPage(page) ?: return@forEach
+                val open = form.opener?.let { "$address press $it" } ?: address
+                val sentEmpty =
+                    steps.any {
+                        val run = it.action as? StepAction.Run
+                        run?.function == settings.setup.emptyForm && run.args["submit"] == submit && run.args["page"] == open
+                    }
+                val args =
+                    listOfNotNull(
+                        "page" to open,
+                        "submit" to submit,
+                        list?.let { "list" to it },
+                        ("leave_out" to "below_zero").takeIf { sentEmpty },
+                    )
+                val id = Slugs.firstFree("${Slugs.of(action?.id ?: form.purpose).ifEmpty { "form" }}-record") { it !in stepIds }
+                steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.recordChecks, args.toMap()))
+            }
     }
 
     /**
@@ -1161,6 +1199,9 @@ internal class ScenarioComposer(
         /** What stands between the parts of a trial, as `form_trials` reads them. */
         const val TRIAL_PARTS = " | "
         const val MAX_TRIED_FORMS = 8
+
+        /** Following one record through the site takes a tester about a minute. */
+        const val MAX_RECORDS = 5
         const val TOTALS = "totals"
         const val LEAKS = "leaks"
         val LIST_CHECKS = listOf("counts", "order", "objects", "next")

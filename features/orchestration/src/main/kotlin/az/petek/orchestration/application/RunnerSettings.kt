@@ -70,6 +70,16 @@ data class RunnerSettings(
     companion object {
         val DEFAULT_ACTIVATING_RUN_FUNCTIONS: Set<String> = setOf("register_owner", "register_and_login", "login")
         val DEFAULT_CHECKING_RUN_FUNCTIONS: Set<String> =
-            setOf("site_health", "page_checks", "empty_form", "form_trials", "search_form", "double_click", "edit_form", "wrong_login", "record_checks")
+            setOf(
+                "site_health",
+                "page_checks",
+                "empty_form",
+                "form_trials",
+                "search_form",
+                "double_click",
+                "edit_form",
+                "wrong_login",
+                "record_checks",
+            )
     }
 }

@@ -168,12 +168,21 @@ internal class RecordCheck(
         texts[form.name.selector] = called
         for (field in form.others) if (fits(field, PLAIN_LENGTH)) texts[field.selector] = RecordText.plain(code())
         for (field in form.texts) {
-            if (fits(field, LINES_LENGTH)) texts[field.selector] = code().let { if (awkward) RecordText.lines(it) else RecordText.plain(it) }
+            if (fits(field, LINES_LENGTH)) {
+                texts[field.selector] =
+                    code().let { if (awkward) RecordText.lines(it) else RecordText.plain(it) }
+            }
         }
-        val needed = form.fields.filter { it.required && it.value.isBlank() || it.type == "checkbox" && trace.mustBeFilled(it) }
+        val needed = form.fields.filter { (it.required && it.value.isBlank()) || (it.type == "checkbox" && trace.mustBeFilled(it)) }
         val values = FormValues.of(needed, trace.runtime.identity, trace.now(), OwnTexts.MARK).toMutableMap()
         if (awkward) {
-            for (field in form.numbers) if (field.value.toBigDecimalOrNull()?.signum() in NOTHING_TYPED) number(field)?.let { values[field.selector] = it }
+            for (field in form.numbers) {
+                if (field.value.toBigDecimalOrNull()?.signum() in
+                    NOTHING_TYPED
+                ) {
+                    number(field)?.let { values[field.selector] = it }
+                }
+            }
             for (field in form.choices) values[field.selector] = field.options[1]
         }
         values += form.dates(today)
@@ -202,14 +211,16 @@ internal class RecordCheck(
         val wanted = if (step == "any" || step == "0.01" || step == "0.1") "1207.5" else "1207"
         if (step.toBigDecimalOrNull()?.let { it > BigDecimal.ONE } == true) return null
         val value = wanted.toBigDecimal()
-        val fits = (field.min.toBigDecimalOrNull()?.let { value >= it } ?: true) && (field.max.toBigDecimalOrNull()?.let { value <= it } ?: true)
+        val fits =
+            (field.min.toBigDecimalOrNull()?.let { value >= it } ?: true) && (field.max.toBigDecimalOrNull()?.let { value <= it } ?: true)
         return wanted.takeIf { fits }
     }
 
     /** Whether the site keeps [record], as its own code found on a page says. */
     private suspend fun kept(record: MadeRecord): Boolean {
         val result = record.result
-        return !result.refused && !result.waits && result.writes.isNotEmpty() && result.writes.all { it.status < REFUSED } && pages.find(record)
+        return !result.refused && !result.waits && result.writes.isNotEmpty() && result.writes.all { it.status < REFUSED } &&
+            pages.find(record)
     }
 
     // --- as it was typed -------------------------------------------------------------------------------------------------
@@ -240,7 +251,10 @@ internal class RecordCheck(
                 if (gone) "answers $status" else "says that there is no such page"
             }
         if (record.linked) {
-            found(FailureReason.RECORD_WRONG, "the page of '${record.name.whole}' ${answers.last()} (${record.own}), opened from its own link in the list")
+            found(
+                FailureReason.RECORD_WRONG,
+                "the page of '${record.name.whole}' ${answers.last()} (${record.own}), opened from its own link in the list",
+            )
         }
         return false
     }
@@ -275,7 +289,8 @@ internal class RecordCheck(
             if (!onOwnPage && wanted != record.name) continue
             val shown = RecordTexts.find(text, wanted) ?: continue
             val reason = reasonFor(shown.fault ?: continue, typed.field, onOwnPage) ?: continue
-            faults[label(typed.field)] = reason to "${shown.fault.words} in '${label(typed.field)}': typed '${short(wanted.whole)}', shown '${shown.words}'"
+            faults[label(typed.field)] =
+                reason to "${shown.fault.words} in '${label(typed.field)}': typed '${short(wanted.whole)}', shown '${shown.words}'"
         }
         if (record.name.hasTags && session.isSelectorVisible("b:has-text(\"${record.name.emphasised}\")")) {
             faults["tags"] = FailureReason.RECORD_WRONG to "runs the tags typed into the name as its own: '<b>' made the text bold"
@@ -410,7 +425,12 @@ internal class RecordCheck(
     ): Boolean {
         // An address made of the name moves with it.
         val landed = trace.currentUrl().substringBefore('?')
-        val beside = landed.substringBeforeLast('/') == record.own.orEmpty().substringBefore('?').substringBeforeLast('/')
+        val beside =
+            landed.substringBeforeLast('/') ==
+                record.own
+                    .orEmpty()
+                    .substringBefore('?')
+                    .substringBeforeLast('/')
         if (record.own != null && result.moved && beside && !pages.isList(landed) && pages.shows(record.name.code)) record.own = landed
         var stillOld = 0
         repeat(KEPT_TRIES) { attempt ->
@@ -424,7 +444,14 @@ internal class RecordCheck(
         }
         if (stillOld == KEPT_TRIES) {
             // A list may be the only thing that is late: what its edit form holds is what was kept.
-            if (record.own == null && pages.edit(record)?.name?.value?.contains(record.name.code) == true) return true
+            if (record.own == null && pages
+                    .edit(record)
+                    ?.name
+                    ?.value
+                    ?.contains(record.name.code) == true
+            ) {
+                return true
+            }
             found(
                 FailureReason.EDIT_LOST,
                 "the site took a new name for it (${result.describe()}), but ${if (record.own == null) "the list" else "its own page"} shows the old one after it was opened again",
@@ -582,7 +609,12 @@ internal class RecordCheck(
         delay(LOOK_AGAIN)
         val left = cut() ?: return
         val reason = if (made.own != null) FailureReason.RECORD_WRONG else FailureReason.UNEXPECTED_RESULT
-        found(reason, "of the $LONG characters typed into '${label(typed.field)}' only the first ones are left, and nothing says so: '…${left.takeLast(TAIL)}'")
+        found(
+            reason,
+            "of the $LONG characters typed into '${label(
+                typed.field,
+            )}' only the first ones are left, and nothing says so: '…${left.takeLast(TAIL)}'",
+        )
     }
 
     private suspend fun belowZero(form: RecordForm) {
@@ -596,7 +628,11 @@ internal class RecordCheck(
         val edit = pages.edit(made)
         val stays =
             if (edit != null) {
-                edit.like(field)?.let { session.fieldValue(it.selector) }?.toBigDecimalOrNull()?.compareTo(BELOW_ZERO.toBigDecimal()) == 0
+                edit
+                    .like(field)
+                    ?.let { session.fieldValue(it.selector) }
+                    ?.toBigDecimalOrNull()
+                    ?.compareTo(BELOW_ZERO.toBigDecimal()) == 0
             } else {
                 made.own != null && pages.openOwn(made) && MINUS_TWO.containsMatchIn(pages.text(made.name.code))
             }

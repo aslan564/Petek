@@ -16,6 +16,7 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * `record_checks`: a tester makes a record of its own with the form of the button `submit` on `page` and follows it through
@@ -50,7 +51,14 @@ internal class RecordChecksRunFunction(
                 args["submit"]?.trim()?.ifEmpty { null }
                     ?: throw RunFailure(FailureReason.MISSING_PREREQUISITE, "$name needs a submit argument, the button that saves")
             val leftOut = args["leave_out"].orEmpty().split(',').map { it.trim() }
-            RecordCheck(this, page, submit, path(args, "list"), belowZero = BELOW_ZERO !in leftOut, step.timeout * SHARE_OF_STEP).run()
+            RecordCheck(
+                this,
+                page,
+                submit,
+                path(args, "list"),
+                belowZero = BELOW_ZERO !in leftOut,
+                minOf(step.timeout * SHARE_OF_STEP, LONGEST),
+            ).run()
         }
 
     private fun path(
@@ -63,5 +71,6 @@ internal class RecordChecksRunFunction(
 
         /** No part is begun later than this into the step, so what was found is told before the step runs out of time. */
         const val SHARE_OF_STEP = 0.6
+        val LONGEST = 4.minutes
     }
 }
