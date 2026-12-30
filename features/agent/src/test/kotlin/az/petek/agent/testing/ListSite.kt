@@ -438,10 +438,17 @@ class ListSite : AutoCloseable {
         val beside = nowhere.takeIf { has("a form without an address") }.orEmpty()
         val said = if (has("says it in the past")) "No notes have been created." else "No notes found."
         val none = if (shown.isEmpty() && !has("blank past the end")) "<p>$said</p>" else ""
+        val counted =
+            when {
+                has("counts its rows") -> "<p>${rows.size.takeIf { shown.isNotEmpty() } ?: 0} notes</p>"
+                has("looks another way") -> "<p>Made in ${page + 3} ms</p>" + (if (page > 1) "<p>« Previous page</p>" else "")
+                has("a long row of numbers") -> "<p>${"1,".repeat(5_000)}1 is a long row</p>"
+                else -> ""
+            }
         val next = if (page * size < rows.size) "<a rel=next href='?${"state=$state&sort=$sort&page=${page + 1}"}'>Next</a>" else ""
         return "<h1>Notes</h1><ul class=tabs>$states</ul><div>$kinds</div><div>$tags</div>" +
             "$beside<form$sent>$kept<input type=search name=q$fresh aria-label=Search value='$word' $TELLS>$button</form>" +
-            "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next$remembers"
+            "<div>Sort<div style='display:none'>$sortings</div></div>$AUTHORS<ul class=notes>$body</ul>$none$next$counted$remembers"
     }
 
     /**

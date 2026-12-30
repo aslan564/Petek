@@ -245,11 +245,18 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `a page after the last that says in unforeseen words that nothing is there is not judged`() {
-        val outcome = check("/notes", "paging", "says it in the past")
-        withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
-        outcome.summary shouldNotContain "after the last"
-
+        for (kind in listOf(arrayOf("says it in the past"), arrayOf("blank past the end", "counts its rows"))) {
+            val outcome = check("/notes", "paging", *kind)
+            withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
+            outcome.summary shouldNotContain "after the last"
+        }
         check("/notes", "paging").summary shouldContain "a page after the last"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["looks another way", "a long row of numbers"])
+    fun `a blank page after the last is told whatever else changes or stands on the page`(kind: String) {
+        check("/notes", "paging", "blank past the end", kind).summary shouldContain "page 999 of it is blank"
     }
 
     @Test

@@ -265,13 +265,13 @@ internal class ListDriver(
     /** The `value` attribute of the field [selector]: what the page wrote there, whatever was typed over it since. */
     suspend fun valueAttribute(selector: String): String? = trace.attribute(selector, "value")
 
-    /** Every line a visitor reads on the page, with any number alike: times and counters differ between two looks. */
+    /** Every line a visitor reads on the page, any number but none at all alike: times and counters differ between two looks. */
     suspend fun lines(): Set<String> =
         session
             .readText("body")
             .orEmpty()
             .lines()
-            .map { it.trim().replace(DIGITS, "0") }
+            .map { line -> line.trim().replace(NUMBER) { if (it.value.all { sign -> sign == '0' || !sign.isDigit() }) "0" else "1" } }
             .filter { it.any(Char::isLetter) }
             .toSet()
 
@@ -326,7 +326,9 @@ internal class ListDriver(
     private companion object {
         val GAP = 200.milliseconds
         const val SOCKET = "WEBSOCKET "
-        val DIGITS = Regex("\\d+(?:[.,:]\\d+)*")
+
+        /** Gives nothing back, so a page cannot make it slow or deep with a long row of numbers. */
+        val NUMBER = Regex("\\d++(?:[.,:]\\d++)*+")
         val WORDS = listOf("value", "name", "title", "aria-label")
         const val CALM = 2
 

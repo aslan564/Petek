@@ -168,8 +168,9 @@ internal class ListAddressTrials(
         // A browser fills a field of its own accord with what was typed there last: only a word the page holds itself is its
         // fault, and where the page holds another one, nobody can tell whose it is.
         if (shown == other && driver.valueAttribute(field.selector)?.trim() != other) return emptyList()
+        if (shown != one && shown != other) return emptyList()
         journal.judged += "the search field after going back"
-        if (shown != other) return emptyList()
+        if (shown == one) return emptyList()
         return listOf(
             ListFinding(
                 "search after back",
@@ -390,13 +391,15 @@ internal class ListAddressTrials(
         // The site may not know the parameter, or may show the last page.
         if (beyond.ids.isNotEmpty() || valueOf(beyond.address, key) != BEYOND) return emptyList()
         // "No books have been created": a sentence the first page does not have may say it in words nobody foresaw.
-        if (!beyond.facts.saysNone && (driver.lines() - before).any { !PAGER.matches(it) }) return emptyList()
+        if (!beyond.facts.saysNone && (driver.lines() - before).any(::isSentence)) return emptyList()
         journal.judged += "a page after the last"
         if (beyond.facts.saysNone) return emptyList()
         return listOf(
             ListFinding("past the end", "page $BEYOND of it is blank: no rows, and no word that there are none", ruled = false),
         )
     }
+
+    private fun isSentence(line: String) = line.lowercase().split(NO_LETTERS).any { it.isNotEmpty() && it !in PAGER }
 
     /** What the rows can be searched by; any word does where there are none. */
     private fun words(): List<String> = if (base.isEmptyList) ANY_WORDS else base.rows.mapNotNull { ListWords.of(it, null) }.distinct()
@@ -416,11 +419,13 @@ internal class ListAddressTrials(
 
         /** What a pager says on another page of the list; tells nothing about the rows. */
         val PAGER =
-            Regex(
-                "\\P{L}*((go to )?(the )?(first|last|prev|previous|next|newer|older|back)( page)?|əvvəlki|növbəti|birinci|sonuncu|" +
-                    "önceki|sonraki|ilk|son|назад|вперёд|предыдущая|следующая|первая|последняя)?\\P{L}*",
-                RegexOption.IGNORE_CASE,
-            )
+            (
+                "go to the first last prev previous next newer older back page pages " +
+                    "əvvəlki növbəti birinci sonuncu geri irəli səhifə səhifəyə " +
+                    "önceki sonraki ilk son ileri sayfa sayfaya назад вперёд вперед далее предыдущая следующая первая последняя страница"
+            ).split(' ').toSet()
+        val NO_LETTERS = Regex("\\P{L}+")
+
         const val MAX_CHOICES = 4
         const val MAX_VALUES = 3
 
