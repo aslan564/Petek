@@ -30,7 +30,7 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Adi prioritet
 
-- **Köhnə mətn şablonları:** `FormValues.kt`, `PageDrawn.kt`, `PageTotals.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında
+- **Köhnə mətn şablonları:** `FormValues.kt`, `PageTotals.kt` `\b`/`\W`-ni latın olmayan hərflərin yanında
   işlədir (məsələn `100 руб` valyuta sayılmır). `CodeRulesTest` onları hələlik buraxır (`OLD_PATTERNS`); düzələn fayl
   siyahıdan çıxır.
 - **`robots.txt`-də çox ulduz:** `RobotsRules` hər `*`-u `.*` edir; `/*a*a*a*a*a*a*a*b` kimi qayda uzun ünvanda run-ı
