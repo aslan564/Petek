@@ -26,8 +26,8 @@ baskets, forms in several parts, lists and its own records much further.
   the page of the step before and could blame the site for it. The step itself still fails.
 - **`goto` to the `#` address the page already stands on loads the page anew.**
 - **`page_checks` tells a picture that does not load once,** not again on every page that shows it.
-- **A change sent over GraphQL behind a fragment is held back too.** Where Pətək presses a button only to see what it opens, such
-  a change was taken for a question and reached the site.
+- **More changes are held back while Pətək only looks.** Where it presses a button to see what opens, a GraphQL change behind a
+  fragment, and a saved filter whose value looks like a GraphQL question, were taken for questions and reached the site.
 
 ### Finds more
 

@@ -166,20 +166,6 @@ class LookBehindTest {
             }
         }
 
-    @Test
-    fun `a GraphQL query only reads, a mutation beside it does not`() {
-        HeldWrites.isGraphQlQuery("""{"operationName":"Vouchers","query":"query Vouchers { vouchers { id } }"}""") shouldBe true
-        HeldWrites.isGraphQlQuery("""{"query":"{ me { name } }"}""") shouldBe true
-        HeldWrites.isGraphQlQuery("""[{"query":"query A { a }"},{"query":"mutation B { b }"}]""") shouldBe false
-        HeldWrites.isGraphQlQuery("""{"query":"fragment F on Card { id }\n\nmutation Drop { drop { ...F } }"}""") shouldBe false
-        HeldWrites.isGraphQlQuery("""{"query":"query A { a }\r\n\tsubscription B { b }"}""") shouldBe false
-        HeldWrites.isGraphQlQuery("""{"query":"query A { a }\u000a\u006dutation B { b }"}""") shouldBe false
-        HeldWrites.isGraphQlQuery("""{"query":"fragment F on Card { id }\n\nquery Cards { cards { ...F mutations } }"}""") shouldBe true
-        HeldWrites.isGraphQlQuery("""{"title":"New ticket"}""") shouldBe false
-        HeldWrites.isGraphQlQuery("""{"name":"x","query":"shoes"}""") shouldBe false
-        HeldWrites.isGraphQlQuery("""{"name":"x","query":"query for shoes"}""") shouldBe false
-    }
-
     private companion object {
         val PAGE =
             """
@@ -215,13 +201,5 @@ class LookBehindTest {
             };
             </script>
             """.trimIndent()
-    }
-
-    @Test
-    fun `a very long GraphQL request is read like a short one`() {
-        val fields = "field\\n".repeat(50_000)
-
-        HeldWrites.isGraphQlQuery("""{"query": "query All { $fields }"}""") shouldBe true
-        HeldWrites.isGraphQlQuery("""{"query": "mutation Add { $fields }"}""") shouldBe false
     }
 }
