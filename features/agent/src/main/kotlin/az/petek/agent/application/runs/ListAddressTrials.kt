@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.ListWay
+import az.petek.browser.domain.WordMatching
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -44,7 +45,7 @@ internal class ListAddressTrials(
                 add(ListTrial("the way back from a choice", ::choiceTakenBack))
             }
             if (ListChecksRunFunction.STATE in checks && base.facts.search != null) {
-                add(ListTrial("the search field after going back", ::searchGoesBack))
+                add(wayBackToSearch())
                 if (base.ids.isNotEmpty() && base.facts.ways.isNotEmpty()) {
                     add(ListTrial("a search among the rows of a choice", ::searchAmongChoice))
                     add(ListTrial("a search in a sorted list", ::searchAmongSorted))
@@ -52,6 +53,12 @@ internal class ListAddressTrials(
             }
             if (ListChecksRunFunction.PAGING in checks && base.ids.isNotEmpty()) add(ListTrial("a page after the last", ::pastTheEnd))
         }
+
+    /** What can be asked of a page whose rows nobody can tell: whether its search says what it searched for. */
+    fun ofSearchOnly(checks: Set<String>): List<ListTrial> =
+        if (ListChecksRunFunction.STATE in checks) listOf(wayBackToSearch()) else emptyList()
+
+    private fun wayBackToSearch() = ListTrial("the search field after going back", ::searchGoesBack)
 
     /**
      * Asks the list for several things at once (a sorting, a filter, a word) and reads what its own search and links make of
@@ -143,9 +150,8 @@ internal class ListAddressTrials(
     private suspend fun searchGoesBack(): List<ListFinding> {
         val start = driver.start()
         val (one, other) =
-            words()
-                .take(2)
-                .takeIf { it.size == 2 } ?: return emptyList()
+            // A list of one thing gives one word, and going back takes two.
+            (words() + ANY_WORDS).distinctBy { it.lowercase() }
         val first = driver.search(one, start)?.takeIf(::isHere) ?: return emptyList()
         val key = keyOf(first.address, one) ?: return emptyList()
         // Only a page that shows what it was searched by can show something else.
@@ -159,8 +165,13 @@ internal class ListAddressTrials(
         if (valueOf(second.address, key) != other) return emptyList()
         val back = driver.back()?.takeIf { isHere(it) && valueOf(it.address, key) == one } ?: return emptyList()
         val field = back.facts.search ?: return emptyList()
+        val shown = driver.typedIn(field.selector)?.trim()
+        // A browser fills a field of its own accord with what was typed there last: only a word the page holds itself is its
+        // fault, and where the page holds another one, nobody can tell whose it is.
+        if (shown == other && driver.valueAttribute(field.selector)?.trim() != other) return emptyList()
+        if (shown != one && shown != other) return emptyList()
         journal.judged += "the search field after going back"
-        if (driver.typedIn(field.selector)?.trim() != other) return emptyList()
+        if (shown == one) return emptyList()
         return listOf(
             ListFinding(
                 "search after back",
@@ -373,12 +384,15 @@ internal class ListAddressTrials(
     /** The rows end somewhere: what lies behind, as after the last row of the last page was deleted, must say so. */
     private suspend fun pastTheEnd(): List<ListFinding> {
         val start = driver.start()
+        val before = driver.lines()
         val key =
             start.facts.paging.next
                 ?.let { next -> driver.press(next, start)?.let { pageKey(it.address) } } ?: PAGE_KEY
         val beyond = driver.visit(withValue(start.address, key, BEYOND))?.takeIf(::isHere) ?: return emptyList()
         // The site may not know the parameter, or may show the last page.
         if (beyond.ids.isNotEmpty() || valueOf(beyond.address, key) != BEYOND) return emptyList()
+        // "No books have been created": a sentence the first page does not have may say it in words nobody foresaw.
+        if (!beyond.facts.saysNone && (driver.lines() - before).any(::isSentence)) return emptyList()
         journal.judged += "a page after the last"
         if (beyond.facts.saysNone) return emptyList()
         return listOf(
@@ -386,10 +400,19 @@ internal class ListAddressTrials(
         )
     }
 
+    /** Whether [line] says more than a pager does; a count of zero says it all. */
+    private fun isSentence(line: String) =
+        WordMatching.words(line).map(WordMatching::fold).any { word ->
+            word == ListDriver.NONE ||
+                (word.any(Char::isLetter) && word !in PAGER)
+        }
+
     /** What the rows can be searched by; any word does where there are none. */
     private fun words(): List<String> = if (base.isEmptyList) ANY_WORDS else base.rows.mapNotNull { ListWords.of(it, null) }.distinct()
 
-    private fun isHere(view: ListView) = ShownList.pathOf(view.address) == ShownList.pathOf(base.address)
+    private fun isHere(view: ListView) =
+        ShownList.pathOf(view.address) == ShownList.pathOf(base.address) &&
+            NewAddress.sameSite(view.address, base.address)
 
     private fun pageKey(address: String): String? {
         val before = queryOf(base.address)
@@ -399,6 +422,15 @@ internal class ListAddressTrials(
     private companion object {
         const val PAGE_KEY = "page"
         const val BEYOND = "999"
+
+        /** What a pager says on another page of the list; tells nothing about the rows. */
+        val PAGER =
+            (
+                "go to the first last prev previous next newer older back page pages " +
+                    "əvvəlki növbəti birinci sonuncu geri irəli səhifə səhifəyə " +
+                    "önceki sonraki ilk son ileri sayfa sayfaya назад вперёд вперед далее предыдущая следующая первая последняя страница"
+            ).split(' ').map(WordMatching::fold).toSet()
+
         const val MAX_CHOICES = 4
         const val MAX_VALUES = 3
 
