@@ -60,6 +60,46 @@ class LooseFormsTest {
     }
 
     @Test
+    fun `sections of one part of the page, told apart by a line or a heading, are forms of their own`() {
+        forms(
+            """
+            <main>
+              <h1>Accounts</h1>
+              <div><h2>Create</h2><div><input name="new-mail"></div><div><input name="new-secret"></div><button>Sign Up</button></div>
+              <div><h2>Enter</h2><div><input name="mail"></div><div><input name="secret"></div><button>Log In</button>
+                <p>Failed: 0</p><hr><h3>Second step</h3><div><input name="code"></div><button>Verify Code</button></div>
+              <div><h2>Forgot</h2><div><div><input name="account"></div><div><button>Issue Reset Token</button></div></div>
+                <div><div><input name="token"></div><div><input name="fresh"></div><div><button>Reset Password</button></div></div></div>
+            </main>
+            """,
+        ) shouldBe
+            listOf(
+                listOf("new-mail", "new-secret") to "Sign Up",
+                listOf("mail", "secret") to "Log In",
+                listOf("code") to "Verify Code",
+                listOf("account") to "Issue Reset Token",
+                listOf("token", "fresh") to "Reset Password",
+            )
+    }
+
+    @Test
+    fun `a button below everything the page lists sends no search from its top`() {
+        val cards = (1..6).joinToString("") { "<div><h3>Item $it</h3><p>Text</p></div>" }
+
+        forms("""<div><div><input name="find"></div><div>$cards</div><footer><button>Report a bug</button></footer></div>""") shouldBe
+            emptyList()
+        forms("""<div><input name="name"><h3>Summary</h3><hr><button>Order</button></div>""") shouldBe listOf(listOf("name") to "Order")
+    }
+
+    @Test
+    fun `headings inside one form with one button split nothing`() {
+        forms(
+            """<div><h3>Address</h3><input name="street"><h3>Card</h3><input name="card"><button>Generate</button>
+               <input name="holder"><button>Order</button></div>""",
+        ) shouldBe listOf(listOf("street", "card", "holder") to "Order")
+    }
+
+    @Test
     fun `a button beside one field that only helps with it makes no form of its own`() {
         val password = """<div><input name="password" type="password">%s</div>"""
 

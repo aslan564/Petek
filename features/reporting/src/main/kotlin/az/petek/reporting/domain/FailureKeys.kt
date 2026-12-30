@@ -44,6 +44,9 @@ object FailureKeys {
      */
     const val PERMISSION_DENIED = "permission_denied"
 
+    /** The tester itself told of a problem while doing its step. */
+    const val PROBLEM_REPORTED = "problem_reported"
+
     /**
      * The orchestrator records an actor that lost a race (`only_one_succeeds`) PASSED with this key: refused as
      * already decided, or it found the object decided by the winner. Like [PERMISSION_DENIED] it is the outcome the
@@ -148,7 +151,7 @@ object FailureKeys {
             "before_run",
             "after_run",
             "timeout",
-            "problem_reported",
+            PROBLEM_REPORTED,
             PERMISSION_DENIED,
             "invalid_decision",
             "llm_unavailable",

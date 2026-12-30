@@ -213,7 +213,8 @@ class ThreeSourceJudge(
 
     /**
      * A tester whose checks of a step failed and whose own action failed too met one problem, told twice (2026-12-29): the
-     * tester's words go into the note of the finding the checks made. A failure of the surroundings (the AI provider, the
+     * tester's words go into the note of the finding the checks made, and a problem the tester reported in words also leads
+     * its main line, since "text not seen" alone says little. A failure of the surroundings (the AI provider, the
      * test inbox) keeps its line, since it may be why the checks failed.
      */
     private fun withTesterWords(
@@ -228,7 +229,16 @@ class ThreeSourceJudge(
             if (said.isEmpty() || group.findingClass == FindingClass.INCONCLUSIVE) {
                 group
             } else {
-                group.copy(note = "${group.note} The tester's own action failed too: ${said.joinToString("; ")}")
+                val reported = said.filter { FailureKeys.find(it) == FailureKeys.PROBLEM_REPORTED }.map { it.substringAfter(':').trim() }
+                group.copy(
+                    b =
+                        if (reported.isEmpty()) {
+                            group.b
+                        } else {
+                            listOfNotNull("The tester reported: ${reported.joinToString("; ")}", group.b).joinToString(" | ")
+                        },
+                    note = "${group.note} The tester's own action failed too: ${said.joinToString("; ")}",
+                )
             }
         } + (steps - told.toSet())
     }

@@ -21,6 +21,7 @@ import az.petek.explorer.domain.FormClassifier
 import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
+import az.petek.explorer.domain.LooseForms
 import az.petek.explorer.domain.PageHeuristics
 import az.petek.explorer.domain.UrlPatterns
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -149,8 +150,11 @@ internal class OpenedForms(
         return (usable(shown) - usable(before).toSet()).isNotEmpty()
     }
 
+    /** "Español" or "EN": pressed, such a button leaves the rest of the site in another language. */
+    private fun changesLanguage(name: String): Boolean = LooseForms.namesLanguage(name) || name.trim().uppercase() in LANGUAGE_CODES
+
     private fun mayOpen(name: String): Boolean =
-        !LinkPolicy.looksUnsafe(name) && !LinkPolicy.looksIrreversible(name) &&
+        !changesLanguage(name) && !LinkPolicy.looksUnsafe(name) && !LinkPolicy.looksIrreversible(name) &&
             FormClassifier.buttonKind(name) !in DECIDING
 
     private companion object {
@@ -158,6 +162,7 @@ internal class OpenedForms(
         const val SAME_BUTTON = 2
         val OPENS_WITHIN = 300.milliseconds
         val DRAWN_WITHIN = 3.seconds
+        val LANGUAGE_CODES = setOf("AZ", "EN", "RU", "TR", "ES", "DE", "FR", "IT", "PT", "RO", "PL", "UA", "UK", "KA", "AR", "ZH", "JA")
         val DECIDING = setOf(ActionKind.DELETE, ActionKind.APPROVE, ActionKind.REJECT)
 
         /** A form's button may write nothing only because the form is still empty. */

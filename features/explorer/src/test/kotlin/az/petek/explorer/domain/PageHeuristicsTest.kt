@@ -16,6 +16,7 @@ import az.petek.browser.domain.PageSnapshot
 import az.petek.explorer.support.FakeSite
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -23,6 +24,65 @@ import org.junit.jupiter.api.Test
 import java.net.URI
 
 class PageHeuristicsTest {
+    private fun formsOf(html: String): PageFacts =
+        PageHeuristics.inspect(
+            PageSnapshot("https://shop.test/", "Page", emptyList(), ""),
+            HtmlScanner.scan(html),
+            URI("https://shop.test/"),
+        )
+
+    @Test
+    fun `equally named fields of several cards are bound to their own card`() {
+        val facts =
+            formsOf(
+                """
+                <div data-testid="card-1"><input name="qty"><button data-testid="add-1">Add lamp</button></div>
+                <div data-testid="card-2"><input name="qty"><button data-testid="add-2">Add chair</button></div>
+                <form id="third" action="/cart" method="post"><input name="size"><button>Add table</button></form>
+                <form id="fourth" action="/cart" method="post"><input name="size"><button>Add shelf</button></form>
+                """,
+            )
+
+        facts.forms.map { form -> form.fields.single().selector } shouldContainExactlyInAnyOrder
+            listOf(
+                "input[name=\"qty\"]",
+                "[data-testid=\"card-2\"] input[name=\"qty\"]",
+                "form[action=\"/cart\"] input[name=\"size\"]",
+                "#fourth input[name=\"size\"]",
+            )
+        facts.leftOut shouldBe emptyList()
+    }
+
+    @Test
+    fun `a button named like another form's is told by the part of the page around it`() {
+        val facts =
+            formsOf(
+                """
+                <section id="mail"><input name="mail"><button>Save</button></section>
+                <section id="phone"><input name="phone"><button>Save</button></section>
+                """,
+            )
+
+        facts.forms.map { it.submitSelector } shouldContainExactly
+            listOf("role=button[name=\"Save\"]", "#phone >> role=button[name=\"Save\"]")
+    }
+
+    @Test
+    fun `a form nothing tells from the one before it is left out by name, and equal ones are learned once`() {
+        val facts =
+            formsOf(
+                """
+                <div><input name="qty"><button data-testid="lamp">Add lamp</button></div>
+                <div><input name="qty"><button data-testid="chair">Add chair</button></div>
+                <div><input name="note"><button>Send note</button></div>
+                <div><input name="note"><button>Send note</button></div>
+                """,
+            )
+
+        facts.forms.map { it.submitSelector } shouldContainExactly listOf("[data-testid=\"lamp\"]", "role=button[name=\"Send note\"]")
+        facts.leftOut.single() shouldContain "chair"
+    }
+
     private fun inspect(
         url: String,
         build: FakeSite.PageBuilder.() -> Unit,

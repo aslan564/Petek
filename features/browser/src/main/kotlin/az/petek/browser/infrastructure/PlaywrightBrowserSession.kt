@@ -582,7 +582,12 @@ internal class PlaywrightBrowserSession private constructor(
                     throw PlaywrightFailures.describe("${method.uppercase()} $path", e, null, masked() + own.values, keepCause = false)
                 }
             try {
-                HttpProbeResult(response.status(), SecretRedactor.redactText(response.text(), masked()), own.keys)
+                HttpProbeResult(
+                    response.status(),
+                    SecretRedactor.redactText(response.text(), masked()),
+                    own.keys,
+                    response.headers()["location"],
+                )
             } finally {
                 response.dispose()
             }

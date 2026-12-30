@@ -21,7 +21,7 @@ import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormModel
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
-import az.petek.explorer.domain.NotOurs
+import az.petek.explorer.domain.MaySend
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.domain.Provenance
 import az.petek.explorer.domain.Resources
@@ -201,21 +201,16 @@ internal class TrialToucher(
                 "the form is sent with ${form.method.uppercase()}"
             }
 
-            NotOurs.reason(form, page.urlPattern) != null -> {
-                NotOurs.reason(form, page.urlPattern)
-            }
-
             form.fields.any { it.type in NEVER_FILLED } -> {
                 "the form asks for a password or a file"
             }
 
-            LinkPolicy.isAdminPage(page.urlPattern) && SiteModelAccumulator.ANONYMOUS in page.reachableBy -> {
-                "it is an administration page open to everybody"
+            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> {
+                "the form looks destructive"
             }
 
-            LinkPolicy.looksUnsafe(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) ||
-                LinkPolicy.looksIrreversible(page.urlPattern, form.actionPath.orEmpty(), action.name, form.purpose) -> {
-                "the form looks destructive"
+            !MaySend.isAddressable(form) || MaySend.isMistakable(form, page) -> {
+                "its fields cannot be told apart from others on the page"
             }
 
             form.fields.none { it.type !in SKIPPED_TYPES } -> {
@@ -223,7 +218,7 @@ internal class TrialToucher(
             }
 
             else -> {
-                null
+                MaySend.refusal(form, page.urlPattern, page.reachableBy, page.urlPattern, action.name)
             }
         }
 

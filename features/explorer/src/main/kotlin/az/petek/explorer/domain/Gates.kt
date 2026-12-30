@@ -312,7 +312,7 @@ object GateMaps {
             }
         }
         form.submitSelector?.let { selectors["$prefix.submit"] = it }
-        return GateForm(page.urlPattern, selectors, unmapped)
+        return GateForm(page.address, selectors, unmapped)
     }
 
     private const val REGISTER = "register"

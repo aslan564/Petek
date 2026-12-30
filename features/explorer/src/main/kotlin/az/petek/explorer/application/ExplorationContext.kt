@@ -129,6 +129,9 @@ internal class ExplorationContext(
     var policy: LinkPolicy = LinkPolicy(origin, closed = request.closed)
     var robotsChecked = false
 
+    /** Nobody could tell what `robots.txt` closes, so only the first page was read. */
+    var robotsUnknown = false
+
     /** How often a button was pressed to see what it opens, by its selector ([OpenedForms]). */
     val lookedBehind = LinkedHashMap<String, Int>()
     val pagesVisitedByRole = LinkedHashMap<String, Int>()

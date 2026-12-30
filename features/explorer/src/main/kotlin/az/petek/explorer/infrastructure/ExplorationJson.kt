@@ -172,6 +172,7 @@ internal data class PageDto(
     val evidence: List<String>,
     val lists: Map<String, Int> = emptyMap(),
     val table: Boolean = false,
+    val example: String? = null,
 )
 
 @Serializable
@@ -561,6 +562,7 @@ internal object ExplorationJsonMapper {
             evidence.ids(),
             lists,
             table,
+            example,
         )
 
     private fun PageDto.toDomain() =
@@ -578,6 +580,7 @@ internal object ExplorationJsonMapper {
             evidence.artifacts(),
             lists,
             table,
+            example,
         )
 
     private fun TrialTouch.toDto() =
