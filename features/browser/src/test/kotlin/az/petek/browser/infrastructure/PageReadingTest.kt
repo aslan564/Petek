@@ -143,6 +143,13 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a value that is read shortened, or on one line instead of several, is not all that stands in the field`() =
+        opened("/long") { session ->
+            session.formFields("#send")!!.map { it.label to it.exact } shouldBe
+                listOf("Short" to true, "Long" to false, "Lines" to false, "Blanks" to false, "Secret" to true)
+        }
+
+    @Test
     fun `the boxes that pick the rows of a list are no fields of a form`() =
         opened("/rows") { session ->
             session.formFields("#go")!!.map { it.label } shouldBe listOf("Search")
@@ -312,6 +319,10 @@ class PageReadingTest {
                     "<input aria-label=Card inputmode=numeric autocomplete=cc-number>" +
                     "<input aria-label=Mobile placeholder='050 123 45 67'>" +
                     "<input aria-label=Loan type=number min=500 max=9000><button id=send>Send</button></form>",
+                "/long" to
+                    "<form><input aria-label=Short value=Oak><input aria-label=Long value='${"oak ".repeat(40)}'>" +
+                    "<textarea aria-label=Lines>Oak\nPine</textarea><input aria-label=Blanks value='Oak  tree'>" +
+                    "<input aria-label=Secret type=password value='a  b'><button id=send>Send</button></form>",
                 "/rows" to
                     "<div><input aria-label=Search type=search><table><thead><tr><th><input aria-label=All type=checkbox><th>Name" +
                     "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +

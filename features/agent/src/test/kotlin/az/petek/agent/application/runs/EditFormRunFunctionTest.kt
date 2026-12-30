@@ -20,8 +20,14 @@ import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** `edit_form`: a change the site says it saved and forgets (2026-12-29). */
@@ -123,6 +129,42 @@ class EditFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             stored shouldBe "2"
+        }
+
+    @Test
+    fun `a step that is cancelled or runs out of time after the save puts the old value back`() =
+        runTest {
+            var saved = CompletableDeferred<Unit>()
+            val save: (String) -> Unit = {
+                stored = it
+                saved.complete(Unit)
+            }
+            val cancelled = launch { edit(save = save) }
+            saved.await()
+            stored shouldBe "3"
+            cancelled.cancelAndJoin()
+            stored shouldBe "2"
+
+            // The first moment at which the change is on the site already and nothing after it was done.
+            var outOfTime = Duration.ZERO
+            saved = CompletableDeferred()
+            while (!saved.isCompleted) {
+                outOfTime += 100.milliseconds
+                withTimeoutOrNull(outOfTime) { edit(save = save) } shouldBe null
+            }
+            stored shouldBe "2"
+        }
+
+    @Test
+    fun `a value the page shows only a part of is never edited`() =
+        runTest {
+            browser.visibleSelectors += SAVE
+            browser.forms[SAVE] = listOf(FormField("#about", "textarea", "Words", optional = false, value = "Oak", exact = false))
+
+            val outcome = fixture.run("edit_form", mapOf("page" to "/brands/oak", "submit" to SAVE))
+
+            outcome.summary shouldContain "could not judge"
+            browser.actions.none { it.startsWith("fill") } shouldBe true
         }
 
     @Test
