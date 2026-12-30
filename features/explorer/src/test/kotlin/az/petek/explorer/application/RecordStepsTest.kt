@@ -19,6 +19,7 @@ import az.petek.core.testing.SequentialIdGenerator
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.ExplorationId
+import az.petek.explorer.domain.NewRecordForms
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.support.Models
 import az.petek.explorer.testing.InMemoryExplorationRepository
@@ -33,7 +34,7 @@ import java.net.URI
 class RecordStepsTest {
     private val known =
         setOf("login", "register_owner", "seed_company", "register_and_login", "site_health", "page_checks", "direct_url") +
-            setOf("empty_form", "search_form", "double_click", "edit_form", "wrong_login", "form_trials", "record_checks")
+            setOf("empty_form", "search_form", "double_click", "edit_form", "wrong_login", "form_trials", "record_checks", "list_checks")
     private val manager = setOf("manager")
 
     private fun records(
@@ -168,5 +169,130 @@ class RecordStepsTest {
             create(button, "/$button").let { form -> form.copy(fields = form.fields.map { it.copy(selector = "input[type=\"text\"]") }) }
 
         records(listOf(Models.page("/items/new", plain("one"), plain("two"), reachableBy = manager))).shouldBeEmpty()
+    }
+
+    private fun one(
+        path: String,
+        button: String,
+        vararg fields: String,
+        action: String? = "/api/things",
+    ) = records(
+        listOf(
+            Models.page(
+                path,
+                Models.form(ActionKind.CREATE, "go", action, *fields.map { Models.field(it) }.toTypedArray()),
+                reachableBy = manager,
+            ),
+        ),
+        actions = listOf(Models.action("go", ActionKind.CREATE, path, name = button)),
+    )
+
+    @Test
+    fun `a form that writes to somebody gets none, wherever it stands and whatever its button says, in four languages`() {
+        val sends = listOf("Göndər", "Отправить", "Gönder", "Send", "Submit", "Save")
+        for (button in sends) {
+            for (message in listOf("message", "mesajınız", "сообщение", "ileti")) {
+                withClue("$button $message") { one("/", button, "ad", message).shouldBeEmpty() }
+            }
+            withClue(button) {
+                one("/", button, "ad", "email", "mövzu", action = "/").shouldBeEmpty()
+                one("/about", button, "comment").shouldBeEmpty()
+                one("/", button, "name", action = "/api/leads").shouldBeEmpty()
+            }
+        }
+        val reaches =
+            listOf("Send SMS", "SMS göndər", "Bildiriş göndər", "Müraciət göndər", "Отправить заявку", "Отправить отзыв", "Email göndər") +
+                listOf(
+                    "Donate",
+                    "Place order",
+                    "Sifariş ver",
+                    "Оформить заказ",
+                    "Create appeal",
+                    "Add review",
+                    "Yorum ekle",
+                    "Bildirim oluştur",
+                )
+        reaches.forEach { withClue(it) { one("/items/new", it, "name").shouldBeEmpty() } }
+        val pages =
+            listOf("/support", "/request-demo", "/notifications/new", "/sms", "/geri-bildirim", "/contact.php", "/contactUs") +
+                listOf("/sendMessage", "/pay.php", "/payments.aspx", "/feedback.html", "/users.php")
+        pages.forEach { withClue(it) { one(it, "Save", "name").shouldBeEmpty() } }
+    }
+
+    @Test
+    fun `a button that only sends needs a list or an address that says a record is made, and the draft names the others`() {
+        for (button in listOf("Göndər", "Отправить", "Gönder", "Submit")) {
+            withClue(button) {
+                one("/", button, "name").shouldBeEmpty()
+                one("/things", button, "name").shouldBeEmpty()
+                one("/things/new", button, "name").size shouldBe 1
+            }
+        }
+        one("/things", "Yadda saxla", "name").size shouldBe 1
+        val model =
+            Models.model(
+                listOf(
+                    Models.page(
+                        "/",
+                        Models.form(ActionKind.CREATE, "go", "/", Models.field("name"), Models.field("message")),
+                        reachableBy = manager,
+                    ),
+                ),
+                emptyList(),
+            )
+        NewRecordForms.of(model).shouldBeEmpty()
+        NewRecordForms.leftAlone(model).single().second shouldBe "its form writes to somebody"
+    }
+
+    @Test
+    fun `a page that lists what its form makes says so to the run`() {
+        val form = Models.form(ActionKind.CREATE, "go", "/things", Models.field("name"))
+        val pages = listOf(Models.page("/things", form, reachableBy = manager), Models.page("/things/{id}", reachableBy = manager))
+
+        records(pages, actions = listOf(Models.action("go", ActionKind.CREATE, "/things", name = "Göndər")))
+            .single()
+            .args["list"] shouldBe "/things"
+    }
+
+    @Test
+    fun `forms with an address that says nothing are told apart by the things of their pages`() {
+        fun two(
+            first: String,
+            second: String,
+            action: String?,
+            vararg more: String,
+        ) = records(
+            listOf(
+                Models.page(first, Models.form(ActionKind.CREATE, "save", action, Models.field("name")), reachableBy = manager),
+                Models.page(
+                    second,
+                    Models.form(ActionKind.CREATE, "save", action, Models.field("name"), *more.map { Models.field(it) }.toTypedArray()),
+                    reachableBy = manager,
+                ),
+            ),
+        ).size
+
+        two("/#/categories/new", "/#/products/new", "/", "colour") shouldBe 2
+        two("/categories/new", "/tags/new", null) shouldBe 2
+        // A small form in the head of every page is one.
+        two("/start", "/about", null) shouldBe 1
+    }
+
+    @Test
+    fun `a form behind a button of the list comes first, and one form of every area before a second of any`() {
+        val pages =
+            listOf(
+                Models.page("/x/files/new/one", create("save-one", "/x/files/one", "one"), reachableBy = manager),
+                Models.page("/x/files/new", create("save-two", "/x/files/two", "two"), reachableBy = manager),
+                Models.page("/x/plans/new", create("save-plan", "/x/plans", "plan"), reachableBy = manager),
+                Models.page(
+                    "/x/labels",
+                    create("save-label", "/x/labels/make", "label").copy(opener = "#new-label"),
+                    reachableBy = manager,
+                ),
+            )
+
+        records(pages, target = "https://portal.test/x").map { it.args["page"] } shouldContainExactly
+            listOf("/x/labels press #new-label", "/x/files/new", "/x/plans/new", "/x/files/new/one")
     }
 }

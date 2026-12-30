@@ -274,6 +274,9 @@ internal class ScenarioComposer(
     /** One `record_checks` step per kind of record the site lets a tester make ([NewRecordForms]), whatever the ideas. */
     private fun recordChecks() {
         if (readOnly) return
+        NewRecordForms.leftAlone(model).forEach { (candidate, reason) ->
+            leaveOut("no record is made with it: $reason", named(candidate.form, candidate.page))
+        }
         NewRecordForms
             .of(model)
             .sortedByDescending {
@@ -833,7 +836,7 @@ internal class ScenarioComposer(
         page: PageModel,
     ): Boolean =
         UrlPatterns.ID !in page.urlPattern &&
-            (action.kind in CHANGES || irreversible(action, page) || cancels(action, page))
+            (action.kind in CHANGES || irreversible(action, page) || cancels(action, page) || decides(action, page))
 
     private fun race(
         action: ActionModel,

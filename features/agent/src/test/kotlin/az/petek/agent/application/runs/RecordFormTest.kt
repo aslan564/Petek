@@ -38,6 +38,12 @@ class RecordFormTest {
 
     @ParameterizedTest
     @CsvSource(
+        "Event start,Registration ends",
+        "Course start,Enrolment end",
+        "Start date,Registration ends",
+        "Başlama tarixi,Qeydiyyatın bitmə tarixi",
+        "Дата начала,Окончание регистрации",
+        "Etkinlik başlangıcı,Kayıt bitişi",
         "Start date,Registration deadline",
         "Start date,Due date",
         "Начало курса,Срок подачи заявок",
@@ -54,6 +60,8 @@ class RecordFormTest {
     @ParameterizedTest
     @CsvSource(
         "Start date,End date",
+        "Course start,Course end",
+        "Etkinlik başlangıcı,Etkinlik bitişi",
         "Valid from,Valid until",
         "From,Until",
         "Registration starts,Registration deadline",
@@ -105,6 +113,41 @@ class RecordFormTest {
         page: String,
         button: String,
     ) {
-        RecordForm.refusal(page, "#go", listOf(FormField("#name", "text", "Name", optional = false)), button) shouldBe null
+        val fields = listOf(FormField("#name", "text", "Name", optional = false))
+
+        RecordForm.refusal(page, "#go", fields, button, listed = true) shouldBe null
+    }
+
+    @ParameterizedTest
+    @CsvSource("Göndər,Mesajınız", "Отправить,Сообщение", "Gönder,İleti", "Send,Message", "Submit,Your message", "Save,Mesajınız")
+    fun `a form that writes to somebody is left alone, wherever it stands`(
+        button: String,
+        message: String,
+    ) {
+        val name = FormField("#name", "text", "Adınız", optional = false)
+        val fields = listOf(name, FormField("#text", "textarea", message, optional = false))
+        val answered =
+            listOf(name, FormField("#mail", "email", "E-mail", optional = false), FormField("#q", "textarea", "?", optional = false))
+
+        (RecordForm.refusal("/", "#go", fields, button, listed = true) != null) shouldBe true
+        (RecordForm.refusal("/things/new", "#go", answered, button) != null) shouldBe true
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "/,Göndər,true",
+        "/things,Submit,true",
+        "/things/new,Отправить,false",
+        "/things,Yadda saxla,false",
+        "/things press #add,OK,false",
+    )
+    fun `something has to say that a record is made`(
+        page: String,
+        button: String,
+        refused: Boolean,
+    ) {
+        val fields = listOf(FormField("#name", "text", "Name", optional = false))
+
+        (RecordForm.refusal(page, "#go", fields, button) != null) shouldBe refused
     }
 }

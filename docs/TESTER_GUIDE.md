@@ -163,10 +163,11 @@ petek run suite.yaml
   Addresses and phone numbers of people outside the test team are never typed; the summary names the trials that were left out.
   To follow a new record from its form to its page, its list and its edit form write
   `run: {function: record_checks, args: {page: /items/new, submit: "#save", list: /items}}`. `list` may be left out when the form
-  stands on the list or beside it. The records it makes stay on the site; their names start with "Pətək".
+  stands on the list or beside it. A form that writes to somebody (a message, an address to answer to) is not sent, nor one whose
+  button says only "Send" when neither `list` nor the address (`/items/new`) tells that it makes a record: the step is skipped. The records it makes stay on the site; their names start with "Pətək".
   For a form that shows only after a button is pressed write `page: "/bills press #pay"`.
   A draft never sends a form that would write over somebody's text, the settings of the whole site or your testers' own
-  sign-in data, and never cancels an order or a subscription. It approves, rejects or closes only what it made itself; if such a form is to be tested, write its step yourself on a site you can restore.
+  sign-in data, and never cancels, ends or refunds anything it did not make. It approves, rejects or closes only what it made itself; if such a form is to be tested, write its step yourself on a site you can restore.
   When a step like this cannot tell what the site did, it is skipped, and the report names it among what was not checked.
 - `direct_url` opens another tester's object. A record that the site itself lists for the other tester is public, so Pətək does not
   call it a hole: the report says that it could not judge whether it is kept from others.

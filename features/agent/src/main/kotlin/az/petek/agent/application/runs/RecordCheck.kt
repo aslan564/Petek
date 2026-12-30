@@ -28,7 +28,7 @@ internal class RecordCheck(
     private val trace: RunTrace,
     private val page: String,
     private val submit: String,
-    list: String?,
+    private val list: String?,
     private val belowZero: Boolean,
     private val budget: Duration,
 ) {
@@ -57,11 +57,11 @@ internal class RecordCheck(
     suspend fun run(): ActionOutcome {
         val fields = trace.formOn(page, submit) ?: return notJudged("$submit was not shown")
         val button = "${session.readText(submit).orEmpty()} ${trace.attribute(submit, "value").orEmpty()}"
-        RecordForm.refusal(page, submit, fields, button)?.let { return notJudged(it) }
+        RecordForm.refusal(page, submit, fields, button, listed = list != null)?.let { return notJudged(it) }
         val form = RecordForm.of(fields) ?: return notJudged("its form has no empty field for a name")
         if (form.name.length in 1..<LEAST_NAME) return notJudged("its name holds only ${form.name.length} characters")
         val said = session.snapshot().visibleText
-        val unique = PageRules.unique(said)?.take(MAX_SHOWN)
+        val unique = PageRules.unique(said, form.name.label)?.take(MAX_SHOWN)
         val endsLast = PageRules.endAfterStart(said)?.take(MAX_SHOWN)
 
         val record = create() ?: return outcome("the site did not take the form filled in")

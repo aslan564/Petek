@@ -11,6 +11,7 @@
 
 package az.petek.reporting.infrastructure
 
+import az.petek.core.ids.AgentId
 import az.petek.evidence.domain.FindingClass
 import az.petek.evidence.domain.FindingRecord
 import az.petek.evidence.domain.StepKind
@@ -254,6 +255,8 @@ class CiReportWritersTest {
         prints(messages.reversed()) shouldBe prints.reversed()
         prints(listOf(messages[1].copy(b = "unhealthy_page: 1 problem(s): /c (phone): request failed: GET /api/me -> 403"))) shouldBe
             listOf(prints[1])
+        // Nor does it matter who met it first, and in which step.
+        prints(listOf(messages[1].copy(agentId = AgentId("a07"), scenarioStep = "home"))) shouldBe listOf(prints[1])
     }
 
     @Test

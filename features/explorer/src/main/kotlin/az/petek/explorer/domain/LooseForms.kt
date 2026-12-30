@@ -20,8 +20,8 @@ import az.petek.browser.domain.EndingWords
  *
  * A button that says it does something else (cancel, delete, show the password, sign out, another language), says nothing in
  * words or is a tab or a switch, sends no form. "Reset" clears a form, "Reset password" sends one.
- * Of two buttons around the same fields the first one sends them. A part that only joins the fields of several forms has a
- * button of the page's own, and one whose fields are a part of a bigger form's is a helper beside a field.
+ * Of several buttons around the same fields the main one sends them ([FormClassifier.mainButton]). A part that only joins the
+ * fields of several forms has a button of the page's own, and one whose fields are a part of a bigger form's is a helper beside a field.
  */
 object LooseForms {
     private const val MAX_FORMS = 10
@@ -111,7 +111,8 @@ object LooseForms {
         val groups =
             senders
                 .mapNotNull { button -> fieldsOf(button, fields, senders)?.takeIf { isOwn(button, it) }?.let { it to button } }
-                .distinctBy { it.first }
+                .groupBy({ it.first }, { it.second })
+                .map { (own, around) -> own to checkNotNull(FormClassifier.mainButton(around)) }
         val all = groups.map { it.first }
         return groups
             .filter { (own, _) -> !joins(own, all) && all.none { it.size > own.size && it.containsAll(own) && !joins(it, all) } }

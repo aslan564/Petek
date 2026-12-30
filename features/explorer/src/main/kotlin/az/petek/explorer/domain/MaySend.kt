@@ -48,18 +48,44 @@ object MaySend {
         }
     }
 
-    const val CANCELS = "it cancels an order or a subscription, or ends a session"
+    const val CANCELS = "it cancels an order, a subscription or something else, or ends a session"
 
-    /** Whether one of [texts] (a button, its form, the address it sends to) cancels what somebody has ordered or subscribed to. */
-    fun cancels(vararg texts: String): Boolean = texts.any(EndingWords::cancels)
+    /**
+     * Whether one of [texts] (a button, its form, the address it sends to) cancels, ends or gives back something. No draft presses
+     * such a button on what it did not make; the "Cancel" beside a "Save" is no button that sends ([FormClassifier.mainButton]).
+     */
+    fun cancels(vararg texts: String): Boolean = texts.any { EndingWords.cancels(it) || saidBy(it).any(EndingWords::cancelsAnything) }
+
+    /** The words of a button in [text]: the name in a selector or a purpose, the last part of an address, else all of it. */
+    private fun saidBy(text: String): List<String> {
+        val named = NAMED.findAll(text).map { match -> match.groupValues.drop(1).first { it.isNotEmpty() } }.toList()
+        return named.ifEmpty { listOf(text) }.map { GLUED.replace(lastPart(it), " ") }
+    }
+
+    private fun lastPart(text: String): String =
+        if (text.startsWith("/")) text.split('/').lastOrNull { it.isNotEmpty() && it != UrlPatterns.ID }.orEmpty() else text
+
+    private val NAMED = Regex("\"([^\"]+)\"|(?<=form )'(.+)'")
+    private val GLUED = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
 
     private val DECIDES = setOf(ActionKind.ASSIGN, ActionKind.APPROVE, ActionKind.REJECT)
 
-    /** Whether something of the [kind], which says [texts], decides about a thing: approves, rejects, hands on or closes it. */
+    /**
+     * Whether something of the [kind], which says [texts], decides about a thing: approves, rejects, hands on or closes it. A
+     * comment beside "Approve" makes a form of another kind of it, so its own words count whatever the kind; "Təsdiqlə" beside
+     * the code of an e-mail and "Accept" on a sign-up are the user's own.
+     */
     fun decides(
         kind: ActionKind,
         vararg texts: String,
-    ): Boolean = kind in DECIDES || (kind == ActionKind.UPDATE && texts.any { Keywords.containsStem(it, EndingWords.CLOSES) })
+    ): Boolean =
+        kind in DECIDES || (kind == ActionKind.UPDATE && texts.any { Keywords.containsStem(it, EndingWords.CLOSES) }) ||
+            (
+                kind !in GATES && texts.none { text -> FormClassifier.READING_FORMS.any(text::startsWith) } &&
+                    texts.flatMap(::saidBy).any(FormClassifier::decides)
+            )
+
+    private val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
 
     /** A page where the site is run, though anybody may open it: its forms change the site for everyone. */
     fun isOpenAdminPage(

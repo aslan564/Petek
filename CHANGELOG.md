@@ -23,10 +23,12 @@ every page, and raises fewer false alarms. A test also says before it explores w
 - **Closing a period or a year is never pressed.** "Close period", "dövrü bağla", "закрыть период" and "dönemi kapat"
   count as irreversible, like deleting.
 - **A draft cancels nothing and decides about nothing it did not make.** "Cancel subscription", "Siparişi iptal et", "Abunəliyi
-  dayandır" and "Отменить заказ" are pressed by no step. Approving, rejecting, assigning and "Close ticket" are done only to
+  dayandır", "Отменить запись", "Refund" and a plain "Cancel" are pressed by no step. Approving, rejecting, assigning and "Close ticket" are done only to
   an object the draft itself created. The draft names what it left out.
-- **`record_checks` keeps off forms that pay, transfer, invite or write to somebody** by the words of the button too, not only
-  by the address, and the draft and the run follow the same list.
+- **`record_checks` keeps off forms that pay, order, invite or write to somebody**, by the address, the button and the fields: a
+  contact form gets none, wherever it stands. A button that only says "Send" or "Submit" needs a list of such things, or an address
+  such as `/items/new`, before a record is made with it. The draft and the run follow the same rule; the draft names what it left out.
+- **A form with several buttons is sent by its main one**: "Publish", not "Save draft" or "Create tag only".
 - **A draft leaves no webhook behind.** Forms that connect the site to another service are not sent by a draft or the trial
   touch: once saved, such a connection sends the site's data out long after the run. Write the step by hand if it may.
 - **A draft changes only what the run itself wrote.** `edit_form` raised a number on older records and put it back; a run

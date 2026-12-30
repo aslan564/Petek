@@ -83,6 +83,32 @@ class PageHeuristicsTest {
         facts.leftOut.single() shouldContain "chair"
     }
 
+    @Test
+    fun `a form with several buttons is sent by its main one`() {
+        fun sentBy(vararg buttons: String): String? =
+            formsOf("<form action=\"/things\" method=\"post\"><input name=\"title\">${buttons.joinToString("")}</form>")
+                .forms
+                .single()
+                .submitSelector
+
+        val tag = "<button>Create Tag Only</button>"
+        val draft = "<button>Save Draft</button>"
+        val whole = "role=button[name=\"Publish Release\"]"
+        sentBy(tag, draft, "<button>Publish Release</button>") shouldBe whole
+        sentBy("<button>Go</button>", "<button class=\"ui btn-primary\">Publish Release</button>") shouldBe whole
+        sentBy("<button>Publish Release</button>", "<button class=\"btn-outline-primary\">Go</button>", tag) shouldBe whole
+        sentBy("<button>Cancel</button>", "<button>Save</button>") shouldBe "role=button[name=\"Save\"]"
+        sentBy("<button>Log in</button>", "<button>Create</button>") shouldBe "role=button[name=\"Log in\"]"
+        for ((less, more) in listOf(
+            "Qaralama saxla" to "Yarat",
+            "Сохранить черновик" to "Создать",
+            "Sadece etiket oluştur" to "Kaydet",
+            "Save and add another" to "Save",
+        )) {
+            sentBy("<button>$less</button>", "<button>$more</button>") shouldBe "role=button[name=\"$more\"]"
+        }
+    }
+
     private fun inspect(
         url: String,
         build: FakeSite.PageBuilder.() -> Unit,

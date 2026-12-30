@@ -71,6 +71,14 @@ object FormClassifier {
             "görevlendir",
             "atama",
         )
+
+    /** The verbs of [APPROVE], [REJECT] and [ASSIGN] as whole words: "Add assignment" and `/approvals` decide nothing. */
+    private val DECIDE = (APPROVE + REJECT + ASSIGN + setOf("ata", "təsdiqləyin", "onaylayın", "reddedin")).map { "$it!" }
+
+    /** A button that does less than the form can: it keeps a draft, shows it first or goes on to the next one. */
+    private val LIMITED =
+        setOf("only!", "draft", "preview", "another", "qaralama", "yalnız", "ancaq!", "önizlə", "başqa!", "черновик", "только!") +
+            setOf("предпросмотр", "предварительн", "еще!", "taslak", "sadece!", "önizle", "başka!")
     private val UPDATE =
         setOf(
             "update",
@@ -313,7 +321,7 @@ object FormClassifier {
         actionPattern: String?,
         offSite: Boolean = false,
     ): Classification {
-        val submit = form.buttons.firstOrNull { it.type == "submit" || it.type == "image" } ?: form.buttons.firstOrNull()
+        val submit = submitOf(form)
         val label = submit?.text?.takeIf { it.isNotBlank() }
         if (offSite) {
             val purpose = label?.let { "form '$it' sent to another site" } ?: "form sent to another site"
@@ -337,6 +345,28 @@ object FormClassifier {
             }
         return Classification(kind, if (label != null) "$noun form '$label'" else "$noun form")
     }
+
+    /** Whether a button that says [words] approves, rejects or hands on something. */
+    fun decides(words: String): Boolean = Keywords.containsStem(words, DECIDE)
+
+    /**
+     * The button of [buttons] a form is meant to be sent by: the one the page marks as its main one, else the first, as the
+     * browser itself takes on Enter; one that saves a draft only, or cancels, is passed over when another can be had.
+     */
+    fun mainButton(buttons: List<ScannedButton>): ScannedButton? {
+        val whole =
+            buttons.filter { button ->
+                val says = button.text.ifBlank { listOfNotNull(button.testId, button.id, button.name).joinToString(" ") }
+                !Keywords.containsStem(says, LIMITED) && !Keywords.containsStem(says, DELETE) && !EndingWords.cancelsAnything(says)
+            }
+        val first = buttons.firstOrNull()
+        return whole.firstOrNull { it.primary } ?: first?.takeIf { it in whole }
+            ?: whole.firstOrNull { Keywords.containsStem(it.text, CREATE + SAVING) } ?: whole.firstOrNull() ?: first
+    }
+
+    /** The button [form] is sent by ([mainButton]). */
+    fun submitOf(form: ScannedForm): ScannedButton? =
+        mainButton(form.buttons.filter { it.type == "submit" || it.type == "image" }) ?: form.buttons.firstOrNull()
 
     /** Signing out; its short words count alone only, as `выходные` (the weekend) and `çıkarma` begin like them. */
     private fun leaves(words: String): Boolean =
@@ -388,7 +418,7 @@ object FormClassifier {
         form: ScannedForm,
         editable: List<ScannedField>,
     ): Boolean {
-        val button = form.buttons.firstOrNull { it.type == "submit" || it.type == "image" } ?: form.buttons.firstOrNull() ?: return false
+        val button = submitOf(form) ?: return false
         val says = listOfNotNull(form.testId, form.id, button.text, button.testId, button.id, button.name).joinToString(" ")
         return editable.count { it.type == "password" } == 1 && Keywords.containsStem(says, SAVING) && !Keywords.containsStem(says, ACCOUNT)
     }
