@@ -102,7 +102,9 @@ internal object BuildWords {
     /** Whom a list to choose from is about. */
     private val SOMEBODY =
         word(
-            "contacts?|friends?|colleagues?|teammates?|əlaqə\\p{L}*|kontakt\\p{L}*|dost\\p{L}*|həmkar\\p{L}*|" +
+            "customers?|clients?|requesters?|patients?|students?|employees?|teams?|müştəri\\p{L}*|xəstə\\p{L}*|tələbə\\p{L}*|" +
+                "komanda\\p{L}*|клиент\\p{L}*|пациент\\p{L}*|студент\\p{L}*|команд\\p{L}*|müşteri\\p{L}*|hasta\\p{L}*|öğrenci\\p{L}*|" +
+                "contacts?|friends?|colleagues?|teammates?|əlaqə\\p{L}*|kontakt\\p{L}*|dost\\p{L}*|həmkar\\p{L}*|" +
                 "контакт\\p{L}*|друз\\p{L}*|коллег\\p{L}*|kişi\\p{L}*|arkadaş\\p{L}*|" +
                 "assign\\p{L}*|owner|members?|people|users?|person|recipients?|guests?|attendees?|participants?|" +
                 "reviewers?|collaborators?|" +
@@ -110,12 +112,13 @@ internal object BuildWords {
                 "atanan\\p{L}*|üye\\p{L}*|kullanıcı\\p{L}*",
         )
 
-    /** Brings people together, who hear of it at once. */
-    private val GATHERS =
+    /** What a list to choose from has to be about by its heading, as nothing holds back what choosing somebody does. */
+    private val SOURCES =
         word(
-            "chats?|conversations?|groups?|channels?|meetings?|calls?|threads?|qrup\\p{L}*|söhbət\\p{L}*|kanal\\p{L}*|" +
-                "görüş\\p{L}*|zəng\\p{L}*|" +
-                "чат\\p{L}*|групп\\p{L}*|бесед\\p{L}*|канал\\p{L}*|встреч\\p{L}*|звон\\p{L}*|sohbet\\p{L}*|grup\\p{L}*|toplantı\\p{L}*|arama",
+            "data|datasets?|tables?|templates?|types?|kinds?|sources?|models?|formats?|charts?|layouts?|" +
+                "məlumat\\p{L}*|cədvəl\\p{L}*|şablon\\p{L}*|" +
+                "növ\\p{L}*|mənbə\\p{L}*|данны\\p{L}*|таблиц\\p{L}*|шаблон\\p{L}*|тип\\p{L}*|вид|источник\\p{L}*|" +
+                "veri\\p{L}*|tablo\\p{L}*|tür\\p{L}*|kaynak\\p{L}*",
         )
 
     private val NO_NAME = word("untitled|unnamed|no name|adsız|без названия|isimsiz|başlıqsız|başlıksız")
@@ -145,12 +148,13 @@ internal object BuildWords {
 
     fun doesMore(button: String): Boolean = DOES_MORE.containsMatchIn(button)
 
-    /** Asks for a person to be chosen or named, by what it is called or, of a list, by the heading over it. */
+    /** Asks for a person to be chosen or named, by what it is called. */
     fun asksForSomebody(element: PageElement): Boolean =
-        (element.role in setOf("textbox", "combobox", "searchbox", "listbox") && SOMEBODY.containsMatchIn(element.name)) ||
-            (element.role == "option" && SOMEBODY.containsMatchIn(element.section.orEmpty()))
+        element.role in setOf("textbox", "combobox", "searchbox", "listbox") && SOMEBODY.containsMatchIn(element.name)
 
-    fun gathersPeople(words: String): Boolean = GATHERS.containsMatchIn(words)
+    /** Whether the heading over [option] says that it is something a thing is made from: whatever else is listed may be somebody. */
+    fun isSource(option: PageElement): Boolean =
+        option.section.orEmpty().let { SOURCES.containsMatchIn(it) && !SOMEBODY.containsMatchIn(it) }
 
     fun opensMenu(element: PageElement): Boolean =
         element.role == "button" && element.enabled && (MORE.matches(element.name.trim()) || element.name.trim() in DOTS)

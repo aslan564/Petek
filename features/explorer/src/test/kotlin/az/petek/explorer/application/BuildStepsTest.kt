@@ -105,6 +105,8 @@ class BuildStepsTest {
         builds(listOf(home), listOf(new()), asks = "Do not touch /start.").shouldBeEmpty()
         builds(listOf(Models.page("/users", reachableBy = manager)), listOf(new(page = "/users"))).shouldBeEmpty()
         builds(listOf(home), listOf(new(name = "Create member"))).shouldBeEmpty()
+        builds(listOf(home), listOf(new(name = "New group"))).shouldBeEmpty()
+        builds(listOf(Models.page("/meetings", reachableBy = manager)), listOf(new(page = "/meetings"))).shouldBeEmpty()
         builds(listOf(home), listOf(new()), readOnly = true).shouldBeEmpty()
     }
 
@@ -124,9 +126,6 @@ class BuildStepsTest {
                 listOf("Yeni gösterge paneli", "Pano oluştur", "Создать", "Создать отчёт", "Новая доска")
         val others =
             listOf(
-                "New group",
-                "New conversation",
-                "Yeni qrup",
                 "New messages (3)",
                 "What's new",
                 "Add to favorites",

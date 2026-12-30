@@ -30,13 +30,13 @@ internal class EscapeCheck(
 
     /**
      * Tries it with the first two of [values] in the field that [type] opens anew and types into (null when it does not open);
-     * [stands] opens the page anew and tells whether it shows a value.
+     * [stands] opens the page anew and tells whether it shows a value; null when it did not open as it should.
      */
     suspend fun check(
         what: String,
         values: List<String>,
         type: suspend (String) -> PageElement?,
-        stands: suspend (String) -> Boolean,
+        stands: suspend (String) -> Boolean?,
     ) {
         val (left, kept) = values
         val box = type(left) ?: return untried(what)
@@ -48,10 +48,10 @@ internal class EscapeCheck(
         trace.paced("press Escape in '${box.name}'") { session.press(now.ref, "Escape") }
         delay(LEFT)
         val answer = session.mutations(since).firstOrNull { BuildWords.mayWrite(it) }
-        val first = stands(left)
+        val first = stands(left) ?: return untried(what, NOT_OPENED)
         // Until the page was opened anew, which a pause between actions may have put off.
         val took = typed.elapsedNow()
-        if (!first || !stands(left)) {
+        if (!first || !(stands(left) ?: return untried(what, NOT_OPENED))) {
             findings.judged++
             return
         }
@@ -64,7 +64,7 @@ internal class EscapeCheck(
             val stood = session.snapshot().elements.any { it.value == kept }
             delay(took + SPARE)
             if (!stood || guard.heldBack()) return untried(what)
-            if (stands(kept)) {
+            if (stands(kept) ?: return untried(what, NOT_OPENED)) {
                 findings.judged++
                 return
             }
@@ -76,11 +76,15 @@ internal class EscapeCheck(
         )
     }
 
-    private fun untried(what: String) {
-        findings.untried += "Escape in $what (it was not sure what the site does without it)"
+    private fun untried(
+        what: String,
+        why: String = "it was not sure what the site does without it",
+    ) {
+        findings.untried += "Escape in $what ($why)"
     }
 
     private companion object {
+        const val NOT_OPENED = "its page did not open again as it was"
         val TYPED = 1500.milliseconds
         val LEFT = 1500.milliseconds
 

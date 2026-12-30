@@ -39,8 +39,9 @@ internal suspend fun BrowserSession.submits(field: PageElement): List<String> {
 
 /** The words by which the page says that something is wrong, and how often it says each. */
 internal suspend fun BrowserSession.refusals(): Map<String, Int> =
-    SiteWords.REFUSAL
-        .findAll(snapshot().visibleText)
+    snapshot()
+        .visibleText
+        .let { SiteWords.REFUSAL.findAll(it) + FAILED.findAll(it) }
         .groupingBy { it.value.lowercase() }
         .eachCount()
 
@@ -60,6 +61,10 @@ internal suspend fun BrowserSession.isRefused(before: Map<String, Int>): Boolean
 /** The page, or the browser itself, marks what stands there as wrong. */
 internal const val REFUSED = ":is([aria-invalid=\"true\"], input:invalid:focus, textarea:invalid:focus)"
 
+private val FAILED =
+    BuildWords.word(
+        "went wrong|try again|unable to|could ?n[o'’]t|alınmadı|yenidən cəhd\\p{L}*|не удалось|попробуйте|не получилось|tekrar dene\\p{L}*|olmadı",
+    )
 private const val MOST_BUTTONS = 10
 private const val SAID_LOOKS = 5
 private val SAID_GAP = 300.milliseconds

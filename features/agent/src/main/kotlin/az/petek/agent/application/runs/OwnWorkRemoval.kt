@@ -117,20 +117,29 @@ internal class OwnWorkRemoval(
         }
         // No other look at the page since the button was found: each numbers its elements anew.
         trace.paced("press '${button.name}'") { session.click(button.ref) }
-        delay(ANSWERED)
+        val heard = hears(refusals)
         val fresh = Confirmation.fresh(before, session.snapshot().elements).filter { it.inDialog && it.enabled }
         val yes = fresh.filter { BuildWords.deletes(it) || Confirmation.says(it) }
         if (yes.isNotEmpty()) {
             val one = yes.singleOrNull()?.takeUnless { leads(it) } ?: return null
             if (!isKnown("yes ${one.role} '${one.name}'")) return null
             trace.paced("press '${one.name}'") { session.click(one.ref) }
-        }
-        // A word that goes again after a moment was said all the same.
-        repeat(ANSWERED_LOOKS) {
-            delay(ANSWERED / ANSWERED_LOOKS)
-            wrong = wrong || (refusals != null && session.saysWrong(refusals))
+            wrong = hears(refusals)
+        } else {
+            // "This cannot be undone" of a question is no refusal; without one it is.
+            wrong = heard
         }
         return way
+    }
+
+    /** Waits for the answer to a press; whether the page said meanwhile that something is wrong: a word may go again after a moment. */
+    private suspend fun hears(before: Map<String, Int>?): Boolean {
+        var said = false
+        repeat(ANSWERED_LOOKS) {
+            delay(ANSWERED / ANSWERED_LOOKS)
+            said = said || (before != null && session.saysWrong(before))
+        }
+        return said
     }
 
     /** A link is a question to the server, which nothing holds back, also when it is called an entry of a menu. */

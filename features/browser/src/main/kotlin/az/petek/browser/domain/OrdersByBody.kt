@@ -16,7 +16,9 @@ object OrdersByBody {
     /** `createComment(…)`, `cardAddMember(…)`; `createdAt(…)`, `comments(…)` and `addresses(…)` only ask for what is there. */
     private val MAKES =
         Regex(
-            "\\b(?:(?i:create|add|send|invite|comment|notify|share|post|publish)|" +
+            "\\b(?:(?:create(?!d|s)|add(?!ress|ed|ing|itional)|invite(?!d|s|e)|notify)[a-z]{0,80}|" +
+                "\\w{1,80}_(?i:create|add|send|invite|comment|notify|share|post|publish)|" +
+                "(?i:create|add|send|invite|comment|notify|share|post|publish)|" +
                 "\\w{1,80}(?:Create|Add|Send|Invite|Comment|Notify|Share|Post|Publish))(?:[A-Z_]\\w{0,80})?\\s{0,5}\\(",
         )
     private val GRAPHQL = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)

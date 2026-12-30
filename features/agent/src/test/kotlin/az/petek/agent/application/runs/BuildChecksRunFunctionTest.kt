@@ -128,9 +128,17 @@ class BuildChecksRunFunctionTest {
     private val ownPage = check(new, WorkDefect.NEW_ON_OWN_PAGE)
     private val pageOfOthers = check(new, WorkDefect.NEW_ON_PAGE_OF_OTHERS)
     private val membersFirst = check(new, WorkDefect.MEMBERS_FIRST)
+    private val unheaded = check(new, WorkDefect.CUSTOMERS_UNHEADED)
+    private val groupForm = check(new, WorkDefect.GROUP_FORM)
+    private val goesAway = check(new, WorkDefect.BOX_GOES_AWAY, fields = true)
+    private val slowly = check(new, WorkDefect.SIDE_CALL_FAILS, WorkDefect.MAKES_SLOWLY)
+    private val isBlank = check(new, WorkDefect.TRASH_IS_BLANK)
+    private val breaksAfterEscape = check(new, WorkDefect.BREAKS_AFTER_ESCAPE)
     private val groups = check(new, WorkDefect.MAKES_GROUPS)
     private val drawnAnew = check(new, WorkDefect.BOX_DRAWN_ANEW, fields = true)
     private val refusesBriefly = check(new, WorkDefect.REFUSES_TRASH_IN_WORDS, WorkDefect.REFUSES_TRASH_BRIEFLY)
+    private val refusesAtOnce =
+        check(new, WorkDefect.REFUSES_TRASH_IN_WORDS, WorkDefect.REFUSES_TRASH_BRIEFLY, WorkDefect.DELETES_AT_ONCE)
     private val blanksBehind = check(new, WorkDefect.TAKES_BLANKS, WorkDefect.NAME_BEHIND_BUTTON)
 
     @BeforeAll
@@ -240,7 +248,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `a new name the site answers and does not keep is told`() =
-        outcomeOf(losesNames).outcome.shouldTell(FailureReason.EDIT_LOST, 1, "saved a new name for Board", "shows the old one")
+        outcomeOf(losesNames).outcome.shouldTell(FailureReason.EDIT_LOST, 1, "as if it had saved a new name for Board", "shows the old one")
 
     @Test
     fun `a name left with Escape and saved is told`() =
@@ -362,7 +370,9 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `what was found on the first thing is told although the button is gone for the second`() =
-        outcomeOf(oneOnly).outcome.shouldTell(FailureReason.EDIT_LOST, 1, "saved a new name for Question", "Not tried", "the rest")
+        outcomeOf(
+            oneOnly,
+        ).outcome.shouldTell(FailureReason.EDIT_LOST, 1, "as if it had saved a new name for Question", "Not tried", "the rest")
 
     @Test
     fun `a counter of visits that fails is not the site breaking on a new thing`() = outcomeOf(counterFails).outcome.shouldBeClean()
@@ -518,7 +528,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `nobody is chosen or brought together for a new thing`() {
-        for (check in listOf(membersFirst, groups)) {
+        for (check in listOf(membersFirst, unheaded, groups, groupForm)) {
             outcomeOf(check).outcome.summary shouldContain "could not judge"
             outcomeOf(check).site.writes shouldBe emptyList()
         }
@@ -536,8 +546,25 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `a word of refusal that goes again after a moment was said`() {
-        outcomeOf(refusesBriefly).outcome.shouldBeClean()
-        outcomeOf(refusesBriefly).outcome.summary shouldContain "the page says that something is wrong"
+        for (check in listOf(refusesBriefly, refusesAtOnce)) {
+            outcomeOf(check).outcome.shouldBeClean()
+            outcomeOf(check).outcome.summary shouldContain "the page says that something is wrong"
+        }
+    }
+
+    @Test
+    fun `what could not be judged is named`() {
+        outcomeOf(goesAway).outcome.shouldBeClean()
+        outcomeOf(goesAway).outcome.summary shouldContain "'Website' of Board (it was not sure that only it would change)"
+        outcomeOf(isBlank).outcome.summary shouldContain "deleting Board (its page does not show it any more and does not say why)"
+        outcomeOf(breaksAfterEscape).outcome.shouldBeClean()
+        outcomeOf(breaksAfterEscape).outcome.summary shouldContain "Escape in the name of Board (its page did not open again as it was)"
+        outcomeOf(behindButton).outcome.summary shouldContain "the fields of Board (none opened when it was pressed)"
+    }
+
+    @Test
+    fun `an error beside a new thing that is still on its way is not the site breaking on it`() {
+        outcomeOf(slowly).outcome.summary shouldNotContain "problem(s)"
     }
 
     @Test

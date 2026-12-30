@@ -69,6 +69,7 @@ object Makers {
     /** Why a draft does not press the button of [maker]; null when it may. */
     private fun refusal(maker: Maker): String? {
         val (page, action) = maker
+        if (AboutOthers.gathersPeople(page.urlPattern, listOf(action.name))) return "it brings people together"
         if (LinkPolicy.looksIrreversible(action.name, action.selector) || MaySend.cancels(action.name)) return "it may take something away"
         return AboutOthers.refusal(
             RecordCandidate(page = page.urlPattern, button = action.name, fields = emptyList(), listed = false),
@@ -86,14 +87,11 @@ object Makers {
             RegexOption.IGNORE_CASE,
         )
 
-    /** What is added to a thing or to how it is shown, what is only news, and what is somebody's rather than something or brings people together. */
+    /** What is added to a thing or to how it is shown, what is only news, and what is somebody's rather than something. */
     private val NO_THING =
         Regex(
             "(?<!\\p{L})(?:to|from|filters?|sort|columns?|fields?|reactions?|comments?|messages?|updates?|accounts?|orders?|payments?|" +
-                "passwords?|keys?|tokens?|chats?|conversations?|groups?|channels?|meetings?|calls?|threads?|" +
-                "qrup\\p{L}*|söhbət\\p{L}*|kanal\\p{L}*|görüş\\p{L}*|zəng\\p{L}*|чат\\p{L}*|групп\\p{L}*|бесед\\p{L}*|канал\\p{L}*|" +
-                "встреч\\p{L}*|звон\\p{L}*|sohbet\\p{L}*|grup\\p{L}*|toplantı\\p{L}*|" +
-                "version|releases? notes|what|your|my|" +
+                "passwords?|keys?|tokens?|versionversion|releases? notes|what|your|my|" +
                 "süzgəc|sütun|sahə|şərh|mesaj\\p{L}*|hesab|sifariş|parol|фильтр|столбец|поле|комментарий|сообщени\\p{L}*|" +
                 "аккаунт|заказ|пароль|" +
                 "filtre|sütunu?|alan|yorum|hesap|sipariş|şifre)(?!\\p{L})",

@@ -177,7 +177,7 @@ internal class OwnFields(
             val now = boxCalled(box.name) ?: return null
             trace.act("fill '${box.name}' '${value.whole}'") { session.fill(now.ref, value.whole) }
             // A page may draw its box anew while it is typed into.
-            val filled = boxCalled(box.name) ?: return null
+            val filled = boxWith(value.whole, box.name) ?: return null
             trace.paced("press Enter in '${box.name}'") { session.press(filled.ref, "Enter") }
             repeat(SENT_LOOKS) {
                 delay(LOOK_GAP)
@@ -194,6 +194,12 @@ internal class OwnFields(
 
     private suspend fun boxCalled(name: String): PageElement? =
         session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.name == name }
+
+    /** The box [text] was typed into: by that, as some are called by what they hold, or by its [name] where it writes the text its own way. */
+    private suspend fun boxWith(
+        text: String,
+        name: String,
+    ): PageElement? = session.snapshot().elements.firstOrNull { BuildWords.takesText(it) && it.value == text } ?: boxCalled(name)
 
     private suspend fun parts(): List<PageElement> =
         session.snapshot().elements.filter { it.role == "clickable" && it.enabled && !it.inDialog }
@@ -266,7 +272,13 @@ internal class OwnFields(
                 open(field, current)?.also { trace.act("fill '${it.name}' '$whole'") { session.fill(it.ref, whole) } }
             },
             stands = { whole ->
-                others.first { it.whole == whole }.let { value -> (work.open() && shows(field, value)).also { if (it) current = value } }
+                val value = others.first { it.whole == whole }
+                when {
+                    !work.open() -> null
+                    shows(field, value) -> true.also { current = value }
+                    parts().size == field.parts -> false
+                    else -> null
+                }
             },
         )
     }
@@ -285,7 +297,7 @@ internal class OwnFields(
         val since = guard.begin()
         trace.act("fill '${box.name}' '${value.whole}'") { session.fill(box.ref, value.whole) }
         delay(LOOK_GAP)
-        val filled = boxCalled(box.name) ?: return null
+        val filled = boxWith(value.whole, box.name) ?: return null
         trace.paced("press Enter in '${box.name}'") { session.press(filled.ref, "Enter") }
         // What a page saves a while after the last key is not to be cut off by leaving it.
         var looks = 0

@@ -121,6 +121,17 @@ class OwnWorkTest {
     }
 
     @Test
+    fun `a thing in another one of its own kind, or under a long id, is known by what it stands in`() {
+        val folder = "https://portal.example/folders/1/folders/3"
+        OwnWork.isAbout(folder, "PUT https://portal.example/api/folders/3") shouldBe true
+        OwnWork.isAbout(folder, "PUT https://portal.example/api/folders/1/folders/3") shouldBe true
+        OwnWork.isAbout(folder, "PUT https://portal.example/api/folders/2/folders/3") shouldBe false
+        val issue = "https://portal.example/projects/$long/issues/3"
+        OwnWork.isAbout(issue, "PUT https://portal.example/api/projects/$long/issues/3") shouldBe true
+        OwnWork.isAbout(issue, "PUT https://portal.example/api/projects/${long.replace('3', '4')}/issues/3") shouldBe false
+    }
+
+    @Test
     fun `where one address takes all orders a change is known by the only long id it names`() {
         val work = "https://portal.example/record/company/$long"
         val address = "POST https://portal.example/graphql"

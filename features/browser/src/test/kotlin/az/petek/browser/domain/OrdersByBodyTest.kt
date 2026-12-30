@@ -24,10 +24,20 @@ class OrdersByBodyTest {
             "cardAddMember (id: 3)",
             "sendInvites(to: 4)",
             "add(x: 1)",
+            "card_add_member(id: 3)",
+            "createcomment(x: 1)",
         )) {
             withClue(order) { OrdersByBody.makes("mutation { $order { id } }") shouldBe true }
         }
-        for (field in listOf("comments(first: 10)", "addresses(first: 1)", "createdAt(format: 1)", "sharedWith", "updateBoard(id: 3)")) {
+        for (field in listOf(
+            "comments(first: 10)",
+            "addresses(first: 1)",
+            "createdAt(format: 1)",
+            "sharedWith",
+            "created(at: 1)",
+            "additional(x: 1)",
+            "updateBoard(id: 3)",
+        )) {
             withClue(field) { OrdersByBody.makes("mutation { updateBoard(id: 3) { $field { id } } }") shouldBe false }
         }
     }

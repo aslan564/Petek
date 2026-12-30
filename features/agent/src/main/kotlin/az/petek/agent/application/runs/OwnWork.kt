@@ -151,8 +151,8 @@ internal class OwnWork(
             if (own.length >= LONG_ID) return true
             val kindOf = segments(address).let { at -> at.getOrNull(at.indexOfLast { numberOf(it) == own } - 1) } ?: return false
             // `/projects/2/issues/3` is not the third issue of project 1.
-            val holders = thingsIn(address, within = true).associate { it.substringBeforeLast(' ') to it }
-            if (thingsIn(write.substringAfter(' ')).any { it != (holders[it.substringBeforeLast(' ')] ?: it) }) return false
+            val holders = holdersIn(segments(address))
+            if (holdersIn(parts).any { (word, id) -> holders[word]?.let { it != id && isLong(it) == isLong(id) } == true }) return false
             return parts.size > 1 && singular(parts[parts.lastIndex - 1]) == singular(called ?: kindOf)
         }
 
@@ -237,6 +237,16 @@ internal class OwnWork(
                 ?.takeIf { it.all { sign -> sign.isLetter() || sign in "-_" } }
 
         fun originOf(url: String): String = RecordPages.originOf(url)
+
+        /** What the last thing of [parts] stands in, by the word before each: `project` to `12`. */
+        private fun holdersIn(parts: List<String>): Map<String, String> =
+            parts
+                .zipWithNext()
+                .mapNotNull { (word, part) -> numberOf(part)?.let { singular(word) to it.lowercase() } }
+                .dropLast(1)
+                .toMap()
+
+        private fun isLong(id: String) = id.length >= LONG_ID
 
         private fun numberOf(part: String): String? = NUMBERED.matchEntire(part)?.groupValues?.get(1) ?: part.takeIf(LONG::matches)
 

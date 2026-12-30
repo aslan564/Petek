@@ -123,7 +123,7 @@ internal class OwnWorkMaker(
             val fresh = fresh()
             val field = nameField(fresh)
             if (field != null) return named(field, fresh, BuildWords.thing(kind ?: words))
-            val next = next(fresh) ?: return Built.Not("nothing more could be chosen, and nothing asked for a name")
+            val next = next(fresh) ?: return Built.Not("nothing more was offered that is surely no person, and nothing asked for a name")
             refusal(next.name, fresh)?.let { return Built.Not(it) }
             press(next)
         }
@@ -144,7 +144,8 @@ internal class OwnWorkMaker(
     private suspend fun mayChoose(
         element: PageElement,
         among: List<PageElement>,
-    ) = BuildWords.isChoice(element) && among.none(BuildWords::asksForSomebody) &&
+    ) = BuildWords.isChoice(element) && (element.role == "menuitem" || BuildWords.isSource(element)) &&
+        among.none(BuildWords::asksForSomebody) &&
         refusal("create", among.filter(BuildWords::isText), element) == null
 
     /** What the page of the button sends by being opened: no answer to a press. */
@@ -427,8 +428,18 @@ internal class OwnWorkMaker(
                     BuildWords::isText,
                 ).map { RecordCandidate.Asked("${it.name} ${it.description.orEmpty()}", "text", it.name) }
         if (asked.any { RecordForm.isNotForTrials(it.words) }) return "its form asks for a card, a connection or permissions"
-        val made = listOf(words, chosenKind, next?.takeIf { it.role == "menuitem" }?.name.orEmpty())
-        if (made.any(BuildWords::gathersPeople)) return "it brings people together, who hear of it"
+        val field = nameField(among)
+        val made =
+            listOf(
+                words,
+                saves,
+                chosenKind,
+                next?.takeIf { it.role == "menuitem" }?.name,
+                field?.name,
+                field?.takeIf { it.inDialog }?.section,
+            )
+        val open = listOf(trace.addressOf(page), session.currentUrl()).map(::pathOf)
+        if (open.any { AboutOthers.gathersPeople(it, made.filterNotNull()) }) return "it brings people together, who hear of it"
         val special = if (among.isEmpty()) emptyList() else SOMEBODY.filter { it !in asksAnyway && session.isSelectorVisible(it) }
         if (PASSWORD in special) return "its form asks for a password"
         // An entry of a menu says what is made; what a list offers (a table called "Orders") is only what it is made from.

@@ -53,7 +53,13 @@ internal class HeldWrites(
                 }
 
                 else -> {
-                    stopped += told(request)
+                    // What cannot be read is held all the same.
+                    stopped +=
+                        runCatching {
+                            told(
+                                request,
+                            )
+                        }.getOrElse { StoppedWrite("${request.method()} ${request.url().substringBefore('?')}", known = false) }
                     // A page that would open by a post stays where it is instead of showing the browser's error page.
                     if (request.isNavigationRequest) {
                         route.fulfill(Route.FulfillOptions().setStatus(NO_CONTENT))
@@ -148,16 +154,16 @@ internal class HeldWrites(
 
         // Only the start: a pattern over the whole text runs out of stack on a long query. What a search field sends as its
         // "query" is a word, GraphQL's opens a brace or says that it is a query.
-        private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
+        private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*+(?:\\{|(?:query|fragment)\\b)")
         private val WRITES = Regex("\\b(mutation|subscription)\\b")
 
-        private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")
+        private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*+(?:mutation|subscription)\\b")
 
         /** What [request] calls its order where one address takes them all; empty when it does not, or does not say. */
         fun orderOf(request: Request): String {
             if (request.method().uppercase() in READING) return ""
             val body = PageWrites.bodyOf(request).orEmpty()
-            return if (isGraphQl(PageWrites.nameOf(request), body)) OrdersByBody.nameOf(body) else ""
+            return runCatching { if (isGraphQl(PageWrites.nameOf(request), body)) OrdersByBody.nameOf(body) else "" }.getOrDefault("")
         }
 
         /** Whether [body], sent to [address], speaks GraphQL. */

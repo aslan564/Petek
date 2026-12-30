@@ -71,7 +71,7 @@ internal class OwnName(
             findings.judged++
             findings.found(
                 FailureReason.EDIT_LOST,
-                "the site saved a new name for ${work.kind} (${describe(
+                "the site answered as if it had saved a new name for ${work.kind} (${describe(
                     answers,
                 )}), but its page shows the old one after it was opened again",
             )
@@ -106,7 +106,12 @@ internal class OwnName(
                 }
             },
             stands = { value ->
-                names.first { it.whole == value }.let { name -> work.open(name.code).also { if (it) work.renamed(name) } }
+                val name = names.first { it.whole == value }
+                when {
+                    work.open(name.code) -> true.also { work.renamed(name) }
+                    work.isHere() && work.shows() -> false
+                    else -> null
+                }
             },
         )
         // Whichever of its names it has now is the one to find it by.
