@@ -88,6 +88,8 @@ class ListSite : AutoCloseable {
         val path = exchange.requestURI.path
         val html =
             when {
+                path == "/issues" && "away" in query -> onServer(query + ("status" to "Open"))
+                path == "/issues" && has("emptied search leaves the site") && query["q"] == "" -> return leave(exchange)
                 path == "/issues" -> onServer(query)
                 path == "/app" -> inBrowser()
                 path == "/notes" -> notes(query)
@@ -110,6 +112,13 @@ class ListSite : AutoCloseable {
         exchange.responseHeaders.add("Cache-Control", "no-store")
         exchange.sendResponseHeaders(200, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
+    }
+
+    /** Sends the visitor to another site, which happens to have the same path. */
+    private fun leave(exchange: HttpExchange) {
+        exchange.responseHeaders.add("Location", "http://localhost:${server.address.port}/issues?away=1")
+        exchange.sendResponseHeaders(302, -1)
+        exchange.close()
     }
 
     private fun onServer(query: Map<String, String>): String {
@@ -375,7 +384,7 @@ class ListSite : AutoCloseable {
             const read = (text) => has('stops at the comma') ? parseFloat(text) : has('fields that keep digits') ? Number(text.replace(/[^0-9]/g, '')) : Number(text.replace(/[^0-9.]/g, ''));
             let filtered = false;
             const price = (r) => '$' + (has('writes prices shorter at first') && !filtered ? r.p : has('prices by the thousand') ? r.p + 'K' : r.p.toFixed(Number.isInteger(r.p) ? 0 : 2));
-            const card = (r) => '<div class=card><h3><a href="/issues/' + r.id + '">' + r.n + '</a></h3><p>' + (has('cards from a price') ? (r.id % 2 ? 'From <span>' + price(r) + '</span>' : '<span>' + price(r) + '</span> and up') : has('cards') ? '<span>' + price(r) + '</span>' : price(r) + ' <del>$' + r.p * 3 + '</del>') + '</p></div>';
+            const card = (r) => '<div class=card><h3><a href="/issues/' + r.id + '">' + r.n + '</a></h3><p>' + (has('cards from a price') ? (r.id % 2 ? 'From <span>' + price(r) + '</span>' : '<span>' + price(r) + '</span> and ' + (r.id % 4 ? 'up' : 'over')) : has('cards') ? '<span>' + price(r) + '</span>' : price(r) + ' <del>$' + r.p * 3 + '</del>') + '</p></div>';
             const row = (r, i) => '<tr><td>' + (i + 1) + '</td><td>' + (has('rows without links') ? r.n : '<a href="/issues/' + r.id + '">' + r.n + '</a>') + '</td><td>' + price(r) + '</td><td>' + r.w + '</td></tr>';
             const none = $cards ? '<p>No results found</p>' : '<tr><td colspan=4>No results found</td></tr>';
             const draw = (rows) => { document.getElementById('count').textContent = rows.length + ' results'; document.getElementById('rows').innerHTML = rows.map($cards ? card : row).join('') || none; };

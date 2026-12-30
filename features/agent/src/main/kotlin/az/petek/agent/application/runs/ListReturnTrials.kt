@@ -127,7 +127,8 @@ internal class ListReturnTrials(
 
     private fun words(): List<String> = base.rows.mapNotNull { ListWords.of(it, null) }.distinct()
 
-    private fun isHere(view: ListView) = ShownList.pathOf(view.address) == ShownList.pathOf(base.address)
+    private fun isHere(view: ListView) =
+        ShownList.pathOf(view.address) == ShownList.pathOf(base.address) && NewAddress.sameSite(view.address, base.address)
 
     private companion object {
         val LATER = 3.seconds

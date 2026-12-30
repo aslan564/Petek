@@ -124,10 +124,11 @@ class ListReturnsTest {
         delimiter = '|',
         textBlock = """
             /issues | state  | search wants a word
+            /issues | state  | emptied search leaves the site
             /issues | search | numbers before names
             /shop   | state  | address is rewritten""",
     )
-    fun `a search that wants a word, a number before a name and an address that is only rewritten are no fault`(
+    fun `a search that wants a word, a number before a name and an address that is only rewritten or another site are no fault`(
         page: String,
         checks: String,
         kind: String,

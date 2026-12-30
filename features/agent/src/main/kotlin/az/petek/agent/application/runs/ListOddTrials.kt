@@ -61,7 +61,9 @@ internal class ListOddTrials(
 
     private suspend fun lookFor(words: String): ListView? {
         val start = driver.start()
-        return driver.search(words, start)?.takeIf { ShownList.pathOf(it.address) == ShownList.pathOf(start.address) }
+        return driver.search(words, start)?.takeIf {
+            ShownList.pathOf(it.address) == ShownList.pathOf(start.address) && NewAddress.sameSite(it.address, start.address)
+        }
     }
 
     internal companion object {

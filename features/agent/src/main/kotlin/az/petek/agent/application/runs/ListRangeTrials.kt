@@ -200,7 +200,12 @@ internal class ListRangeTrials(
         val start = driver.start()
         val now = driver.again(range) ?: return null
         val view = driver.narrow(now, least.first, most.first, start) ?: return null
-        if (ShownList.pathOf(view.address) != ShownList.pathOf(base.address) || (view.facts.lost && !view.facts.saysNone)) return null
+        if (ShownList.pathOf(view.address) != ShownList.pathOf(base.address) ||
+            !NewAddress.sameSite(view.address, base.address)
+        ) {
+            return null
+        }
+        if (view.facts.lost && !view.facts.saysNone) return null
         val after = driver.again(range) ?: return null
         val left = driver.typedIn(after.least).orEmpty()
         val right = driver.typedIn(after.most).orEmpty()

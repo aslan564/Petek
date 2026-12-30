@@ -120,7 +120,7 @@
     // A heading that can be pressed may as well be another filter's button.
     // "7 nights" is neither a count nor a name.
     if (!own.length && nearest && (nearest.pressed || /^\d/.test(flat(nearest.text)))) return '';
-    if (telling.some((line) => UNIT.test(flat(line.text)))) return '';
+    if (telling.some((line) => about(line.text) && UNIT.test(flat(line.text)))) return '';
     const more = (line) => about(line.text) !== own[0] && within(own[0], about(line.text));
     if (own.length && telling.some(more)) return '';
     // Counted in thousands, a number is not what it says.
