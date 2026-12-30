@@ -29,6 +29,7 @@ internal class ListTrials(
     /** The trials this list gives reason for, the quickest and most telling first. */
     fun all(): List<ListTrial> =
         buildList {
+            if (base.isSearchOnly) return ListAddressTrials(driver, base, journal).ofSearchOnly(checks)
             // Nothing can be compared in an empty list but what its address keeps.
             if (base.isEmptyList) return ListAddressTrials(driver, base, journal).all(checks.intersect(setOf(ListChecksRunFunction.STATE)))
             if (ListChecksRunFunction.COUNTS in checks && base.stated != null) add(ListTrial("the count of the list", ::counts))
@@ -666,7 +667,9 @@ internal class ListTrials(
 
     private suspend fun lookFor(word: String): ListView? {
         val start = driver.start()
-        return driver.search(word, start)?.takeIf { ShownList.pathOf(it.address) == ShownList.pathOf(start.address) }
+        return driver.search(word, start)?.takeIf {
+            ShownList.pathOf(it.address) == ShownList.pathOf(start.address) && NewAddress.sameSite(it.address, start.address)
+        }
     }
 
     // --- shared ---

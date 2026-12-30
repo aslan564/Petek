@@ -62,8 +62,8 @@ baskets, forms in several parts, lists and its own records much further.
   no longer draws the tester there. When you give addresses, the first round of the crawl reads only pages under them, for every
   tester; the records and lists of an administration page are worked with only when you gave its address.
 - **`list_checks` asks what people ask of a list.** A search, a filter or a sorting that makes the list forget another one,
-  `%` or `_` taken for "anything", going back to an earlier search that leaves the newer word in the field, a blank page past
-  the last one, and sortings behind a menu, a link or a heading.
+  `%` or `_` taken for "anything", going back to an earlier search where the page still writes the newer word into the field,
+  a blank page past the last one, and sortings behind a menu, a link or a heading.
 - **`record_checks` follows its own records further.** A text taken out that comes back, a fraction silently changed, a long
   name that breaks the list on a phone, a tablet or a desktop, a refusal that empties the form or shows the program's own
   words, a sorted list that forgets its order after an edit or a deletion, and a deleted record that is still there. It deletes
@@ -74,9 +74,9 @@ baskets, forms in several parts, lists and its own records much further.
 - **A rule kept in the settings is a record too.** Where you give the address of a part of the settings that keeps a list of
   its own (`/settings/tags`), its empty form is filled in and followed like any other. A form that shows what is set already,
   and the parts about access, keys and people, are left alone as before.
-- **A phone and a tablet show more.** `site_health` tells texts that lie over each other or are cut off without a sign, and
-  menus and dialogs that open outside the screen. A button painted over the end of a heading is told as well. The same
-  problem in every row of a list is told once.
+- **A phone and a tablet show more.** `site_health` tells texts that lie over each other or are cut off without a sign,
+  and menus and dialogs that open outside the screen; the words of a side menu folded to nothing are left out. A button painted
+  over the end of a heading is told as well. The same problem in every row of a list is told once.
 - **More lists are read:** one with a single row, a table without headings that holds one link in every row, and a grid drawn
   on a canvas that keeps its rows as a table for screen readers.
 - **A list is worked once it has something in it.** Where a drafted scenario fills in the form of a list, the list is worked
