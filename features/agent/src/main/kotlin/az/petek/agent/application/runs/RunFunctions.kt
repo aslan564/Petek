@@ -34,6 +34,7 @@ object RunFunctions {
     const val PAGE_CHECKS = "page_checks"
     const val EMPTY_FORM = "empty_form"
     const val SEARCH_FORM = "search_form"
+    const val LIST_CHECKS = "list_checks"
     const val DOUBLE_CLICK = "double_click"
     const val EDIT_FORM = "edit_form"
     const val WRONG_LOGIN = "wrong_login"
@@ -54,6 +55,7 @@ object RunFunctions {
             PAGE_CHECKS,
             EMPTY_FORM,
             SEARCH_FORM,
+            LIST_CHECKS,
             DOUBLE_CLICK,
             EDIT_FORM,
             WRONG_LOGIN,
@@ -92,6 +94,7 @@ object RunFunctions {
                 DirectUrlRunFunction(engine),
                 EmptyFormRunFunction(engine),
                 SearchFormRunFunction(engine),
+                ListChecksRunFunction(engine),
                 DoubleClickRunFunction(engine),
                 EditFormRunFunction(engine),
                 WrongLoginRunFunction(engine, runner),
