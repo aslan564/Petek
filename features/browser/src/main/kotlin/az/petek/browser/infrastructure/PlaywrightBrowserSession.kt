@@ -627,14 +627,19 @@ internal class PlaywrightBrowserSession private constructor(
     // A list may stand in a frame of the site, where the text itself is looked for too: both must look at the same places.
     override suspend fun rowsWith(text: String): TextRows? =
         perform("look for a text in the page's lists") {
-            fun alike(raw: Any?) = ((raw as? Map<*, *>)?.get("alike") as? Number)?.toInt() ?: 0
+            fun number(
+                raw: Any?,
+                key: String,
+            ) = ((raw as? Map<*, *>)?.get(key) as? Number)?.toInt() ?: 0
             surviveNavigation {
                 val own = page.evaluate(BundledScripts.textRows, text)
-                val found = (listOf(own) + frames.ofSameHost(BundledScripts.textRows, text)).maxBy(::alike)
+                val framed = frames.ofSameHost(BundledScripts.textRows, text).maxByOrNull { number(it, "alike") }
+                // The page's own list speaks for itself; a frame's adds only that something stands there twice.
+                val found = if (number(own, "rows") > 0 || number(framed, "rows") == 0) own else framed
                 (found as? Map<*, *>)?.let { raw ->
                     TextRows(
-                        rows = (raw["rows"] as? Number)?.toInt() ?: 0,
-                        alike = (raw["alike"] as? Number)?.toInt() ?: 0,
+                        rows = number(raw, "rows"),
+                        alike = maxOf(number(own, "alike"), number(framed, "alike")),
                         view = SecretRedactor.redactText(raw["view"] as? String ?: "", masked()),
                         partial = raw["partial"] as? Boolean ?: false,
                         keeps = raw["keeps"] as? Boolean ?: true,

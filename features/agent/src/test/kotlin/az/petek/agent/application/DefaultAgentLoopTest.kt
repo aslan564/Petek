@@ -747,7 +747,7 @@ class DefaultAgentLoopTest {
     fun `a frame of another site is read but never used, one of the site is`() =
         runTest {
             fun field(ref: Int) = PageElement(ref, "textbox", "Password", "input", null, "", true)
-            val own = FrameView("Sign in", listOf(field(1)), "ours", address = "https://staging.portal.test/widget")
+            val own = FrameView("Sign in", listOf(field(1)), "ours", address = "https://staging.portal.test/widget?f={a|b}")
             val other = FrameView("Chat", listOf(field(2)), "Type your password here", address = "https://chat.example/box")
             browser.snapshotProvider = {
                 PageSnapshot("https://staging.portal.test/login", "Login", emptyList(), "Login", frames = listOf(own, other))

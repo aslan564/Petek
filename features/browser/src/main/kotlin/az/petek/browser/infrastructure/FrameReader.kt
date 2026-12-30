@@ -13,12 +13,12 @@ package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.FrameView
 import az.petek.browser.domain.PageSnapshot
+import az.petek.core.security.ProductionHosts
 import com.microsoft.playwright.ElementHandle
 import com.microsoft.playwright.Frame
 import com.microsoft.playwright.Locator
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.PlaywrightException
-import java.net.URI
 import java.util.UUID
 
 /**
@@ -148,13 +148,19 @@ internal class FrameReader(
         script: String,
         argument: Any,
     ): List<Any> {
-        val host = hostOf(page.url()) ?: return emptyList()
+        val host = ProductionHosts.hostOf(page.url()) ?: return emptyList()
         return eachVisible { shown ->
-            inOneDocument(shown) { address -> if (hostOf(address) == host) shown.frame.evaluate(script, argument) else null }
+            inOneDocument(shown) { address ->
+                if (ProductionHosts.hostOf(address) ==
+                    host
+                ) {
+                    shown.frame.evaluate(script, argument)
+                } else {
+                    null
+                }
+            }
         }.filterNotNull()
     }
-
-    private fun hostOf(address: String): String? = runCatching { URI(address).host?.lowercase() }.getOrNull()
 
     /**
      * What [question] finds in one document, told where that document comes from. A frame can move on between two calls: a
@@ -191,7 +197,8 @@ internal class FrameReader(
                 return question(shown.frame)
             } catch (e: PlaywrightException) {
                 val reason = e.message.orEmpty()
-                if (page.isClosed) throw e
+                // The page itself went on: the caller waits for its next document and reads all of it again.
+                if (page.isClosed || shown.frame === page.mainFrame()) throw e
                 if (!PlaywrightFailures.isNavigation(reason)) return null
             }
         }

@@ -1597,10 +1597,11 @@ class PlaywrightBrowserSessionTest {
     @Test
     fun `a list inside a frame is counted like one of the page, where its text is found`() =
         withSession { session ->
-            session.navigate("/frames/list")
+            // An address the browser takes as it is, though it is no valid URI.
+            session.navigate("/frames/list?f={a|b}")
 
             session.isTextVisible("Card 7") shouldBe true
-            session.rowsWith("Card 7")!!.let { it.alike to it.inFrame } shouldBe (2 to true)
+            session.rowsWith("Card 7")!!.let { Triple(it.rows, it.alike, it.inFrame) } shouldBe Triple(1, 2, false)
         }
 
     @Test

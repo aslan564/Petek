@@ -36,6 +36,7 @@ import az.petek.browser.domain.saysLoading
 import az.petek.core.error.PetekException
 import az.petek.core.ids.IdGenerator
 import az.petek.core.ids.StepId
+import az.petek.core.security.ProductionHosts
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.ArtifactStore
@@ -716,7 +717,11 @@ class DefaultAgentLoop(
         }
 
         /** Whether a tester may act in [frame]: the site's own, or of a host the owner allowed. */
-        private fun isOurs(frame: FrameView): Boolean = runtime.siteHosts.isEmpty() || hostOf(frame.address) in runtime.siteHosts
+        private fun isOurs(frame: FrameView): Boolean =
+            runtime.siteHosts.isEmpty() ||
+                ProductionHosts.hostOf(frame.address).let { host ->
+                    host != null && runtime.siteHosts.any { ProductionHosts.hostOf("https://$it") == host }
+                }
 
         /**
          * The page as a key for the loop detector: the address without its fragment and the whole page, not only what the
@@ -747,7 +752,7 @@ class DefaultAgentLoop(
             val frame = snapshot.frames.firstOrNull { view -> view.elements.any { it.ref == ref } } ?: return null
             if (isOurs(frame)) return null
             val whose =
-                hostOf(frame.address)
+                ProductionHosts.hostOf(frame.address)
                     ?: return "Element [$ref] is inside a frame that does not say whose it is, so nothing may be clicked or typed there. " +
                         "If the task needs it, call report_problem."
             return "Element [$ref] is inside a frame of another site ($whose), where nothing may be clicked or typed. " +
