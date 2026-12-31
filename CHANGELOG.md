@@ -30,7 +30,8 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **A site without a viewport tag is told once for the missing tag.** A phone shows its pages shrunk, so "61 px wider" and "texts lie
   over each other", true only in a narrow window, are not told of it.
 - **A site that asks for thousands of things at once no longer ends the run.** While what a page writes was held back, each of its
-  requests took a part of the browser thread's stack, and a large application ran out of it (`StackOverflowError`).
+  requests took a part of the browser thread's stack, and a large application ran out of it (`StackOverflowError`). The stack is
+  larger now, and a page that is still too deep for it fails one tester's action.
 - **A step that could not be judged tells the other testers of nothing it made.**
 - **A check whose page is closed to testers is "not evaluated"** instead of failed; signing in there still fails.
 

@@ -226,18 +226,32 @@
     }
     return Array.from(found.values()).slice(0, 5);
   };
-  // Whether the dots of [at] leave at most three letters of a longer word that begins it: "Sid…" names nothing to anybody.
-  const LEFT_OF_WORD = 3;
-  const squeezed = (node, said, at, edge) => {
-    if (said.length <= LEFT_OF_WORD + 1) return false;
-    const begins = text(at).toLowerCase().startsWith(said.slice(0, LEFT_OF_WORD + 1).toLowerCase());
+  // Whether the dots of [at] leave at most three letters of a text that begins it: "Sid…" names nothing to anybody.
+  const LEFT_OF_TEXT = 3;
+  // Three signs of these are a word or more.
+  const WORD_SIGNS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  const firstTexts = new Map();
+  const firstText = (at) => {
+    if (!firstTexts.has(at)) {
+      const walk = document.createTreeWalker(at, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode() && !/\S/.test(walk.currentNode.nodeValue));
+      firstTexts.set(at, walk.currentNode);
+    }
+    return firstTexts.get(at);
+  };
+  const squeezed = (node, said, at, style, edge) => {
+    if (said.length <= LEFT_OF_TEXT + 1 || WORD_SIGNS.test(said.slice(0, LEFT_OF_TEXT + 1)) || firstText(at) !== node) return false;
     const start = node.nodeValue.search(/\S/);
     const range = document.createRange();
     range.setStart(node, start);
-    range.setEnd(node, start + LEFT_OF_WORD + 1);
+    range.setEnd(node, start + LEFT_OF_TEXT + 1);
+    const letters = range.getBoundingClientRect();
     // The dots take more room than this in every font, so what is told here is really gone.
-    const dots = parseFloat(getComputedStyle(at).fontSize) / 2;
-    return begins && range.getBoundingClientRect().width + dots > edge.width;
+    const dots = parseFloat(style.fontSize) / 2;
+    const inset = (side) => parseFloat(style[`padding${side}`]) + parseFloat(style[`border${side}Width`]);
+    return style.direction === 'rtl'
+      ? letters.left - dots < edge.left + inset('Left')
+      : letters.right + dots > edge.right - inset('Right');
   };
   // Texts cut in the middle by a box that hides the rest without a sign ("…") and without a way to scroll to it, and those
   // whose sign leaves next to nothing of them.
@@ -275,7 +289,7 @@
               return style.position !== 'absolute' && box.width > 30 && !!row &&
                 row.getBoundingClientRect().height <= 4 * box.height && canBeSeen(row.getBoundingClientRect(), row);
             }
-            if (box.right - edge.right > 5 && squeezed(node, said, at, edge)) return canBeSeen(edge, at);
+            if ((box.right - edge.right > 5 || edge.left - box.left > 5) && squeezed(node, said, at, style, edge)) return canBeSeen(edge, at);
             const control = el.closest(CONTROL);
             const all = Array.from(at.querySelectorAll(CONTROL)).filter(visible);
             if (!control || !at.contains(control) || all.length < 2 || all[0] === control) return false;

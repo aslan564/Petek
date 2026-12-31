@@ -30,8 +30,9 @@ import java.util.concurrent.TimeUnit
  * calls are not interruptible without corrupting its connection), and its own timeout bounds how long that takes.
  * The thread is a daemon so a forgotten session never keeps the JVM alive.
  *
- * Its stack is large: while requests are routed, Playwright answers the next one from within the one before, so a page that
- * asks for a thousand files at once would run out of an ordinary stack. Memory is taken only as deep as it gets.
+ * Its stack is large: while requests are routed, Playwright 1.63 answers the next one from within the one before
+ * (`BrowserContextImpl.handleRoute` waits for `updateInterceptionPatterns`), so a page that asks for some hundreds of files at
+ * once runs out of an ordinary stack. Memory is taken only as deep as it gets, and kept until the thread ends.
  */
 internal class ConfinedThread(
     val name: String,

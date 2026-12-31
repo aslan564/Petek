@@ -334,7 +334,8 @@ class PageReadingTest {
     @Test
     fun `a label of which three letters or fewer are left before its dots is told, a longer rest or a short word is not`() =
         opened("/texts-squeezed") { session ->
-            session.pageFacts()?.clippedTexts shouldBe listOf("Commands", "Sidebar items", "Workspace", "Invoices")
+            session.pageFacts()?.clippedTexts shouldBe 
+                listOf("Commands", "Sidebar items", "Workspace", "Invoices", "istifadəçilər", "Settings", "Calendar", "إعدادات الحساب")
         }
 
     @Test
@@ -607,10 +608,14 @@ class PageReadingTest {
                     "<style>div{font:13px monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>" +
                     "<div style='width:18px'>Commands</div><div style='width:32px'> Sidebar items</div>" +
                     "<div style='width:30px;text-transform:uppercase'><b>Workspace</b></div><div style='width:26px'><a href=/a>Invoices</a></div>" +
+                    "<div lang=az style='width:26px;text-transform:uppercase'>istifadəçilər</div>" +
+                    "<div style='width:56px;box-sizing:border-box;padding:0 14px'>Settings</div>" +
+                    "<div style='width:46px'><svg width=20 height=9></svg>Calendar</div>" +
+                    "<div dir=rtl style='width:24px'>إعدادات الحساب</div>" +
                     // Enough is left to tell it by, it is short anyway, or other words before it are what is left.
                     "<div style='width:60px'>Opportunities</div><div style='width:20px'>Page</div>" +
                     "<div style='width:60px'><i>Total of</i> <b>everything</b></div>" +
-                    "<div style='width:70px'>Fits well</div>" +
+                    "<div style='width:70px'>Fits well</div><div style='width:56px'>系统设置中心</div>" +
                     "<div style='width:42px;white-space:normal;height:16px'>Two words</div>" +
                     // A menu that is folded away, and a line that is cut after two rows.
                     "<nav style='width:0;overflow:hidden'><div style='width:20px'>Dashboards</div></nav>" +
