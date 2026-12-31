@@ -50,7 +50,7 @@ internal class RouteAnswering(
                     // A page that is just being closed or replaced; the next round finds the new one.
                     logger.debug { "answering the page's requests failed: ${e.message}" }
                 } catch (_: StackOverflowError) {
-                    // More was asked at once than the thread's stack takes ([ConfinedThread]); the next round answers the rest.
+                    // More was asked at once than the thread's stack takes ([ConfinedThread]); the next round goes on.
                     logger.warn { PlaywrightFailures.TOO_MUCH_AT_ONCE }
                 }
             }

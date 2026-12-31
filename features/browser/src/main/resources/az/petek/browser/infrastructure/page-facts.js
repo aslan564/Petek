@@ -235,8 +235,10 @@
     if (!firstTexts.has(at)) {
       const walk = document.createTreeWalker(at, NodeFilter.SHOW_TEXT);
       while (walk.nextNode()) {
-        const { nodeValue, parentElement } = walk.currentNode;
-        if (/\S/.test(nodeValue) && parentElement.getClientRects().length > 0) break;
+        if (!/\S/.test(walk.currentNode.nodeValue)) continue;
+        const shown = document.createRange();
+        shown.selectNodeContents(walk.currentNode);
+        if (shown.getBoundingClientRect().width > 0) break;
       }
       firstTexts.set(at, walk.currentNode);
     }

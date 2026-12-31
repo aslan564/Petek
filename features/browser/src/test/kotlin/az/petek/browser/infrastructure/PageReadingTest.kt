@@ -621,6 +621,7 @@ class PageReadingTest {
                     // Enough is left to tell it by, it is short anyway, or other words before it are what is left.
                     "<div style='width:60px'>Opportunities</div><div style='width:20px'>Page</div>" +
                     "<div style='width:60px'><i>Total of</i> <b>everything</b></div>" +
+                    "<div style='width:60px'><i style='display:contents'>Total of</i> <b>everybody</b></div>" +
                     "<div style='width:70px'>Fits well</div><div style='width:56px'>系统设置中心</div>" +
                     "<div style='width:42px;white-space:normal;height:16px'>Two words</div>" +
                     // A menu that is folded away, and a line that is cut after two rows.
