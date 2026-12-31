@@ -277,8 +277,9 @@ internal class MarkupFormRunFunction(
         private fun workIn(form: List<FormField>): FormField? =
             form.firstOrNull {
                 val filled = isFilled(it) && !isOwn(it) && !isTheirs(it, form)
-                // Beside one thing only an empty text is surely a remark: a box or a choice says how the thing is.
-                if (ofOne) filled || it.type !in WRITTEN else filled && it.type in WRITTEN
+                // Beside one thing only an empty text is surely a remark: a box or a choice says how the thing is. Elsewhere an amount
+                // to begin with (100) is the page's own.
+                if (ofOne) filled || it.type !in WRITTEN else filled && it.type in WRITTEN && !it.numeric
             }
 
         private fun isFilled(field: FormField): Boolean =

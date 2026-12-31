@@ -233,7 +233,6 @@ class MarkupFormRunFunctionTest {
                 "/room.php?action=edit" to listOf(text),
                 "/room.php?room=101" to listOf(text, box),
                 "/rooms/6f9619ff-8b86-d011-b42d-00cf4fc964ff" to listOf(text, box),
-                "/rooms/new" to listOf(number, text),
                 "/rooms/101.html" to listOf(text, box),
                 "/room?room=6f9619ff-8b86-d011-b42d-00cf4fc964ff" to listOf(text, box),
                 "/users/7" to
@@ -265,6 +264,7 @@ class MarkupFormRunFunctionTest {
                     FormField("#phone", "tel", "Phone", optional = false, value = "+994 50 100 00 04"),
                     FormField("#other", "tel", "Second phone", optional = false, value = "+994"),
                     FormField("#mask", "tel", "Third phone", optional = false, value = "+994 (__) ___-__-__"),
+                    FormField("#sum", "text", "Amount", optional = false, value = "100", numeric = true),
                     FormField("#about", "select", "About", optional = false, options = listOf("Sales"), value = "Choose a subject"),
                     FormField("#text", "textarea", "Message", optional = false),
                 )
