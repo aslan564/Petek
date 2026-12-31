@@ -277,9 +277,18 @@ internal class MarkupFormRunFunction(
         private fun workIn(form: List<FormField>): FormField? =
             form.firstOrNull {
                 val filled = isFilled(it) && !isOwn(it) && !isTheirs(it, form)
-                // Beside one thing only an empty text is surely a remark: a box or a choice says how the thing is. Elsewhere an amount
-                // to begin with (100) is the page's own.
-                if (ofOne) filled || it.type !in WRITTEN else filled && it.type in WRITTEN && !it.numeric
+                // Beside one thing only an empty text is surely a remark: a box or a choice says how the thing is.
+                if (ofOne) filled || it.type !in WRITTEN else filled && (it.type in WRITTEN || it.type == "number") && !isStart(it)
+            }
+
+        /** A value a new form begins with, an amount of 100 or one guest, and none that tells of a thing, as a tax number does. */
+        private fun isStart(field: FormField): Boolean =
+            if (FormValues.money(listOf(field)) !=
+                null
+            ) {
+                ROUND.matches(field.value.trim())
+            } else {
+                field.type == "number" && field.value.length == 1
             }
 
         private fun isFilled(field: FormField): Boolean =
@@ -310,6 +319,7 @@ internal class MarkupFormRunFunction(
         val PREVIEW = 500.milliseconds
         val WRITTEN = setOf("text", LONG_TEXT, "search", "email", "tel", "url")
         const val PHONE_DIGITS = 7
+        val ROUND = Regex("[1-9]0{0,5}(?:[.,]0+)?")
         val NOTHING_YET = Regex("0+|0*[.,]0+|https?://(?:www\\.)?")
 
         /** The address of a form that writes to somebody and changes nothing that is there: `/contact`, `/en/contact-us`. */

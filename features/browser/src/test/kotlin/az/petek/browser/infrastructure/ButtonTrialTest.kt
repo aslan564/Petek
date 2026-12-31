@@ -411,7 +411,7 @@ class ButtonTrialTest {
     @Test
     fun `a page that never comes to rest after a press is given up, and the next one opens`() =
         runBlocking<Unit> {
-            on("/quiet") { trial, address ->
+            on("/hangs") { trial, address ->
                 trial.open(address, watched = 2.seconds)
                 shouldThrow<BrowserActionException> { trial.press("Hang", address) }
                 trial.press("Keep it", address).shouldNotBeNull()
@@ -497,6 +497,9 @@ class ButtonTrialTest {
                       fetch('/graphql', {method: 'POST', body: JSON.stringify({query: '{ ' + words + ' }'})}).catch(() => {});
                     setInterval(() => { ask(); query('news'); }, 1300); news.onclick = ask; towns.onclick = () => query('towns');
                     </script>""",
+                "/hangs" to
+                    "<!doctype html><title>Hangs</title><p><button onclick='for (;;) {}'>Hang</button></p>" +
+                    "<p><button onclick='out.textContent = 1'>Keep it</button></p><p id=out></p>",
                 "/quiet" to
                     """
                     <!doctype html><title>Quiet</title><p><button id=ahead>Fetched ahead</button></p>
@@ -505,7 +508,6 @@ class ButtonTrialTest {
                     <p><button id=tell>Tell me</button></p>
                     <p><button>Dead</button></p>
                     <div style='cursor:pointer'>a card of nothing</div>
-                    <p><button id=hang>Hang</button></p>
                     <p id=out></p>
                     <div id=notices style='position:fixed;inset:0;pointer-events:none'></div>
                     <script>
@@ -520,7 +522,6 @@ class ButtonTrialTest {
                     keep.onclick = () => say('Kept', 400);
                     file.ondblclick = () => { out.textContent = 'Opened'; };
                     tell.onclick = () => { if (Notification.permission === 'default') Notification.requestPermission(); };
-                    hang.onclick = () => { for (;;) {} };
                     </script>
                     """,
                 "/wakes-on-move" to

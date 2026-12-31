@@ -87,6 +87,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   açılmır, belə düymə "cavab verdi" sayılır; səhifə onlarla açılırsa, düymələri qiymətləndirilmir. Açılışda `GET` ilə açar yeniləyən
   sayt testerin girişini poza bilər. `ScenarioComposer`-in köməkçiləri `ControlSteps.kt` üçün açılıb; fayl bölünəndə daraldılmalıdır.
   Yalnız sorğusundakı altı rəqəmdən uzun nömrə ilə fərqlənən iki skript (`/load?id=100001` və `/load?id=100002`) eyni skript sayılır.
+  Ünvanında nömrə olmayan mövcud obyektin formasında yalnız yuvarlaq məbləğ (100) və ya bir rəqəmli say doludursa, `markup_form` onu
+  yeni forma sayır.
   Forma göndəriləndən sonra addımın vaxtı bitsə, `markup_form` arxada nə qaldığını demir. `OnlyWayOut` hər oxunuşa ayrıca hədd qoyur:
   bir-bir bayt göndərən yerli proqram bağlantını sınaq bitənə qədər saxlaya bilər.
   Açılışda adi `POST` ilə məlumat oxuyan (gövdəsində səhifə,

@@ -242,6 +242,10 @@ class MarkupFormRunFunctionTest {
                     ),
                 "/tickets/5" to listOf(box, text),
                 "/settings/notifications" to listOf(text, box),
+                "/company" to listOf(FormField("#tax", "text", "Tax number", optional = false, value = "1234567890", numeric = true), text),
+                "/rooms/east-wing" to listOf(number, text),
+                "/company/limits" to listOf(FormField("#most", "number", "Most users", optional = false, value = "100"), text),
+                "/invoices/acme" to listOf(FormField("#sum", "text", "Amount", optional = false, value = "1250", numeric = true), text),
             )) {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
                 fixture.browser.visibleSelectors += listOf("#send", "#text")
