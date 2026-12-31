@@ -26,6 +26,7 @@ class SecretWordsTest {
     @Test
     fun `a password is one in every language and spelling`() {
         listOf("Password", "Passwd", "Şifrəm", "ŞİFRƏ", "Yeni parol", "Parolă", "Пароль", "Contraseña", "Şifreniz", "Repeat the password")
+            .plus("Visual password")
             .forEach { hides(it) shouldBe true }
         listOf(
             "Password hint",

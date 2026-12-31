@@ -20,24 +20,34 @@ import com.microsoft.playwright.Request
  * Session thread only.
  */
 internal class MissingScripts {
+    /** Whole addresses: one address may give out many scripts (`/load?part=menu`). */
     private val names = LinkedHashSet<String>()
 
     fun watch(context: BrowserContext) {
         // One that came after all is missing no more: a server that had enough of being asked may have again.
-        context.onResponse { if (it.status() >= FIRST_ERROR) note(it.request()) else names -= nameOf(it.request()) }
+        context.onResponse { if (it.status() >= FIRST_ERROR) note(it.request()) else forget(it.request().url()) }
         context.onRequestFailed { if (it.failure() != LEFT) note(it) }
     }
 
-    fun all(): Set<String> = names.toSet()
-
-    private fun note(request: Request) {
-        if (request.resourceType() == "script" && names.size < MOST) names += nameOf(request)
+    /** Those that [other] does not lack, by path alone: a query may hold a secret. A time in it makes no other script. */
+    fun besides(other: MissingScripts): List<String> {
+        val known = other.names.map(::timeless).toSet()
+        return names.filter { timeless(it) !in known }.map { it.substringBefore('?') }.distinct()
     }
 
-    private fun nameOf(request: Request) = request.url().substringBefore('?')
+    private fun timeless(address: String) = address.substringBefore('?') + TIME.replace(address.substringAfter('?', ""), "")
+
+    private fun forget(address: String) {
+        if (names.isNotEmpty()) timeless(address).let { came -> names.removeAll { timeless(it) == came } }
+    }
+
+    private fun note(request: Request) {
+        if (request.resourceType() == "script" && names.size < MOST) names += request.url()
+    }
 
     private companion object {
         const val FIRST_ERROR = 400
+        val TIME = Regex("\\d{6,}")
         const val MOST = 300
 
         /** The page was left before the script came. */

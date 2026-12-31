@@ -245,6 +245,8 @@
       Array.from(pressed ? pressed.attributes : []).forEach((one) => wornBefore.set(one.name, one.value));
       maybe = false;
       pressedAt = -1;
+      // One wanted before the press is none of the button's.
+      window.__petekWanted = false;
       observer.takeRecords();
       counting = true;
     },

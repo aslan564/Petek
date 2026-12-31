@@ -60,7 +60,8 @@ class DateOrderAndPrivacyTest {
     @Test
     fun `a list called the latest that starts with the oldest is told`() {
         val up = arrayOf("2025-05-03", "2025-06-10", "2025-07-01", "2025-08-12", "2025-09-30")
-        for (heading in listOf("Recent payments", "Son ödənişlər", "Последние платежи", "Latest orders")) {
+        for (heading in listOf("Recent payments", "Son ödənişlər", "Последние платежи", "Latest orders") +
+            listOf("Son kredit ödənişləri", "Recent interviews")) {
             problem(heading, *up)!! shouldContain "calls a list \"$heading\", but it starts with the oldest"
         }
         problem("Recent payments", *up.reversedArray()).shouldBeNull()
@@ -111,6 +112,7 @@ class DateOrderAndPrivacyTest {
         val said = told("Pay with\nCard 4539 8842 1100 4821\nTotal").single()
         said shouldContain "4821"
         said shouldNotContain "4539"
+        told("Ödəniş üsulu\nKart: 4539 8842 1100 4824").single() shouldContain "4824"
         told("Visa\n4539-8842-1100-4824").single() shouldContain "4824"
     }
 
@@ -188,9 +190,21 @@ class DateOrderAndPrivacyTest {
         told("Newsletter", MAIL, secret) shouldBe 1
         told("Endirim və kampaniyalar barədə yaz", MAIL, TERMS.copy(label = "Şərtlərlə razıyam")) shouldBe 1
         told("Newsletter", typed, secret) shouldBe 0
+        told("Account updates by email", MAIL, secret) shouldBe 0
+        val none =
+            listOf("Order updates without marketing", "Reklamsız sifariş bildirişləri", "Только статус заказа, без рекламы") +
+                listOf("Рассылка о статусе заказа", "Yalnız sifariş xəbərləri, reklam deyil", "Sadece sipariş bildirimleri, reklam değil") +
+                "Sifariş xəbərləri (reklam göndərilmir)"
+        for (label in none) {
+            told(label, MAIL, secret) shouldBe 0
+        }
+        told("Newsletter about your account", MAIL, secret) shouldBe 1
         told("Newsletter", MAIL, secret, AskedOfVisitor("Current password", "password")) shouldBe 0
         told("I do not want special offers", MAIL, TERMS) shouldBe 0
         told("Remember me", MAIL, secret) shouldBe 0
+        told("Согласен на предоставление мне рекламных предложений", MAIL, secret) shouldBe 1
+        told("In order to get special offers, tick here", MAIL, secret) shouldBe 1
+        told("Vreau oferte și livrare gratuită", MAIL, secret) shouldBe 1
         told("Order updates by SMS", MAIL, secret) shouldBe 0
         told("Sifariş yenilikləri", MAIL, secret) shouldBe 0
         told("Endirim kartım var", MAIL, secret) shouldBe 0

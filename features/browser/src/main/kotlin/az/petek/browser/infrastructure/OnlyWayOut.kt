@@ -17,6 +17,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The only way out of one browser context: a SOCKS5 proxy of its own on this machine, whose door can be [shut]. A route sees
@@ -25,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap
  * to call from any thread.
  */
 internal class OnlyWayOut(
+    /** How long somebody who comes in may take to say where to. */
+    private val greeting: Duration = 10.seconds,
     /** Connects to a host and port for the browser. */
     private val connect: (String, Int) -> Socket,
 ) : AutoCloseable {
@@ -68,7 +72,7 @@ internal class OnlyWayOut(
             try {
                 passing += browser
                 // The browser says at once where it wants to go; whoever says nothing is somebody else.
-                browser.soTimeout = GREETING_MS
+                browser.soTimeout = greeting.inWholeMilliseconds.toInt()
                 val (host, port) = wanted(browser)
                 browser.soTimeout = 0
                 if (isShut) return browser.getOutputStream().write(reply(NOT_ALLOWED))
@@ -144,7 +148,6 @@ internal class OnlyWayOut(
 
     private companion object {
         const val WAITING = 200
-        const val GREETING_MS = 10_000
         const val NEXT_TRY_MS = 50L
         const val VERSION: Byte = 5
         const val OPEN_TO_ALL: Byte = 0

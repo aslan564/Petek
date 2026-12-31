@@ -29,6 +29,7 @@ import java.util.concurrent.CompletableFuture
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
+import kotlin.time.Duration.Companion.milliseconds
 
 /** The way a copy of a browser takes to a site: past a proxy as the tester's own browser goes, and shut at once. */
 class ProxiedSocketsTest {
@@ -72,7 +73,7 @@ class ProxiedSocketsTest {
     @Test
     fun `a shut way out ends what is under way and lets nothing more through`() {
         Listening("hello", readsHead = false).use { site ->
-            OnlyWayOut(ProxiedSockets(null, environment = { _, _ -> null })::connect).use { way ->
+            OnlyWayOut(connect = ProxiedSockets(null, environment = { _, _ -> null })::connect).use { way ->
                 val at = BrowserProxy(way.address)
                 ProxiedSockets(at).connect("127.0.0.1", site.port).use { open ->
                     open.getInputStream().readNBytes(5).decodeToString() shouldBe "hello"
@@ -108,6 +109,16 @@ class ProxiedSocketsTest {
             Socket(InetAddress.getLoopbackAddress(), way.address.substringAfterLast(':').toInt()).use { other ->
                 other.getOutputStream().write(byteArrayOf(4, 1, 0, 80, 127, 0, 0, 1, 0))
                 runCatching { other.getInputStream().read() }.getOrDefault(-1) shouldBe -1
+            }
+        }
+    }
+
+    @Test
+    fun `who says nothing is not waited for`() {
+        OnlyWayOut(greeting = 200.milliseconds) { _, _ -> error("nobody goes anywhere") }.use { way ->
+            Socket(InetAddress.getLoopbackAddress(), way.address.substringAfterLast(':').toInt()).use { other ->
+                other.soTimeout = 5_000
+                other.getInputStream().read() shouldBe -1
             }
         }
     }

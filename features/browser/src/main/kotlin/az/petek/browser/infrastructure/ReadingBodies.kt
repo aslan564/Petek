@@ -37,6 +37,14 @@ internal object ReadingBodies {
             setOf("sortdir", "sortfield", "sortorder", "orderby", "filter", "filters", "q", "query", "search", "keyword", "keywords")
     private val FILTERS = setOf("filter", "filters", "where")
 
+    /** What stands under a sorting: which column, and which way round. */
+    private val SORTINGS = setOf("sort", "sorting", "orderby")
+    private val COLUMNS = setOf("id", "field", "column", "name", "by", "key")
+    private val WAYS = setOf("asc", "desc", "ascending", "descending", "-1")
+    private val TURNED = setOf("asc", "desc", "ascending", "descending", "reverse")
+    private val BOOLEANS = setOf("true", "false")
+    private val SOUGHT = setOf("value", "regex", "text")
+
     /** These are numbers in a question; `{"page":"/prices"}` tells what was looked at. */
     private val COUNTED = setOf("page", "pageindex", "pagenumber", "pagesize", "perpage", "limit", "offset")
     private val NUMBER = Regex("\"?\\d+\"?")
@@ -46,18 +54,30 @@ internal object ReadingBodies {
     /** Whether [body] is nothing but a question by itself, whatever was asked before: a page of a list, a search, a filter. */
     fun asks(body: String): Boolean {
         val said = leavesOf(body) ?: return false
-        return said.keys.all { it.isAsked() } && said.keys.any { it.isIn(ASKING) } &&
+        // Many things in a row and no way round: their new order, not a sorting.
+        val sorted = said.filterKeys { it.isIn(SORTINGS) }
+        if (sorted.size > 1 && sorted.none { (key, value) -> isWay(key, value) }) return false
+        return said.all { (key, value) -> key.isAsked(value) } && said.keys.any { it.isIn(ASKING) } &&
             said.none { (key, value) ->
                 UnsafeLinks.looksUnsafe(value) ||
                     (named(key.split(KEYS).last()) in COUNTED && !NUMBER.matches(value))
             }
     }
 
-    /** The word itself has to be one of a question; what stands under it only where a filter is meant: `order` may be goods. */
-    private fun String.isAsked(): Boolean {
+    /**
+     * The word itself has to be one of a question. What stands under it is so for a filter whatever it is, for a sorting when it
+     * names a column or a way, for a search when it is what is looked for: `order` may be goods, `{"sort":[{"id":5,"position":1}]}` moves one.
+     */
+    private fun String.isAsked(value: String): Boolean {
         val parts = split(KEYS).filter { it.isNotEmpty() }
         val last = parts.lastOrNull { part -> part.any { !it.isDigit() } } ?: return false
-        return named(last) in READING || parts.any { named(it) in FILTERS }
+        val above = parts.map(::named)
+        return when {
+            named(last) in READING -> true
+            above.any { it in FILTERS } -> true
+            above.any { it in SORTINGS } -> isWay(this, value) || (named(last) in COLUMNS && !NUMBER.matches(value))
+            else -> "search" in above && named(last) in SOUGHT
+        }
     }
 
     fun alike(
@@ -73,6 +93,12 @@ internal object ReadingBodies {
     }
 
     private fun String.isIn(words: Set<String>) = split(KEYS).any { part -> named(part) in words }
+
+    /** Which way round: `"desc"`, or `"desc":true`. */
+    private fun isWay(
+        key: String,
+        value: String,
+    ): Boolean = value.trim('"').lowercase() in WAYS || (value in BOOLEANS && named(key.split(KEYS).last()) in TURNED)
 
     private fun named(part: String) = part.lowercase().filter { it != '_' && it != '-' }
 

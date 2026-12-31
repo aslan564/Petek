@@ -177,10 +177,13 @@ class ControlChecksRunFunctionTest {
             withClue(outcome.summary) { outcome.summary shouldNotContain "4539" }
         }
 
-    private suspend fun fake(setUp: FakeBrowserSession.() -> Unit): Pair<ActionOutcome, FakeBrowserSession> {
+    private suspend fun fake(
+        pages: String = "/",
+        setUp: FakeBrowserSession.() -> Unit,
+    ): Pair<ActionOutcome, FakeBrowserSession> {
         val session = FakeBrowserSession("tester").apply(setUp)
         val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
-        return fixture.run("control_checks", mapOf("pages" to "/")) to session
+        return fixture.run("control_checks", mapOf("pages" to pages)) to session
     }
 
     @Test
@@ -256,6 +259,55 @@ class ControlChecksRunFunctionTest {
                 outcome.summary shouldContain "'Our story' of the menu does nothing"
                 outcome.summary shouldNotContain "did something"
             }
+        }
+
+    @Test
+    fun `where silence can never prove anything a button is pressed once`() =
+        runBlocking<Unit> {
+            val (outcome, session) =
+                fake {
+                    controls = PageControls(listOf(PageControl("#one", "Shop now")))
+                    pressAnswers["#one"] = listOf(PressAnswer("a socket", sure = false, lasting = true))
+                }
+            outcome.judged shouldBe false
+            withClue(outcome.summary) { outcome.summary shouldContain "none could be judged" }
+            session.actions.count { "press #one" in it } shouldBe 1
+        }
+
+    @Test
+    fun `a button that works on one page does not speak for its silent namesake in another row`() =
+        runBlocking<Unit> {
+            val session =
+                FakeBrowserSession("tester").apply {
+                    controlsByUrl["/"] = PageControls(listOf(PageControl("#dead", "Export", inMenu = true)))
+                    controlsByUrl["/help"] =
+                        PageControls(
+                            listOf(
+                                PageControl("#works", "Export", beside = 1, inMenu = true),
+                                PageControl("#more", "Our story", beside = 1),
+                            ),
+                        )
+                    pressAnswers["#works"] = listOf(PressAnswer("the page changed"))
+                    pressAnswers["#more"] = listOf(PressAnswer("the page changed"))
+                }
+            val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { session })
+            val outcome = fixture.run("control_checks", mapOf("pages" to "/,/help"))
+            withClue(outcome.summary) { outcome.summary shouldContain "'Export' of the menu does nothing on /" }
+        }
+
+    @Test
+    fun `two silent buttons of one name in different menus are not the same button`() =
+        runBlocking<Unit> {
+            val (outcome) =
+                fake("/,/settings") {
+                    controlsByUrl["/"] =
+                        PageControls(listOf(PageControl("#one", "Overview", inMenu = true), PageControl("#new", "New", inMenu = true)))
+                    controlsByUrl["/settings"] =
+                        PageControls(listOf(PageControl("#two", "Overview", inMenu = true), PageControl("#team", "Team", inMenu = true)))
+                    pressAnswers["#new"] = listOf(PressAnswer("the page changed"))
+                    pressAnswers["#team"] = listOf(PressAnswer("the page changed"))
+                }
+            outcome.fine()
         }
 
     @Test

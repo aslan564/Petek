@@ -20,8 +20,9 @@
     #url;
     constructor(url) {
       super();
-      this.#url = new URL(url, location.href).href.replace(/^http/, 'ws');
-      if (!/^wss?:/.test(this.#url)) throw new DOMException('no address of a WebSocket', 'SyntaxError');
+      const whole = URL.canParse(url, location.href) ? new URL(url, location.href).href.replace(/^http/, 'ws') : '';
+      if (!/^wss?:/.test(whole)) throw new DOMException('no address of a WebSocket', 'SyntaxError');
+      this.#url = whole;
       try { window.__petekSocketWanted(this.#url.split('?')[0]); } catch (e) { /* a window nobody listens to */ }
       for (const name of ['open', 'message', 'error', 'close']) {
         this[`on${name}`] = null;
@@ -42,6 +43,7 @@
       this.#state = STATES.CLOSING;
       setTimeout(() => {
         this.#state = STATES.CLOSED;
+        this.dispatchEvent(new Event('error'));
         this.dispatchEvent(new CloseEvent('close', { code: 1006, wasClean: false }));
       }, 0);
     }

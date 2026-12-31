@@ -40,7 +40,7 @@ internal class PlaywrightButtonTrial(
     private val copy: () -> Pair<BrowserContext, OnlyWayOut>,
     private val sessions: Map<String, List<List<String>>>,
     /** The scripts that stayed away from the tester's own pages too. */
-    private val missing: () -> Set<String>,
+    private val missing: MissingScripts,
     private val redact: (String) -> String,
     /** Runs what it is given on the session's thread. */
     private val thread: suspend (String, () -> Any?) -> Any?,
@@ -82,10 +82,14 @@ internal class PlaywrightButtonTrial(
         /** A script was asked for that could not come any more: whatever is silent may only wait for it. */
         private var cutOff = false
 
+        /** The page wanted a worker or a call before the button was pressed. */
+        var wantedEarly = false
+
         /** Why silence proves nothing here, or null. */
         val mute: PressAnswer? get() =
             when {
-                writes.wantedSocket -> PressAnswer("it may have spoken through a WebSocket", sure = false)
+                writes.wantedSocket -> PressAnswer("it may have spoken through a WebSocket", sure = false, lasting = true)
+                wantedEarly -> PressAnswer("the page wanted $BESIDE as the pointer came", sure = false)
                 cutOff -> PressAnswer("a script of the page came too late", sure = false)
                 else -> null
             }
@@ -126,7 +130,7 @@ internal class PlaywrightButtonTrial(
         fun asked(): List<Asked> = (asked + writes.take().filter { it.startsWith(WEBSOCKET) }.map { Asked(it, it) }).also { asked.clear() }
 
         /** The scripts that did not come here alone; asked before the way is shut. */
-        fun missing(): List<String> = (scripts.all() - this@PlaywrightButtonTrial.missing()).toList()
+        fun missing(): List<String> = scripts.besides(this@PlaywrightButtonTrial.missing)
 
         val isShut get() = writes.everything
 
@@ -180,7 +184,7 @@ internal class PlaywrightButtonTrial(
             alive(now.page)
             wake(now)
             val stopped =
-                now.writes.take() + listOfNotNull(BESIDE.takeIf { now.page.evaluate("() => window.__petekWanted === true") == true })
+                now.writes.take() + listOfNotNull(BESIDE.takeIf { now.page.evaluate(WANTED) == true })
             val missing = now.missing()
             now.asked()
             if (watched.isPositive()) learn(now, watched)
@@ -340,6 +344,7 @@ internal class PlaywrightButtonTrial(
             return PressAnswer("the screen changed under the pointer", sure = false)
         }
         now.told.clear()
+        if (page.evaluate(WANTED) == true) now.wantedEarly = true
         page.evaluate("(selector) => window.__petekPress.begin(selector)", selector)
         val own = listOfNotNull(control.boundingBox()?.let { Area(it.x, it.y, it.width, it.height) })
         val aside = areas(page, "boxes")
@@ -487,6 +492,7 @@ internal class PlaywrightButtonTrial(
         /** Far longer than a page needs that is only slow. */
         const val BUSY_MS = 10_000.0
         val TWICE = 700.milliseconds
+        const val WANTED = "() => window.__petekWanted === true"
         const val BESIDE = "a call or a worker of its own"
         const val NO_BUTTON = "(el) => !el.matches('button, a, input, [role]')"
 

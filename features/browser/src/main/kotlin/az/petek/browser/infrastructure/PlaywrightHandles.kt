@@ -63,7 +63,7 @@ internal class PlaywrightHandles private constructor(
      * out through [OnlyWayOut] alone, and [closings] keep it off what this one is kept off; the caller closes both.
      */
     fun copy(closings: List<(BrowserContext) -> Unit>): Pair<BrowserContext, OnlyWayOut> {
-        val way = OnlyWayOut(sockets::connect)
+        val way = OnlyWayOut(connect = sockets::connect)
         ways.removeIf { it.isClosed }
         ways += way
         var copy: BrowserContext? = null

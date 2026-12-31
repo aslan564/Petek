@@ -31,7 +31,7 @@ internal object PrivacyWords {
                 // A card meant to be paid to is shown on purpose.
                 "(?:pay|send|transfer) (?:it |(?:the )?money )?to|payment to|köçür|ödəniş üçün|ödəyin|göndər|перевод|перевед|перечисл|" +
                 "реквизит|rekvizit|rechizit|bank(?: account)? details|" +
-                "оплат\\p{L}* на|для оплат|ödəmə üçün|ödəniş üsul|havale|gönder|ödeme için|plăti|transfer)",
+                "оплат\\p{L}* на|для оплат|ödəmə üçün|ödəniş üsulları|havale|gönder|ödeme için|plăti|transfer)",
             RegexOption.IGNORE_CASE,
         )
     private val KNOWN_FOR_TESTS =
@@ -49,15 +49,26 @@ internal object PrivacyWords {
     /** News of one's own order, or a card that gives a discount. */
     private val OWN_BUSINESS =
         Regex(
-            "(?<!\\p{L})(?:order|delivery|booking|account)s?(?!\\p{L})|sifariş|çatdırılma|заказ|" +
-                "достав|sipariş|teslimat|comen[zd]|livr|" +
+            "(?<!\\p{L})(?<!in )(?:order|delivery|booking|account)s?(?!\\p{L})|sifariş|çatdırılma|заказ|" +
+                "(?<!\\p{L})доставк|sipariş|teslimat|comen[zd]|livr|" +
                 "endirim kart|indirim kart|скидочн\\p{L}* карт|discount card",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** Advertising whatever else the label names. */
+    private val PLAINLY =
+        Regex(
+            "newsletter|marketing|special offers|advertis|reklam|kampaniya|kampanya|" +
+                "реклам|oferte|fırsat",
             RegexOption.IGNORE_CASE,
         )
 
     /** "I do not want your offers", ticked, agrees to nothing. */
     private val REFUSES =
-        Regex("(?<!\\p{L})(?:not|don'?t|no|never|istəmirəm|göndərməyin|не|istemiyorum|gönderme|nu)(?!\\p{L})", RegexOption.IGNORE_CASE)
+        Regex(
+            "(?<!\\p{L})(?:not|don'?t|no|never|without|istəmirəm|göndərməyin|reklams[ıi]z|не|без|istemiyorum|gönderme|deyil|değil|göndərilmir|yoxdur|yok|nu|fără)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
     private val AGREES =
         Regex("agree|accept|consent|razı|qəbul|согла|принима|kabul|onaylı|sunt de acord|accept", RegexOption.IGNORE_CASE)
     private val BEFORE = Regex("current|old|cari|köhnə|indiki|текущ|стар|mevcut|eski|actual|vech", RegexOption.IGNORE_CASE)
@@ -90,7 +101,8 @@ internal object PrivacyWords {
      * the terms to agree to, and nothing may be filled in.
      */
     private fun isGivenAhead(box: GivenConsent): Boolean {
-        if (!ADVERTISING.containsMatchIn(box.label) || listOf(REFUSES, OWN_BUSINESS).any { it.containsMatchIn(box.label) }) return false
+        if (!ADVERTISING.containsMatchIn(box.label) || REFUSES.containsMatchIn(box.label)) return false
+        if (OWN_BUSINESS.containsMatchIn(box.label) && !PLAINLY.containsMatchIn(box.label)) return false
         val (ticks, typed) = box.beside.partition { it.type == "checkbox" }
         val asked = typed.filter { it.type in TYPED }
         val secrets = asked.filter { it.type == "password" || SecretWords.saysPassword(it.label) }

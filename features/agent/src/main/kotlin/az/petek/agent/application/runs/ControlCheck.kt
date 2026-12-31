@@ -38,10 +38,9 @@ internal class ControlCheck(
     private val known = HashSet<String>()
 
     /** Silent buttons of a menu by name, with the page: the place one is at leads nowhere, so another page has to agree. */
-    private val ofMenu = LinkedHashMap<String, String>()
-    private var pressed = 0
+    private val ofMenu = LinkedHashMap<OfMenu, String>()
 
-    /** Of those the ones that did something. */
+    /** How many buttons did something. */
     private var judged = 0
     private var gone = 0
     private var leftOver = 0
@@ -109,6 +108,12 @@ internal class ControlCheck(
             }
     }
 
+    /** A button of a menu: one with other neighbours is another button, whatever its name. */
+    private data class OfMenu(
+        val name: String,
+        val row: List<String>,
+    )
+
     private enum class Verdict { SILENT, ANSWERED, NOT_JUDGED }
 
     private inner class OnePage(
@@ -118,6 +123,7 @@ internal class ControlCheck(
         private val controls: List<PageControl>,
     ) {
         private val silent = mutableListOf<PageControl>()
+        private val rows = controls.groupBy { it.beside }
 
         /** Tells what was silent also when the browser stops half way. */
         suspend fun pressAll() {
@@ -138,7 +144,7 @@ internal class ControlCheck(
 
                         Verdict.ANSWERED -> {
                             judged++
-                            ofMenu -= control.name
+                            ofMenu -= ofMenu(control)
                         }
 
                         Verdict.NOT_JUDGED -> {
@@ -154,8 +160,8 @@ internal class ControlCheck(
         private suspend fun judge(control: PageControl): Verdict {
             val first = anew(control, FIRST_WAIT)
             if (!first.found) return Verdict.NOT_JUDGED
-            pressed++
             if (first.verdict == Verdict.ANSWERED) return Verdict.ANSWERED
+            if (first.answer?.lasting == true) return Verdict.NOT_JUDGED
             // The page may have needed longer to wake up than the first press left it.
             val second = anew(control, SECOND_WAIT, WATCHED).verdict
             return if (second == Verdict.SILENT) amongOthers(control) else second
@@ -163,7 +169,8 @@ internal class ControlCheck(
 
         /**
          * Presses [control] on the page opened anew and left alone for [awake]. What the page may have done by itself just then is
-         * chance, so such a press is made again; what comes with every press is the button's or not, which nobody can tell.
+         * chance, so such a press is made again unless that can tell no more;
+         * what comes with every press is the button's or not, which nobody can tell.
          */
         private suspend fun anew(
             control: PageControl,
@@ -174,7 +181,7 @@ internal class ControlCheck(
                 if (!reopen()) return Pressed(false)
                 delay(awake)
                 val now = press(control, wait)
-                if (now.answer?.sure != false) return now
+                if (now.answer?.sure != false || now.answer.lasting) return now
             }
             return Pressed(true, UNSURE)
         }
@@ -187,14 +194,18 @@ internal class ControlCheck(
 
         /** One of every kind of button, the page's own order kept: a list of forty things has forty buttons that do the same. */
         private fun chosen(): List<PageControl> {
-            val rows = controls.groupBy { it.beside }
             val (looks, buttons) = controls.filter(ControlWords::worthAPress).partition { it.looksOnly }
             val once = buttons.distinctBy { it.name } + looks.groupBy { it.beside }.flatMap { (_, row) -> row.take(ALIKE) }
             return once.filter { control ->
-                known.add("${control.looksOnly} ${control.name} in ${rows.getValue(control.beside).map { it.name }}") ||
-                    control.name in ofMenu
+                known.add("${control.looksOnly} ${control.name} in ${rowOf(control)}") ||
+                    ofMenu(control) in ofMenu
             }
         }
+
+        private fun ofMenu(control: PageControl) = OfMenu(control.name, rowOf(control))
+
+        /** What stands in one row with [control], by name. */
+        private fun rowOf(control: PageControl): List<String> = rows.getValue(control.beside).map { it.name }
 
         /** Presses [control] on the page as it is now. */
         private suspend fun press(
@@ -241,11 +252,11 @@ internal class ControlCheck(
         private fun tell() {
             val (menu, rest) = silent.partition { it.inMenu }
             for (control in menu) {
-                val before = ofMenu[control.name]
+                val before = ofMenu[ofMenu(control)]
                 if (before == null) {
-                    ofMenu[control.name] = page
+                    ofMenu[ofMenu(control)] = page
                 } else if (before != page) {
-                    ofMenu -= control.name
+                    ofMenu -= ofMenu(control)
                     add(
                         "${trace.addressOf(
                             before,
@@ -276,7 +287,7 @@ internal class ControlCheck(
                 ofMenu.entries
                     .joinToString(
                         "; ",
-                    ) { (name, page) -> "'${ControlWords.shown(name)}' of the menu does nothing on $page, which may be its own page" }
+                    ) { (one, page) -> "'${ControlWords.shown(one.name)}' of the menu does nothing on $page, which may be its own page" }
                     .ifEmpty { null },
                 "$gone could not be judged".takeIf { gone > 0 },
                 passedOver.take(FEW).joinToString { "'${ControlWords.shown(it)}'" }.ifEmpty { null }?.let {
@@ -291,7 +302,12 @@ internal class ControlCheck(
             return failed(FailureReason.CONTROL_DEAD, "${problems.size} problem(s): ${problems.take(MAX_LISTED).joinToString("; ")}.$rest")
         }
         if (judged == 0) {
-            val why = if (ofMenu.isEmpty()) "none could be tried" else "only buttons of the menu could be tried"
+            val why =
+                when {
+                    gone > 0 -> "none could be judged"
+                    ofMenu.isEmpty() -> "none could be tried"
+                    else -> "only buttons of the menu could be tried"
+                }
             return couldNotJudge("the buttons of ${pages.joinToString()}", "$why.$rest")
         }
         return succeeded("Pressed $judged button(s) of ${pages.size - unread.size} page(s): each did something.$rest")

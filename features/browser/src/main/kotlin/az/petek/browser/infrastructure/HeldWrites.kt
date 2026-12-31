@@ -118,7 +118,8 @@ internal class HeldWrites(
 
     private fun asks(request: Request): Boolean =
         // Nobody hears what a beacon brings, so it asks nothing.
-        request.resourceType() != "ping" && PageWrites.bodyOf(request)?.let { isQuestion(PageWrites.nameOf(request), it) } == true
+        request.resourceType() != "ping" &&
+            PageWrites.bodyOf(request)?.let { isQuestion("${request.method()} ${request.url()}", it) } == true
 
     private fun reads(request: Request): Boolean =
         request.method().uppercase() in READING ||
@@ -142,10 +143,24 @@ internal class HeldWrites(
         /** An address that keeps what it is sent, however much it looks like a question. */
         private val KEEPS =
             Regex(
-                "histor|preferenc|setting|track|" +
-                    "(?<![a-z])(?:views?|log|logs|events?|recents?|saved?|favou?rites?|profile|session|state|visits?)(?![a-z])",
+                "histor|preferenc|setting|track|reorder|(?<![a-z])views?/[^/]+/|" +
+                    "(?<![a-z])(?:recents?|saved?|favou?rites?|profile|session|state|visits?|" +
+                    "seen|read|mark|" +
+                    "update|create|add|set|insert|edit|sync|put)(?![a-z])",
                 RegexOption.IGNORE_CASE,
             )
+
+        /** Kept when sent there, unless the address ends in a word that asks: `/events/search`. */
+        private val NOTED = Regex("(?<![a-z])(?:views?|log|logs|events?|filters|store$)(?![a-z])", RegexOption.IGNORE_CASE)
+        private val ASKED = Regex("(?:^|/)(?:search|list|query|find|filter)/?$", RegexOption.IGNORE_CASE)
+        private val HUMP = Regex("(?<=[a-z])(?=[A-Z])")
+
+        /** Whether [address], a path with its query, says that something is kept there; `saveOrder` is two words. */
+        private fun keeps(address: String): Boolean {
+            val words = HUMP.replace(address, "-")
+            if (KEEPS.containsMatchIn(words) || NOTED.containsMatchIn(words.substringAfter('?', ""))) return true
+            return !ASKED.containsMatchIn(address.substringBefore('?')) && NOTED.containsMatchIn(words.substringBefore('?'))
+        }
 
         /** Whether [body], sent by [name] (`POST https://site.example/list`), asks for a part of a list and changes nothing. */
         fun isQuestion(
@@ -153,7 +168,7 @@ internal class HeldWrites(
             body: String,
         ): Boolean =
             name.startsWith("POST ") && !UnsafeLinks.looksUnsafe(name) &&
-                !KEEPS.containsMatchIn(name.substringAfter("://").substringAfter('/', "")) &&
+                !keeps(name.substringAfter("://").substringAfter('/', "")) &&
                 !isGraphQl(name, body) && ReadingBodies.asks(body)
 
         private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)

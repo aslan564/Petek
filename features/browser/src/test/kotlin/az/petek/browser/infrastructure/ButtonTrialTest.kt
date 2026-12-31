@@ -58,6 +58,10 @@ class ButtonTrialTest {
 
     /** How often a script was asked for that comes only once. */
     private val onceAsked = AtomicInteger()
+
+    /** And how often one that comes only the second time. */
+    private val secondAsked = AtomicInteger()
+    private val laterAsked = AtomicInteger()
     private val site =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -74,8 +78,12 @@ class ButtonTrialTest {
                 if (path !in PAGES && path !in SCRIPTS && path != "/favicon.ico") reached += "${exchange.requestMethod} $path"
                 exchange.responseHeaders.add("Content-Type", if (path in SCRIPTS) "text/javascript" else "text/html; charset=utf-8")
                 exchange.sendResponseHeaders(
-                    if (path == "/once.js" &&
-                        onceAsked.incrementAndGet() > 1
+                    if ((path == "/later.js" && laterAsked.incrementAndGet() != 2) ||
+                        (path == "/once.js" && onceAsked.incrementAndGet() > 1) ||
+                        exchange.requestURI.query
+                            .orEmpty()
+                            .startsWith("part=count") ||
+                        (exchange.requestURI.query == "part=menu" && secondAsked.incrementAndGet() != 2)
                     ) {
                         429
                     } else {
@@ -276,6 +284,52 @@ class ButtonTrialTest {
                 trial.press("Tell me", address).shouldNotBeNull()
                 trial.pressSurely("Dead", address, within = 300.milliseconds).shouldBeNull()
                 trial.pressSurely("a card of nothing", address, within = 300.milliseconds).shouldBeNull()
+            }
+        }
+
+    @Test
+    fun `a script the tester got in the end is still told when the copy has to do without it`() =
+        runBlocking<Unit> {
+            val session = sessions.open(SessionOptions("tester", URI("http://127.0.0.1:${site.address.port}"), defaultTimeout = 5.seconds))
+            try {
+                // Turned away first, then served; another script of the same address says nothing about it.
+                repeat(2) { session.navigate("/needs-second") }
+                val trial = session.buttonTrial().shouldNotBeNull()
+                trial.open(session.currentUrl()).missing shouldHaveSize 1
+                trial.close()
+                repeat(2) {
+                    session.navigate("/needs-later")
+                    delay(300.milliseconds)
+                }
+                delay(300.milliseconds)
+                val later = session.buttonTrial().shouldNotBeNull()
+                later.open(session.currentUrl()).missing shouldHaveSize 1
+                later.close()
+                session.navigate("/counts")
+                delay(300.milliseconds)
+                val counting = session.buttonTrial().shouldNotBeNull()
+                counting.open(session.currentUrl()).missing shouldBe emptyList()
+                counting.close()
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `a button at the head of the page's own content is none of a menu`() =
+        runBlocking<Unit> {
+            on("/heads") { trial, address ->
+                trial.open(address).controls.associate { it.name to it.inMenu } shouldBe
+                    mapOf(
+                        "Demo" to true,
+                        "Stories" to true,
+                        "Brand" to true,
+                        "Export" to false,
+                        "Print" to false,
+                        "Copy" to true,
+                        "Frame" to true,
+                        "Soup" to true,
+                    )
             }
         }
 
@@ -559,6 +613,23 @@ class ButtonTrialTest {
                     "<!doctype html><title>Works</title><button>Go</button><script>if (window.name !== 'x') new Worker('/socket-at-once.js')</script>",
                 "/window-at-once" to "<!doctype html><title>Window</title><button>Go</button><script>window.open('/once/window')</script>",
                 "/needs-once" to "<!doctype html><title>Once</title><button>Go</button><script src='/once.js'></script>",
+                "/needs-later" to
+                    "<!doctype html><title>Later</title><button>Go</button><script>const s = document.createElement('script'); " +
+                    "s.src = '/later.js?_=' + Date.now(); document.head.append(s);</script>",
+                "/counts" to
+                    "<!doctype html><title>Counts</title><button>Go</button><script>const s = document.createElement('script'); " +
+                    "s.src = '/gone.js?part=count&_=' + Date.now(); document.head.append(s);</script>",
+                "/needs-second" to
+                    "<!doctype html><title>Second</title><button>Go</button><script src='/menu.js?part=menu'></script>" +
+                    "<script src='/menu.js?part=count'></script>",
+                "/heads" to
+                    """
+                    <!doctype html><title>Heads</title>
+                    <div class="header"><button class="logo">Demo</button><div class="navbar-links main-menu"><button>Stories</button></div></div>
+                    <div class="site-header"><b class="site-logo"><button>Brand</button></b></div>
+                    <header class="page-header"><h1>Invoices</h1><button>Export</button></header>
+                    <main><header class="top"><h1>Bills</h1><button>Print</button></header><header><nav></nav><button>Frame</button></header><div class="page-header"><button>Copy</button></div></main>
+                    <div class="menu"><button>Soup</button></div>""",
                 "/hangs-under-the-pointer" to
                     "<!doctype html><title>Hangs</title><p style='height:300px'></p><button>Go</button>" +
                     "<script>onmousemove = () => { for (;;) {} };</script>",

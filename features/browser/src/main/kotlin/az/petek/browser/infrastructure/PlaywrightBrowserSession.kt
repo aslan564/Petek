@@ -42,6 +42,7 @@ import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
 import az.petek.browser.domain.WindowPlace
 import az.petek.core.model.WebAddresses
+import az.petek.core.security.ProductionHosts
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import com.google.gson.JsonObject
@@ -715,17 +716,12 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun buttonTrial(): ButtonTrial? =
         perform("copy the browser") {
-            fun hostOf(address: String) =
-                runCatching { URI(address).host }
-                    .getOrNull()
-                    .orEmpty()
-                    .lowercase()
-                    .removePrefix("www.")
-            if (hostOf(page.url().substringBefore('?').substringBefore('#')) != hostOf(options.baseUrl.toString())) return@perform null
+            fun hostOf(address: String) = ProductionHosts.hostOf(address)?.removePrefix("www.")
+            if (hostOf(page.url()) != hostOf(options.baseUrl.toString())) return@perform null
             PlaywrightButtonTrial(
                 copy = { handles.copy(closings) },
                 sessions = capturedSessionStorage(),
-                missing = handles.missing::all,
+                missing = handles.missing,
                 redact = { SecretRedactor.redactText(it, masked()) },
                 thread = { action, block -> perform(action) { block() } },
                 later = thread::later,

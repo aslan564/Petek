@@ -48,8 +48,9 @@ internal object DateOrder {
     /** In order of when somebody did something to a thing, not of the day the thing shows. */
     private val TOUCHED =
         Regex(
-            "add(?:ed|itions)|view|visited|opened|updat|chang|edit|əlavə|baxıl|yenilən|dəyiş|добавл|просмотр|обновл|измен|" +
-                "eklen|görüntülen|güncellen|değiş|adăugat|vizualizat|actualizat|modific",
+            "(?<!\\p{L})(?:add(?:ed|itions)|view|visited|opened|updat|chang|edit|eklen)|" +
+                "əlavə|baxıl|yenilən|dəyiş|добавл|просмотр|обновл|измен|" +
+                "görüntülen|güncellen|değiş|adăugat|vizualizat|actualizat|modific",
             RegexOption.IGNORE_CASE,
         )
     private const val MOST_WORDS = 4

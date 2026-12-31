@@ -17,6 +17,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.NoteSite
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.FormField
@@ -169,25 +170,104 @@ class MarkupFormRunFunctionTest {
             for ((habit, times) in listOf("shows" to 1, "plain names" to 2)) {
                 val site = NoteSite(habits = setOf(habit))
                 val outcome = type(site, "/new", "/notes")
-                withClue(outcome.summary) { outcome.summary shouldContain Regex("sent $times time\\(s\\).*petek-[a-z0-9]+") }
+                withClue(outcome.summary) { outcome.summary shouldContain Regex("pressed $times time\\(s\\).*petek-[a-z0-9]+") }
             }
-            type(NoteSite(setOf("text")), "/new", "/notes").summary shouldContain Regex("sent 1 time\\(s\\).*petek-[a-z0-9]+")
+            type(NoteSite(setOf("text")), "/new", "/notes").summary shouldContain Regex("pressed 1 time\\(s\\).*petek-[a-z0-9]+")
         }
 
     @Test
     fun `a form that holds somebody's text already is not written over`() =
         runTest {
             val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
-            fixture.browser.visibleSelectors += "#send"
+            fixture.browser.visibleSelectors += listOf("#send", "#text")
+            val note = FormField("#title", "text", "Title", optional = false)
+            for (work in listOf(
+                FormField("#name", "text", "Name", optional = false, value = "Our prices"),
+                FormField("#text", "textarea", "Text", optional = false, value = "Petek Bal, our story"),
+                FormField("#name", "text", "Display name", optional = false, value = AgentTestData.itEmployee.displayName),
+                FormField("#mail", "email", "Company e-mail", optional = false, value = "info@portal.example"),
+                FormField("#css", "text", "Custom CSS", optional = true, value = "a { color: red }"),
+            )) {
+                fixture.browser.forms["#send"] = listOf(note, work)
+                val outcome = fixture.run("markup_form", mapOf("page" to "/notes/1/edit", "submit" to "#send"))
+                outcome.judged shouldBe false
+                outcome.summary shouldContain "holds a text already"
+            }
+            fixture.browser.actions.none { it.startsWith("fillSelector") || it.startsWith("clickSelector") } shouldBe true
+        }
+
+    @Test
+    fun `a form of a known visitor is sent only when it is a message and asks for no password`() =
+        runTest {
+            val name = FormField("#name", "text", "Your name", optional = false, value = AgentTestData.itEmployee.displayName)
+            val text = FormField("#text", "textarea", "Text", optional = false)
+            val secret = FormField("#secret", "password", "New password", optional = true)
+            val own = listOf("/profile", "/account/contact-details", "/profile/contact", "/contacts/anna").map { it to listOf(name, text) }
+            for ((page, fields) in own + ("/contact" to listOf(name, text, secret))) {
+                val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
+                fixture.browser.visibleSelectors += listOf("#send", "#text")
+                fixture.browser.forms["#send"] = fields
+                val outcome = fixture.run("markup_form", mapOf("page" to page, "submit" to "#send"))
+                withClue(outcome.summary) { outcome.summary shouldContain "holds a text already" }
+                fixture.browser.actions.none { it.startsWith("fillSelector") || it.startsWith("clickSelector") } shouldBe true
+            }
+        }
+
+    @Test
+    fun `settings are never sent, a thing with a number of its own only when nothing stands in its form`() =
+        runTest {
+            val text = FormField("#text", "textarea", "Notes", optional = false)
+            val number = FormField("#name", "text", "Name", optional = false, value = "101", numeric = true)
+            val box = FormField("#box", "checkbox", "Mail me", optional = true, value = "on")
+            for ((page, fields) in listOf(
+                "/rooms/101/edit" to listOf(number, text),
+                "/rooms/101" to listOf(number, text),
+                "/settings/notifications" to listOf(text, box),
+            )) {
+                val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
+                fixture.browser.visibleSelectors += listOf("#send", "#text")
+                fixture.browser.forms["#send"] = fields
+                val outcome = fixture.run("markup_form", mapOf("page" to page, "submit" to "#send"))
+                withClue(outcome.summary) { outcome.judged shouldBe false }
+                fixture.browser.actions.none { it.startsWith("fillSelector") || it.startsWith("clickSelector") } shouldBe true
+            }
+        }
+
+    @Test
+    fun `what the page filled in stays, and only the empty fields get a tag`() =
+        runTest {
+            val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
+            fixture.browser.visibleSelectors += listOf("#send", "#text")
             fixture.browser.forms["#send"] =
                 listOf(
-                    FormField("#title", "text", "Title", optional = false, value = "Our prices"),
-                    FormField("#text", "textarea", "Text", optional = false),
+                    FormField("#name", "text", "Your name", optional = false, value = "Cəmil"),
+                    FormField("#agree", "checkbox", "I agree", optional = false, value = "on"),
+                    FormField("#phone", "tel", "Phone", optional = false, value = "+994 50 100 00 04"),
+                    FormField("#other", "tel", "Second phone", optional = false, value = "+994"),
+                    FormField("#mask", "tel", "Third phone", optional = false, value = "+994 (__) ___-__-__"),
+                    FormField("#about", "select", "About", optional = false, options = listOf("Sales"), value = "Choose a subject"),
+                    FormField("#text", "textarea", "Message", optional = false),
                 )
-            val outcome = fixture.run("markup_form", mapOf("page" to "/notes/1/edit", "submit" to "#send"))
-            outcome.judged shouldBe false
-            outcome.summary shouldContain "holds a text already"
-            fixture.browser.actions.none { it.startsWith("fillSelector") || it.startsWith("clickSelector") } shouldBe true
+            fixture.run("markup_form", mapOf("page" to "/contact", "submit" to "#send"))
+            val filled = fixture.browser.actions.filter { it.startsWith("fillSelector") }
+            withClue(filled) {
+                filled.none { "#name" in it || "#phone" in it } shouldBe true
+                filled.any { "#text=<petek-" in it } shouldBe true
+                filled.any { "#other" in it } && filled.any { "#mask" in it } shouldBe true
+                fixture.browser.actions.any { "#about" in it && "Sales" in it } shouldBe true
+                fixture.browser.actions.any { "#agree" in it } shouldBe true
+            }
+        }
+
+    @Test
+    fun `what the form left is named too when the browser stops after it was sent`() =
+        runTest {
+            val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
+            fixture.browser.visibleSelectors += listOf("#send", "#text")
+            fixture.browser.forms["#send"] = listOf(FormField("#text", "textarea", "Message", optional = false))
+            fixture.browser.onAction = { if (it.startsWith("clickSelector #send")) throw BrowserActionException("the browser went away.") }
+            val outcome = fixture.run("markup_form", mapOf("page" to "/contact", "submit" to "#send"))
+            withClue(outcome.summary) { outcome.summary shouldContain Regex("went away.*pressed 1 time") }
         }
 
     @Test

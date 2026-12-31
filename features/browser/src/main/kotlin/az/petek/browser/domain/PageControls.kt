@@ -50,8 +50,10 @@ interface ButtonTrial {
 data class PressAnswer(
     val what: String,
     val leads: Boolean = false,
-    /** False when the page may have done it by itself: then nobody can say that the button works, nor that it is dead. */
+    /** False when nobody can say that the button works, nor that it is dead: the page may have done it by itself. */
     val sure: Boolean = true,
+    /** Whether pressing it again on this page can tell no more, as where it may have spoken through a WebSocket. */
+    val lasting: Boolean = false,
 )
 
 /** What on a page looks as if it could be pressed. */

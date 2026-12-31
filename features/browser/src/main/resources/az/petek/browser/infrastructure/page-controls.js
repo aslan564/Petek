@@ -78,10 +78,17 @@
   document.querySelectorAll(`[${MARK}]`).forEach((el) => el.removeAttribute(MARK));
   const MENU = 'header, nav, [role="navigation"], [role="banner"], [role="menubar"], [role="menu"]';
   // Many pages say it by the name of a class alone.
-  const MENU_NAME = /(^|\s)((main|site|page|app|top|global)[_-]?)?(header|head|nav|navbar|navigation|menu|menubar|topbar|sidebar|logo|brand)([_-](left|right|inner|links|menu|bar|brand|logo|wrapper|container))?(\s|$)/i;
+  const MENU_NAME = /(^|\s)((main|site|page|app|top|global)[_-]?)?(header|head|nav|nav-?bar|navigation|menu|menu-?bar|top-?bar|side-?bar|bar|logo|brand)([_-](left|right|inner|links|link|item|menu|bar|brand|logo|wrapper|container))?(\s|$)/i;
+  // The head of the page's own content, with the title of the page, is no menu: its buttons belong to this page. One without a
+  // title, or with a menu in it, may be the frame of the whole site, whatever it stands in.
+  const isOwnHead = (el) => !!el.querySelector('h1') && !el.querySelector('nav, [role="navigation"], [role="menubar"]') &&
+    (/(^|\s)page[_-]?head/i.test(el.getAttribute('class') || '') ||
+      (el.matches('header') && !!el.parentElement.closest('main, article, section, [role="main"]')));
   const isOfMenu = (el) => {
-    if (el.closest(MENU)) return true;
-    for (let at = el; at && at !== document.body; at = at.parentElement) if (MENU_NAME.test(at.getAttribute('class') || '')) return true;
+    for (let at = el; at && at !== document.body; at = at.parentElement) {
+      if (isOwnHead(at)) return false;
+      if (at.matches(MENU) || MENU_NAME.test(at.getAttribute('class') || '')) return true;
+    }
     return false;
   };
   // The part whose children are the like controls: a button may stand alone in an item of a list.

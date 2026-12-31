@@ -24,7 +24,7 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   page that writes something as it opens is not opened for them a second time.
 - **Texts that the site runs as code.** `markup_form` types a tag without any effect into a form and tells a site that makes a
   part of its page of it. It sends no script and no other attack, leaves a form
-  alone that holds somebody's text, and says how often it sent one and how to find what it left. A site that shows the text to nobody is not judged.
+  alone that holds somebody's text or code, and says how often it pressed the button and how to find what it left. A site that shows the text to nobody is not judged.
 - **"Could not judge" of `form_parts` and `basket_checks`** no longer counts as a check that passed.
 - **Dates in the order of their first digits.** `order` tells a list where 02.03 stands before 15.01 because the day was
   compared, not the date, and a list called newest first whose dates run the other way.

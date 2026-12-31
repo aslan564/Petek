@@ -28,8 +28,9 @@ routes alone, three of seventeen ways got out.
 
 ## Consequences
 - The promise "nothing a press causes reaches the site" rests on one place and is tested with every way known. It holds
-  from the first press on. While the page opens, the routes keep it, with two gaps: a message sent as the page leaves by
-  itself, and pages it loads ahead (`docs/TECH_DEBT.md`).
+  from the first press on. While the page opens, the routes keep it, with these gaps (`docs/TECH_DEBT.md`): a message sent as the page leaves by
+  itself, pages it loads ahead, a `GET` that changes something, and a `POST` that saves what reads like a question
+  (`HeldWrites.isQuestion`). Each of them the tester's own page has sent before by being opened.
 - Chromium speaks no password to a SOCKS proxy: while a copy is open and not yet shut, another user of the same machine
   could go out through it. It listens on loopback only and closes with the copy or the session (`docs/TECH_DEBT.md`).
 - Behind a company proxy plain `http` sites are reached by `CONNECT`, which some proxies refuse; such a page is not judged.
