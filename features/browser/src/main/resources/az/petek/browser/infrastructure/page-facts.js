@@ -230,15 +230,22 @@
   const LEFT_OF_TEXT = 3;
   // Three signs of these are a word or more.
   const WORD_SIGNS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  // Measured once for each text, however many boxes lie around it.
+  const widths = new Map();
+  const hasWidth = (node) => {
+    if (!widths.has(node)) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      widths.set(node, /\S/.test(node.nodeValue) && range.getBoundingClientRect().width > 0);
+    }
+    return widths.get(node);
+  };
   const firstTexts = new Map();
   const firstText = (at) => {
     if (!firstTexts.has(at)) {
       const walk = document.createTreeWalker(at, NodeFilter.SHOW_TEXT);
       while (walk.nextNode()) {
-        if (!/\S/.test(walk.currentNode.nodeValue)) continue;
-        const shown = document.createRange();
-        shown.selectNodeContents(walk.currentNode);
-        if (shown.getBoundingClientRect().width > 0) break;
+        if (hasWidth(walk.currentNode)) break;
       }
       firstTexts.set(at, walk.currentNode);
     }
