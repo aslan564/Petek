@@ -11,6 +11,7 @@
 
 package az.petek.explorer.domain
 
+import az.petek.browser.domain.FieldExample
 import az.petek.browser.domain.PageElement
 import az.petek.browser.domain.PageSnapshot
 import java.net.URI
@@ -321,6 +322,7 @@ object PageHeuristics {
                 selector = fieldSelector(field, scopeAction, accessibleName),
                 options = field.options.take(MAX_OPTIONS),
                 prefilled = field.ref?.let(elements::get)?.let(::holdsWords) == true,
+                example = FieldExample.toKeep(field.placeholder.orEmpty()),
             )
         }
 

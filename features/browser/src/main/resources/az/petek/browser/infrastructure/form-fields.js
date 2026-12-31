@@ -40,10 +40,39 @@
   const isEntry = (part) => Array.from(part.parentElement.children).some((other) => other !== part &&
     other.tagName === part.tagName && other.className === part.className && called(button) !== '' &&
     [other, ...other.querySelectorAll(PRESSED)].some((el) => el.matches(PRESSED) && called(el) === called(button)));
+  // Words are compared without marks: "ŞİFRƏ", "Şifrə" and "sifre" are one, whatever the page's language makes of its capitals.
+  const plain = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/ə/g, 'e');
+  // Two forms of one part without <form>: a heading or a line after a button that surely sends begins the next one. Fewer
+  // buttons than the explorer's LooseForms.maySend lets through: a form cut in two by a helper ("Change photo", "Add photo") would never
+  // be filled in whole. LooseFormsTest holds these words against that rule.
+  const SENDS = new RegExp('^(' + [
+    'log ?in', 'sign ?in', 'sign ?up', 'register', 'create', 'save', 'update', 'submit', 'send', 'pay', 'transfer', 'verify', 'subscribe',
+    'order', 'place order', 'book', 'add$',
+    'daxil ol', 'qeydiyyatdan kec', 'yadda saxla', 'gonder', 'yenile', 'yarat', 'ode', 'sifaris ver', 'abune ol', 'elave et$',
+    'войти', 'зарегистрироваться', 'сохранить', 'отправить', 'создать', 'обновить', 'оплатить', 'заказать', 'подписаться', 'добавить$',
+    'giris yap', 'kayit ol', 'kaydol', 'kaydet', 'guncelle', 'olustur', 'siparis ver', 'abone ol', 'ekle$',
+  ].map(plain).join('|') + ')( |$)');
+  // "Send code", "Verify phone" and "Order by date" only help to fill in the form they stand in.
+  const HELPS = /^(send|gonder|отправить) .*(code|kod|код)|^verify (your |the |my )?(mobile )?(phone|e-?mail)|^(update|обновить|yenile) (your |the |my )?(photo|picture|фото|sekil)|^order (history|by)/;
+  const sends = (el) => visible(el) && SENDS.test(plain(called(el))) && !HELPS.test(plain(called(el)));
+  const MOST = 300;
+  const isAfter = (el, other) => !!(other.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const ownOf = (part, all) => {
+    const marks = Array.from(part.querySelectorAll('h1, h2, h3, h4, h5, h6, legend, hr, [role="heading"], [role="separator"]')).slice(0, MOST).filter(visible);
+    const others = Array.from(part.querySelectorAll(PRESSED)).slice(0, MOST).filter((el) => el !== button && el.tagName !== 'A' && sends(el));
+    const parted = (first, last) => marks.some((mark) => isAfter(mark, first) && isAfter(last, mark));
+    const earlier = others.filter((el) => isAfter(button, el) && parted(el, button) && all.some((field) => isAfter(el, field))).pop();
+    const own = all.filter((field) => (!earlier || isAfter(field, earlier)) &&
+      !(isAfter(field, button) && parted(button, field) && others.some((el) => isAfter(el, field))));
+    return own.length > 0 ? own : all;
+  };
   let entry = false;
   for (let part = button; fields.length === 0 && !entry && part.parentElement && part !== document.body; part = part.parentElement) {
     if (part !== button) fields = Array.from(part.querySelectorAll(FIELDS)).filter(usable);
-    if (fields.length > 0) break;
+    if (fields.length > 0) {
+      fields = ownOf(part, fields);
+      break;
+    }
     entry = isEntry(part) && !Array.from(part.parentElement.querySelectorAll(FIELDS)).some(usable);
   }
   // Nothing around both but the page itself: its fields, without those of its frame (a search, a menu) and other forms.
@@ -84,8 +113,6 @@
     const before = cell && cell.previousElementSibling ? text(cell.previousElementSibling.innerText) : '';
     return label || text(el.getAttribute('aria-label')) || text(el.placeholder) || before || text(el.name);
   };
-  // Words are compared without marks: "ŞİFRƏ", "Şifrə" and "sifre" are one, whatever the page's language makes of its capitals.
-  const plain = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/ə/g, 'e');
   // What people leave empty by design, or what the page says may stay empty. Each list: English, Azerbaijani, Russian, Turkish.
   const OPTIONAL = new RegExp([
     'optional', 'coupon', 'promo', 'voucher', 'middle name', 'line 2', 'note(?!book)', 'comment', 'remark',

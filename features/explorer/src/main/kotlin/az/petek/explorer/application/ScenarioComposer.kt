@@ -1076,11 +1076,10 @@ internal class ScenarioComposer(
         page: PageModel,
     ): Boolean =
         action.trial?.outcome == TrialOutcome.ACCEPTED ||
-            page.forms.any { (it.submitSelector == action.selector || it.opener == action.selector) && it.fields.any(::takesText) }
-
-    /** Whether a text of the tester's own fits the field: no amount, date, phone number, code or address of one kind. */
-    private fun takesText(field: FieldModel): Boolean =
-        field.type in setOf("text", "textarea") && !FormClassifier.SHAPED.containsMatchIn("${field.label} ${field.name}")
+            page.forms.any {
+                (it.submitSelector == action.selector || it.opener == action.selector) &&
+                    it.fields.any(FormClassifier::takesText)
+            }
 
     /**
      * The step that creates an object with [action] (made once per action; the first per resource is its creator),

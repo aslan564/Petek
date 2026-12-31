@@ -472,7 +472,8 @@ internal class RunTrace(
 
                 ActionStatus.ERROR -> StepStatus.ERROR
             }
-        val detail = withNote((result.failureReason?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
+        val detail =
+            withNote((result.failureReason?.takeIf { result.judged }?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
         val stepId =
             evidence.record(
                 runtime,

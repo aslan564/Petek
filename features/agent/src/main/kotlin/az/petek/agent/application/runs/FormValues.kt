@@ -12,6 +12,7 @@
 package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.FieldExample
 import az.petek.browser.domain.FieldWords
 import az.petek.browser.domain.FormField
 import az.petek.core.time.HarnessTimestamp
@@ -73,8 +74,24 @@ internal object FormValues {
             "national id|identity (?:number|card)|id number|personal (?:number|code)|social security|tax (?:id|number)|" +
                 "şəxsiyyət|fin ?kod|vöen|снилс|паспорт|passport|kimlik (?:no|num)|vergi (?:no|num)|pasaport|" + whole("ssn|cnp|fin|инн"),
         )
+
+    /** "Minutes", "Duration (hours)": the unit alone asks how many; "Opening hours" and "Minutes of the meeting" do not. */
+    private val UNIT_OF_TIME =
+        Regex(
+            "(?:.*\\()?\\s*(?:(?:minute|hour|day|week|month|year)s|mins|dəqiqə|минут[аы]?|час(?:ы|ов)|дн(?:и|ей)|dakika)[\\s)*:]*",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** A plain text field whose example shows a day. */
+    private const val DAY = "day"
+    private val ISO_DAY = Regex("\\d{4}-\\d\\d-\\d\\d(?:T\\d\\d:\\d\\d)?")
+    private val DAYS = setOf("date", "datetime-local")
+
+    /** The example is an e-mail address. */
+    private val MAIL_EXAMPLE = Regex("[^\\s@]+@[^\\s@]+\\.\\p{L}+")
     private const val DIGITS = "1234567890"
     private const val USUAL_DIGITS = 10
+    private const val MOST_DIGITS = 20
     private const val OPEN_DIGIT = "xX#_"
     private const val MIN_OPEN = 4
     private val OPEN_DIGITS = Regex("[+\\d() .\\-xX#_]{7,24}")
@@ -93,7 +110,7 @@ internal object FormValues {
         HOW_MANY.containsMatchIn(words) || (COUNTED_THINGS.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
 
     private fun asksNumber(words: String): Boolean =
-        asksHowMany(words) || (COUNT.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
+        asksHowMany(words) || UNIT_OF_TIME.matches(words) || (COUNT.containsMatchIn(words) && !IN_WORDS.containsMatchIn(words))
 
     /** The first field that asks how much money goes out; a count of things is not one. */
     fun money(fields: List<FormField>): FormField? =
@@ -125,7 +142,8 @@ internal object FormValues {
     }
 
     private fun namesAccount(field: FormField): Boolean =
-        kindOf(field) == "email" || (field.type == "text" && ACCOUNT.containsMatchIn(field.label))
+        saidKindOf(field) == "email" ||
+            (field.type == "text" && (ACCOUNT.containsMatchIn(field.label) || (saidKindOf(field) == "text" && says(field, ACCOUNT))))
 
     /** The field that says how many are taken, when the form has exactly one of them. */
     fun quantity(fields: List<FormField>): FormField? =
@@ -148,6 +166,12 @@ internal object FormValues {
         signsUp: Boolean = signsUp(fields),
     ): Map<String, String> {
         val today = now.wall.atOffset(ZoneOffset.UTC).toLocalDate()
+        // A stay ends after it began: every next day of the form is a later one.
+        val days =
+            fields
+                .filter { (it.type in DAYS || kindOf(it) == DAY) && !says(it, FieldWords.BIRTH) }
+                .withIndex()
+                .associate { (at, field) -> field.selector to today.plusDays(at + 1L) }
         return fields
             .mapNotNull { field ->
                 val value =
@@ -164,15 +188,19 @@ internal object FormValues {
 
                         "colour" -> field.value.trim().ifEmpty { USUAL_COLOUR }
 
-                        "date" -> today.plusDays(1).toString()
+                        "date" -> within(field, "${days[field.selector] ?: FieldWords.BIRTHDAY}")
 
-                        "datetime-local" -> "${today.plusDays(1)}T10:00"
+                        "datetime-local" -> within(field, "${days[field.selector] ?: FieldWords.BIRTHDAY}T10:00")
 
                         "time" -> "10:00"
 
                         "month" -> today.toString().take(MONTH_CHARS)
 
                         "personal number" -> personalNumber(field)
+
+                        DAY -> FieldExample.day(field.example, days[field.selector] ?: FieldWords.BIRTHDAY)
+
+                        "code" -> code(field)
 
                         "post code" -> FieldWords.USUAL_POST_CODE
 
@@ -201,12 +229,39 @@ internal object FormValues {
         return form.map { if (it in OPEN_DIGIT) end.getOrElse(end.length - left--) { '0' } else it }.joinToString("")
     }
 
-    /** The page's own example when it shows one, else as many digits as the field takes. */
+    /** [day], or the first or last one the field takes when it lies outside; written alike, days compare as texts. */
+    private fun within(
+        field: FormField,
+        day: String,
+    ): String =
+        when {
+            field.max.isDayLike(day) && day > field.max -> field.max
+            field.min.isDayLike(day) && day < field.min -> field.min
+            else -> day
+        }
+
+    /** Whether the page's bound is written as [day] is; any other one the browser passes over, too. */
+    private fun String.isDayLike(day: String): Boolean = ISO_DAY.matches(this) && length == day.length
+
+    /**
+     * The page's own example when it shows one, else as many digits as the field takes. The one place where an example is typed as
+     * it stands: such a number carries a birthday and a check digit, and a working site refuses a made-up one.
+     */
     private fun personalNumber(field: FormField): String {
         val example = field.example.filter { it.isDigit() }
-        if (example.length >= USUAL_DIGITS) return example
-        val length = field.length.takeIf { it > 0 } ?: USUAL_DIGITS
+        if (example.length in USUAL_DIGITS..MOST_DIGITS) return example
+        val length = field.length.takeIf { it > 0 }?.coerceAtMost(MOST_DIGITS) ?: USUAL_DIGITS
         return DIGITS.repeat(length / DIGITS.length + 1).take(length)
+    }
+
+    /** What already stands there, or digits in the form of the example where the field takes such a number. */
+    private fun code(field: FormField): String? {
+        val made = FieldExample.code(field.example, named = says(field, FieldWords.CODE))
+        val number = made?.toBigDecimalOrNull() ?: return made
+        val fits =
+            field.value.none { it in '1'..'9' } && field.max.toBigDecimalOrNull().let { it == null || number <= it } &&
+                field.min.toBigDecimalOrNull().let { it == null || number >= it }
+        return if (fits || !field.numeric) made else number(field)
     }
 
     /** What already stands there when that is a number the field takes, else the least it takes, 1 at the lowest. */
@@ -225,11 +280,13 @@ internal object FormValues {
             max == null && says(field, INCOME) -> USUAL_INCOME
 
             // A child of one opens no account: a grown person's age, where the field takes it.
-            says(field, FieldWords.AGE) && (max == null || max >= FieldWords.USUAL_AGE.toBigDecimal()) -> FieldWords.USUAL_AGE
+            says(field, FieldWords.AGE) -> ageFor(field).takeIf { max == null || max >= it.toBigDecimal() } ?: "1"
 
             else -> "1"
         }
     }
+
+    private fun ageFor(field: FormField): String = FieldWords.usualAge("${field.label} ${otherNames(field)}")
 
     /** Types [values] into [fields]; a field without a value is left as it is. */
     suspend fun fill(
@@ -273,6 +330,14 @@ internal object FormValues {
         when {
             field.type != "text" -> field.type
             isColour(field) -> "colour"
+            else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: kindOfExample(field) ?: saidKindOf(field)
+        }
+
+    /** As [kindOf], but an example proves nothing: a user name may look like an address and need not be one. */
+    fun saidKindOf(field: FormField): String =
+        when {
+            field.type != "text" -> field.type
+            isColour(field) -> "colour"
             else -> kindBy(field.label) ?: kindBy(otherNames(field)) ?: if (field.numeric) "number" else field.type
         }
 
@@ -283,6 +348,19 @@ internal object FormValues {
 
     /** The names behind a field without a label of its own: its placeholder is then all the page says. */
     private fun otherNames(field: FormField): String = if (field.label.isEmpty() || field.label == field.example) field.names else ""
+
+    /** What the example shows when no word on the field tells what it takes. */
+    private fun kindOfExample(field: FormField): String? {
+        val example = field.example.trim()
+        return when {
+            FieldExample.isTelephone(example) -> "tel"
+            MAIL_EXAMPLE.matches(example) -> "email"
+            FieldExample.day(example, FieldWords.BIRTHDAY) != null -> DAY
+            FieldExample.code(example, named = says(field, FieldWords.CODE)) != null -> "code"
+            FieldExample.isNumber(example) -> "number"
+            else -> null
+        }
+    }
 
     private fun kindBy(words: String): String? =
         when {

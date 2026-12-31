@@ -128,6 +128,32 @@ class RunnerSetupTest {
             f.steps("form", StepKind.RUN).map { it.status }.distinct() shouldBe listOf(StepStatus.SKIPPED)
         }
 
+    @Test
+    fun `a step led to a page closed to testers fails nothing, and its checks do not look at the page of the step before`() =
+        runTest {
+            val f = fixture()
+            val closed =
+                ActionOutcome(
+                    ActionStatus.SUCCEEDED,
+                    "could not judge goto: closed",
+                    failureReason = FailureReason.BROWSER_ERROR,
+                    judged = false,
+                )
+            f.agents.script = { call, _ -> if (call.scenarioStep == "closed") closed else ActionOutcome(ActionStatus.SUCCEEDED, "ok") }
+            val step =
+                step("closed", employees(), StepAction.Run("goto"), emits = "thing_made")
+                    .copy(assertions = listOf(AssertionSpec.Oracle("/test/x", null, null, null)))
+
+            f.runner().run(campaign(setup = setup(), steps = listOf(step)))
+
+            f.evidence.eventList.shouldBeEmpty()
+            f.steps("closed", StepKind.RUN).map { it.status }.distinct() shouldBe listOf(StepStatus.SKIPPED)
+            f.evidence.assertionList
+                .filter { it.scenarioStep == "closed" }
+                .map { it.verdict }
+                .distinct() shouldBe listOf(Verdict.SKIPPED)
+        }
+
     private val lostSignIn = ActionOutcome(ActionStatus.FAILED, "The login page shows no form", failureReason = FailureReason.LOGIN_FAILED)
 
     @Test

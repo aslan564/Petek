@@ -46,7 +46,8 @@ import kotlin.time.Duration.Companion.seconds
  * - `mobile`: at `width` (default 375) × 812 the page is not wider than the screen (a phone's job also asks at 320, the
  *   width of a page zoomed in), and no button on it lies under something fixed to the screen wherever the page is scrolled,
  *   and on a phone no button, link or field lies under another one, no two texts lie over each other, no text is cut off
- *   without a sign and no menu or dialog the page opens begins outside the screen, a moment later either;
+ *   without a sign and no menu or dialog the page opens begins outside the screen, a moment later either; a page without a
+ *   viewport tag that breaks any of this is told once for the missing tag alone;
  * - `session`: with the cookies gone (an expired session) the page no longer shows the signed-in user; the tester then
  *   signs in again with the `login` flow. Visitors and signed-out testers skip it;
  * - `perf`: how fast the page became usable, as the browser timed it (first byte, DOM ready, load, largest contentful
@@ -165,7 +166,7 @@ internal class SiteHealthRunFunction(
                         val landed = pathOf(currentUrl())
                         links.firstOrNull { !samePath(pathOf(it), landed) }?.let { next -> checkBack(landed, next, where, problems) }
                     }
-                    if ("mobile" in checks) checkWidth(job, path, where, width, problems)
+                    if ("mobile" in checks) problems += widthProblems(job, path, where, width, layers)
                     val health = act("read what the page reported") { session.health(pageSince(since), slow) }
                     // Once each: a look's reload repeats what the first load reported.
                     if ("console" in checks) {
@@ -220,6 +221,23 @@ internal class SiteHealthRunFunction(
         }
 
     private suspend fun RunTrace.isSignIn(): Boolean = SIGN_IN_PAGE.containsMatchIn(pathOf(currentUrl())) && !signedIn()
+
+    /**
+     * What [checkWidth] finds; one problem, told once per step, for a site without a viewport tag: a phone lays such a page out as
+     * wide as a desktop's and shows it shrunk, so nothing measured in a narrow window is true there. [told] is the step's.
+     */
+    private suspend fun RunTrace.widthProblems(
+        job: PageShare.Job,
+        path: String,
+        where: String,
+        width: Int,
+        told: MutableSet<String>,
+    ): List<String> {
+        val found = mutableListOf<String>()
+        checkWidth(job, path, where, width, found)
+        if (found.isEmpty() || runtime.session.pageFacts()?.sizedForPhones != false) return found
+        return listOf("$where has no viewport tag, so a phone shows it as wide as on a desktop and shrunk").filter { told.add(NO_VIEWPORT) }
+    }
 
     /** The page's width on a phone or tablet: at the job's device, or at `width` without one; a desktop is not measured. */
     private suspend fun RunTrace.checkWidth(
@@ -386,6 +404,7 @@ internal class SiteHealthRunFunction(
         const val DEFAULT_WIDTH = 375
         const val DEFAULT_MAX_LINKS = 30
         private const val PHONE_HEIGHT = 812
+        private const val NO_VIEWPORT = "no viewport tag"
         private const val NARROWEST = 320
         private val LEAVING = 10.seconds
         private const val TOLERANCE_PX = 1

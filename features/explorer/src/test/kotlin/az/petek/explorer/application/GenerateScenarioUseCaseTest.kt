@@ -1270,6 +1270,12 @@ class GenerateScenarioUseCaseTest {
             it.assertions.shouldBeEmpty()
             it.emits shouldBe null
         }
+        // Its example is a number or a code, it is for a coupon, or the page says nothing of it: no text is looked for.
+        val account = Models.field("account").copy(example = "e.g. 1001-2002-9999")
+        for (field in listOf(account, Models.field("promo_code"), Models.field("title").copy(name = "", label = ""))) {
+            happy(field).assertions.shouldBeEmpty()
+        }
+        happy(Models.field("title").copy(example = "e.g. Broken lamp")).assertions.isEmpty() shouldBe false
     }
 
     @Test

@@ -18,6 +18,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ClosedPageException
 import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.mail.domain.MailTimeoutException
 import az.petek.mail.domain.MailboxException
@@ -65,6 +66,14 @@ internal suspend fun RunTrace.outcomeOf(body: suspend RunTrace.() -> ActionOutco
         ActionOutcome(ActionStatus.ERROR, "Test inbox unreachable: ${e.message}", failureReason = FailureReason.MAIL_UNAVAILABLE)
     } catch (e: ControlCoveredException) {
         couldNotJudge(CHECKED[function] ?: function, "something lies over what is to be pressed (${e.message}).")
+    } catch (e: ClosedPageException) {
+        // The tester kept off by itself: that says nothing about the site, unless the tester cannot sign in without it.
+        if (function in RunFunctions.ACCOUNTS) {
+            failed(FailureReason.BROWSER_ERROR, "Browser error: ${e.message}")
+        } else {
+            // The reason tells the runner that the checks of the step would look at the page of the one before.
+            couldNotJudge(function, e.message.orEmpty()).copy(failureReason = FailureReason.BROWSER_ERROR)
+        }
     } catch (e: BrowserActionException) {
         failed(FailureReason.BROWSER_ERROR, "Browser error: ${e.message}")
     } catch (e: OracleException) {

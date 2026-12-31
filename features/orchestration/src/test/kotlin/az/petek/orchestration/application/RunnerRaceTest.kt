@@ -311,6 +311,21 @@ class RunnerRaceTest {
             f.steps("race", StepKind.EMIT).map { it.agentId?.value } shouldBe listOf("a03")
         }
 
+    @Test
+    fun `a winner whose action broke off after the site took its request emits all the same`() =
+        runTest {
+            val f = fixture()
+            val crash = ActionOutcome(ActionStatus.ERROR, "page crashed", failureReason = FailureReason.BROWSER_ERROR)
+            f.racing(
+                requests = mapOf("a02" to listOf(TICKET to 409), "a03" to listOf(TICKET to 303)),
+                outcomes = mapOf("a03" to crash),
+            )
+
+            f.runner().run(race(emits = "ticket_approved"))
+
+            f.steps("race", StepKind.EMIT).map { it.agentId?.value } shouldBe listOf("a03")
+        }
+
     // --- who lost, who failed --------------------------------------------------------------------------------------------
 
     @Test

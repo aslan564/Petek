@@ -18,6 +18,7 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import az.petek.evidence.domain.StepStatus
@@ -717,6 +718,65 @@ class EmptyFormRunFunctionTest {
 
             outcome.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
             browser.actions shouldContain "fillSelector #income=3000"
+        }
+
+    @Test
+    fun `a page without a server that says it is done to the empty form too accepted it`() =
+        runTest {
+            for (said in listOf("Quote ready", "Prescription issued", "Access granted")) {
+                browser.forms[SEND] = listOf(name)
+                browser.onAction = { action ->
+                    when {
+                        action.startsWith("navigate") -> opened()
+                        action == "clickSelector $SEND" -> shown = "Order\n$said"
+                    }
+                }
+
+                run().failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            }
+        }
+
+    @Test
+    fun `a page closed to testers is not judged, and is no fault of the site`() =
+        runTest {
+            browser.onAction = { if (it.startsWith("navigate")) throw ClosedPageException("/order is closed to testers") }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.judged shouldBe false
+            outcome.failureReason shouldBe FailureReason.BROWSER_ERROR
+            outcome.summary shouldContain "/order is closed to testers"
+            fixture.run("login").status shouldBe ActionStatus.FAILED
+        }
+
+    @Test
+    fun `a site that says how long a text must be gets one that long before anything is judged`() =
+        runTest {
+            val message = FormField("#message", "textarea", "Message", optional = false)
+            browser.forms[SEND] = listOf(message)
+            browser.visibleSelectors += message.selector
+            var text = ""
+            browser.onAction = { action ->
+                when {
+                    action.startsWith("navigate") -> {
+                        opened()
+                    }
+
+                    action.startsWith("fillSelector #message=") -> {
+                        text = action.substringAfter('=')
+                    }
+
+                    action == "clickSelector $SEND" -> {
+                        shown =
+                            if (text.length in 1..49) "Order\nMessage must be minimal 50 characters" else "Order\nThanks for your message"
+                    }
+                }
+            }
+
+            val outcome = run()
+
+            withClue(outcome.summary) { outcome.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED }
         }
 
     /** A form of one field, called [label], that says it saved whatever it holds and then [keeps] what was typed or not. */

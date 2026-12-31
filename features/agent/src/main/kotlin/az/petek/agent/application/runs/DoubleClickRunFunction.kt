@@ -59,10 +59,11 @@ internal class DoubleClickRunFunction(
             val paid = FormValues.money(fields)
             val values = FormValues.of(fields, runtime.identity, now(), mark) + listOfNotNull(paid?.let(::told))
             // The text of its own a form without a free text field has: the address, the number or the name typed into it.
+            // The page's own example is none: a calculator may well show the same sum in two places.
             val text =
                 mark.takeIf { fields.any { it.type in TEXT_TYPES && FormValues.kindOf(it) == it.type } }
                     ?: fields
-                        .filter { it.type in TYPED && FormValues.kindOf(it) != "password" }
+                        .filter { it.type in TYPED && FormValues.kindOf(it) !in NOT_OWN }
                         .mapNotNull { values[it.selector] }
                         .filter { it.length >= MIN_TOLD }
                         .maxByOrNull { it.length }
@@ -219,6 +220,7 @@ internal class DoubleClickRunFunction(
     private companion object {
         val TEXT_TYPES = setOf("text", "textarea")
         val TYPED = TEXT_TYPES + setOf("email", "tel")
+        val NOT_OWN = setOf("password", "code", "number", "day")
         const val MIN_TOLD = 5
         const val OWN_SUM = "17"
         const val MARK_RADIX = 36

@@ -79,13 +79,8 @@ internal class EmptyFormRunFunction(
             // A form of numbers alone (a limit, an amount) is empty without its numbers.
             val texts = asked.filter { it.type in TEXT_TYPES }.ifEmpty { asked.filter { it.type == "number" } }
             if (texts.isEmpty()) return@execute notJudged("the form of $submit on ${addressOf(page)} asks for no text")
-            val form =
-                Form(
-                    page,
-                    submit,
-                    FormValues.of(fields, runtime.identity, now(), "Pətək & ${step.templates.pass ?: step.scenarioStep}", signsUp),
-                    signsUp,
-                )
+            val text = "Pətək & ${step.templates.pass ?: step.scenarioStep}"
+            val form = Form(page, submit, text, FormValues.of(fields, runtime.identity, now(), text, signsUp), signsUp)
             accounts.around(this, signsUp) { judge(form, fields, texts) }
         }
 
@@ -93,7 +88,8 @@ internal class EmptyFormRunFunction(
     private class Form(
         val page: String,
         val submit: String,
-        val values: Map<String, String>,
+        val text: String,
+        var values: Map<String, String>,
         val signsUp: Boolean,
     ) {
         var sent = 0
@@ -128,12 +124,12 @@ internal class EmptyFormRunFunction(
         captureScreenshot()
 
         val filled =
-            again(form)
+            again(form)?.let { longEnough(form, fields, it) }
                 ?: return notJudged("$submit was not shown on ${addressOf(page)} a second time")
         // Read before the page is opened again, and only where it matters: a form that is gone would be waited for.
         val note = if (empty.sameAs(filled)) keptNote(form, fields) else null
-        // A site without a server answers in words alone: words that say it is done, and that the empty form did not get.
-        val told = filled.done && !empty.sameAs(filled)
+        // A site without a server answers in words alone: words that say it is done.
+        val told = filled.done
         if (!filled.confirmed && !told) {
             RefusalWords.problem(filled, fields)?.let { return failed(FailureReason.UNEXPECTED_RESULT, "${addressOf(page)}: $it.") }
             return notJudged("the filled form was not clearly accepted either (${filled.describe()})")
@@ -199,6 +195,18 @@ internal class EmptyFormRunFunction(
         return succeeded(
             "${addressOf(page)} did not take its form without ${named(texts)} like the filled one$refused (${empty.describe()}).$untried",
         )
+    }
+
+    /** What became of [filled], sent once more with a longer text when the site said that this one is too short. */
+    private suspend fun RunTrace.longEnough(
+        form: Form,
+        fields: List<FormField>,
+        filled: FormResult,
+    ): FormResult {
+        if (filled.confirmed) return filled
+        val least = LeastLength.saidIn(filled.shown)?.takeIf { it > form.text.length } ?: return filled
+        form.values = LeastLength.lengthened(fields, form.values, form.text, least)
+        return again(form) ?: filled
     }
 
     /** The only field of [form] when it asks for a note and still holds what was sent: it changes a note, it adds none. */

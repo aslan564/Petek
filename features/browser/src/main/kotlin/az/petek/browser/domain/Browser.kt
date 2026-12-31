@@ -515,6 +515,8 @@ data class PageHealth(
     val errorsElsewhere: List<ErrorElsewhere> = emptyList(),
     /** What the site answered the last page load with (an address, a link, a form); null when no page was loaded. */
     val lastPage: PageAnswer? = null,
+    /** Addresses the tester's own proxy let nobody through to, whenever that was ([OwnNetwork.keptAway]). */
+    val keptAway: Set<String> = emptySet(),
 ) {
     val isHealthy: Boolean get() = consoleErrors.isEmpty() && failedRequests.isEmpty() && slowResponses.isEmpty()
 
@@ -656,6 +658,8 @@ data class PageFacts(
     val textOverlaps: List<OverlapFact> = emptyList(),
     /** Texts and labels of buttons cut in the middle, with neither a sign ("…") nor a way to scroll to the rest. */
     val clippedTexts: List<String> = emptyList(),
+    /** Whether the page tells a phone how wide to lay it out (`<meta name="viewport">`); without that it is shown shrunk. */
+    val sizedForPhones: Boolean = true,
 )
 
 /** The control (or text) [name] lies under the control (or text) [over]. */

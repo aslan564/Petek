@@ -27,7 +27,7 @@ object FormParts {
     private val LAST = Regex("review(?: (?:your|and|the) .{1,30})?", RegexOption.IGNORE_CASE)
     private val BACK =
         Regex(
-            "(?:go )?back|prev(?:ious)?(?: step)?|geri(?: qayıt)?|əvvəlki(?: addım)?|назад|предыдущий(?: шаг)?|önceki(?: adım)?|înapoi",
+            "(?:go )?back|prev(?:ious)?(?: step)?|geri(?: qayıt)?|əvvəlki(?: addım)?|назад|предыдущ(?:ий(?: шаг)?|ая|ее)|önceki(?: adım)?|înapoi",
             RegexOption.IGNORE_CASE,
         )
 

@@ -12,6 +12,7 @@
 package az.petek.explorer.domain
 
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
@@ -125,6 +126,39 @@ class LooseFormsTest {
         for (other in listOf("Español", "↑", "+")) {
             forms("""<main>$order<input name="q"><button>$other</button></main>""") shouldBe listOf(listOf("item") to "Order")
         }
+    }
+
+    @Test
+    fun `every button the script of the browser ends a form at sends one here, too`() {
+        val script = checkNotNull(javaClass.getResource("/az/petek/browser/infrastructure/form-fields.js")).readText()
+        val list = script.substringAfter("const SENDS = ").substringAfter("[").substringBefore("].map(plain)")
+        val words = Regex("'([^']+)'").findAll(list).map { it.groupValues[1].replace(" ?", " ").removeSuffix("$") }.toList()
+
+        words shouldContainAll listOf("log in", "save", "войти", "yadda saxla", "kaydet")
+        words
+            .filterNot {
+                LooseForms.maySend(ScannedButton("button", "button", it, name = null, id = null, testId = null, ref = null))
+            }.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a button that goes back a step sends no form, whatever sign stands before it`() {
+        for (back in listOf("Previous", "← Previous", "Previous step", "« Əvvəlki", "Предыдущая", "Önceki adım")) {
+            forms("""<main><div><label><input type="checkbox" name="read"> Mark as read</label><button>$back</button></div></main>""")
+                .shouldBeEmpty()
+        }
+    }
+
+    @Test
+    fun `a coupon is sent by the button beside it, not by the one that ends the order`() {
+        forms(
+            """<main><div><div><input name="promo" placeholder="Promo code..."><button aria-label="Apply promo code"></button></div>
+            <p>Total 5</p><button class="primary">Checkout</button></div></main>""",
+        ) shouldBe listOf(listOf("promo") to "Apply promo code")
+        // Any other field is sent by the main button; what stands beside it only helps to fill it in.
+        forms(
+            """<main><div><div><input name="city"><button>Find me</button></div><button class="primary">Save</button></div></main>""",
+        ) shouldBe listOf(listOf("city") to "Save")
     }
 
     @Test

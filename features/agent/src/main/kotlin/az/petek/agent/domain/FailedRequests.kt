@@ -11,6 +11,7 @@
 
 package az.petek.agent.domain
 
+import az.petek.browser.domain.OwnNetwork
 import az.petek.browser.domain.PageHealth
 
 /**
@@ -22,7 +23,7 @@ object FailedRequests {
     private const val ARROW = " -> "
 
     /** Not the site's silence: the browser gave the request up itself, or the tester's own proxy refused it. */
-    private val NOT_THE_SITE = listOf("ERR_ABORTED", "ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED", "ERR_BLOCKED_BY_CLIENT")
+    private val NOT_THE_SITE = listOf("ERR_ABORTED", "ERR_BLOCKED_BY_CLIENT")
     private val READING = setOf("GET", "HEAD", "OPTIONS")
     private const val TOO_MANY_REQUESTS = 429
 
@@ -52,5 +53,6 @@ object FailedRequests {
 
     private fun status(request: String): Int? = request.substringAfterLast(ARROW, "").toIntOrNull()
 
-    private fun unanswered(request: String): Boolean = status(request) == null && NOT_THE_SITE.none { it in request }
+    private fun unanswered(request: String): Boolean =
+        status(request) == null && NOT_THE_SITE.none { it in request } && !OwnNetwork.keptAway(request)
 }

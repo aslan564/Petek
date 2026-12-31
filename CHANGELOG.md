@@ -17,6 +17,28 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   code can look up: a choice that stays after going back or is lost by a reload, rows that do not fit the choice, a search that
   does not find a row by its own text, a count or a total that is not the rows', a server error. Code makes the same actions
   again on the page opened anew, twice; only what is wrong both times is in the report. Nothing is saved, sent or deleted.
+- **A site without a server that takes the empty form just like the filled one is told.** Until now both saying "Quote ready" was
+  "could not judge". "Issued" and "granted" are words of success, too.
+- **A form gets values its fields take.** The example in the field decides where its name says nothing ("NNNN-NNNN", "e.g. 95",
+  "6-digit code", "+1 (555) 000-0000"), every next day of a form is a later one (a stay ends after it began), a birthday lies in the
+  past, a child is five and "Minutes" asks for a number.
+- **A text the site calls too short is sent again as long as the site asks** before the form is judged.
+- **Two forms of one part of a page, told apart by a heading, each get their own fields** in the check steps as well, not only in
+  the explorer. A coupon is sent by the button beside it, not by "Checkout".
+
+### Fewer false alarms
+
+- **A field for a number, a code or a coupon is not expected to show a text of the tester's** ("the text was not seen").
+- **"Previous" sends no form.** A guide with a box to tick was opened as a form.
+- **A picture the tester's own proxy keeps away is advice, not a broken picture.** One of the site itself is still told, and so is
+  one on a host nobody knows when the tester has no proxy.
+- **The account, telephone or code a field shows as its example is not typed itself**, only made-up digits in its form. A personal
+  number still is: it carries a check digit. The explorer keeps only the form of an
+  example, but for one that is all the name its field has.
+- **A site without a viewport tag is told once for the missing tag.** A phone shows its pages shrunk, so "61 px wider" and "texts lie
+  over each other", true only in a narrow window, are not told of it.
+- **A step that could not be judged tells the other testers of nothing it made.**
+- **A check whose page is closed to testers is "not evaluated"** instead of failed; signing in there still fails.
 
 ## 0.12.2 (2026-12-30)
 
