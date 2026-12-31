@@ -138,19 +138,21 @@ internal class RestoringBrowserSession(
     ) {
         runCatching { lost.close() }
         val fresh = reopen()
-        try {
-            // Before the page is opened: it may write, or lead to a closed one, as it opens.
-            keptOff.forEach { (host, frames, closed) -> fresh.keepOff(host, frames, closed) }
-            if (held?.let { fresh.holdWrites(it) } == false) {
-                // What was asked for now might change something; without a page nothing is asked at all.
-                throw BrowserActionException("the browser was opened anew and can no longer keep the page from changing something", cause)
+        val holds =
+            try {
+                // Before the page is opened: it may write, or lead to a closed one, as it opens.
+                keptOff.forEach { (host, frames, closed) -> fresh.keepOff(host, frames, closed) }
+                held?.let { fresh.holdWrites(it) } != false
+            } catch (e: BrowserActionException) {
+                runCatching { fresh.close() }
+                throw e
             }
-        } catch (e: BrowserActionException) {
-            runCatching { fresh.close() }
-            throw e
-        }
         current = fresh
         restoredAt = clock.now()
+        if (!holds) {
+            // What was asked for now might change something; the new browser stays on its empty page for the steps after this one.
+            throw BrowserActionException("the browser was opened anew and can no longer keep the page from changing something", cause)
+        }
         screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
         val url = lastUrl
         if (url != null) runCatching { fresh.navigate(url) }

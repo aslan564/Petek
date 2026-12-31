@@ -21,6 +21,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.infrastructure.PlaywrightBrowserEngine
 import az.petek.core.time.SystemHarnessClock
@@ -119,6 +120,23 @@ class ListChecksRunFunctionTest {
         outcome.judged shouldBe true
         outcome.summary shouldContain "The list of /issues does what it says: its count"
         outcome.summary shouldContain "It was looked at instead of /plain: /plain shows no list."
+    }
+
+    @Test
+    fun `a page closed to testers gives its place to the next one too`() {
+        val closed = { real: BrowserSession ->
+            object : BrowserSession by real {
+                override suspend fun navigate(pathOrUrl: String) {
+                    if ("/plain" in pathOrUrl) throw ClosedPageException("/plain is closed to testers")
+                    real.navigate(pathOrUrl)
+                }
+            }
+        }
+        val outcome = on(ListSite(), "/plain", "counts", around = closed, others = "/issues")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.summary shouldContain "is closed to testers"
+        on(ListSite(), "/plain", "counts", around = closed).judged shouldBe false
     }
 
     @Test

@@ -78,6 +78,14 @@ internal object ListActs {
     private val ORDERS = setOf("do", "action", "cmd", "command", "op", "operation", "task", "exec")
     private val STATUS_KEY = Regex("state|status|filter|type|is|view|show", RegexOption.IGNORE_CASE)
 
+    /** Keys of an address that turn pages or change how the page looks, not which rows it shows and in which order. */
+    val NO_CHOICE =
+        Regex(
+            "page|p|pg|offset|start|cursor|after|before|lang|language|locale|hl|theme|view|layout|format|display|style|export|" +
+                "download|print|action|do|cmd|op|method|token|per_?page|limit|size|page_?size|tab",
+            RegexOption.IGNORE_CASE,
+        )
+
     /** `page=2` turns a page, `page=delete` opens one. */
     private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
     private val HOST = Regex("^https?://[^/?#]*", RegexOption.IGNORE_CASE)

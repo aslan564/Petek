@@ -51,6 +51,9 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **A site without a viewport tag is told once for the missing tag.** A phone shows its pages shrunk, so "61 px wider" and "texts lie
   over each other", true only in a narrow window, are not told of it.
 - **A step that could not be judged tells the other testers of nothing it made.**
+- **A form or button something lies over is "not evaluated"**, not an error of the browser.
+- **A page that stops answering for 150 seconds gets a new browser** instead of holding up the tester; what the old one had sent is
+  "not known", not "nothing was sent".
 - **A check whose page is closed to testers is "not evaluated"** instead of failed; signing in there still fails.
 
 ## 0.12.2 (2026-12-30)

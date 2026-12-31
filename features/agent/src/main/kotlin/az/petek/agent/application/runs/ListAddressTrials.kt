@@ -379,7 +379,7 @@ internal class ListAddressTrials(
         address: String,
     ): List<Pair<String, String>> = queryOf(way).filter { (key, value) -> value.isNotEmpty() && valueOf(address, key) != value }
 
-    private fun asksFor(key: String) = !NO_CHOICE.matches(key)
+    private fun asksFor(key: String) = !ListActs.NO_CHOICE.matches(key)
 
     /** The rows end somewhere: what lies behind, as after the last row of the last page was deleted, must say so. */
     private suspend fun pastTheEnd(): List<ListFinding> {
@@ -447,14 +447,6 @@ internal class ListAddressTrials(
         /** Values that ask for nothing. */
         val NOTHING = setOf("", "0", "-1", "all", "any")
         val SORTS = Regex("sort|order", RegexOption.IGNORE_CASE)
-
-        /** What turns pages or changes how the page looks, not which rows it shows and in which order. */
-        val NO_CHOICE =
-            Regex(
-                "page|p|pg|offset|start|cursor|after|before|lang|language|locale|hl|theme|view|layout|format|display|style|export|" +
-                    "download|print|action|do|cmd|op|method|token|per_?page|limit|size|page_?size|tab",
-                RegexOption.IGNORE_CASE,
-            )
 
         /** "No label", "Assigned to anybody": a choice, but the one the page may treat as none. */
         val NOBODY = Regex("^no\\b|nobody|anybody|heç kim|никто|никому", RegexOption.IGNORE_CASE)

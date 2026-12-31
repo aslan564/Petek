@@ -15,6 +15,7 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.RangeFilter
 import az.petek.browser.domain.VisitCounters
+import az.petek.browser.domain.mutationsSeen
 import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.NonCancellable
@@ -59,7 +60,8 @@ internal class ListDriver(
         trace.open(page)
         address = trace.currentUrl()
         val shown = settled(null) ?: empty()
-        asked = session.mutations(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
+        // One a lost browser sent is not among them, and is held back then.
+        asked = session.mutationsSeen(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
         val view = shown?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
         mark = view.facts.mark
         passedOver = ListView.strangers(view.facts.lines, view.facts.rows.size)

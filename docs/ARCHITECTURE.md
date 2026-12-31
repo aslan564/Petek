@@ -113,7 +113,7 @@ sequenceDiagram
      that only asserts (no `do` or `run`) sends nothing to the site and is not paced. A `parallel` step ignores the
      limit, so `petek plan`, `petek run` and the panel warn (never block) when one can start more actors than
      `max_parallel_actors` (`CampaignValidator.warnings`, Faza 24.15).
-   - With `emits`, the object id is read from the configured id source and the event is published with t0: the
+   - With `emits`, and when the action could be judged, the object id is read from the configured id source and the event is published with t0: the
      answer to the actor's own write request (`emits.request`, else its first accepted one), the publish time kept
      apart; without a write the page showed, the publish, and latencies become a range.
    - Assertions are evaluated per actor. `only_one_succeeds` is evaluated per group, from evidence (see "Races").

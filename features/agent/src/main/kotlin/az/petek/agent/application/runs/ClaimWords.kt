@@ -80,6 +80,7 @@ internal object ClaimWords {
                 "группа раздел отдел kategori klasör grup bölüm"
         ).split(' ')
     private val UNIT = Regex("\\([^)]*\\)")
+    private val COUNTER = Regex("\\((?:0|[1-9]\\d*)\\)")
     private val CLOSES = "close bağla закрыть kapat".split(' ')
     private val SIGNS = listOf("≥", ">=", ">") to listOf("≤", "<=", "<")
     private val COUNTED = Regex("\\s*[(\\[]\\d[\\d.,  ]*[)\\]]\\s*$")
@@ -221,12 +222,12 @@ internal object ClaimWords {
         heading: String,
     ): Boolean = same(name, heading) || thing(name).let { it.isNotEmpty() && it == thing(heading) }
 
-    /** The unit a [name] gives in brackets: "Salary (k)"; a number there counts something. */
+    /** The unit a [name] gives in brackets: "Salary (k)", "Salary (000)"; a plain number there counts something. */
     fun unitsIn(name: String): Set<String> =
         UNIT
             .findAll(name)
             .map { it.value.plain() }
-            .filter { unit -> unit.any(Char::isLetter) || unit.any { it in "$€£₼₽₺%" } }
+            .filterNot(COUNTER::matches)
             .toSet()
 
     /** Whether [name] says no more than that something is chosen or compared: "Filter", "From". */

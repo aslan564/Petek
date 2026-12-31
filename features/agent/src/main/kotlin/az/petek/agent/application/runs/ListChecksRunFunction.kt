@@ -18,6 +18,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
+import az.petek.browser.domain.ClosedPageException
 import az.petek.evidence.domain.StepStatus
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -88,7 +89,13 @@ internal class ListChecksRunFunction(
                     .filter { isPath(it) && it != page }
             val limit = minOf(timeLimit, step.timeout / 2)
             val started = now()
-            val outcome = checkList(page, args["list"]?.trim()?.ifEmpty { null }, checks, limit)
+            val outcome =
+                try {
+                    checkList(page, args["list"]?.trim()?.ifEmpty { null }, checks, limit)
+                } catch (e: ClosedPageException) {
+                    if (others.isEmpty()) throw e
+                    notJudged("${addressOf(page)} is closed to testers (${e.message?.trimEnd('.')})")
+                }
             if (outcome.judged) outcome else insteadOf(outcome, page, others.distinct(), checks) { limit - started.elapsedUntil(now()) }
         }
 

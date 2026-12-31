@@ -279,7 +279,8 @@ internal class ClaimCheck(
         val with = again(made[at])
         made.drop(at + 1).forEach { again(it) }
         val before = standing()
-        val asksForIt = choicesIn(with.url) != choicesIn(without.url) || ClaimWords.isIn(before.url, text)
+        val chosen = choicesIn(with.url) - choicesIn(without.url).toSet()
+        val asksForIt = (chosen + choicesIn(before.url)).any { ClaimWords.isIn(it, text) } || chosen.any { it.isAbout(made[at]) }
         if (!asksForIt) return Answer.Untold("the address does not say \"$text\", so a reload may forget it")
         if (before.standing(text) == 0) return Answer.Untold("no control shows \"$text\"")
         val rows = list(null)
@@ -303,11 +304,18 @@ internal class ClaimCheck(
         return Answer.Wrong("reload ${text.plain()}", "${ShownList.pathOf(after.url)} opened again does not show \"$text\" any more")
     }
 
-    /** What [address] may say of a choice: its path and its keys, without where in the list it stands or which part of the page is shown. */
+    /** What [address] may say of a choice: its path, and its keys but for the page of the list and how it is shown. */
     private fun choicesIn(address: String): List<String> {
         val parts = address.substringBefore('#').split('?', '&')
-        val part = address.substringAfter('#', "").takeIf { '=' in it || it.length > MOST_PART }
-        return listOf(parts.first()) + parts.drop(1).filterNot { it.substringBefore('=').lowercase() in PLACES } + listOfNotNull(part)
+        return listOf(parts.first()) + parts.drop(1).filterNot { ListActs.NO_CHOICE.matches(it.substringBefore('=')) } +
+            listOf(address.substringAfter('#', ""))
+    }
+
+    /** Whether this part of an address is about what [chooser] chooses, whatever it calls the choice: `status=3`, or a state of the page nobody can read. */
+    private fun String.isAbout(chooser: MadeAction): Boolean {
+        val key = ClaimWords.folded(substringBefore('=', "")).split(' ').filter { it.isNotEmpty() }
+        val names = ClaimWords.folded("${chooser.field} ${chooser.section}").split(' ')
+        return key.any { it in names } || (length > MOST_PART && none { it in "/?&=.- " })
     }
 
     /** `10,000` is `10000`, and 01.05.2024 is 2024-05-01. */
@@ -615,24 +623,6 @@ internal class ClaimCheck(
 
     private companion object {
         const val BUTTON = "button"
-
-        /** Keys of an address that say where in a list one stands. */
-        val PLACES =
-            setOf(
-                "page",
-                "p",
-                "pg",
-                "paged",
-                "page_no",
-                "pagenumber",
-                "page_number",
-                "offset",
-                "start",
-                "skip",
-                "cursor",
-                "after",
-                "before",
-            )
 
         /** A longer `#…` holds the state of the page, a shorter one names a part of it. */
         const val MOST_PART = 20

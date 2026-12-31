@@ -102,6 +102,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **«Tətbiq et» düyməsinin sözləri iki yerdədir:** `range-filters.js` və `list-facts.js` öz siyahılarını saxlayır; birləşdirmək
   lazımdır. `list-facts.js` formanın gizli `action` sahəsinə baxmır və ünvanı `<base>`-ə görə oxumur, `range-filters.js` baxır.
 - **Daim görünən `role="alert"` bildirişi** olan səhifədə `list_checks` aralıqları (ən az, ən çox) yoxlamır və bunu nəticədə demir.
+- **Mühakimə olunmayan addımın hadisəsi:** `emits` olan addım "mühakimə edilmədi" ilə bitəndə hadisə yayılmır və onu gözləyən
+  testerlər vaxt bitənə qədər gözləyib "not received" ilə uğursuz sayılır; səbəblə buraxılmalıdırlar (`StepExecutor.failedEmitter`).
+  Valyuta sözləri `RowClaims`, `ListValues` və `MoneyTexts`-də də ayrıca yazılıb.
 - **Aralıqda valyuta müqayisə olunmur:** «Price (AZN)» sahələri «Price (USD)» sütununa aid sayılır; valyuta sözləri də iki yerdədir
   (`range-filters.js`, `ListRangeTrials`). Brauzerin öz rədd etdiyi ədəd (`step`) və yalnız yazı ilə deyilən «yeri dəyişdirildi»
   xəbəri də tanınmır. Yazısı bir dildə, kod adı başqa dildə olan sahələr («Qiymət», `name=price_min`) yoxlanmır.

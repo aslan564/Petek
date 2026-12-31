@@ -434,8 +434,9 @@ class RecordChecksRunFunctionTest {
     }
 
     @Test
-    fun `a cancelled text that stands in the edit form again is for a person to look at`() =
+    fun `a cancelled text that stands in the edit form again is for a person to look at`() {
         outcomeOf(cancelKeepsText).shouldTell(FailureReason.UNEXPECTED_RESULT, "cancelled stands there again once the form is opened anew")
+    }
 
     @Test
     fun `a cancel that asks first, and a draft kept by Close, are nothing wrong`() {

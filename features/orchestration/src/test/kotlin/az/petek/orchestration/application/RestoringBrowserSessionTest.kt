@@ -164,6 +164,11 @@ class RestoringBrowserSessionTest {
             shouldThrow<BrowserActionException> { session.clickSelector("#approve") }
 
             fresh.actions shouldBe emptyList()
+
+            // The next step is no longer held back, and has a browser that works.
+            session.releaseWrites()
+            session.navigate("/tickets/7")
+            fresh.actions.shouldNotBeEmpty()
         }
 
     @Test
