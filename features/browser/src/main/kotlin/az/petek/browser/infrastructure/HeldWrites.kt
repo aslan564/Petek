@@ -113,7 +113,7 @@ internal class HeldWrites(
         val name = PageWrites.nameOf(request)
         if (name !in passing) return false
         val body = PageWrites.bodyOf(request) ?: return false
-        return !isGraphQl(name, body) && opening.any { it.name == name && ReadingBodies.alike(it.body, body) }
+        return !GraphQlBodies.speaks(name, body) && opening.any { it.name == name && ReadingBodies.alike(it.body, body) }
     }
 
     private fun asks(request: Request): Boolean =
@@ -123,9 +123,9 @@ internal class HeldWrites(
 
     private fun reads(request: Request): Boolean =
         request.method().uppercase() in READING ||
-            (request.method() == "POST" && runCatching { request.postData() }.getOrNull()?.let(::isGraphQlQuery) == true)
+            (request.method() == "POST" && runCatching { request.postData() }.getOrNull()?.let(GraphQlBodies::onlyAsks) == true)
 
-    internal companion object {
+    companion object {
         private const val EVERYTHING = "**/*"
         private const val NO_CONTENT = 204
         private const val NO_SOCKETS =
@@ -134,11 +134,6 @@ internal class HeldWrites(
         private const val SOCKETS = "() => window.__petekSockets || []"
         private const val BLOCKED_BY_CLIENT = "blockedbyclient"
         private val READING = setOf("GET", "HEAD", "OPTIONS")
-
-        // Only the start: a pattern over the whole text runs out of stack on a long query. What a search field sends as its
-        // "query" is a word, GraphQL's opens a brace or says that it is a query.
-        private val QUERY = Regex("\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:\\{|(?:query|fragment)\\b)")
-        private val WRITES = Regex("\\b(mutation|subscription)\\b")
 
         /** An address that keeps what it is sent, however much it looks like a question. */
         private val KEEPS =
@@ -172,21 +167,6 @@ internal class HeldWrites(
         ): Boolean =
             name.startsWith("POST ") && !UnsafeLinks.looksUnsafe(name) &&
                 !keeps(name.substringAfter("://").substringAfter('/', "")) &&
-                !isGraphQl(name, body) && ReadingBodies.asks(body)
-
-        private val GRAPHQL_ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
-        private val GRAPHQL_BODY = Regex("\"operationName\"\\s*:|\"query\"\\s*:\\s*\"(?:\\s|\\\\[nrt])*(?:mutation|subscription)\\b")
-
-        /** Whether [body], sent to [address], speaks GraphQL. */
-        fun isGraphQl(
-            address: String,
-            body: String,
-        ): Boolean = GRAPHQL_ADDRESS.containsMatchIn(address) || GRAPHQL_BODY.containsMatchIn(body) || QUERY.containsMatchIn(body)
-
-        /** Whether [body] asks a GraphQL service for data and nothing in it could change any. */
-        fun isGraphQlQuery(body: String): Boolean {
-            val start = QUERY.find(body) ?: return false
-            return body.indexOf('{', start.range.last) >= 0 && !WRITES.containsMatchIn(body)
-        }
+                !GraphQlBodies.speaks(name, body) && ReadingBodies.asks(body)
     }
 }
