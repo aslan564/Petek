@@ -21,6 +21,7 @@ internal object SiteWords {
     /** How sites in other languages turn a form down. */
     private const val OTHER_REFUSALS =
         "eroare|incorect|obligatori|completa[tț]i|introduce[tț]i|nu (coincid|este|exist|poate)|" +
+            "există deja|" +
             "fehler|ungültig|pflichtfeld|bitte|erreur|invalide|obligatoire|veuillez|" +
             "obligatorio|inválid|errore|błąd|wymagane|nieprawidł"
 
@@ -66,12 +67,14 @@ internal object SiteWords {
         Regex(
             "(?<!un|$NOTHING)success|thank you|thanks|" +
                 "(?<!$NOTHING)" +
-                "\\b(?:(?:saved|created|completed|confirmed|submitted|added|booked|done)\\b$NO_TIME|" +
+                "\\b(?:(?:saved|created|completed|confirmed|submitted|added|booked|done|filed|placed|scheduled|" +
+                "(?:been|successfully) (?:updated|changed|renamed|removed|deleted))\\b$NO_TIME|" +
                 "(?:sent|received)\\b$NO_TIME_BUT_A_SUM)|göndərildi$NO_TIME_BUT_A_SUM|" +
                 "uğur(?!suz|$WAS_NOT)|təşəkkür|" +
+                "(?<!$NOTHING)\\bready\\b(?! in)|(?<!\\p{L})hazırdır|" +
                 "(?:saxlan(?:ıl)?dı|yaradıldı|tamamlandı|yeniləndi)$NO_TIME|qəbul (?:edildi|olundu)|" +
                 "əlavə (?:edildi|olundu)$NO_TIME|" +
-                "(?<!не|не |без)успешн|спасибо|(?<!\\p{L})готово(?!\\p{L})|" +
+                "(?<!не|не |без)успешн|спасибо|(?<!\\p{L})готов[аоы]?(?!\\p{L})|" +
                 "(?<!(?:не|ничего)(?: был[аои]?)?(?: ещ[её])?(?: полностью)? )" +
                 "(?:(?:сохран[её]н|создан|добавлен|обновл[её]н|оформлен|принят)[аоы]?(?!\\p{L})$NO_TIME|" +
                 "отправлен[аоы]?(?!\\p{L})$NO_TIME_BUT_A_SUM)|" +
@@ -92,7 +95,9 @@ internal object SiteWords {
     /** How sites turn a form down without a status that says so. */
     val REFUSAL =
         Regex(
-            "error|invalid|required|must |cannot|can't|can not|not valid|missing|failed|please (enter|fill|provide|type|select)|" +
+            "error|invalid|required|must |cannot|can't|can not|not valid|missing|failed|already (exists?|taken|in use|used)|" +
+                "artıq (var|mövcud|istifadə)|" +
+                "уже (существ|занят|использ)|zaten (var|mevcut|kullan)|please (enter|fill|provide|type|select)|" +
                 "xəta|səhv|düzgün deyil|yanlış|etibarsız|yazın|yazmalı|doldur|" +
                 "daxil edin|daxil olunmalı|zəhmət olmasa.{0,40}seçin|vacib(?! deyil)|mütləq|məcburi(?! deyil)|" +
                 "tələb olunur|olmalıdır|boş ola|boş qal|" +
@@ -140,6 +145,15 @@ internal object SiteWords {
         Regex(
             "(?:(?:(?:your|work|contact|sizin) )?(?:e-?mail|e-?poçt)(?: address| ünvanı(?:nız)?)?|" +
                 "(?:ваша )?(?:электронная |эл\\. ?)?почта|адрес (?:электронной |эл\\. ?)?почты|e-?posta(?: adresi(?:niz)?)?)[\\s*:]*",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** A label that asks for a remark of one's own beside a thing; not a comment, which is written to be sent. */
+    val NOTE =
+        Regex(
+            "(?<!\\p{L})(?:notes?(?! +(?:number|no|title|id)(?!\\p{L}))|remarks?|memo|" +
+                "not[aă]|notlar(?:ı(?:m|nız)?)?|not(?:u|umu?|unuzu?)|" +
+                "qeyd(?:i(?:mi?|nizi?)?|lər(?:i(?:m|niz)?)?)?|примечани[ея]|заметк[аиу])(?!\\p{L})|^not[\\s*:]*$",
             RegexOption.IGNORE_CASE,
         )
 

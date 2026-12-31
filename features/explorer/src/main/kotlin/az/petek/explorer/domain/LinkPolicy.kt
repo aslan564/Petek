@@ -31,6 +31,9 @@ enum class SkipReason {
     /** Closed to testers by whoever opened the site for testing: no step could use the page, so it is not learned. */
     CLOSED,
 
+    /** The owner's instructions say to leave it alone ([AskedArea.forbids]). */
+    LEFT_ALONE,
+
     /** A machine endpoint (`/api/…`, `/graphql`, the `/test/…` oracle API), not a page. */
     NOT_A_PAGE,
 
@@ -57,6 +60,7 @@ class LinkPolicy(
     private val robots: RobotsRules = RobotsRules.NONE,
     /** Tells of a raw path, with its query if any, whether testers must keep off it. */
     private val closed: (String) -> Boolean = { false },
+    private val leftAlone: (URI) -> Boolean = { false },
 ) {
     fun verdict(
         url: URI,
@@ -81,6 +85,8 @@ class LinkPolicy(
             !robots.allows(asked(url)) -> LinkVerdict.Skip(SkipReason.ROBOTS)
 
             closed(asked(url)) -> LinkVerdict.Skip(SkipReason.CLOSED)
+
+            leftAlone(url) -> LinkVerdict.Skip(SkipReason.LEFT_ALONE)
 
             else -> LinkVerdict.Follow
         }

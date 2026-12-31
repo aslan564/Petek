@@ -28,6 +28,8 @@ data class ScannedDocument(
     val hasRefs: Boolean,
     /** A table with headings over at least three rows of cells: a list of things. */
     val hasTable: Boolean = false,
+    /** Several entries of one kind side by side, each with things to press: a list of things drawn without a table. */
+    val hasRows: Boolean = false,
 ) {
     companion object {
         val EMPTY = ScannedDocument(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 0, false)
@@ -101,6 +103,8 @@ data class ScannedButton(
     val place: DomPlace? = null,
     /** Chooses what the page shows (a tab, a switch, a button that stays pressed or opens a menu) instead of sending something. */
     val chooses: Boolean = false,
+    /** The id of the form the button sends, when it says one (`form="..."`). */
+    val form: String? = null,
     /** The page itself marks it as the main button of its form, by a class or a variant called primary. */
     val primary: Boolean = false,
 )
@@ -120,7 +124,15 @@ object HtmlScanner {
     private val PRIMARY = Regex("(?!.*(?:outline|text|border|ring|non|not|link|secondary|ghost))[a-z0-9_-]*primary")
     private const val MIN_HEADINGS = 2
     private const val MIN_ROWS = 3
+    private const val MIN_ENTRIES = 2
+    private val ENTRY_TAGS = setOf("li", "article")
+    private val ROW_TAGS = setOf("li", "article", "div", "section")
+    private val HEADING_TAGS = setOf("h2", "h3", "h4", "h5", "h6")
+    private val NO_ROWS_IN = setOf("nav", "header", "footer", "dialog", "select", "table")
     private val CHOOSING_ROLES = setOf("tab", "switch", "menuitem", "option", "radio", "checkbox")
+    private val SENDING = setOf("submit", "image")
+    private val DIALOG_ROLES = setOf("dialog", "alertdialog")
+    private val DIALOG_CLASSES = setOf("modal", "dialog", "popup")
     private val CHOOSING_STATES = setOf("aria-pressed", "aria-selected", "aria-haspopup")
 
     private val TAG =
@@ -224,19 +236,28 @@ object HtmlScanner {
         }
     }
 
+    /** An element that is still open, with what was met in it so far. */
+    private class OpenElement(
+        val name: String,
+        val number: Int,
+        val kind: String,
+        val scope: String?,
+    ) {
+        var pressed = 0
+        var headed = false
+
+        /** How many entries of each kind stand directly in it. */
+        val entries = HashMap<String, Int>()
+    }
+
     private class FormBuilder(
         val attributes: Map<String, String>,
+        val place: DomPlace,
     ) {
         val fields = mutableListOf<FieldBuilder>()
         val buttons = mutableListOf<ScannedButton>()
         var methodOverride: String? = null
     }
-
-    private class OpenElement(
-        val name: String,
-        val number: Int,
-        val scope: String?,
-    )
 
     private class ScanState {
         private val links = mutableListOf<ScannedLink>()
@@ -256,8 +277,12 @@ object HtmlScanner {
 
         /** The open elements, outermost first, each with the number it got when it was opened. */
         private val around = ArrayDeque<OpenElement>()
+        private var hasRows = false
         private var elements = 0
         private var sections = 0
+
+        /** The numbers of the elements that are dialogs. */
+        private val dialogs = HashSet<Int>()
 
         private var form: FormBuilder? = null
         private var anchor: Pair<Map<String, String>, StringBuilder>? = null
@@ -283,13 +308,19 @@ object HtmlScanner {
             attributes["data-testid"]?.takeIf { it.isNotBlank() }?.let(testIds::add)
             if (REF_ATTRIBUTE in attributes) hasRefs = true
             elements++
-            if (name !in VOID) around.addLast(OpenElement(name, elements, scopeOf(attributes)))
+            if (name == "a" || name == "button") around.lastOrNull()?.let { it.pressed++ }
+            if (name in HEADING_TAGS) around.lastOrNull()?.headed = true
+            if (name !in VOID) {
+                val kind = "$name.${attributes["class"].orEmpty().trim().substringBefore(' ')}"
+                around.addLast(OpenElement(name, elements, kind, scopeOf(attributes)))
+            }
+            if (isDialog(name, attributes)) dialogs += elements
             if (name in SECTION_STARTS) sections++
             table(name, attributes["role"])
             when (name) {
                 "form" -> {
                     closeForm()
-                    form = FormBuilder(attributes)
+                    form = FormBuilder(attributes, place())
                 }
 
                 "a" -> {
@@ -341,7 +372,19 @@ object HtmlScanner {
                 "button" -> closeButton()
             }
             val at = around.indexOfLast { it.name == name }
-            if (at >= 0) while (around.size > at) around.removeLast()
+            if (at >= 0) while (around.size > at) left(around.removeLast())
+        }
+
+        /** [element] is over: what it held counts for the one around it, and it may be an entry of a list there. */
+        private fun left(element: OpenElement) {
+            val parent = around.lastOrNull() ?: return
+            parent.pressed += element.pressed
+            parent.headed = parent.headed || element.headed
+            val entry = element.name in ROW_TAGS && (element.pressed > 1 || (element.headed && element.pressed > 0))
+            if (!entry || around.any { it.name in NO_ROWS_IN }) return
+            // Two are enough where the page says itself that they are entries and each has its own things to press.
+            val enough = if (element.name in ENTRY_TAGS && element.pressed > 1) MIN_ENTRIES else MIN_ROWS
+            if (parent.entries.merge(element.kind, 1, Int::plus)!! >= enough) hasRows = true
         }
 
         private fun table(
@@ -426,6 +469,7 @@ object HtmlScanner {
             id = attributes["id"]?.takeIf { it.isNotBlank() },
             testId = attributes["data-testid"]?.takeIf { it.isNotBlank() },
             ref = attributes[REF_ATTRIBUTE]?.toIntOrNull(),
+            form = attributes["form"]?.trim()?.takeIf { it.isNotEmpty() },
             formAction = attributes["formaction"]?.trim()?.takeIf { it.isNotEmpty() },
             formMethod = attributes["formmethod"]?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
             chooses = attributes["role"]?.trim()?.lowercase() in CHOOSING_ROLES || CHOOSING_STATES.any { it in attributes },
@@ -484,12 +528,39 @@ object HtmlScanner {
             button = null
         }
 
+        private fun isDialog(
+            name: String,
+            attributes: Map<String, String>,
+        ): Boolean =
+            name == "dialog" || attributes["role"]?.trim()?.lowercase() in DIALOG_ROLES ||
+                attributes["class"].orEmpty().split(' ').any { it.lowercase() in DIALOG_CLASSES }
+
+        /**
+         * A button may send a form it does not stand in: it names the form (`form="new-item"`), or both stand in one dialog,
+         * the button in its footer. A dialog with several forms says nothing about which of them its button sends.
+         */
+        private fun takeOutsideButton(form: FormBuilder) {
+            if (form.fields.isEmpty() || form.buttons.any { it.type in SENDING }) return
+            val named = form.attributes["id"]?.let { id -> looseButtons.firstOrNull { it.form == id && it.type in SENDING } }
+            val dialog = form.place.around.lastOrNull { it in dialogs }
+            val alone = dialog != null && forms.count { dialog in it.place.around && it.fields.isNotEmpty() } == 1
+            val beside =
+                looseButtons.firstOrNull {
+                    alone && it.form == null && dialog in it.place?.around.orEmpty() && it.place!!.order > form.place.order &&
+                        LooseForms.maySend(it)
+                }
+            val button = named ?: beside ?: return
+            looseButtons -= button
+            form.buttons += button.copy(type = "submit")
+        }
+
         fun result(): ScannedDocument {
             closeAnchor()
             closeLabel()
             closeButton()
             closeForm()
             closeSelect()
+            forms.forEach(::takeOutsideButton)
             return ScannedDocument(
                 links = links.toList(),
                 forms =
@@ -514,6 +585,7 @@ object HtmlScanner {
                 imagesWithoutAlt = imagesWithoutAlt,
                 hasRefs = hasRefs,
                 hasTable = hasTable,
+                hasRows = hasRows,
             )
         }
     }

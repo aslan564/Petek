@@ -19,6 +19,7 @@ import az.petek.core.testing.SequentialIdGenerator
 import az.petek.explorer.domain.ActionKind
 import az.petek.explorer.domain.ActionModel
 import az.petek.explorer.domain.ExplorationId
+import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.NewRecordForms
 import az.petek.explorer.domain.PageModel
 import az.petek.explorer.support.Models
@@ -26,6 +27,7 @@ import az.petek.explorer.testing.InMemoryExplorationRepository
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.net.URI
@@ -34,12 +36,24 @@ import java.net.URI
 class RecordStepsTest {
     private val known =
         setOf("login", "register_owner", "seed_company", "register_and_login", "site_health", "page_checks", "direct_url") +
-            setOf("empty_form", "search_form", "double_click", "edit_form", "wrong_login", "form_trials", "record_checks", "list_checks")
+            setOf(
+                "empty_form",
+                "search_form",
+                "double_click",
+                "edit_form",
+                "wrong_login",
+                "form_trials",
+                "record_checks",
+                "list_checks",
+                "basket_checks",
+                "form_parts",
+            )
     private val manager = setOf("manager")
 
     private fun records(
         pages: List<PageModel>,
         readOnly: Boolean = false,
+        asks: String? = null,
         actions: List<ActionModel> = emptyList(),
         target: String = "https://portal.test",
     ): List<StepAction.Run> {
@@ -54,7 +68,7 @@ class RecordStepsTest {
                 SequentialIdGenerator(),
             )
         val model = Models.model(pages = listOf(Models.page("/")) + pages, actions = actions).copy(target = URI(target))
-        val request = ScenarioRequest(ExplorationId("exp_1"), null, 8, false).copy(readOnly = readOnly)
+        val request = ScenarioRequest(ExplorationId("exp_1"), null, 8, false).copy(readOnly = readOnly, instructions = asks)
         val campaign = useCase.compose(model, request).campaign
         validator.validate(campaign, known).shouldBeEmpty()
         return campaign.steps.mapNotNull { it.action as? StepAction.Run }.filter { it.function == "record_checks" }
@@ -83,6 +97,16 @@ class RecordStepsTest {
     }
 
     @Test
+    fun `one form that makes the same thing in many places gets one step, a form of another thing its own`() {
+        val made = listOf("/files/_new/main", "/files/_new/draft/docs", "/notes/new", "/labels/new")
+
+        records(
+            made.map { Models.page(it, create("save", it), reachableBy = manager) },
+        ).map { it.args["page"] } shouldContainExactlyInAnyOrder
+            listOf("/files/_new/main", "/notes/new", "/labels/new")
+    }
+
+    @Test
     fun `a form behind a button is opened by it`() {
         val form = create("save", null).copy(opener = "#add")
 
@@ -108,6 +132,96 @@ class RecordStepsTest {
 
         records(pages).shouldBeEmpty()
     }
+
+    @Test
+    fun `a record of the pages for those who run the site is made only where the owner asked for them, and never by a visitor`() {
+        val groups = Models.page("/admin/groups", create("add", "/admin/groups"), reachableBy = manager)
+        val open = Models.page("/admin/tags", create("tag", "/admin/tags"), reachableBy = setOf("anonymous"))
+
+        records(listOf(groups, open)).shouldBeEmpty()
+        records(listOf(groups, open), asks = "Test /admin").map { it.args["page"] } shouldContainExactly listOf("/admin/groups")
+    }
+
+    @Test
+    fun `a rule kept in the settings is a record where the owner asked for that address, what is set already is not`() {
+        val pattern = Models.field("pattern", required = true)
+        // Whether the button of the form was taken for one that makes ("Protect tag") or for one that saves ("Save rule").
+        listOf(ActionKind.UPDATE, ActionKind.CREATE).forEach { kind ->
+            fun rule(
+                path: String,
+                vararg fields: FieldModel,
+            ) = Models.page(path, Models.form(kind, "save", path, *fields), reachableBy = manager)
+            val pages =
+                listOf(
+                    rule("/shop/settings/tags", pattern),
+                    rule("/shop/settings/general", pattern, Models.field("motto").copy(prefilled = true)),
+                    rule("/shop/settings/keys", pattern),
+                    rule("/shop/settings", pattern),
+                )
+
+            withClue(kind) {
+                records(pages).shouldBeEmpty()
+                records(pages, asks = "Test /shop/settings").map { it.args["page"] } shouldContainExactly listOf("/shop/settings/tags")
+            }
+        }
+    }
+
+    @Test
+    fun `a form of the settings that makes a key, takes an account, decides or sets something gets no record, whatever its kind`() {
+        listOf(
+            Triple("/shop/settings/api", "Create token", "Name"),
+            Triple("/shop/settings/integrity", "Generate API key", "Label"),
+            Triple("/shop/settings/integrity", "Token yarat", "Etiket"),
+            Triple("/shop/settings/developer", "Save", "Tag"),
+            Triple("/shop/settings/bank-accounts", "Add account", "Account holder name"),
+            Triple("/shop/settings/payouts", "Save", "Holder name"),
+            Triple("/shop/settings/cards", "Add card", "Name on card"),
+            Triple("/shop/settings/tags", "Approve", "Tag"),
+            Triple("/shop/settings/saml", "Save", "Issuer"),
+            Triple("/shop/settings/authentication", "Save rule", "Issuer"),
+            Triple("/shop/settings/apikeys", "Generate", "Label"),
+            Triple("/shop/settings/deployKeys", "Save", "Title pattern"),
+            Triple("/shop/settings/app-passwords/new", "Create", "Label"),
+            Triple("/shop/settings/integrity", "Generate key", "Label"),
+            Triple("/shop/settings/integrity", "Connect", "Name"),
+            Triple("/shop/settings/integrity", "Save", "Name"),
+            Triple("/shop/settings/labels", "Generate key", "Label"),
+            Triple("/shop/settings/firewall", "Add rule", "Rule name"),
+            Triple("/shop/settings/ip-allowlist", "Add rule", "Name"),
+            Triple("/shop/settings/accessRules", "Save rule", "Name"),
+            Triple("/shop/settings/allow-list", "Add rule", "Name"),
+            Triple("/shop/settings/blockList", "Add rule", "Name"),
+            Triple("/shop/settings/automations", "Add rule", "Name"),
+            Triple("/shop/settings/tag-manager", "Save", "Container"),
+        ).forEach { (path, button, label) ->
+            listOf(ActionKind.UPDATE, ActionKind.CREATE).forEach { kind ->
+                withClue("$path, $button, $kind") { settingsForm(kind, path, button, label).shouldBeEmpty() }
+            }
+        }
+        settingsForm(ActionKind.CREATE, "/shop/settings/general", "Save", "Site title").shouldBeEmpty()
+        listOf("Save rule" to "Name", "Создать метку" to "Name", "Save" to "Name pattern").forEach { (button, label) ->
+            withClue(button) { settingsForm(ActionKind.CREATE, "/shop/settings/branches/edit", button, label).size shouldBe 1 }
+        }
+        settingsForm(ActionKind.UPDATE, "/shop/settings/labels", "Save", "Name").size shouldBe 1
+        settingsForm(ActionKind.CREATE, "/shop/settings/rules", "Save", "Name").size shouldBe 1
+    }
+
+    private fun settingsForm(
+        kind: ActionKind,
+        path: String,
+        button: String,
+        label: String,
+    ) = records(
+        listOf(
+            Models.page(
+                path,
+                Models.form(kind, "save", path, Models.field("name", required = true).copy(label = label)),
+                reachableBy = manager,
+            ),
+        ),
+        asks = "Test /shop/settings",
+        actions = listOf(Models.action("save", kind, path, name = button)),
+    )
 
     @Test
     fun `at most five kinds of records are followed, and none on a site that is only looked at`() {

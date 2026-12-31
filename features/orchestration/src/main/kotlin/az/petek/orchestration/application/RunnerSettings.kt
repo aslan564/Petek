@@ -82,6 +82,8 @@ data class RunnerSettings(
                 "edit_form",
                 "wrong_login",
                 "record_checks",
+                "basket_checks",
+                "form_parts",
             )
     }
 }

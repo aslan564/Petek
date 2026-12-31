@@ -19,6 +19,19 @@ package az.petek.explorer.domain
 object Selectors {
     private val TEST_ID_SELECTOR = Regex("""^\[data-testid="((?:[^"\\]|\\.)*)"]$""")
 
+    /**
+     * An id a program makes up anew whenever the page is drawn (`mantine-d69eixx2p`, `:r3:`, a UUID): it finds nothing on the
+     * page opened again. The browser scripts `form-fields.js` and `list-facts.js` go by the same pattern.
+     */
+    internal val MADE_UP =
+        Regex(
+            "^mantine-[a-z0-9]{6,}|^(?:mui|ember)-?[0-9]+$|[:«]r[0-9a-z]*[:»]|(?:^|-)_r_[0-9a-z]+_|" +
+                "[0-9a-f]{8}-[0-9a-f]{4}-|(?:^|[-_])(?=[a-z0-9]*[a-z][0-9]+[a-z]+[0-9])[a-z0-9]{8,}(?:$|[-_])",
+        )
+
+    /** Whether [id] names the same element when the page is opened again. */
+    fun isLasting(id: String): Boolean = !MADE_UP.containsMatchIn(id)
+
     fun testId(id: String): String = "[data-testid=\"${escape(id)}\"]"
 
     fun id(id: String): String = "[id=\"${escape(id)}\"]"

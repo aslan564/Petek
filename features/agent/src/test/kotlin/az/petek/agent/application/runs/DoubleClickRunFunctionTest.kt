@@ -17,6 +17,7 @@ import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.FormField
+import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.TextRows
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -24,6 +25,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
 /** `double_click`: one double click that saves two things (2026-12-29). */
@@ -192,6 +194,109 @@ class DoubleClickRunFunctionTest {
                     "fillSelector #loan=500",
                     "fillSelector #part=0.5",
                 )
+        }
+
+    /** A payment page that takes the sum [times] times on a double click and says what is left on [told]. */
+    private suspend fun pay(
+        times: Int,
+        told: String = "/requests",
+    ): ActionOutcome {
+        var money = 5000
+        var at = ""
+        browser.forms[SEND] = listOf(FormField("#sum", "number", "Amount", optional = false))
+        browser.onAction = { action ->
+            if (action.startsWith("navigate ")) at = action.removePrefix("navigate ")
+            if (action == "doubleClickSelector $SEND") {
+                money -= times * 17
+                at = "/thanks"
+            }
+        }
+        browser.snapshotProvider = {
+            val shown = if (at == told) "Balance\n$ %,d.50".format(Locale.ROOT, money) else "Thank you"
+            PageSnapshot(browser.url, "", emptyList(), "Pay 1 bill\n$shown\n3 cards")
+        }
+        return run()
+    }
+
+    @Test
+    fun `an amount taken twice is told by the balance, one taken once is not`() =
+        runTest {
+            pay(times = 2).let {
+                it.failureReason shouldBe FailureReason.SAVED_TWICE
+                it.summary shouldContain "took 17 twice: 'Balance' moved by 34"
+            }
+            pay(times = 1).status shouldBe ActionStatus.SUCCEEDED
+        }
+
+    @Test
+    fun `a list the page forgets when it is opened again is read before that, beside an amount too`() =
+        runTest {
+            for ((rows, reason) in listOf(2 to FailureReason.SAVED_TWICE, 1 to null)) {
+                browser.forms[SEND] =
+                    listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
+                browser.onAction = { action ->
+                    if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
+                    if (action == "doubleClickSelector $SEND") browser.rows[text] = TextRows(rows, alike = rows, view = "")
+                    if (action.startsWith("navigate ")) browser.rows.clear()
+                }
+
+                val outcome = run()
+
+                outcome.failureReason shouldBe reason
+                outcome.summary shouldContain if (rows == 2) "saved the same thing 2 times" else "saved one thing"
+            }
+        }
+
+    @Test
+    fun `beside an amount the list is read again once the page is opened anew, where a second row may show`() =
+        runTest {
+            // One entry, or a message that names it beside the entry; the list comes a moment after the page.
+            for (first in listOf(TextRows(1, alike = 1, view = ""), TextRows(2, alike = 1, view = ""))) {
+                var saved = false
+                var looks = 0
+                browser.rows.clear()
+                browser.forms[SEND] =
+                    listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
+                browser.onAction = { action ->
+                    if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
+                    if (action == "doubleClickSelector $SEND") {
+                        saved = true
+                        browser.rows[text] = first
+                    }
+                    if (saved && action.startsWith("navigate ")) {
+                        looks = 1
+                        browser.rows.clear()
+                    }
+                }
+                browser.snapshotProvider = {
+                    if (looks > 0 && looks++ == 2) browser.rows[text] = TextRows(2, alike = 2, view = "")
+                    PageSnapshot(browser.url, "", emptyList(), "Expenses")
+                }
+
+                run().failureReason shouldBe FailureReason.SAVED_TWICE
+            }
+        }
+
+    @Test
+    fun `an amount taken twice is told although the list shows one entry`() =
+        runTest {
+            var money = 5000
+            browser.forms[SEND] =
+                listOf(FormField("#title", "text", "Reason", optional = false), FormField("#sum", "number", "Amount", optional = false))
+            var drawn = money
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #title=")) text = action.substringAfter('=')
+                if (action.startsWith("navigate ")) drawn = money
+                if (action == "doubleClickSelector $SEND") {
+                    money -= 34
+                    browser.rows[text] = TextRows(1, alike = 1, view = "")
+                }
+            }
+            browser.snapshotProvider = {
+                PageSnapshot(browser.url, "", emptyList(), "Balance\n$ %,d.50".format(Locale.ROOT, drawn))
+            }
+
+            run().summary shouldContain "took 17 twice"
         }
 
     private companion object {

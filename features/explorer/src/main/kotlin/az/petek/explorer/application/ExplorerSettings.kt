@@ -51,8 +51,8 @@ data class ExplorerSettings(
     /** How many pages with a form are asked about their rules (one more LLM call each); 0 turns the question off. */
     val maxFormQuestions: Int = 10,
     /** How many buttons of a page, and of the whole site, are pressed to see whether they show a form ([OpenedForms]). */
-    val maxLooksPerPage: Int = 4,
-    val maxLooks: Int = 16,
+    val maxLooksPerPage: Int = 6,
+    val maxLooks: Int = 40,
     val formQuestionMaxTextChars: Int = 6_000,
     val formQuestionMaxOutputTokens: Int = 5_000,
     val liveEffectTimeout: Duration = 3.seconds,

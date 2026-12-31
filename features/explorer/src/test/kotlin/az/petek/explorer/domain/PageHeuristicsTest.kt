@@ -292,6 +292,21 @@ class PageHeuristicsTest {
     }
 
     @Test
+    fun `of several buttons that send a form the one the page marks as the main one is taken`() {
+        fun chosen(vararg looks: String?) =
+            inspect("https://site.test/news/new") {
+                form("/news") {
+                    field("Title", "title", testId = "title")
+                    looks.forEachIndexed { index, look -> submit("Save $index", testId = "save-$index", look = look) }
+                }
+            }.forms.single().submitSelector
+
+        chosen("ui button", "ui primary button") shouldBe "[data-testid=\"save-1\"]"
+        chosen("btn-secondary", null) shouldBe "[data-testid=\"save-0\"]"
+        chosen("btn btn-primary", "btn btn-primary") shouldBe "[data-testid=\"save-0\"]"
+    }
+
+    @Test
     fun `an e-mail code form is a verification, never an approval, although its button says Təsdiqlə`() {
         val facts =
             inspect("https://site.test/verify?email=a%40b.c") {
@@ -401,6 +416,29 @@ class PageHeuristicsTest {
         form.fields.map { it.selector } shouldContainExactly listOf("[data-testid=\"email\"]", "role=textbox[name=\"Parol\"]")
         form.submitSelector shouldBe "role=button[name=\"Daxil ol\"]"
         facts.actions.single().name shouldBe "Daxil ol"
+    }
+
+    @Test
+    fun `a button that turns the pages of a list is not taken for the one that sends the search above it`() {
+        fun sentBy(vararg buttons: String): String? {
+            val elements =
+                listOf(PageElement(1, "textbox", "Search", "input", null, "", true)) +
+                    buttons.mapIndexed { at, name -> PageElement(at + 2, "button", name, "button", null, null, true) }
+            return PageHeuristics
+                .inspect(
+                    PageSnapshot("https://site.test/", "App", elements, ""),
+                    ScannedDocument.EMPTY,
+                    URI("https://site.test/"),
+                ).forms
+                .single()
+                .submitSelector
+        }
+
+        for (name in listOf("Previous Result", "Next page", "« Prev page", "Əvvəlki səhifə", "Следующая страница", "Önceki sayfa")) {
+            sentBy(name) shouldBe null
+            sentBy(name, "Find") shouldBe "role=button[name=\"Find\"]"
+        }
+        sentBy("Next") shouldBe "role=button[name=\"Next\"]"
     }
 
     @Test

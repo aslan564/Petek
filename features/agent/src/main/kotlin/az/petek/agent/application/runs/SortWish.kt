@@ -25,12 +25,17 @@ internal data class SortWish(
     val way: Way?,
     /** The words of the option, to find its column by. */
     val label: String,
+    /** Whether the words themselves say it; a plain "Name" only leads people to expect A to Z. */
+    val sure: Boolean = true,
 ) {
     enum class By { DATE, PRICE, NAME, COLUMN }
 
     /** What [view]'s rows show of what they are sorted by; null when that cannot be told without a guess. */
     fun column(view: ListView): List<ListCell>? {
         val columns = view.facts.columns
+        // A thing may have been given a name of blanks: it stands among the others like an empty cell.
+        val named = view.rows.count { it.title.isNotBlank() } * 2 > view.rows.size
+        if (columns.isEmpty() && by == By.NAME) return view.rows.map { ListCell(it.title) }.takeIf { named }
         if (columns.isEmpty()) return view.rows.map { ofCard(it) ?: return null }
         val cells = columns.indices.associateWith { view.column(it) ?: return null }
         val index =
@@ -87,10 +92,6 @@ internal data class SortWish(
 
     private fun ofCard(row: ListRow): ListCell? =
         when (by) {
-            By.NAME -> {
-                row.title.takeIf { it.isNotBlank() }?.let { ListCell(it) }
-            }
-
             By.PRICE -> {
                 MoneyTexts
                     .amounts(row.text)
@@ -103,7 +104,7 @@ internal data class SortWish(
                 dateOf(row)
             }
 
-            By.COLUMN -> {
+            By.NAME, By.COLUMN -> {
                 null
             }
         }
@@ -181,17 +182,20 @@ internal data class SortWish(
         private val NAME = Regex("(?:\\p{L}+ )?(?:name|title|ad|adı|isim|başlıq|başlık|имя|название|наименование)", RegexOption.IGNORE_CASE)
         private val NEWEST =
             Regex(
-                "\\b(?:newest|latest|recent(?:ly)?)\\b(?<!least recent)(?<!least recently)|" +
+                "\\b(?:newest|latest|recent(?:ly)?|f[ua]rthest (?:due )?date)\\b(?<!least recent)(?<!least recently)|" +
                     "(?<!\\p{L})ən yeni|yenilər|yenidən köhnəyə|əvvəlcə yeni|новые|недавн|(?<!\\p{L})en yeni|yeniden eskiye",
                 RegexOption.IGNORE_CASE,
             )
         private val OLDEST =
             Regex(
-                "\\b(?:oldest|least recent(?:ly)?|earliest)\\b|(?<!\\p{L})ən köhnə|köhnələr|köhnədən yeniyə|əvvəlcə köhnə|старые|(?<!\\p{L})en eski|eskiden yeniye",
+                "\\b(?:oldest|least recent(?:ly)?|earliest|(?:closest|soonest|nearest) (?:due )?date)\\b|(?<!\\p{L})ən köhnə|" +
+                    "köhnələr|köhnədən yeniyə|əvvəlcə köhnə|старые|(?<!\\p{L})en eski|eskiden yeniye",
                 RegexOption.IGNORE_CASE,
             )
         private val A_TO_Z = Regex("(?<!\\p{L})[aа]\\s*(?:-|–|—|→|to|>)\\s*[zя](?!\\p{L})", RegexOption.IGNORE_CASE)
         private val Z_TO_A = Regex("(?<!\\p{L})[zя]\\s*(?:-|–|—|→|to|>)\\s*[aа](?!\\p{L})", RegexOption.IGNORE_CASE)
+        private val ALPHABET = Regex("alphabetic|əlifba|алфавит", RegexOption.IGNORE_CASE)
+        private val REVERSED = Regex("reversed?|tərs|əks|обратн", RegexOption.IGNORE_CASE)
         private val RISING = Regex("low(?:est)? (?:to|-|–|→) high|\\basc(?:ending)?\\b|↑|\\bartan|по возраст", RegexOption.IGNORE_CASE)
         private val FALLING =
             Regex(
@@ -234,6 +238,19 @@ internal data class SortWish(
                 else -> null
             }
 
+        /** The same for [label] of a link that sorts, where a bare "Name" is the name of a sorting and nothing else. */
+        fun ofLink(
+            label: String,
+            headings: List<String>,
+        ): SortWish? =
+            of(label, headings)
+                ?: SortWish(By.NAME, Way.UP, label, sure = false).takeIf { NAME.matches(label.trim()) && headings.isEmpty() }
+
+        /** Whether [label] asks for what is due next: "Earliest due date", "Closest deadline". */
+        fun asksWhatIsDue(label: String): Boolean = OLDEST.containsMatchIn(label) && DUE.containsMatchIn(label)
+
+        private val DUE = Regex("(?<!\\p{L})due(?!\\p{L})|deadline|son tarix|son tarih|müddət|срок", RegexOption.IGNORE_CASE)
+
         /** The words that say no more than "newest first"; what was viewed, sold or answered lately has a day of its own. */
         private val ONLY_WHEN =
             Regex(
@@ -259,7 +276,8 @@ internal data class SortWish(
             way: Way,
             headings: List<String>,
         ): SortWish? {
-            val about = LETTERS.findAll(label.replace(A_TO_Z, " ").replace(Z_TO_A, " ")).map { it.value }.toList()
+            val bare = listOf(A_TO_Z, Z_TO_A, REVERSED).fold(label) { text, said -> text.replace(said, " ") }
+            val about = LETTERS.findAll(bare).map { it.value }.toList()
             // "Brand name A-Z" is about the brand: a column called "Name" alone does not show it.
             val other = about.filterNot { BY_NAME.matches(it) }.joinToString(" ")
             return when {
@@ -291,7 +309,9 @@ internal data class SortWish(
         ): SortWish? {
             val price = priceWay(label)
             val time = one(OLDEST.containsMatchIn(label), NEWEST.containsMatchIn(label))
-            val alphabet = one(A_TO_Z.containsMatchIn(label), Z_TO_A.containsMatchIn(label))
+            val alphabet =
+                one(A_TO_Z.containsMatchIn(label), Z_TO_A.containsMatchIn(label))
+                    ?: (if (REVERSED.containsMatchIn(label)) Way.DOWN else Way.UP).takeIf { ALPHABET.containsMatchIn(label) }
             val way = one(RISING.containsMatchIn(label), FALLING.containsMatchIn(label))
             val heading = headings.count { isIn(it, label) } == 1
             return when {

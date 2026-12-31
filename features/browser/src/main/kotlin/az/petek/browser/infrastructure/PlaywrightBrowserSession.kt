@@ -11,12 +11,15 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.LookShot
@@ -198,7 +201,9 @@ internal class PlaywrightBrowserSession private constructor(
         val bound = TargetPaths.bind(options.baseUrl, pathOrUrl)
         performAction("navigate to $bound") {
             restoreSessionStorage(bound)
-            health.openedByAddress { page.navigate(bound) }
+            // The browser loads nothing for the `#` address it stands on, and what the last step left would stay on the page.
+            val standsThere = '#' in bound && runCatching { options.baseUrl.resolve(bound) }.getOrNull()?.toString() == page.url()
+            health.openedByAddress { if (standsThere) openAnew(page.url()) else page.navigate(bound) }
         }
     }
 
@@ -318,7 +323,10 @@ internal class PlaywrightBrowserSession private constructor(
         return path.takeIf { closed(path + address.rawQuery?.let { "?$it" }.orEmpty()) }
     }
 
-    override suspend fun lookBehind(selector: String) {
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) {
         performAction("look behind $selector") {
             val past =
                 when {
@@ -331,6 +339,10 @@ internal class PlaywrightBrowserSession private constructor(
                 kept = KeptState.of(page)
                 held = HeldWrites(page.context()).also { it.hold(page) }
                 answering.start()
+            }
+            typed.forEach { (field, text) ->
+                val box = firstVisible(field)
+                if (box.evaluate(ElementQuestions.IS_CHOICE) == true) selectOption(box, text) else fillInto(box, text)
             }
             firstVisible(selector).click()
         }
@@ -403,7 +415,7 @@ internal class PlaywrightBrowserSession private constructor(
         element: Locator,
         file: Path,
     ) {
-        if (element.evaluate(IS_FILE_FIELD) == true) {
+        if (element.evaluate(ElementQuestions.IS_FILE_FIELD) == true) {
             element.setInputFiles(file)
         } else {
             page.waitForFileChooser { element.click() }.setFiles(file)
@@ -422,7 +434,7 @@ internal class PlaywrightBrowserSession private constructor(
             if (matches.count() == 0) {
                 null
             } else {
-                (matches.first().evaluate(FIELD_VALUE) as? String)?.let { SecretRedactor.redactText(it.trim(), masked()) }
+                (matches.first().evaluate(ElementQuestions.FIELD_VALUE) as? String)?.let { SecretRedactor.redactText(it.trim(), masked()) }
             }
         }
 
@@ -434,7 +446,7 @@ internal class PlaywrightBrowserSession private constructor(
             val matches = located(selector)
             when {
                 matches.count() == 0 -> null
-                attribute == "checked" -> shownOrFirst(matches).evaluate(CHECKED) as? String
+                attribute == "checked" -> shownOrFirst(matches).evaluate(ElementQuestions.CHECKED) as? String
                 else -> shownOrFirst(matches).getAttribute(attribute)
             }
         }
@@ -689,16 +701,34 @@ internal class PlaywrightBrowserSession private constructor(
             }
         }
 
-    override suspend fun goBack(): Boolean = performAction("go back") { page.goBack() != null }
+    override suspend fun goBack(): Boolean =
+        performAction("go back") {
+            // Between pages a site drew without loading them the browser goes back, but answers with no response.
+            val drawn = page.evaluate("() => Boolean(globalThis.navigation && navigation.canGoBack)") == true
+            page.goBack() != null || drawn
+        }
 
     override suspend fun pageFacts(): PageFacts? =
-        perform("read the page's facts") {
-            surviveNavigation {
-                (page.evaluate(BundledScripts.pageFacts) as? Map<*, *>)?.let {
-                    PageFactsReading.of(it) { text -> SecretRedactor.redactText(text, masked()) }
-                }
-            }
+        perform("read the page's facts") { facts(BundledScripts.pageFacts, PageFactsReading::of) }
+
+    override suspend fun accessFacts(): AccessFacts? =
+        perform("read who can use the page") { facts(BundledScripts.accessFacts, AccessFactsReading::of) }
+
+    override suspend fun basketFacts(): BasketFacts? =
+        perform("read the basket") { facts(BundledScripts.basketFacts, BasketFactsReading::of) }
+
+    /** What [script], given [asked], read on the page, turned by [reading] into facts whose texts carry no secret. */
+    private fun <T> facts(
+        script: String,
+        reading: (Map<*, *>, (String) -> String) -> T,
+        asked: Any? = null,
+    ): T? =
+        surviveNavigation {
+            (page.evaluate(script, asked) as? Map<*, *>)?.let { reading(it) { text -> SecretRedactor.redactText(text, masked()) } }
         }
+
+    override suspend fun layersOutside(): List<LayerFact> =
+        perform("open the page's menus") { LayersReading.of(page) { SecretRedactor.redactText(it, masked()) } }
 
     // A list may stand in a frame of the site, where the text itself is looked for too: both must look at the same places.
     override suspend fun rowsWith(text: String): TextRows? =
@@ -733,13 +763,7 @@ internal class PlaywrightBrowserSession private constructor(
         }
 
     override suspend fun listFacts(wanted: String?): ListFacts? =
-        perform("read the page's list") {
-            surviveNavigation {
-                (page.evaluate(BundledScripts.listFacts, wanted) as? Map<*, *>)?.let { raw ->
-                    ListFactsReading { SecretRedactor.redactText(it, masked()) }.of(raw)
-                }
-            }
-        }
+        perform("read the page's list") { facts(BundledScripts.listFacts, { raw, redact -> ListFactsReading(redact).of(raw) }, wanted) }
 
     override suspend fun holdWrites(asked: Set<String>): Boolean =
         perform("let nothing out that could change the site") {
@@ -820,11 +844,7 @@ internal class PlaywrightBrowserSession private constructor(
 
     override suspend fun reload() =
         performAction("reload the page") {
-            // Opening the address again never repeats a POST; only a page of a `#` address must be reloaded, since opening
-            // it again would load nothing.
-            val address = page.url()
-            if ('#' in address) page.reload() else page.navigate(address)
-            Unit
+            openAnew(page.url())
         }
 
     override suspend fun pageTiming(): PageTiming? =
@@ -1013,8 +1033,7 @@ internal class PlaywrightBrowserSession private constructor(
 
     /**
      * Opens the current page's address again, as a visitor coming back would: a plain GET, so a page that answered a form
-     * post is never posted again (a reload would). An address with a fragment is reloaded instead, since opening it again
-     * would only scroll the same document. Session thread only.
+     * post is never posted again (a reload would). Session thread only.
      */
     private fun loadAgain() {
         val address = page.url()
@@ -1026,15 +1045,27 @@ internal class PlaywrightBrowserSession private constructor(
                 ?.lowercase()
         if (scheme !in WEB_SCHEMES) throw BrowserActionException("cannot open the page again for a look: it is not a web page")
         try {
-            if ('#' in address) {
-                page.reload(Page.ReloadOptions().setTimeout(LOOK_LOAD_TIMEOUT_MS))
-            } else {
-                page.navigate(address, Page.NavigateOptions().setTimeout(LOOK_LOAD_TIMEOUT_MS))
-            }
+            openAnew(address, LOOK_LOAD_TIMEOUT_MS)
         } catch (e: PlaywrightException) {
             // The failure names the address, which may hold what the tester typed (a form sent by GET).
             throw PlaywrightFailures.describe("open the page again for a look", e, null, masked(), keepCause = false)
         }
+    }
+
+    /**
+     * Loads [address], where the page stands, anew without ever posting a form again. The browser loads nothing for a `#`
+     * address it stands on, so that one is reloaded, or left first where a reload would post. Session thread only.
+     */
+    private fun openAnew(
+        address: String,
+        timeoutMs: Double? = null,
+    ) {
+        if ('#' in address && !health.answersPost) {
+            page.reload(Page.ReloadOptions().apply { timeoutMs?.let(::setTimeout) })
+            return
+        }
+        if ('#' in address) page.navigate(BLANK_PAGE)
+        page.navigate(address, Page.NavigateOptions().apply { timeoutMs?.let(::setTimeout) })
     }
 
     private fun lookReadArguments(
@@ -1510,9 +1541,6 @@ internal class PlaywrightBrowserSession private constructor(
         /** JPEG quality of a step's screenshot: text stays readable at a quarter or less of a PNG's size. */
         private const val SCREENSHOT_JPEG_QUALITY = 75
 
-        /** Whether an element is an `<input type="file">`, which takes a file without a chooser. */
-        private const val IS_FILE_FIELD = "e => e instanceof HTMLInputElement && e.type === 'file'"
-
         /** Methods whose request carries a body: a probe without data is sent with an empty form's content type. */
         private val FORM_METHODS = setOf("POST", "PUT", "PATCH")
 
@@ -1521,16 +1549,6 @@ internal class PlaywrightBrowserSession private constructor(
 
         /** Attribute the snapshot writes on every numbered element. */
         const val REF_ATTRIBUTE = "data-petek-ref"
-
-        /** Whether a box is ticked now; the attribute itself stays as the page was sent. */
-        private const val CHECKED =
-            "el => el.checked === undefined ? el.getAttribute('checked') : (el.checked ? '' : null)"
-
-        /** What stands in a field now, a choice by its words; null for anything else, and for a password. */
-        private const val FIELD_VALUE =
-            "el => el.tagName === 'SELECT' ? Array.from(el.selectedOptions, o => o.text.trim()).join(', ') : " +
-                "el.tagName === 'TEXTAREA' || " +
-                "(el.tagName === 'INPUT' && !['password', 'checkbox', 'radio', 'file'].includes(el.type)) ? el.value : null"
 
         /** How long a trial click waits to learn that another element covers the target. */
         private const val COVER_TRIAL_MS = 1_000.0

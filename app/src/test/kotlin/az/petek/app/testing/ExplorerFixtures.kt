@@ -141,6 +141,7 @@ object ExplorerFixtures {
         durationMs: Long = 42_000,
         notes: List<String> = emptyList(),
         pageBudgetReached: Boolean = false,
+        pagesUnread: Int = 0,
     ) = ExplorationSummary(
         status = status,
         counts = ModelCounts(pages = pages, forms = 1, actions = 1, realtime = 0, unknowns = 1, findings = 1),
@@ -152,6 +153,7 @@ object ExplorerFixtures {
         phasesRun = listOf(ExplorationPhase.ANONYMOUS),
         phasesSkipped = emptyMap(),
         notes = notes,
+        pagesUnread = pagesUnread,
     )
 
     fun finished(

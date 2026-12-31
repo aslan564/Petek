@@ -146,6 +146,11 @@ internal class TrialToucher(
                             .firstOrNull { it.id == action.pageId }
                             ?.urlPattern == pattern
                 }
+            if (context.area.forbids(pattern)) {
+                context.notes +=
+                    "Trial touch left '${item.marker}' (${item.name}) on the site: the instructions say to leave $pattern alone"
+                continue
+            }
             val session = writers.getValue(item.role)
             try {
                 session.navigate(item.url.toString())
@@ -193,6 +198,10 @@ internal class TrialToucher(
         form: FormModel,
     ): String? =
         when {
+            context.area.forbids(page.urlPattern) || context.area.forbids(form) || action.httpPath?.let(context.area::forbids) == true -> {
+                "the instructions say to leave its page or the address it writes to alone"
+            }
+
             form.kind != ActionKind.CREATE -> {
                 "code classified the form as ${form.kind}, not CREATE"
             }

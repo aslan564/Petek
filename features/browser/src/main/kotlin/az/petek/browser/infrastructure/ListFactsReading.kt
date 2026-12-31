@@ -20,6 +20,7 @@ import az.petek.browser.domain.ListOption
 import az.petek.browser.domain.ListPaging
 import az.petek.browser.domain.ListRow
 import az.petek.browser.domain.ListSearch
+import az.petek.browser.domain.ListWay
 
 /** Reads what `list-facts.js` returned into [ListFacts]; texts pass through [redact], anything malformed is left out. */
 internal class ListFactsReading(
@@ -34,7 +35,12 @@ internal class ListFactsReading(
                     ListColumn(it.text("text"), it["press"] as? String, it.text("sorted"), it.text("look"), it["wide"] == true)
                 },
             controls = raw.maps("controls").mapNotNull(::control),
-            search = (raw["search"] as? Map<*, *>)?.let { ListSearch(it.text("selector"), it.text("says"), it["submit"] as? String) },
+            ways = raw.maps("ways").map(::way),
+            chips = raw.maps("chips").map(::way),
+            search =
+                (raw["search"] as? Map<*, *>)?.let {
+                    ListSearch(it.text("selector"), it.text("says"), it["submit"] as? String, opensThisPage = it["own"] == true)
+                },
             lines = raw.texts("lines"),
             paging =
                 ListPaging(
@@ -51,6 +57,8 @@ internal class ListFactsReading(
             busy = raw["busy"] == true,
             language = raw.text("language"),
         )
+
+    private fun way(raw: Map<*, *>) = ListWay(raw.text("label"), raw["address"] as? String ?: "", raw.text("group"))
 
     private fun row(raw: Map<*, *>) =
         ListRow(

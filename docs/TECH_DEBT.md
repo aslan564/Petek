@@ -30,6 +30,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 
 ## Adi prioritet
 
+- **Eyni adlı iki düymə:** id-si hər açılışda dəyişən düymə adı ilə tapılır (`role=button[name="Save"]`); səhifədə belə iki
+  düymə varsa, birinci görünən basılır. `MaySend.mixUp` yalnız sahələri müqayisə edir, düymələri yox.
 - **Dörd dil, qalan yerlər:** rus, türk və azərbaycan saytında tək «Təsdiqlə» düyməsi adi sahələrin yanında bilərəkdən
   basılmır (`Confirmations`), ona görə belə forma yoxlanmamış qalır; ünvanda latın hərfləri ilə yazılmış rus sözlərinin
   yalnız bir hissəsi tanınır; brauzerin dili əl ilə seçilir (`PETEK_BROWSER_LOCALE`), saytın öz dilindən
@@ -57,6 +59,22 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   yoxlanmır; «Shipping cost: low to high» qiymətə görə yoxlanır; «Sent EUR 2000» tarix kimi oxunur; «Downgrade», «Void invoice»,
   «Aboneliği bitir» ləğv sayılmır; «Reply & close», «Müdirə göndər», «Ответить и решить», «Yöneticiye gönder» qeydi dəyişən düymə
   kimi tanınmır, «Fayl yüklə», «Прикрепить файл» isə tanınmadığı üçün basılmır (`MaySend`); yaratma sözləri iki siyahıdadır (`AboutOthers.MAKING`, `Resources.VERB_SEGMENTS`).
+- **0.12.2 kod yoxlamasından qalan xırdalar:** valyuta siyahısı dörd yerdədir (`basket-facts.js`, `OrderSums`, `PageTotals`,
+  `ValueFormats`), «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), «seçim yoxdur» sözləri iki yerdə (`NO_CHOICE`,
+  `NO_FILTER`): yeni dil əlavə olunanda hamısı yenilənməlidir; bir-birinin üstünə düşən yazıların axtarışı (`page-facts.js`) böyük
+  səhifədə vaxtla məhdud deyil.
+- **«Toxunma» cümlələrinin xırdaları (`Instructions`):** söz siyahısı bitmir: «Closed: /x», «Protected/Internal/Hidden pages: /x»,
+  «Şəxsi səhifələr: /x», «/x только для чтения» hələ qadağan sayılmır; əksinə «Проверь закрытие заявки на /x», «Test the restricted
+  role on /x» sahibin istədiyi səhifəni bağlayır (kəşfiyyat qeydində adı çəkilir). `AskedArea.knowsTheWay` düymənin arxasındakı
+  istənilən formanı yol sayır; bir ünvan qadağan olanda öz ünvanı açıq qalan sonrakı hissəyə görə də `form_parts` yazılmır.
+- **Köhnə adın qaytarılması (`edit_form`):** addım yeni ünvandakı forma açıqkən kəsilsə, sayt köhnə adı rədd etsə və köhnə ünvanda
+  boş forma göstərsə, «geri qayıtdı» sayılır; ad ünvanın sorğu hissəsindədirsə, yazı axtarılmır, adama deyilir.
+- **Eyni formanın ikinci göndərilməsi və açar düymə.** Siyahı birinci yazıya `?page=1` kimi sorğulu link verirsə və ya sətir linksiz,
+  skriptlə açılırsa, eyni yazını qaytaran sayt `record_checks`-də hələ «birini itirdi» sayılır (`RecordCheck.isAgain`).
+  `role="switch"` düyməsi («Notify followers») formanın sahəsi kimi oxunmur, ona görə qərara da təsir etmir (`form-fields.js`).
+- **Ayarlardakı qayda formaları (`NewRecordForms`):** ünvandakı «allow-list» tanınır, düymədəki «Add allow list rule» isə yox: sahib
+  `/settings/rules` ünvanını istəsə, belə düymə qayda kimi sınanır.
+- **Sətirdə «Sil» düyməsi «⋯» menyusunun arxasındadırsa,** `record_checks` silməni sınamır və bunu nəticədə demir.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi
   deyə bilər; hakim onları birləşdirmir.
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
@@ -68,6 +86,27 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Qapının xırdaları:** `gate.sh review` "docs/TECH_DEBT" sözündən sonrakı mətni oxumur; `pre-push` sonu `/` ilə bitən
   layihə ünvanını tanımır (artıq rədd edir, buraxmır); `CodeRulesTest` `(?:(?:ə|a) fin)\\b` kimi düzgün şablonu da
   qaytarır.
+- **Saxlanan sorğuların xırdaları:** `HeldSockets` çərçivələri növbə ilə soruşur: 30 boş çərçivəli səhifədə saxlamaq və
+  buraxmaq təxminən 9 saniyə çəkə bilər (ümumi hədd lazımdır); `site_health` menyunu açanda çıxan skript xətası deyilmir.
+- **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
+  doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
+- **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud
+  birinci səhifədə də tək `0` varsa (səbət nişanı), səhifə səhvən "boş" deyilir. Aralıqsız keçid sətri (`Previous12Next`) isə
+  cümlə sayılır və səhifə qiymətləndirilmir.
+- **Düşmən səhifədə yavaşlıq:** `WordMatching.fold` yüz minlərlə qarışıq vurğu işarəsində, `SiteNumbers.of` bir sətirdə on
+  minlərlə ayrı rəqəmdə saniyələrlə işləyə bilər; söz uzunluğuna hədd qoyulmalı, rəqəmdən əvvəl yalnız iki işarəyə baxılmalıdır.
+- **«Kəsilib» yoxlaması (`page-facts.js`, `clippedTexts`):** səhifənin altında qalan menyunun, yalnız işarələrə yığılmış
+  menyunun, bir sətirlik bağlı menyunun, səhifənin yuxarısında gözləyən və `clip-path` ilə gizlədilən menyunun sözləri hələ
+  də kəsilmiş sayıla bilər. Hündür sətirdə (şəkilli siyahı) və ya birbaşa `body`-də heçə sıxılmış ad, sondan başlayan
+  sürüşən hissədə (`rtl`, `column-reverse`) ekrandan kənar kəsilmiş mətn isə deyilmir.
+- **GraphQL sorğusunu mətn kimi yadda saxlayan sorğu (`GraphQlBodies.onlyAsks`):** adi ünvana göndərilən
+  `{"name":"Mine","query":"query Q { a }"}` sual sayılır və saxlanmır; eyni açar iki dəfə və ya fərqli hərflə (`Query`) yazılanda
+  yalnız biri oxunur. Sorğunun yanında saxlanmış dəyişikliyin `id`-si gedirsə, ona da baxılmır. `CHANGES` naxışı `mutation`
+  sözündən dərhal sonra tərs xətt və ya BOM gələndə (JSON içində JSON) dəyişikliyi görmür. Testdə `C:\\` ilə bitən mətn bloku yoxdur.
+- **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
+  bunu ayırmaq üçün səhifə yenidən açılıb sahə bir də oxunmalıdır. `/.well-known` və `/-admin` ünvanı göstərişdən oxunmur,
+  `/{id}/admin` isə `/admin` kimi oxunur; cəm qeyd adları ("Qeydlərinizi yazın") tanınmır. `double_click`: məbləğli forma
+  qeydin öz səhifəsinə aparanda və `list` ayrıca verilibsə, siyahıya bir də baxılmır.
 - **Mağazanın üç kartı** (stok yarışı, səbət və giriş, birdəfəlik kupon; Faza 19): universal yazılır və Pətəkin öz
   neytral saxta mağazası ilə (`testing/`, qayda 12) sınanır; sahibin demo mağazası yalnız sahibin öz yoxlamasıdır.
 - **Sahibin işləri:** `petek` adının tutulması (GitHub, domen, npm, Maven); `brew`/`scoop` kanalları; demo saytlarda

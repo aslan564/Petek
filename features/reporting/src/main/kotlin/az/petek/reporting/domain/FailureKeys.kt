@@ -128,6 +128,12 @@ object FailureKeys {
     /** `record_checks`: a record the run made is not shown, kept or changed as it was typed. */
     const val RECORD_WRONG = "record_wrong"
 
+    /** `basket_checks`: a basket does not hold, count or sum what the tester put into it. */
+    const val BASKET_WRONG = "basket_wrong"
+
+    /** `form_parts`: a form in several parts lost or mixed up what was typed on the way through them. */
+    const val PARTS_WRONG = "parts_wrong"
+
     /**
      * In a step whose `http_status` expects the site to refuse (401/403), the tester's own page sent the forbidden
      * request during the action and the site accepted it (status < 400), whatever the agent said (Faza 24.2): the
@@ -180,6 +186,8 @@ object FailureKeys {
             EDIT_LOST,
             SAVED_TWICE,
             RECORD_WRONG,
+            BASKET_WRONG,
+            PARTS_WRONG,
             WRONG_TEXT,
             ERROR_PAGE,
             FORBIDDEN_ACCEPTED,

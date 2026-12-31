@@ -143,7 +143,8 @@ object LooseForms {
     /** Whether a button that says [text] shows the page in another language: it says the language's own name. */
     fun namesLanguage(text: String): Boolean = Keywords.fold(text.trim()) in LANGUAGES
 
-    private fun maySend(button: ScannedButton): Boolean {
+    /** Whether [button] may send a form, by its words. */
+    fun maySend(button: ScannedButton): Boolean {
         val words = listOfNotNull(button.testId, button.id, button.name, button.text).joinToString(" ")
         val says = Keywords.fold(button.text.trim())
         // "↑", "+" and "×" move the page or a number; a button that sends says so in words.

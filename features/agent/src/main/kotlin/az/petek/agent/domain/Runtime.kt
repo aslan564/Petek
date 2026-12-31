@@ -263,6 +263,12 @@ enum class FailureReason(
     /** `record_checks`: a record this run made is not shown, kept or changed as it was typed. */
     RECORD_WRONG("record_wrong"),
 
+    /** `basket_checks`: a basket does not hold, count or sum what the tester put into it. */
+    BASKET_WRONG("basket_wrong"),
+
+    /** `form_parts`: a form in several parts lost or mixed up what was typed on the way through them. */
+    PARTS_WRONG("parts_wrong"),
+
     /**
      * A forbidden-action step: the tester's own page sent the very request the step expects the site to refuse, and
      * the site accepted it (status < 400). Decided by code from the browser's requests, whatever the agent said.

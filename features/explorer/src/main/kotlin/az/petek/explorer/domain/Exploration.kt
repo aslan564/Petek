@@ -126,6 +126,9 @@ data class ExplorationRequest(
 
     companion object {
         const val MAX_INSTRUCTION_CHARS = 4_000
+
+        /** Before the explorer's questions and the owner's answers, where they are kept below the instructions. */
+        const val ANSWERS_HEADING = "Kəşfiyyatçının suallarına cavablarım:"
         private val WEB_SCHEMES = setOf("http", "https")
     }
 }
@@ -168,6 +171,8 @@ data class ExplorationSummary(
     val phasesRun: List<ExplorationPhase>,
     val phasesSkipped: Map<ExplorationPhase, String>,
     val notes: List<String>,
+    /** Pages that were found and that nobody opened, as the page limit was reached. */
+    val pagesUnread: Int = 0,
 )
 
 /** One exploration as stored: its request, lifecycle and, once finished, its summary and site model version. */

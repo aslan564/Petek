@@ -11,6 +11,8 @@
 
 package az.petek.browser.testing
 
+import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
@@ -118,7 +120,10 @@ class FakeBrowserSession(
 
     override suspend fun doubleClickSelector(selector: String) = record("doubleClickSelector $selector")
 
-    override suspend fun lookBehind(selector: String) = record("lookBehind $selector")
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) = record("lookBehind $selector")
 
     /** What [keepOff] was asked for: the host and which of its paths. */
     val keptOff = CopyOnWriteArrayList<Pair<String, (String) -> Boolean>>()
@@ -419,6 +424,16 @@ class FakeBrowserSession(
     val factsInTurn = ArrayDeque<PageFacts>()
 
     override suspend fun pageFacts(): PageFacts? = factsInTurn.removeFirstOrNull() ?: pageFactsByUrl[url] ?: facts
+
+    /** What [accessFacts] reports for every page. */
+    var access: AccessFacts? = null
+
+    override suspend fun accessFacts(): AccessFacts? = access
+
+    /** What [basketFacts] reports for every page. */
+    var basket: BasketFacts? = null
+
+    override suspend fun basketFacts(): BasketFacts? = basket
 
     /** What [pageTiming] reports for the current page, by URL, else [timing]; null plays a session that cannot read it. */
     val pageTimingByUrl = ConcurrentHashMap<String, PageTiming>()

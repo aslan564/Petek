@@ -207,6 +207,8 @@ class ClosedPathsBrowserSessionTest {
                 "drainDialogs",
                 "mutations",
                 "health",
+                "accessFacts",
+                "basketFacts",
                 "links",
                 "horizontalOverflow",
                 "resizeViewport",

@@ -29,7 +29,14 @@ internal class RecordForm private constructor(
 
     /** The other plain texts of one line; a code or an address of some kind is not one. */
     val others: List<FormField> =
-        fields.filter { it.type == "text" && it != name && FormValues.kindOf(it) == "text" && !SHAPED.containsMatchIn(words(it)) }
+        fields.filter {
+            it.type == "text" && it != name && FormValues.kindOf(it) == "text" && !SHAPED.containsMatchIn(words(it)) &&
+                // The search of a list of choices sends nothing itself, so nothing calls it by a name.
+                (it.names.isNotBlank() || it.label.isNotBlank())
+        }
+
+    /** Another text a record is called by, beside its [name]: a release has a tag and a title. */
+    val titles: List<FormField> = others.filter { CALLED.matches(it.label.trim(' ', '*', ':')) }
 
     /** Texts of one line that take one shape only: left as they are unless the page asks for them. */
     val shaped: List<FormField> =
@@ -67,7 +74,8 @@ internal class RecordForm private constructor(
     companion object {
         private val CALLED =
             Regex(
-                "^((your|full|first|last|item|product|project|task|issue|event|display) ?)?(name|title|subject|summary|headline)$|" +
+                "^(?!.*\\b(user|login|host|domain|file|branch|bank|holder|company|street|city)\\b)(\\p{L}+ ){0,2}" +
+                    "(name|title|subject|summary|headline)$|^(full|first|last|display)name$|" +
                     "^(ad|adı|adınız|başlıq|başlığı|mövzu|məhsulun adı|məhsul adı)$|^(имя|название|заголовок|тема|наименование)$|" +
                     "^(nume|titlu|denumire|titel|titre|nom|nombre|título|nome|nazwa|başlık|konu|(ürün|proje|görev) adı|isim)$",
                 RegexOption.IGNORE_CASE,
@@ -83,8 +91,9 @@ internal class RecordForm private constructor(
 
         private val ABOUT_THE_CHANGE =
             Regex(
-                "(about|of|for|describe) (this|the|your) (\\p{L}+ )?(change|update|edit|revision)|(commit|change|edit|update|revision) ?" +
-                    "(note|message|summary|comment|reason)|dəyişiklik\\p{L}* (haqqında|barədə|səbəb)|(описание|причина|комментарий к) " +
+                "(about|of|for|describe) (this|the|your) (\\p{L}+ )?(change|update|edit|revision)|" +
+                    "(commit|change|edit|update|save|revision)[-_ ]?(note|message|summary|comment|reason|description)|change ?log|" +
+                    "dəyişiklik\\p{L}* (haqqında|barədə|səbəb)|(описание|причина|комментарий к) " +
                     "(правк|изменени)|değişiklik\\p{L}* (hakkında|açıklama|nedeni|notu)",
                 RegexOption.IGNORE_CASE,
             )
@@ -102,6 +111,9 @@ internal class RecordForm private constructor(
                     "tags?\\b|labels?\\b",
                 RegexOption.IGNORE_CASE,
             )
+
+        /** What a rule is known by, where the form asks for nothing else that names it. */
+        private val RULE = Regex("pattern|\\btags?\\b|\\bbranch|\\bcode\\b|şablon|шаблон", RegexOption.IGNORE_CASE)
 
         /** Choices a site hides, moves or hands on a record by. */
         private val DECIDING =
@@ -168,6 +180,8 @@ internal class RecordForm private constructor(
             }
         }
 
+        /** An address that makes a new thing: `/things/new`, `/wiki?action=_new`; `/new/things/5/edit` changes one. */
+        private val FOR_NEW = Regex("[/=][_-]?(new|create|add)(?=$|[/?&#])(?!.*/(?:edit|\\d+)(?:[/?#]|$))", RegexOption.IGNORE_CASE)
         private val GLUED = Regex("(?<=[a-z])(?=[A-Z])")
 
         /** What somebody else would feel, pay or be let in by: never a record to try things on. */
@@ -179,6 +193,21 @@ internal class RecordForm private constructor(
                 RegexOption.IGNORE_CASE,
             )
 
+        /**
+         * A part of the settings that keeps a list of rules (`/settings/tags`) has an empty form for a new one, which is a record
+         * like any other; the settings themselves are left alone.
+         */
+        private fun addsARule(
+            path: String,
+            fields: List<FormField>,
+        ): Boolean {
+            val under = path.trimEnd('/').split('/').dropWhile { it != SETTINGS }
+            val texts = fields.filter { it.type in setOf("text", "textarea", "email", "url") }
+            return under.size > 1 && texts.any { it.required } && texts.none { it.value.isNotBlank() }
+        }
+
+        private const val SETTINGS = "settings"
+
         /** Why the form of [submit], a button that says [button], on [page] is left alone, or null; [listed]: its list is known. */
         fun refusal(
             page: String,
@@ -187,27 +216,54 @@ internal class RecordForm private constructor(
             button: String = "",
             listed: Boolean = false,
         ): String? {
-            val path = page.substringBefore(RunTrace.PRESSED).substringBefore('?')
+            val path = page.substringBefore(RunTrace.PRESSED).substringBefore(RunTrace.PASSED).substringBefore('?')
             val opener = page.substringAfter(RunTrace.PRESSED, "")
-            val asked = fields.map { RecordCandidate.Asked("${it.label} ${it.names}", it.type) }
+            val asked = fields.map { RecordCandidate.Asked("${it.label} ${it.names}", it.type, it.label) }
             return when {
-                fields.any { it.type == "password" } -> "its form asks for a password"
-                fields.any { NOT_FOR_TRIALS.containsMatchIn(words(it)) } -> "its form asks for a card, a connection or permissions"
-                else -> AboutOthers.refusal(RecordCandidate(path, "", button, listOf(submit), opener, asked, listed))
+                fields.any { it.type == "password" } -> {
+                    "its form asks for a password"
+                }
+
+                fields.any { NOT_FOR_TRIALS.containsMatchIn(words(it)) } -> {
+                    "its form asks for a card, a connection or permissions"
+                }
+
+                addsARule(path, fields) -> {
+                    val inner = path.replace("/$SETTINGS/", "/")
+                    AboutOthers.refusal(RecordCandidate(inner, "", button, listOf(submit), opener, asked, listed = true))
+                }
+
+                else -> {
+                    AboutOthers.refusal(RecordCandidate(path, "", button, listOf(submit), opener, asked, listed))
+                }
             }
         }
 
-        /** Null for a form without a text that could name a record, or with somebody's text in that field already. */
-        fun of(fields: List<FormField>): RecordForm? {
-            val lines = fields.filter { it.type == "text" && FormValues.kindOf(it) == "text" && !SHAPED.containsMatchIn(it.label) }
+        /**
+         * Null for a form without a text that could name a record, or with somebody's text in that field already; on a page
+         * that is for a new record the text is only a proposal, and typing over it changes nothing.
+         */
+        fun of(
+            fields: List<FormField>,
+            page: String,
+        ): RecordForm? {
+            val texts = fields.filter { it.type == "text" && FormValues.kindOf(it) == "text" }
+            val lines = texts.filter { !SHAPED.containsMatchIn(it.label.takeIf { says -> says.any(Char::isLetter) } ?: it.names) }
             val name =
-                lines.firstOrNull { CALLED.matches(it.label.trim(' ', '*', ':')) }
+                texts.firstOrNull { CALLED.matches(it.label.trim(' ', '*', ':')) }
                     ?: lines.firstOrNull { CALLED_OF_ITS_KIND.matches(it.label.trim(' ', '*', ':')) }
                     ?: lines.firstOrNull { it.required }
+                    ?: texts.firstOrNull { it.required && RULE.containsMatchIn(words(it)) }
                     ?: lines.firstOrNull { !it.optional }
                     ?: fields.firstOrNull { it.type == "textarea" }
                     ?: return null
-            return RecordForm(fields, name).takeIf { name.value.isBlank() }
+            return RecordForm(
+                fields,
+                name,
+            ).takeIf {
+                name.value.isBlank() ||
+                    FOR_NEW.containsMatchIn(page.substringBefore(RunTrace.PRESSED).substringBefore(RunTrace.PASSED))
+            }
         }
 
         private fun words(field: FormField): String = GLUED.replace("${field.label} ${field.names}", " ")

@@ -26,6 +26,7 @@ import az.petek.browser.infrastructure.PlaywrightBrowserEngine
 import az.petek.core.time.SystemHarnessClock
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.runBlocking
@@ -34,17 +35,23 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** `list_checks` with real Chromium on [ListSite]: nothing on a healthy list, and each planted defect by its own words. */
+/**
+ * `list_checks` with real Chromium on [ListSite]: nothing on a healthy list, and each planted defect by its own words. A
+ * check waits a lot, so several run at the same time, each on a site of its own.
+ */
+@Execution(ExecutionMode.CONCURRENT)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ListChecksRunFunctionTest {
-    private val site = ListSite()
     private val engine = PlaywrightBrowserEngine(SystemHarnessClock())
     private lateinit var sessions: BrowserSessionFactory
 
@@ -54,14 +61,20 @@ class ListChecksRunFunctionTest {
     @AfterAll
     fun stopEngine() {
         runBlocking { engine.stop() }
-        site.close()
     }
 
     private fun check(
         page: String,
         checks: String = "",
         vararg defects: String,
-    ): ActionOutcome = checkWithin(page, checks, *defects)!!
+    ): ActionOutcome = on(ListSite(), page, checks, *defects)
+
+    private fun on(
+        site: ListSite,
+        page: String,
+        checks: String = "",
+        vararg defects: String,
+    ): ActionOutcome = within(site, page, checks, *defects)!!
 
     private fun checkWithin(
         page: String,
@@ -69,6 +82,16 @@ class ListChecksRunFunctionTest {
         vararg defects: String,
         around: (BrowserSession) -> BrowserSession = { it },
         within: Duration = 5.minutes,
+    ): ActionOutcome? = within(ListSite(), page, checks, *defects, around = around, within = within)
+
+    private fun within(
+        site: ListSite,
+        page: String,
+        checks: String = "",
+        vararg defects: String,
+        around: (BrowserSession) -> BrowserSession = { it },
+        within: Duration = 5.minutes,
+        list: String = "",
     ): ActionOutcome? =
         runBlocking {
             site.defects = defects.toSet()
@@ -76,15 +99,17 @@ class ListChecksRunFunctionTest {
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { around(session) })
-                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks)) }
+                withTimeoutOrNull(within) { fixture.run("list_checks", mapOf("page" to page, "checks" to checks, "list" to list)) }
             } finally {
                 session.close()
+                site.close()
             }
         }
 
     @Test
     fun `a healthy list made on the server has nothing wrong, and everything about it is judged`() {
-        val outcome = check("/issues")
+        val site = ListSite()
+        val outcome = on(site, "/issues")
 
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
         for (judged in listOf(
@@ -133,6 +158,171 @@ class ListChecksRunFunctionTest {
         }
     }
 
+    @Test
+    fun `a healthy list whose sortings are links of a closed menu has nothing wrong`() {
+        val outcome = check("/notes")
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        for (judged in listOf(
+            "'Name'",
+            "'Reverse alphabetically'",
+            "'Earliest due date'",
+            "a search in a chosen list",
+            "a choice after another",
+            "a page after the last",
+        )) {
+            outcome.summary shouldContain judged
+        }
+    }
+
+    @Test
+    fun `a search that takes every sign for a gap is no search that takes a percent sign for anything`() {
+        val outcome = check("/notes", "search", "splits on signs")
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+    }
+
+    @ParameterizedTest(name = "{1} on /notes")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+            sort   | name goes backwards    | sorted by 'Name' it shows
+            sort   | undated first          | begins with rows that have no date
+            state  | search forgets sorting | a search forgets
+            state  | sorting forgets search | forgets the search for
+            state  | filter forgets search  | forgets the search for
+            state  | search forgets author  | a search forgets 'Author:
+            state  | sorting forgets tag    | forgets 'wood'
+            state  | a kind stays           | choosing 'Small' and then 'All kinds' again leaves out
+            state  | choice hides what is searched | with 'Small' chosen leaves out 1 of the
+            state  | search turns the order | chosen turns the order of the
+            state  | remembers the last word | leaves
+            search | percent finds all      | rows without that sign
+            search | accents keep case      | searching for 'FAÇADE' shows 0 rows, for 'façade' 1
+            paging | blank past the end     | page 999 of it is blank""",
+    )
+    fun `what a list's address forgets, or a sorting nobody expects, is for a person to look at`(
+        checks: String,
+        defect: String,
+        said: String,
+    ) {
+        val outcome = check("/notes", checks, defect)
+
+        outcome.summary shouldContain said
+        outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+    }
+
+    @Test
+    fun `what the address of an empty list forgets is told, and an empty list that forgets nothing is fine`() {
+        val healthy = check("/notes", "", "nothing in it")
+        withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
+        healthy.summary shouldContain "a search in a chosen list"
+
+        val outcome = check("/notes", "", "nothing in it", "search forgets author", "sorting forgets search")
+        outcome.summary shouldContain "a search forgets 'Author:"
+        outcome.summary shouldContain "forgets the search for"
+    }
+
+    @Test
+    fun `a list of one thing is searched for a second word, so the way back between two searches is judged there too`() {
+        val healthy = check("/notes", "state", "one thing only")
+        withClue(healthy.summary) { healthy.status shouldBe ActionStatus.SUCCEEDED }
+        healthy.summary shouldContain "the search field after going back"
+
+        val outcome = check("/notes", "state", "one thing only", "remembers the last word")
+        outcome.summary shouldContain "leaves 'petek' in the search field"
+        outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+    }
+
+    @Test
+    fun `a field the browser itself fills with what was typed last, or that stays empty, is no fault of the page`() {
+        val fills = "browser fills the field"
+        for ((page, kind) in listOf("/notes" to fills, "/marks" to fills, "/marks" to "empties the field")) {
+            val outcome = check(page, "state", kind)
+            withClue("$page, $kind: ${outcome.summary}") { outcome.status shouldNotBe ActionStatus.FAILED }
+            // Nobody can tell the browser's own doing from a page that forgot its field, so it is not called right either.
+            outcome.summary shouldNotContain "the search field after going back"
+        }
+    }
+
+    @Test
+    fun `a page after the last that says in unforeseen words that nothing is there is not judged`() {
+        for (kind in listOf("says it in the past", "counts its rows", "counts apart")) {
+            val outcome = check("/notes", "paging", kind, "blank past the end".takeIf { "counts" in kind }.orEmpty())
+            withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
+            outcome.summary shouldNotContain "after the last"
+        }
+        check("/notes", "paging").summary shouldContain "a page after the last"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["looks another way", "a long row of numbers"])
+    fun `a blank page after the last is told whatever else changes or stands on the page`(kind: String) {
+        check("/notes", "paging", "blank past the end", kind).summary shouldContain "page 999 of it is blank"
+    }
+
+    @Test
+    fun `a page with a search and no list that can be read is asked for the way back only`() {
+        val outcome = check("/marks", "", "remembers the last word")
+        outcome.summary shouldContain "going back from the search for 'tester' to the one for 'petek' leaves 'tester' in the search field"
+        outcome.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
+
+        outcome.summary shouldContain "no list could be read"
+
+        val healthy = check("/marks")
+        healthy.judged shouldBe false
+        healthy.summary shouldContain "shows no list that can be read; only the search field after going back was looked at"
+
+        val asked = check("/marks", "sort,search")
+        asked.summary shouldContain "shows no list"
+        asked.judged shouldBe false
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["search leads elsewhere", "no search in so many words"])
+    fun `without a list only a search that opens the same page again is typed into`(kind: String) {
+        val site = ListSite()
+        val outcome = on(site, "/marks", "", "remembers the last word", kind)
+
+        outcome.judged shouldBe false
+        site.typed.toList() shouldBe emptyList()
+    }
+
+    @Test
+    fun `the search of a list is asked when a script sends it, and not when it asks another site`() {
+        for (kind in listOf("search by script", "a form without an address")) {
+            val outcome = check("/notes", "search,state", kind)
+            withClue("$kind: ${outcome.summary}") { outcome.status shouldBe ActionStatus.SUCCEEDED }
+            outcome.summary shouldContain "the search field after going back"
+        }
+        for (kind in listOf("search leads elsewhere", "a button leads elsewhere")) {
+            val site = ListSite()
+            withClue(kind) {
+                on(site, "/notes", "search,state", kind).summary shouldNotContain "the search"
+                site.typed.toList() shouldBe emptyList()
+            }
+        }
+    }
+
+    @Test
+    fun `a list that was named and is not there is not judged by another search`() {
+        val outcome = within(ListSite(), "/marks", "", "remembers the last word", list = "#orders")!!
+
+        outcome.judged shouldBe false
+        outcome.summary shouldContain "shows no list"
+    }
+
+    @Test
+    fun `a word every row says, such as the place it is in, is not what a row is searched by`() {
+        val outcome = check("/issues", "search", "place first")
+        withClue(outcome.summary) { outcome.status shouldNotBe ActionStatus.FAILED }
+    }
+
+    @Test
+    fun `a search over another column than the first finds the row, so it is no miss`() {
+        val outcome = check("/issues", "search", "search by owner")
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+    }
+
     @ParameterizedTest(name = "{2} on {0}")
     @CsvSource(
         delimiter = '|',
@@ -174,6 +364,8 @@ class ListChecksRunFunctionTest {
         missed.summary shouldContain "does not find"
         missed.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
 
+        check("/app", "search", "one as many").summary shouldContain "for one row it counts one thing in the plural: \"1 results\""
+
         val capitals = check("/issues", "search", "search by case")
         capitals.summary shouldContain "searching for"
         capitals.failureReason shouldBe FailureReason.UNEXPECTED_RESULT
@@ -204,14 +396,15 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `nothing that writes gets out, and what needed it is not judged`() {
-        val before = site.writes.get()
-
-        val saving = check("/app", "filter", "saves the filter")
+        val app = ListSite()
+        val saving = on(app, "/app", "filter", "saves the filter")
         withClue(saving.summary) { saving.status shouldBe ActionStatus.SUCCEEDED }
         saving.summary shouldNotContain "'Open'"
+        app.writes.get() shouldBe 0
 
-        check("/admin").status shouldBe ActionStatus.SUCCEEDED
-        site.writes.get() shouldBe before
+        val admin = ListSite()
+        on(admin, "/admin").status shouldBe ActionStatus.SUCCEEDED
+        admin.writes.get() shouldBe 0
     }
 
     @Test
@@ -222,9 +415,8 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `a link that deletes, edits or empties is never pressed, whatever stands beside it`() {
-        site.deeds.clear()
-
-        val outcome = check("/mail")
+        val site = ListSite()
+        val outcome = on(site, "/mail")
 
         site.deeds.toList() shouldBe emptyList()
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
@@ -235,9 +427,8 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `a row is opened only by a link that is known to open it`() {
-        site.deeds.clear()
-
-        val outcome = check("/jobs")
+        val site = ListSite()
+        val outcome = on(site, "/jobs")
 
         site.deeds.toList() shouldBe emptyList()
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
@@ -247,15 +438,15 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `a filter is sent by its own button, and by none when nobody can tell which that is`() {
-        site.deeds.clear()
-
-        val outcome = check("/bin")
+        val site = ListSite()
+        val outcome = on(site, "/bin")
         site.deeds.toList() shouldBe emptyList()
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
         outcome.summary shouldContain "the filter 'Waiting'"
 
-        val nameless = check("/bin", "", "nameless buttons")
-        site.deeds.toList() shouldBe emptyList()
+        val unnamed = ListSite()
+        val nameless = on(unnamed, "/bin", "", "nameless buttons")
+        unnamed.deeds.toList() shouldBe emptyList()
         withClue(nameless.summary) { nameless.judged shouldBe false }
     }
 
@@ -286,14 +477,16 @@ class ListChecksRunFunctionTest {
 
     @Test
     fun `a letter that left the filter because it was opened is not missed, and under Unread none is opened`() {
-        val seen = check("/mail", "filter,state", "subjects open")
+        val opening = ListSite()
+        val seen = on(opening, "/mail", "filter,state", "subjects open")
         withClue(seen.summary) { seen.status shouldBe ActionStatus.SUCCEEDED }
         seen.summary shouldContain "the filter 'Waiting' after going back"
-        site.opened.isEmpty() shouldBe false
+        opening.opened.isEmpty() shouldBe false
 
-        val unread = check("/mail", "filter,state", "subjects open", "unread words")
+        val untouched = ListSite()
+        val unread = on(untouched, "/mail", "filter,state", "subjects open", "unread words")
         withClue(unread.summary) { unread.status shouldBe ActionStatus.SUCCEEDED }
-        site.opened.toList() shouldBe emptyList()
+        untouched.opened.toList() shouldBe emptyList()
     }
 
     @Test
@@ -307,7 +500,7 @@ class ListChecksRunFunctionTest {
     @Test
     fun `a sum below the rows is no row in any alphabet, and a list that is cut off is partial`() =
         runBlocking<Unit> {
-            site.defects = emptySet()
+            val site = ListSite()
             val session = sessions.open(SessionOptions("tester", site.baseUrl, defaultTimeout = 5.seconds))
             try {
                 session.navigate("/mail")
@@ -320,6 +513,7 @@ class ListChecksRunFunctionTest {
                 session.listFacts()!!.partial shouldBe true
             } finally {
                 session.close()
+                site.close()
             }
         }
 

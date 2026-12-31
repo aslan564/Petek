@@ -157,6 +157,10 @@ petek run suite.yaml
   For a form that creates something add
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two. When the button
   stands in a list of equal entries and its entry has no field, the step cannot judge: there is no text to tell the objects by.
+  For a shop add `run: {function: basket_checks, args: {page: /shop}}`: it fills the basket, checks its sums and quantities and
+  empties it again, and never pays. For a form in several parts add
+  `run: {function: form_parts, args: {page: /join, submit: "#next"}}`: it fails when going back loses what was typed. To test a
+  form behind such a part write `page: "/join pass #next"`.
   For a page with rules of its own (limits, fees, totals) write what must happen:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
   A text in `shows` must be new: one the page showed before the form was filled in says nothing, and the summary says so.
@@ -165,7 +169,7 @@ petek run suite.yaml
   To follow a new record from its form to its page, its list and its edit form write
   `run: {function: record_checks, args: {page: /items/new, submit: "#save", list: /items}}`. `list` may be left out when the form
   stands on the list or beside it. A form that writes to somebody (a message, an address to answer to) is not sent, nor one whose
-  button says only "Send" when neither `list` nor the address (`/items/new`) tells that it makes a record: the step is skipped. The records it makes stay on the site; their names start with "Pətək".
+  button says only "Send" when neither `list` nor the address (`/items/new`) tells that it makes a record: the step is skipped. The first record it makes is deleted again, to see that deleting works; the others stay on the site, and their names start with "Pətək".
   For a form that shows only after a button is pressed write `page: "/bills press #pay"`.
   A draft never sends a form that would write over somebody's text, the settings of the whole site or your testers' own
   sign-in data, and never cancels, ends or refunds anything it did not make. It approves, rejects or closes only what it made itself; if such a form is to be tested, write its step yourself on a site you can restore.

@@ -78,6 +78,20 @@ class IdeaSelectionTest {
     }
 
     @Test
+    fun `a page whose address the owner gave comes before the pages that only name it`() {
+        val parts = (1..10).map { "/board-$it" } + "/team/labels"
+        val model =
+            Models.model(
+                parts.map { Models.page(it, title = if (it == "/team/labels") "Team" else "Board with labels") } + Models.page("/a") +
+                    Models.page("/b"),
+                parts.map { Models.action("send${it.replace('/', '-')}", ActionKind.CREATE, it) },
+            )
+        val ideas = TestPatternLibrary().ideas(model, "Test the labels at /team/labels").filterNot { it.pattern.siteWide }
+
+        IdeaSelection.pick(ideas, model, 3).count { subject(it, model) == "/team/labels" } shouldBe 3
+    }
+
+    @Test
     fun `a subject is checked in different ways before the same way twice`() {
         val picked = IdeaSelection.pick(ideas, model, 6).filter { subject(it) == "/tickets" }
 

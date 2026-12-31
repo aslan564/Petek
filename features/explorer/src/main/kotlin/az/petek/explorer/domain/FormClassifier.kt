@@ -23,6 +23,15 @@ import az.petek.browser.domain.EndingWords
  * without a password field (magic links, invitation codes).
  */
 object FormClassifier {
+    /** Fields that take one kind of value only, by their name or label. */
+    val SHAPED =
+        Regex(
+            "amount|\\bsuma?\\b|price|quantity|\\bqty\\b|\\bage\\b|income|salary|\\bdate\\b|e-?mail|phone|\\biban\\b|" +
+                "card ?(no|number)|\\bcvv|\\bcvc|\\bzip\\b|postcode|\\bcnp\\b|\\bssn\\b|məbləğ|qiymət|miqdar|tarix|telefon|e-?poçt|" +
+                "сумма|цена|количеств|дата|почта|телефон|возраст|tutar|fiyat|miktar|tarih|e-?posta|posta kodu",
+            RegexOption.IGNORE_CASE,
+        )
+
     private val LOGOUT =
         setOf(
             "logout",

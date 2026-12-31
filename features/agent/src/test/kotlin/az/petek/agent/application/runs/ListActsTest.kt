@@ -11,8 +11,10 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.ListLink
 import az.petek.browser.domain.ListRow
+import az.petek.browser.domain.ListWay
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -58,5 +60,25 @@ class ListActsTest {
         for (address in listOf("/jobs/7", "/job/7", "/jobs/view?id=7", "/jobs/nightly", "/jobs/7/details")) {
             withClue(address) { opened("/jobs", "Nightly" to address) shouldBe address }
         }
+    }
+
+    private fun left(vararg ways: ListWay): List<String> =
+        ListActs.without(ListFacts("list", emptyList(), chips = ways.toList()), "/tasks?state=open").chips.map { it.address }
+
+    @Test
+    fun `a link in a row that does something to its thing is no filter`() {
+        val deeds =
+            listOf("Complete" to "?complete=12", "x" to "?toggle=7", "Refund" to "?refund=9", "Star" to "?mark=5", "Done" to "?id=3")
+        left(*deeds.map { (label, query) -> ListWay(label, "/tasks$query") }.toTypedArray()) shouldBe emptyList()
+        left(ListWay("urgent", "/tasks?labels=3"), ListWay("Done", "/tasks?state=done")) shouldBe
+            listOf("/tasks?labels=3", "/tasks?state=done")
+    }
+
+    @Test
+    fun `a sorting that does something besides is a deed`() {
+        for (deed in listOf("/tasks?sort=name&archive=1", "/tasks?order_id=55&cancel=1", "/tasks?sort=name&toggle=3")) {
+            withClue(deed) { ListActs.leadsToDeed(deed, "/tasks") shouldBe true }
+        }
+        ListActs.leadsToDeed("/tasks?q=&type=all&sort=oldest&state=open", "/tasks") shouldBe false
     }
 }

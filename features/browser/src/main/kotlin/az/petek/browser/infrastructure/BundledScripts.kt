@@ -22,6 +22,13 @@ internal object BundledScripts {
     /** Page function returning what a visitor can check without acting ([az.petek.browser.domain.PageFacts]). */
     val pageFacts: String = load("page-facts.js")
 
+    /** Page function returning what a screen reader or a keyboard cannot use ([az.petek.browser.domain.AccessFacts]). */
+    val accessFacts: String = load("access-facts.js")
+    val basketFacts: String = load("basket-facts.js")
+
+    /** Page function opening menus and dialogs one by one and returning those outside the screen ([az.petek.browser.domain.LayerFact]). */
+    val openLayers: String = load("open-layers.js")
+
     /** Page function (text -> `{rows, alike, view, partial, links}`) finding a text in the page's lists ([az.petek.browser.domain.TextRows]). */
     val textRows: String = load("text-rows.js")
 

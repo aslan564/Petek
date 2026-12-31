@@ -16,9 +16,12 @@ import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import az.petek.evidence.domain.StepStatus
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -42,7 +45,7 @@ class EmptyFormRunFunctionTest {
     private var orders = 11
 
     init {
-        browser.visibleSelectors += SEND
+        browser.visibleSelectors += listOf(SEND, "#note")
         browser.forms[SEND] = listOf(name, note, size)
         browser.snapshotProvider = { PageSnapshot(browser.url, "", emptyList(), shown) }
     }
@@ -86,6 +89,82 @@ class EmptyFormRunFunctionTest {
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "did not"
             browser.actions.count { it == "clickSelector $SEND" } shouldBe 0
+        }
+
+    @Test
+    fun `a plain field an editor took the place of is not typed into`() =
+        runTest {
+            browser.visibleSelectors -= "#note"
+            site { name ->
+                browser.mutated("POST", "/orders", if (name.isEmpty()) 422 else 201)
+                shown = if (name.isEmpty()) "Order\nName is required" else "Order\nSaved"
+            }
+
+            run().status shouldBe ActionStatus.SUCCEEDED
+
+            browser.actions.none { it.startsWith("fillSelector #note") } shouldBe true
+        }
+
+    @Test
+    fun `a dialog the address opened by itself lies over its button, and its form is read all the same`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", if (name.isEmpty()) 422 else 201)
+                shown = if (name.isEmpty()) "Order\nName is required" else "Order\nSaved"
+            }
+            val answers = browser.onAction
+            browser.visibleSelectors += "#new"
+            browser.onAction = { action ->
+                if (action == "clickSelector #new") throw BrowserActionException("click #new failed: <div> intercepts pointer events")
+                answers(action)
+            }
+
+            val outcome = fixture.run("empty_form", mapOf("page" to "/order press #new", "submit" to SEND))
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "did not"
+        }
+
+    @Test
+    fun `a box with a drawn one over it is ticked with the keyboard`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", if (name.isEmpty()) 422 else 201)
+                shown = if (name.isEmpty()) "Order\nName is required" else "Order\nSaved"
+            }
+            browser.forms[SEND] = listOf(name, FormField("#terms", "checkbox", "I agree", optional = false, required = true))
+            val answers = browser.onAction
+            browser.onAction = { action ->
+                if (action == "clickSelector #terms") throw BrowserActionException("click #terms failed: <form> intercepts pointer events")
+                answers(action)
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            browser.actions shouldContain "pressSelector #terms=Space"
+        }
+
+    @Test
+    fun `an open list of choices that lies over the button is closed first`() =
+        runTest {
+            site { name ->
+                browser.mutated("POST", "/orders", if (name.isEmpty()) 422 else 201)
+                shown = if (name.isEmpty()) "Order\nName is required" else "Order\nSaved"
+            }
+            val answers = browser.onAction
+            var open = false
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #note")) open = true
+                if (action == "pressSelector #note=Escape") open = false
+                if (action == "clickSelector $SEND" && open) throw BrowserActionException("failed: <div> intercepts pointer events")
+                answers(action)
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "did not"
         }
 
     @Test
@@ -217,8 +296,17 @@ class EmptyFormRunFunctionTest {
                 browser.onAction = { action ->
                     when {
                         action.startsWith("navigate") -> opened()
+
                         action.startsWith("fillSelector #mail=") -> address = action.substringAfter('=')
-                        action == "clickSelector $SEND" && '@' !in address -> browser.mutated("POST", "/orders", 422)
+
+                        action == "clickSelector $SEND" &&
+                            address
+                                .substringAfter(
+                                    '@',
+                                    "",
+                                ).isEmpty()
+                        -> browser.mutated("POST", "/orders", 422)
+
                         action == "clickSelector $SEND" -> browser.mutated("POST", "/orders", 201).also { shown = "Order\nSaved" }
                     }
                 }
@@ -282,7 +370,7 @@ class EmptyFormRunFunctionTest {
                 }
 
                 action == "clickSelector $SEND" -> {
-                    val asked = typed.getValue("people").toInt()
+                    val asked = typed.getValue("people").toIntOrNull() ?: 0
                     val fine = (asked > 0 || places.takesBelowZero) && (asked <= places.left || places.takesTooMany)
                     if (typed["name"].isNullOrEmpty() || !fine) {
                         browser.mutated("POST", "/orders", 422)
@@ -367,7 +455,7 @@ class EmptyFormRunFunctionTest {
         }
     }
 
-    private fun Map<String, String>.addressed() = "@" in getValue("mail")
+    private fun Map<String, String>.addressed() = Regex("[^@]+@[^@]+").matches(getValue("mail"))
 
     private fun Map<String, String>.repeats() = getValue("password") == getValue("repeated")
 
@@ -393,6 +481,52 @@ class EmptyFormRunFunctionTest {
             account { it.addressed() && it.repeats() && it.getValue("password").isNotEmpty() }.let {
                 it.status shouldBe ActionStatus.SUCCEEDED
                 it.summary shouldContain "nor with another password in 'Repeat the password'"
+            }
+        }
+
+    /** A sign-up for a course that asks [asks] of what is typed, an empty field aside. */
+    private suspend fun course(asks: (Map<String, String>) -> Boolean): ActionOutcome =
+        page(
+            name.copy(required = true),
+            mail,
+            FormField("#phone", "tel", "Phone", optional = false),
+            FormField("#zip", "text", "Post code", optional = false),
+            FormField("#age", "number", "Age", optional = false),
+        ) { typed ->
+            if (typed.values.none { it.isEmpty() } && asks(typed)) {
+                browser.mutated("POST", "/course", 201)
+                shown = "You are on the list"
+            } else {
+                browser.mutated("POST", "/course", 422)
+            }
+        }
+
+    @Test
+    fun `values that are wrong on any site are told each, and a site that asks for real ones passes`() =
+        runTest {
+            val digits = Regex(".*\\d.*")
+            val address = Regex("[^@]+@[^@]+")
+
+            fun named(typed: Map<String, String>) = typed.getValue("name").isNotBlank()
+
+            fun reached(typed: Map<String, String>) = digits.matches(typed.getValue("phone")) && digits.matches(typed.getValue("zip"))
+
+            fun real(typed: Map<String, String>) =
+                named(typed) && reached(typed) && address.matches(typed.getValue("mail")) && "." !in typed.getValue("age") &&
+                    "-" !in typed.getValue("age")
+            course(::real).status shouldBe ActionStatus.SUCCEEDED
+
+            course { "@" in it.getValue("mail") && named(it) && reached(it) && "." !in it.getValue("age") && "-" !in it.getValue("age") }
+                .let {
+                    it.failureReason shouldBe FailureReason.WRONG_EMAIL_ACCEPTED
+                    it.summary shouldContain "accepted an address cut off at its '@' ('petek@') in 'E-mail'"
+                }
+            course { address.matches(it.getValue("mail")) && "-" !in it.getValue("age") }.let {
+                it.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+                it.summary shouldContain "nothing but spaces ('   ') in 'Name'"
+                it.summary shouldContain "letters for a telephone number ('abcdefg') in 'Phone'"
+                it.summary shouldContain "letters for a post code ('abcdefg') in 'Post code'"
+                it.summary shouldContain "a half ('1.5') in 'Age'"
             }
         }
 
@@ -490,6 +624,86 @@ class EmptyFormRunFunctionTest {
             browser.actions shouldContain "fillSelector #income=3000"
         }
 
+    /** A form of one field, called [label], that says it saved whatever it holds and then [keeps] what was typed or not. */
+    private suspend fun ofOneField(
+        label: String,
+        keeps: Boolean,
+    ): ActionOutcome {
+        browser.forms[SEND] = listOf(name.copy(label = label))
+        site { said ->
+            browser.mutated("POST", "/orders", 200)
+            shown = "Order\nSaved"
+            browser.forms[SEND] = listOf(name.copy(label = label, value = if (keeps) said else ""))
+        }
+        return run()
+    }
+
+    @Test
+    fun `a note that stays in its field may be cleared, one that is added to a list may not be empty`() =
+        runTest {
+            for (label in listOf("Personal note", "Notă personală", "Şəxsi qeyd", "Ваша заметка", "Not")) {
+                ofOneField(label, keeps = true).let {
+                    it.failureReason shouldBe null
+                    it.judged shouldBe false
+                    it.summary shouldContain "may be cleared"
+                }
+            }
+            for (label in listOf("Введите заметку", "Notunuzu yazın", "Notunuz *", "Notum", "Qeydinizi yazın", "Your notes")) {
+                withClue(label) { ofOneField(label, keeps = true).judged shouldBe false }
+            }
+            ofOneField("Note", keeps = false).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            for (label in listOf("Name", "Comment", "Notebook", "Qeydiyyat", "Credit note number")) {
+                ofOneField(label, keeps = true).failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            }
+        }
+
+    @Test
+    fun `a note whose form is gone once it is saved is judged as before, without asking for the form again`() =
+        runTest {
+            for (refuses in listOf(false, true)) {
+                var gone = false
+                val form = listOf(name.copy(label = "Note"))
+                val leaving =
+                    RunFunctionFixture(AgentTestData.itEmployee, contractSite = false, session = { page ->
+                        object : BrowserSession by page {
+                            override suspend fun formFields(submitSelector: String): List<FormField> =
+                                if (gone) throw BrowserActionException("no button within 15 s") else form
+                        }
+                    })
+                val site = leaving.browser
+                site.visibleSelectors += SEND
+                var said = ""
+                var text = "Order"
+                site.snapshotProvider = { PageSnapshot(site.url, "", emptyList(), text) }
+                site.onAction = { action ->
+                    when {
+                        action.startsWith("navigate") -> {
+                            leaving.clock.advance(1.seconds)
+                            gone = false
+                            site.visibleSelectors += SEND
+                            text = "Order"
+                        }
+
+                        action.startsWith("fillSelector #name=") -> {
+                            said = action.substringAfter('=')
+                        }
+
+                        action == "clickSelector $SEND" -> {
+                            val refused = refuses && said.isBlank()
+                            site.mutated("POST", "/notes", if (refused) 422 else 200)
+                            text = if (refused) "Order\nWrite something" else "Saved"
+                            gone = !refused
+                            if (gone) site.visibleSelectors -= SEND
+                        }
+                    }
+                }
+
+                val outcome = leaving.run("empty_form", mapOf("page" to "/order", "submit" to SEND))
+
+                outcome.failureReason shouldBe if (refuses) null else FailureReason.EMPTY_FORM_ACCEPTED
+            }
+        }
+
     @Test
     fun `whoever is signed in keeps the sign-in, and a secret of the site never gets the tester's password`() =
         runTest {
@@ -503,6 +717,25 @@ class EmptyFormRunFunctionTest {
 
             browser.actions.none { it == "forgetSignIn" } shouldBe true
             browser.actions.none { fixture.identity.password.reveal() in it } shouldBe true
+        }
+
+    @Test
+    fun `a page that shows no name keeps the sign-in too when the tester signed in earlier in the run`() =
+        runTest {
+            val mail = FormField("#mail", "email", "E-mail", optional = false)
+            val secret = FormField("#secret", "password", "Password", optional = false)
+            browser.forms[SEND] = listOf(mail, secret)
+            site { browser.mutated("POST", "/people", 422) }
+            val kept = fixture.runtime.storageStatePath
+            Files.createDirectories(kept.parent)
+            Files.writeString(kept, "{}")
+            try {
+                run()
+            } finally {
+                Files.delete(kept)
+            }
+
+            browser.actions.none { it == "forgetSignIn" } shouldBe true
         }
 
     @Test

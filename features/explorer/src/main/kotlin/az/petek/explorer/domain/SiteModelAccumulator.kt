@@ -31,6 +31,7 @@ data class PageObservation(
     /** Object pages the page lists, with how many objects: recorded for the anonymous viewpoint only ([PageModel.lists]). */
     val lists: Map<String, Int> = emptyMap(),
     val table: Boolean = false,
+    val rows: Boolean = false,
     /** The address with its query it was opened by ([PageModel.example]). */
     val example: String? = null,
 )
@@ -48,6 +49,9 @@ class SiteModelAccumulator(
     private val roles = LinkedHashMap<String, RoleBuilder>()
     private val pages = LinkedHashMap<String, PageBuilder>()
     private val actionIdsByIdentity = LinkedHashMap<String, String>()
+
+    /** Actions that lead to a page to be left alone, by their identities: never recorded again. */
+    private val leftAlone = HashSet<String>()
     private val actions = LinkedHashMap<String, ActionBuilder>()
     private val realtime = LinkedHashMap<RealtimeTransport, RealtimeBuilder>()
     private val unknowns = mutableListOf<Unknown>()
@@ -169,7 +173,8 @@ class SiteModelAccumulator(
         candidate: ActionCandidate,
         evidence: List<ArtifactId>,
     ): ActionModel? {
-        val identity = Selectors.testIdOf(candidate.selector)?.let { "testid:$it" } ?: "$pageId|${candidate.selector}"
+        val identity = identityOf(pageId, candidate.selector)
+        if (identity in leftAlone) return null
         val existingId = actionIdsByIdentity[identity]
         if (existingId != null) {
             actions.getValue(existingId).merge(role, candidate, evidence)
@@ -187,9 +192,23 @@ class SiteModelAccumulator(
         pageId: String,
         selector: String,
     ) {
-        val identity = Selectors.testIdOf(selector)?.let { "testid:$it" } ?: "$pageId|$selector"
-        actionIdsByIdentity[identity]?.let(actions::get)?.onlyShows = true
+        actionIdsByIdentity[identityOf(pageId, selector)]?.let(actions::get)?.onlyShows = true
     }
+
+    /** The button [selector] of page [pageId] leads to a page to be left alone, so no step may press it. */
+    fun leaveAlone(
+        pageId: String,
+        selector: String,
+    ) {
+        val identity = identityOf(pageId, selector)
+        leftAlone += identity
+        actionIdsByIdentity.remove(identity)?.let(actions::remove)
+    }
+
+    private fun identityOf(
+        pageId: String,
+        selector: String,
+    ): String = Selectors.testIdOf(selector)?.let { "testid:$it" } ?: "$pageId|$selector"
 
     /** The actions of page [pageId] of [kind], by their selectors. */
     fun selectorsOf(
@@ -326,6 +345,7 @@ class SiteModelAccumulator(
         private val evidence = LinkedHashSet<ArtifactId>()
         private val lists = LinkedHashMap<String, Int>()
         private var table = false
+        private var rows = false
         private var example: String? = null
 
         val formCount: Int get() = forms.size
@@ -342,6 +362,7 @@ class SiteModelAccumulator(
             evidence.addCapped(page.evidence)
             lists.putAll(page.lists)
             table = page.table
+            rows = page.rows
             example = page.example
         }
 
@@ -355,6 +376,7 @@ class SiteModelAccumulator(
             if (loadMs == null) loadMs = observation.loadMs
             evidence.addCapped(observation.evidence)
             table = table || observation.table
+            rows = rows || observation.rows
             example = example ?: observation.example
             observation.lists.forEach { (pattern, count) -> lists.merge(pattern, count, ::maxOf) }
         }
@@ -391,6 +413,7 @@ class SiteModelAccumulator(
                 evidence = evidence.toList(),
                 lists = lists.toMap(),
                 table = table,
+                rows = rows,
                 example = example,
             )
     }

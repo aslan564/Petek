@@ -225,7 +225,7 @@ class FakeNotesServer(
                 if (title.isEmpty()) {
                     return@post call.respondHtml(
                         HttpStatusCode.UnprocessableEntity,
-                    ) { home(user, "Başlıq boş ola bilməz.") }
+                    ) { home(user, "Başlıq boş ola bilməz.", params["body"].orEmpty()) }
                 }
                 val id = nextNote.getAndIncrement()
                 notes[id] = Note(id, user.email, title, params["body"].orEmpty().trim())
@@ -295,6 +295,8 @@ class FakeNotesServer(
             title("$title · Qeydlər")
         }
         body {
+            // A long word is broken, so that no note makes a page wider than a phone.
+            attributes["style"] = "overflow-wrap:anywhere"
             div {
                 a(href = "/") { +"Qeydlər" }
                 if (user != null) {
@@ -419,6 +421,8 @@ class FakeNotesServer(
     private fun HTML.home(
         user: User,
         message: String? = null,
+        // What was typed into a form that was refused; a healthy site gives it back.
+        body: String = "",
     ) = page("Qeydlərim", user) {
         h1 { +"Qeydlərim" }
         error("note-error", message)
@@ -433,6 +437,7 @@ class FakeNotesServer(
                     attributes["id"] = "note-body"
                     name = "body"
                     attributes["data-testid"] = "note-body"
+                    +body
                 }
             }
             button {

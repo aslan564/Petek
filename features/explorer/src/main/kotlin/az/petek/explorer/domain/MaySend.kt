@@ -107,7 +107,8 @@ object MaySend {
             "check[- ]?(?:in|out)\\b|\\b(?:un)?enroll? (?:out|off)|(?:black|block|ban|deny) ?-?list|strike|penalt|warning|invoice|" +
                 "reminder|refund|credit note|trash|archiv|recycle|spam|password|(?<!\\p{L})(?:un)?ban(?:ned)?(?!\\p{L})|" +
                 "block(?:ed)?(?!\\p{L})|suspen|\\band (?:close|resolve)|\\bas (?:solved|resolved|closed|done|paid)|" +
-                "\\bfor approval|\\bback\\b|" +
+                "\\bfor approval|\\bback\\b|\\bpay|\\bbuy|purchas|place (?:the |my |your )?order|order now|ödə|satın al|sifariş et|" +
+                "купить|оплат|заказать|öde(?!v)|sipariş ver|" +
                 "və (?:bağla|həll)|təsdiqə|(?<!\\p{L})geri(?!\\p{L})|и закрыть|обратно|на (?:согласование|утверждение)|ve kapat|onaya|" +
                 "arxiv|zibil|səbətə göndər|(?<!\\p{L})blok(?:a|la\\p{L}*)?(?!\\p{L})|qadağa|parol|şifrə|" +
                 "архив|мусор|спам|парол|(?<!\\p{L})(?:бан(?:лист)?|блок)(?!\\p{L})|блокир|arşiv|yasak|çöp|şifre|engel|" +
@@ -150,7 +151,21 @@ object MaySend {
             "review",
             "rate!",
         ) +
-            setOf("register", "join!", "apply!", "book!", "upload", "attach", "calculate", "check!", "search", "find!", "log!", "enter!") +
+            setOf(
+                "register",
+                "join!",
+                "apply!",
+                "book!",
+                "reserve!",
+                "upload",
+                "attach",
+                "calculate",
+                "check!",
+                "search",
+                "find!",
+                "log!",
+                "enter!",
+            ) +
             setOf(
                 "əlavə",
                 "yarat",
@@ -166,10 +181,29 @@ object MaySend {
                 "yoxla",
                 "axtar",
                 "yazıl!",
+                "bron!",
+                "bronla",
+                "rezerv!",
+                "rezervasiya",
             ) +
             setOf("добавить", "создать", "новый", "новая", "отправить", "написать", "ответить", "коммент", "отзыв", "записаться") +
-            setOf("регистр", "зарегистр", "сохранить", "рассчитать", "проверить", "найти", "участвовать") +
-            setOf("ekle", "oluştur", "gönder", "yorum", "yanıtla", "cevap", "kaydet", "kayıt", "katıl", "başvur", "hesapla", "ara!")
+            setOf("регистр", "зарегистр", "сохранить", "рассчитать", "проверить", "найти", "участвовать", "забронировать") +
+            setOf(
+                "ekle",
+                "oluştur",
+                "gönder",
+                "yorum",
+                "yanıtla",
+                "cevap",
+                "kaydet",
+                "kayıt",
+                "katıl",
+                "başvur",
+                "hesapla",
+                "ara!",
+                "rezervasyon",
+                "rezerve!",
+            )
 
     private val GATES = setOf(ActionKind.LOGIN, ActionKind.REGISTER)
 

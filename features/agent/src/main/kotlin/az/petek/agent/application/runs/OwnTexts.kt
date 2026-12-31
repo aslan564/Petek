@@ -21,6 +21,9 @@ import az.petek.identity.domain.Identity
 internal object OwnTexts {
     const val MARK = "Pətək"
 
+    /** The mark where only one word of plain letters is taken (a tag, a branch); the code of a record follows it. */
+    const val WORD_MARK = "petek-"
+
     /** `{pass}` of a run, `<tag>-<n>`, and the end of a trial touch's mark. */
     private const val COUNTED = "\\S+-\\d+"
     private val OURS =
@@ -28,7 +31,7 @@ internal object OwnTexts {
             "$MARK\\s+(?:" +
                 // `record_checks` (RecordText), the steps of a draft, the trial touch, `double_click`, `empty_form`, the company.
                 "[bcdfghjklmnpqrstvwxz]{8}(?!\\p{L})|(?:yoxlaması|təkrar)\\s+(?:\\S+\\s+)?$COUNTED|sınaq\\s+$COUNTED|" +
-                "iki klik\\s+\\S|&\\s+$COUNTED|Test MMC)",
+                "iki klik\\s+\\S|&\\s+$COUNTED|Test MMC)|(?<!\\p{L})$WORD_MARK[bcdfghjklmnpqrstvwxz]{8}(?!\\p{L})",
         )
 
     /** Whether [field] belongs to a thing this run, or an earlier one, made: its row or form shows the mark or the tester. */

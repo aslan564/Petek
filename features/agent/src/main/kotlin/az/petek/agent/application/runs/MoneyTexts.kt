@@ -65,6 +65,9 @@ internal object MoneyTexts {
         val distance: Int,
     )
 
+    /** The amounts of [text] that can be read in one way only. */
+    fun values(text: String): List<BigDecimal> = amounts(text).mapNotNull { it.value }
+
     fun amounts(text: String): List<Amount> {
         val signs = CURRENCY.findAll(text).toList()
         val beside = signs.map { sign -> nearest(numberBefore(text, sign), numberAfter(text, sign)).toMutableList() }

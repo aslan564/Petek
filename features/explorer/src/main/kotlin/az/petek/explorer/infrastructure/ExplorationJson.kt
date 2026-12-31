@@ -106,6 +106,7 @@ internal data class SummaryDto(
     val phasesRun: List<String>,
     val phasesSkipped: Map<String, String>,
     val notes: List<String>,
+    val pagesUnread: Int = 0,
 )
 
 @Serializable
@@ -154,6 +155,8 @@ internal data class FormDto(
     val evidence: List<String>,
     val trials: FormTrialsDto? = null,
     val opener: String? = null,
+    val behindForm: Boolean = false,
+    val leadsOn: Boolean = false,
     val seenBy: List<String> = emptyList(),
 )
 
@@ -172,6 +175,7 @@ internal data class PageDto(
     val evidence: List<String>,
     val lists: Map<String, Int> = emptyMap(),
     val table: Boolean = false,
+    val rows: Boolean = false,
     val example: String? = null,
 )
 
@@ -471,6 +475,7 @@ internal object ExplorationJsonMapper {
             phasesRun = phasesRun.map { it.name },
             phasesSkipped = phasesSkipped.mapKeys { it.key.name },
             notes = notes,
+            pagesUnread = pagesUnread,
         )
 
     private fun SummaryDto.toDomain() =
@@ -485,6 +490,7 @@ internal object ExplorationJsonMapper {
             phasesRun = phasesRun.map { enumValueOf<ExplorationPhase>(it) },
             phasesSkipped = phasesSkipped.mapKeys { enumValueOf<ExplorationPhase>(it.key) },
             notes = notes,
+            pagesUnread = pagesUnread,
         )
 
     // ---- the site model ----
@@ -511,6 +517,8 @@ internal object ExplorationJsonMapper {
             evidence.ids(),
             trials?.toDto(),
             opener,
+            behindForm,
+            leadsOn,
             seenBy.sorted(),
         )
 
@@ -526,6 +534,8 @@ internal object ExplorationJsonMapper {
             evidence.artifacts(),
             trials?.toDomain(),
             opener,
+            behindForm,
+            leadsOn,
             seenBy.toSet(),
         )
 
@@ -562,6 +572,7 @@ internal object ExplorationJsonMapper {
             evidence.ids(),
             lists,
             table,
+            rows,
             example,
         )
 
@@ -580,6 +591,7 @@ internal object ExplorationJsonMapper {
             evidence.artifacts(),
             lists,
             table,
+            rows,
             example,
         )
 

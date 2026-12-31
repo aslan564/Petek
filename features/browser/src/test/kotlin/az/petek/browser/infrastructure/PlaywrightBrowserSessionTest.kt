@@ -846,6 +846,39 @@ class PlaywrightBrowserSessionTest {
         }
 
     @Test
+    fun `fields whose ids change at every opening are found on the page opened again`() =
+        withSession { session ->
+            session.navigate("/made-up-ids")
+            val fields = checkNotNull(session.formFields("#go"))
+            session.navigate("/made-up-ids")
+            fields.forEach { session.fillSelector(it.selector, it.label) }
+            fields.map { session.fieldValue(it.selector) } shouldContainExactly listOf("E-mail", "Note")
+        }
+
+    @Test
+    fun `going to the address with a hash the page stands on loads it anew`() =
+        withSession { session ->
+            session.navigate("/order-form#send")
+            session.fillSelector("textarea", "left from before")
+            session.navigate("/order-form#send")
+            session.fieldValue("textarea") shouldBe ""
+        }
+
+    @Test
+    fun `a page that answered a form is opened again without sending the form once more`() =
+        withSession { session ->
+            for (again in listOf<suspend () -> Unit>({ session.navigate("/letters#new") }, { session.reload() })) {
+                val before = site.letters.get()
+                session.navigate("/letter")
+                session.clickSelector("#send")
+                session.waitForText("Sent", 5.seconds).found shouldBe true
+                again()
+                session.waitForText("Letters", 5.seconds).found shouldBe true
+                site.letters.get() shouldBe before + 1
+            }
+        }
+
+    @Test
     fun `reloading opens the same address again`() =
         withSession { session ->
             session.navigate("/saved?rows=Leyla")

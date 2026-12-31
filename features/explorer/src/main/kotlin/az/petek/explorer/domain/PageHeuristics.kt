@@ -172,7 +172,8 @@ object PageHeuristics {
                     provenance = Provenance.OBSERVED,
                     evidence = emptyList(),
                 )
-            return FoundForm(model, submit?.let { elementName(it.ref) ?: it.text }, shown, submit)
+            val name = submit?.let { elementName(it.ref) ?: it.text }
+            return FoundForm(model.copy(leadsOn = name != null && FormSteps.leadsOn(name)), name, shown, submit)
         }
 
         /** The action [fieldSelector] names a field's form by. */
@@ -226,7 +227,7 @@ object PageHeuristics {
             val element = field.ref?.let(elements::get)
             return setOfNotNull(
                 field.testId?.let(Selectors::testId),
-                field.id?.let(Selectors::id),
+                field.id?.takeIf(Selectors::isLasting)?.let(Selectors::id),
                 field.name?.let { Selectors.name(field.tag, it) },
                 fieldSelector(field, scope, null).takeIf { field.name != null },
                 elementName(field.ref)?.let { name -> element?.let { Selectors.role(it.role, name) } },
@@ -252,7 +253,12 @@ object PageHeuristics {
             val fields = list.filter { it.role in FIELD_ROLES && it.enabled }
             if (fields.isEmpty()) return null
             val lastField = fields.maxOf { it.ref }
-            val submit = list.filter { sends && it.role == "button" && it.ref > lastField }.minByOrNull { it.ref }
+            val behind =
+                list
+                    .filter { sends && it.role == "button" && it.ref > lastField && !FormSteps.turnsPages(it.name) }
+                    .sortedBy { it.ref }
+            // Of "Back" and "Next" under a part of a form, the second sends it.
+            val submit = behind.firstOrNull { !FormSteps.leadsBack(it.name) } ?: behind.firstOrNull()
             val scanned =
                 ScannedForm(
                     action = null,
@@ -275,7 +281,7 @@ object PageHeuristics {
                     provenance = Provenance.OBSERVED,
                     evidence = emptyList(),
                 )
-            return FoundForm(model, submit?.name)
+            return FoundForm(model.copy(leadsOn = submit != null && FormSteps.leadsOn(submit.name)), submit?.name)
         }
 
         fun buttonAction(button: ScannedButton): ActionCandidate? {
@@ -340,7 +346,7 @@ object PageHeuristics {
             accessibleName: String?,
         ): String {
             field.testId?.let { return Selectors.testId(it) }
-            field.id?.let { return Selectors.id(it) }
+            field.id?.takeIf(Selectors::isLasting)?.let { return Selectors.id(it) }
             field.name?.let { name ->
                 val plain = Selectors.name(field.tag, name)
                 return if (scopeAction != null) "form[action=\"${Selectors.escape(scopeAction)}\"] $plain" else plain
@@ -352,7 +358,7 @@ object PageHeuristics {
 
         private fun buttonSelector(button: ScannedButton): String {
             button.testId?.let { return Selectors.testId(it) }
-            button.id?.let { return Selectors.id(it) }
+            button.id?.takeIf(Selectors::isLasting)?.let { return Selectors.id(it) }
             val name = elementName(button.ref) ?: button.text
             return if (name.isNotBlank()) Selectors.role("button", name) else "${button.tag}[type=\"${Selectors.escape(button.type)}\"]"
         }
