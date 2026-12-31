@@ -229,6 +229,11 @@ class MarkupFormRunFunctionTest {
                 "/room.php?id=101" to listOf(number, text),
                 "/edit-room.php" to listOf(number, text),
                 "/account-settings" to listOf(text),
+                "/accountSettings" to listOf(text, box),
+                "/room.php?action=edit" to listOf(text),
+                "/room.php?room=101" to listOf(text, box),
+                "/rooms/6f9619ff-8b86-d011-b42d-00cf4fc964ff" to listOf(text, box),
+                "/rooms/new" to listOf(number, text),
                 "/users/7" to
                     listOf(
                         FormField("#role", "select", "Role", optional = false, options = listOf("admin", "user"), value = "admin"),

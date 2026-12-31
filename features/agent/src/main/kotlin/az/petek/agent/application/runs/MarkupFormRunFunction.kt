@@ -19,6 +19,7 @@ import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.FormParts
+import az.petek.core.model.PathSegments
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -93,11 +94,16 @@ internal class MarkupFormRunFunction(
             val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
             val address = trace.currentUrl()
             opened = ShownList.pathOf(address)
-            ofOne = OF_ONE.containsMatchIn(opened) || ID.containsMatchIn(address)
+            ofOne = NUMBERED.containsMatchIn(address) || "{id}" in PathSegments.generalize(opened, "{id}")
             if (first.none(::takesMarkup)) return notJudged("it has no field for free text")
             // The form of a thing that is there: what is sent changes it.
             workIn(first)?.let { return notJudged("'${it.label}' holds a text already") }
-            if (KEPT.containsMatchIn(opened)) return notJudged("it changes what is there already")
+            if (KEPT.containsMatchIn(
+                    HUMP.replace(address.substringAfter("://").substringAfter('/', ""), "-"),
+                )
+            ) {
+                return notJudged("it changes what is there already")
+            }
             signsUp = accounts.opens(trace, page, first)
             return try {
                 accounts.around(trace, signsUp) { judge(if (signsUp) signedOut() else first) }
@@ -272,7 +278,7 @@ internal class MarkupFormRunFunction(
             form.firstOrNull {
                 val filled = isFilled(it) && !isOwn(it) && !isTheirs(it, form)
                 // Beside one thing only an empty text is surely a remark: a box or a choice says how the thing is.
-                if (ofOne) filled || it.type !in WRITTEN else filled && it.type in WRITTEN && !it.numeric
+                if (ofOne) filled || it.type !in WRITTEN else filled && it.type in WRITTEN
             }
 
         private fun isFilled(field: FormField): Boolean =
@@ -317,9 +323,10 @@ internal class MarkupFormRunFunction(
         /** The address of a form that says how something that is there shall be. */
         val KEPT = Regex("(?<![a-z])(?:edit|update|settings?|preferences?|profile)(?![a-z])", RegexOption.IGNORE_CASE)
 
-        /** The address of one thing of many. */
-        val OF_ONE = Regex("/\\d+(?:[/.?]|$)")
-        val ID = Regex("[?&]\\w*id=", RegexOption.IGNORE_CASE)
+        val HUMP = Regex("(?<=[a-z])(?=[A-Z])")
+
+        /** A query that names one thing of many: `?id=…`, `?room=101`. */
+        val NUMBERED = Regex("[?&](?:\\w*id=|[^=&]+=\\d+(?:&|#|$))", RegexOption.IGNORE_CASE)
         val FREE = setOf("text", LONG_TEXT, "search")
 
         /** Such a field takes code on purpose. */

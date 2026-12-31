@@ -195,6 +195,8 @@ class DateOrderAndPrivacyTest {
             listOf("Order updates without marketing", "Reklamsız sifariş bildirişləri", "Только статус заказа, без рекламы") +
                 listOf("Рассылка о статусе заказа", "Yalnız sifariş xəbərləri, reklam deyil", "Sadece sipariş bildirimleri, reklam değil") +
                 listOf(
+                    "Opt out of marketing",
+                    "Order updates (we don’t send marketing)",
                     "Sifariş xəbərləri (reklam göndərilmir)",
                     "Sipariş bildirimleri (reklam içermez)",
                     "Уведомления о заказе, рекламы нет",
