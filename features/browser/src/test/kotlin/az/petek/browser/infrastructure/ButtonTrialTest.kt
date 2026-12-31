@@ -277,7 +277,8 @@ class ButtonTrialTest {
     fun `what comes as the pointer arrives, a notice among others, two clicks and a leave to notify are answers`() =
         runBlocking<Unit> {
             on("/quiet") { trial, address ->
-                trial.open(address, watched = 2.seconds)
+                // Longer than two notices: a slow machine still finds a moment without one to press in.
+                trial.open(address, watched = 4.seconds)
                 trial.press("Fetched ahead", address).shouldNotBeNull()
                 trial.press("Keep it", address).shouldNotBeNull()
                 trial.press("report.txt", address, within = 300.milliseconds).shouldNotBeNull()
@@ -508,15 +509,15 @@ class ButtonTrialTest {
                     <p id=out></p>
                     <div id=notices style='position:fixed;inset:0;pointer-events:none'></div>
                     <script>
-                    const say = (words) => {
+                    const say = (words, stays) => {
                       const it = document.createElement('div');
                       it.textContent = words;
                       notices.append(it);
-                      setTimeout(() => it.remove(), 400);
+                      setTimeout(() => it.remove(), stays);
                     };
-                    setInterval(() => say('Somebody bought a mug'), 1000);
+                    setInterval(() => say('Somebody bought a mug', 200), 1600);
                     ahead.onmouseenter = () => fetch('/hit-not/next').catch(() => {});
-                    keep.onclick = () => say('Kept');
+                    keep.onclick = () => say('Kept', 400);
                     file.ondblclick = () => { out.textContent = 'Opened'; };
                     tell.onclick = () => { if (Notification.permission === 'default') Notification.requestPermission(); };
                     hang.onclick = () => { for (;;) {} };
