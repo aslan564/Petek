@@ -81,8 +81,9 @@ internal object ListActs {
     /** Keys of an address that turn pages or change how the page looks, not which rows it shows and in which order. */
     val NO_CHOICE =
         Regex(
-            "page|p|pg|offset|start|cursor|after|before|lang|language|locale|hl|theme|view|layout|format|display|style|export|" +
-                "download|print|action|do|cmd|op|method|token|per_?page|limit|size|page_?size|tab",
+            "paged?|p|pg|page[_-]?(?:no|num|number|index|size)|page\\[\\w+]|offset|start|skip|take|cursor|after|before|" +
+                "lang|language|locale|hl|theme|view|layout|format|display|style|export|" +
+                "download|print|action|do|cmd|op|method|token|per[_-]?page|limit|size|tab",
             RegexOption.IGNORE_CASE,
         )
 

@@ -1257,6 +1257,21 @@ class SuspicionsRunFunctionTest {
     }
 
     @Test
+    fun `the page of the list or the host does not say a choice that is a number`() {
+        for (address in listOf("?page=1", "?page[number]=1&take=1", "")) {
+            filtered(
+                choosing("Priority", "1", "2"),
+                listOf("Name", "Priority"),
+                listOf(listOf("a", "1"), listOf("b", "2")),
+                "at('m').onchange = () => { show(row => cell(row, 1) === '1'); history.replaceState(null, '', '/jobs$address'); };",
+            ).tried {
+                val ran = on(it.baseUrl, pick("Priority", "1"), suspect("reload", "1"))
+                withClue(address) { ran.saysNothingWrong("the address does not say") }
+            }
+        }
+    }
+
+    @Test
     fun `a column in thousands is not held to a number that is not`() {
         for (unit in listOf("k", "000", "×1000")) {
             healthy(

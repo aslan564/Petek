@@ -306,12 +306,17 @@ internal class ClaimCheck(
 
     /** What [address] may say of a choice: its path, and its keys but for the page of the list and how it is shown. */
     private fun choicesIn(address: String): List<String> {
-        val parts = address.substringBefore('#').split('?', '&')
+        val parts =
+            address
+                .substringBefore('#')
+                .substringAfter("://")
+                .substringAfter('/', "")
+                .split('?', '&')
         return listOf(parts.first()) + parts.drop(1).filterNot { ListActs.NO_CHOICE.matches(it.substringBefore('=')) } +
             listOf(address.substringAfter('#', ""))
     }
 
-    /** Whether this part of an address is about what [chooser] chooses, whatever it calls the choice: `status=3`, or a state of the page nobody can read. */
+    /** Whether this part of an address is about what [chooser] chooses: `status=3`, or a state of the page nobody can read. */
     private fun String.isAbout(chooser: MadeAction): Boolean {
         val key = ClaimWords.folded(substringBefore('=', "")).split(' ').filter { it.isNotEmpty() }
         val names = ClaimWords.folded("${chooser.field} ${chooser.section}").split(' ')
