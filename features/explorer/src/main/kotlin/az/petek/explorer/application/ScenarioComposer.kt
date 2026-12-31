@@ -23,7 +23,6 @@ import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.domain.Tenant
-import az.petek.campaign.domain.TrialValue
 import az.petek.campaign.domain.WaitForSpec
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
@@ -35,11 +34,9 @@ import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormClassifier
 import az.petek.explorer.domain.FormModel
-import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.ListPages
-import az.petek.explorer.domain.Makers
 import az.petek.explorer.domain.MaySend
 import az.petek.explorer.domain.NewRecordForms
 import az.petek.explorer.domain.NotOurs
@@ -319,17 +316,10 @@ internal class ScenarioComposer(
             }
     }
 
-    /** `build_checks` with the buttons that start something new and show no form ([Makers]), whatever the ideas. */
+    /** `build_checks` with the buttons that start something new and show no form ([DraftedMakers]), whatever the ideas. */
     private fun buildChecks() {
-        Makers.leftAlone(model, area).forEach { (maker, reason) ->
-            leaveOut("nothing is built with it: $reason", "${site(maker.action.name)} of ${maker.page.urlPattern}")
-        }
-        val (makers, unnamed) = Makers.of(model, area).partition { literal(it.action.selector) }
-        unnamed.forEach { leaveOut("its button cannot be named in a step", "${site(it.action.name)} of ${it.page.urlPattern}") }
-        makers.drop(MAX_MAKERS).forEach {
-            leaveOut("a draft builds with $MAX_MAKERS buttons at most", "${site(it.action.name)} of ${it.page.urlPattern}")
-        }
-        makers.take(MAX_MAKERS).forEach { (page, action) ->
+        val makers = DraftedMakers(model, area) { "${site(it.action.name)} of ${it.page.urlPattern}" }
+        makers.chosen(::literal, ::leaveOut).forEach { (page, action) ->
             val role = actorRole(action)
             val address = objectPage(page)?.first
             if (role == null || address == null) {
@@ -417,7 +407,7 @@ internal class ScenarioComposer(
             }.take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
-                val args = form.trials?.let(::trialArgs).orEmpty()
+                val args = form.trials?.let { TrialArgs.of(it, ::literal) }.orEmpty()
                 val opener = form.opener
                 if ((args.size < 2 && opener == null) || (opener != null && !literal(opener))) return@forEach
                 val action = actionOf(form, page)
@@ -535,22 +525,6 @@ internal class ScenarioComposer(
         steps.removeAll(dropped)
         listed.removeAll(dropped)
         dropped.forEach { leaveOut("a run takes at most ${ScenarioSettings.LONGEST_RUN} minutes", it.id) }
-    }
-
-    /** `valid` and `trial_1`, … as the run function reads them; a trial with braces is left out ([literal]). */
-    private fun trialArgs(trials: FormTrials): Map<String, String> {
-        fun values(values: Map<String, String>) = values.map { (selector, value) -> "$selector = ${TrialValue.write(value)}" }
-        val valid = values(trials.valid).joinToString(TRIAL_PARTS)
-        if (!literal(valid)) return emptyMap()
-        val written =
-            trials.trials
-                .map { trial ->
-                    val said =
-                        trial.shows.map { "shows: $it" } + trial.hides.map { "hides: $it" } +
-                            trial.changes.map { "changes: ${it.label} by ${it.by}" } + listOfNotNull(trial.rule?.let { "rule: $it" })
-                    (listOf(trial.expectation.name.lowercase()) + values(trial.values) + said).joinToString(TRIAL_PARTS)
-                }.filter(::literal)
-        return mapOf("valid" to valid) + written.mapIndexed { index, trial -> "trial_${index + 1}" to trial }
     }
 
     private fun openAdminPage(page: PageModel): Boolean = MaySend.isOpenAdminPage(page.urlPattern, page.reachableBy)
@@ -1432,14 +1406,11 @@ internal class ScenarioComposer(
         /** The most pages one group of site-wide checks visits. */
         const val MAX_SITE_PAGES = 20
 
-        /** What stands between the parts of a trial, as `form_trials` reads them. */
-        const val TRIAL_PARTS = " | "
         const val MAX_TRIED_FORMS = 8
 
         /** Following one record through the site takes a tester about a minute. */
         const val MAX_RECORDS = 5
         const val MAX_SHOPS = 2
-        const val MAX_MAKERS = 2
         private const val LEFT_ALONE = "the instructions say to leave it alone"
         const val MAX_PARTED = 2
         val MAKING = Regex("/[_-]?(?:new|create|add)(?:/.*)?$", RegexOption.IGNORE_CASE)

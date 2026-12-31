@@ -776,21 +776,8 @@ internal class PlaywrightBrowserSession private constructor(
             val opening = writes.all()
             // What goes through a socket that is open already is seen by nobody: leaving the page closes it.
             val address = page.url().takeIf { writes.hasOpenSocket }
-            if (address != null) {
-                page.navigate(EMPTY_PAGE)
-                writes.left()
-            }
             val holding = HeldWrites(page.context(), passing, opening)
-            var held = false
-            try {
-                holding.hold()
-                answering.start()
-                val closed = holding.holdSockets(page)
-                if (address != null) page.navigate(address)
-                held = closed && !writesPastUs()
-            } finally {
-                if (!held) holding.release()
-            }
+            val held = holding.begin(page, address, left = writes::left, answering = answering::start) { !writesPastUs() }
             readingOnly = holding.takeIf { held }
             held
         }
@@ -1584,7 +1571,6 @@ internal class PlaywrightBrowserSession private constructor(
         /** How long the file of an aborted navigation may take to be announced; it comes within milliseconds. */
         private const val DOWNLOAD_NOTICE_MS = 1_000.0
 
-        private const val EMPTY_PAGE = "about:blank"
         private const val SERVED_BY_WORKER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"
 
         /** Chromium's reason for a navigation that did not open a page: the answer was a file, or empty. */

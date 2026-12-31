@@ -75,6 +75,34 @@ internal class HeldWrites(
 
     fun hold() = context.route(EVERYTHING, handler)
 
+    /**
+     * Holds what [page] would write from now on, once [answering] has begun; false, with nothing held, unless this [isTight] then. With
+     * [address] the page is left first, and opened there again: what goes through a socket that is open already is seen by nobody.
+     */
+    fun begin(
+        page: Page,
+        address: String?,
+        left: () -> Unit,
+        answering: () -> Unit,
+        isTight: () -> Boolean,
+    ): Boolean {
+        if (address != null) {
+            page.navigate(EMPTY_PAGE)
+            left()
+        }
+        var held = false
+        try {
+            hold()
+            answering()
+            val closed = holdSockets(page)
+            if (address != null) page.navigate(address)
+            held = closed && isTight()
+        } finally {
+            if (!held) release()
+        }
+        return held
+    }
+
     /** What was stopped since this was last asked. */
     fun take(): List<StoppedWrite> = stopped.toList().also { stopped.clear() }
 
@@ -144,6 +172,7 @@ internal class HeldWrites(
 
     internal companion object {
         private const val EVERYTHING = "**/*"
+        private const val EMPTY_PAGE = "about:blank"
         private const val NO_CONTENT = 204
         private const val NO_SOCKETS =
             "() => { const wanted = window.__petekSockets = []; window.WebSocket = class { constructor(url) { " +
