@@ -161,6 +161,8 @@ internal class RestoringBrowserSession(
                 runCatching { fresh.close() }
                 throw e
             }
+        // Shut before anybody can reach the new browser, opened only after it.
+        if (!holds) lets = true
         current = fresh
         restoredAt = clock.now()
         lets = !holds
@@ -174,7 +176,8 @@ internal class RestoringBrowserSession(
     private fun reopenedSince(since: HarnessTimestamp): Boolean = restoredAt?.let { it.monotonicNanos >= since.monotonicNanos } == true
 
     override suspend fun navigate(pathOrUrl: String) {
-        reaching { it.navigate(pathOrUrl) }
+        // An empty page sends nothing.
+        if (pathOrUrl == EMPTY_PAGE) guarded { it.navigate(pathOrUrl) } else reaching { it.navigate(pathOrUrl) }
         lastUrl = pathOrUrl
     }
 
@@ -405,6 +408,7 @@ internal class RestoringBrowserSession(
 
     companion object {
         const val DEFAULT_MAX_RESTORES = 2
+        private const val EMPTY_PAGE = "about:blank"
         private const val LETS_OUT = "the browser was opened anew and can no longer keep the page from changing something"
     }
 }

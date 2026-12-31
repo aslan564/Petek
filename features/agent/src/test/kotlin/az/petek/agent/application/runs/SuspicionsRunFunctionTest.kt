@@ -1248,10 +1248,11 @@ class SuspicionsRunFunctionTest {
                 Triple("Status", "Failed", "?page=1&status=3"),
                 Triple("Status", "In progress", "?page=1&state=In%20progress"),
                 Triple("Status", "Failed", "?filters=%7B%22state%22%3A%22Failed%22%7D&sort=name"),
-                Triple("Вид", "Failed", "?s=3"),
+                Triple("Вид", "Failed", "?statusId=3&page=1"),
                 Triple("Size", "Large", "?size=large"),
                 Triple("Status", "Failed", "?tab=failed"),
-                Triple("Status", "Failed", "#/list?page=1&f=3"),
+                Triple("Вид", "Failed", "#/list?page=1&filter=3"),
+                Triple("Вид", "Failed", "#eyJzdGF0dXMiOiJGYWlsZWQifQ=="),
             )
         val forgotten =
             listOf(
@@ -1259,6 +1260,11 @@ class SuspicionsRunFunctionTest {
                 Triple("Status", "Failed", "?pageIndex=0"),
                 Triple("Status", "Failed", "?status="),
                 Triple("Status", "Failed", "?view=list"),
+                Triple("Status", "Failed", "?page=1&sort=name"),
+                Triple("Status", "Failed", "?t=1735600000"),
+                Triple("Status", "Failed", "#search-results-container"),
+                Triple("Department", "Jobs", "/?page=1"),
+                Triple("Status", "Failed", "#/?page=1"),
                 Triple("Status", "Failed", "#list"),
                 Triple("Department", "Jobs", ""),
                 Triple("Priority", "1", "?page=1"),
@@ -1272,7 +1278,7 @@ class SuspicionsRunFunctionTest {
                 choosing(field, choice, "Other"),
                 listOf("Name", field),
                 listOf(listOf("a", choice), listOf("b", "Other"), listOf("c", choice)),
-                (if (address.startsWith("#/")) "if (!location.hash) history.replaceState(null, '', '#/list');" else "") +
+                (if (address.startsWith("#/list")) "if (!location.hash) history.replaceState(null, '', '#/list');" else "") +
                     "at('m').onchange = () => { show(row => cell(row, 1) === '$choice');" +
                     " history.replaceState(null, '', '/jobs$address'); };",
             ).tried {
@@ -1285,8 +1291,36 @@ class SuspicionsRunFunctionTest {
     }
 
     @Test
+    fun `a number beside a heading that counts its rows is no unit`() {
+        for (count in listOf("2", "1,234", "10+")) {
+            filtered(
+                "<label>Min price <input id=m></label>",
+                listOf("Name", "Price ($count)"),
+                costs,
+                "entered('m', () => show(row => cell(row, 0) !== 'a1'));",
+            ).tried {
+                on(it.baseUrl, type("Min price", "100"), obeyed("Price ($count)", "at_least", "100")).saysWrong("20")
+            }
+        }
+    }
+
+    @Test
+    fun `an address that a later action wrote anew promises only what it says`() =
+        healthy(
+            choosing("Status", "Failed") + "<label>Search <input id=q></label>",
+            "Name, Status",
+            "anna, Failed; ben, Failed; cid, Done",
+            "at('m').onchange = () => { show(row => cell(row, 1) === 'Failed'); history.replaceState(null, '', '?status=3'); };" +
+                "entered('q', word => { show(row => cell(row, 0) === word); history.replaceState(null, '', '?q=' + word); });",
+            "the address does not say",
+            pick("Status", "Failed"),
+            type("Search", "anna"),
+            suspect("reload", "Failed"),
+        )
+
+    @Test
     fun `a column in thousands is not held to a number that is not`() {
-        for (unit in listOf("k", "000", "×1000")) {
+        for (unit in listOf("k", "000", "×1000", "1,000", "1000")) {
             healthy(
                 "<label>Min salary <input id=m></label>",
                 "Name, Salary ($unit)",

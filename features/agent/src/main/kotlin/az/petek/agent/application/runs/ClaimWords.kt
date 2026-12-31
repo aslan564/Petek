@@ -80,7 +80,7 @@ internal object ClaimWords {
                 "группа раздел отдел kategori klasör grup bölüm"
         ).split(' ')
     private val UNIT = Regex("\\([^)]*\\)")
-    private val COUNTER = Regex("\\((?:0|[1-9]\\d*(?:[., \u00A0]\\d{3})*)\\+?\\)")
+    private val COUNTER = Regex("\\((?!1(?:[., \u00A0]?000)+\\))(?:0|[1-9]\\d*(?:[., \u00A0]\\d{3})*)\\+?\\)")
     private val CLOSES = "close bağla закрыть kapat".split(' ')
     private val SIGNS = listOf("≥", ">=", ">") to listOf("≤", "<=", "<")
     private val COUNTED = Regex("\\s*[(\\[]\\d[\\d.,  ]*[)\\]]\\s*$")
@@ -222,13 +222,15 @@ internal object ClaimWords {
         heading: String,
     ): Boolean = same(name, heading) || thing(name).let { it.isNotEmpty() && it == thing(heading) }
 
-    /** The unit a [name] gives in brackets: "Salary (k)", "Salary (000)"; a plain number there counts something. */
+    /** The unit a [name] gives in brackets: "Salary (k)", "Salary (000)"; a plain number there counts something, and a mark says nothing. */
     fun unitsIn(name: String): Set<String> =
         UNIT
             .findAll(name)
             .map { it.value.plain() }
-            .filter { unit -> unit.any { it.isLetterOrDigit() || it in "$€£₼₽₺%" } && !COUNTER.matches(unit) }
-            .toSet()
+            .filter { unit ->
+                unit.any { it.isLetterOrDigit() || it == '%' || it.category == CharCategory.CURRENCY_SYMBOL } &&
+                    !COUNTER.matches(unit)
+            }.toSet()
 
     /** Whether [name] says no more than that something is chosen or compared: "Filter", "From". */
     fun namesNothing(name: String): Boolean = thing(name).isEmpty()

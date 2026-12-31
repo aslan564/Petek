@@ -93,6 +93,13 @@ internal object ListActs {
             RegexOption.IGNORE_CASE,
         )
 
+    /** Keys by which lists are filtered, whatever language the page speaks: `?statusId=3`. */
+    val FILTERING =
+        Regex(
+            "status|state|filter|categor|type|priorit|assignee|owner|author|role|group|label|tag|brand|colou?r|country|city|department",
+            RegexOption.IGNORE_CASE,
+        )
+
     /** `page=2` turns a page, `page=delete` opens one. */
     private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
     private val HOST = Regex("^https?://[^/?#]*", RegexOption.IGNORE_CASE)
