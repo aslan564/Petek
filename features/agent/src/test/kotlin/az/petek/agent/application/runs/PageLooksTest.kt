@@ -42,5 +42,7 @@ class PageLooksTest {
         refusalsIn(question.leftOutOf("Board. $warning")) shouldBe mapOf("cannot" to 1)
         refusalsIn(question.leftOutOf("Board. $warning It cannot be deleted.")) shouldBe mapOf("cannot" to 2)
         refusalsIn(question.leftOutOf("Board. It cannot be deleted.")) shouldBe mapOf("cannot" to 1)
+        val silent = PageQuestion("Board\nFailed", "Board\nFailed\nSure?")
+        refusalsIn(silent.leftOutOf("Board\nFailed\nFailed to delete")) shouldBe mapOf("failed" to 2)
     }
 }

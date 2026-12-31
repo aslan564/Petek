@@ -33,7 +33,7 @@ internal object GraphQlBodies {
 
     /** What a GraphQL client sends beside its question; a saved filter has a name or an owner there. */
     private val KEYS = setOf("query", "variables", "operationName", "extensions")
-    private val NAMES_CHANGE = Regex("\\b(?:mutation|subscription)\\b")
+    private val NAMES_CHANGE = Regex("mutation|subscription", RegexOption.IGNORE_CASE)
 
     /** Whether [body], sent to [address], speaks GraphQL, or begins a change as GraphQL does. */
     fun speaks(

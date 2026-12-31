@@ -97,6 +97,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   "Yeni qrup" başlığı `h1` deyilsə və altında heç bir düymə və ya sahə yoxdursa (növbəti başlıq dərhal gəlir), o, oxunmur və qrup yaradıla bilər. Ayrıca səhifədə
   yalnız adın və basılan düymənin (və həmin səhifədə açılan formada addan əvvəlkilərin) üstündəki `h2` oxunur. Ünvanı dəyişən, amma `role="dialog"` yazılmayan yan paneldə köhnə
   səhifənin başlığı ("Şablonlar") adamlar siyahısına aid sayıla bilər (`OwnWorkMaker.isSource`).
+  Həmin səhifənin özündə açılan formada səhifənin əvvəlki başlığı ("Kanallar") nəyin yaradıldığını demir: ünvan və düymə də
+  susursa, kanal yaradıla bilər.
 - **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
   doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
 - **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud

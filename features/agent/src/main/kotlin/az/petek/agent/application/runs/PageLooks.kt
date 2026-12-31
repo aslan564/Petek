@@ -50,7 +50,11 @@ internal class PageQuestion(
     private val before: String,
     open: String,
 ) {
-    private val warnings = open.split(SENTENCES).map { it.trim() }.filter { refusalsIn(it).isNotEmpty() }
+    private val warnings =
+        open
+            .split(SENTENCES)
+            .map { it.trim() }
+            .filter { refusalsIn(it).isNotEmpty() && open.timesOf(it) > before.timesOf(it) }
 
     /** [text] without what the question says, as long as that stands there besides what the page said before. */
     fun leftOutOf(text: String): String =

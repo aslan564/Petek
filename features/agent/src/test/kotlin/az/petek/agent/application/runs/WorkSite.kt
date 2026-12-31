@@ -207,7 +207,7 @@ internal enum class WorkDefect {
     /** The box of a field goes away once something is typed into it. */
     BOX_GOES_AWAY,
 
-    /** The name in a dialog stands under a heading of its own. */
+    /** The name stands under a heading of its own. */
     NAME_UNDER_DETAILS,
 
     /** No defect: the page of a new thing also has a part about meetings. */
@@ -515,6 +515,7 @@ internal class WorkSite(
             });
             const other = () => {
               if (has('CHANNEL_PAGE')) main.append(make('h1', has('ONE_TITLE') ? 'Channels' : 'New channel'));
+              if (has('NAME_UNDER_DETAILS')) main.append(make('h2', 'Details'));
               if (has('NEW_ON_PAGE_OF_OTHERS')) { main.append(make('button', 'Done', {onclick: () => send('PUT', '/api/row/77', '')})); return; }
               const i = make('input'); i.setAttribute('aria-label', 'Title');
               main.append(i, make('button', 'Add', {onclick: () => keep('board')(i.value)}), make('p', 'Acme'), make('button', 'Update Acme', {onclick: () => send('PUT', '/api/row/77', '')}));

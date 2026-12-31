@@ -144,6 +144,8 @@ class BuildChecksRunFunctionTest {
     private val underDetails = check(new, WorkDefect.GROUP_FORM, WorkDefect.NAME_UNDER_DETAILS)
     private val meetingsBelow = check(new, WorkDefect.NEW_ON_OWN_PAGE, WorkDefect.MEETINGS_BELOW)
     private val oneTitle = check(new, WorkDefect.CHANNEL_PAGE, WorkDefect.ONE_TITLE)
+    private val oneTitleAndDetails =
+        check(new, WorkDefect.CHANNEL_PAGE, WorkDefect.ONE_TITLE, WorkDefect.NAME_UNDER_DETAILS)
     private val warnsOnPage =
         check(new, WorkDefect.QUESTION_WARNS, WorkDefect.QUESTION_STAYS, WorkDefect.WARNS_ON_PAGE)
     private val isBlank = check(new, WorkDefect.TRASH_IS_BLANK)
@@ -544,7 +546,18 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `nobody is chosen or brought together for a new thing`() {
-        for (check in listOf(membersFirst, unheaded, overTemplates, byRoute, groups, groupForm, underDetails, channelPage, oneTitle)) {
+        for (check in listOf(
+            membersFirst,
+            unheaded,
+            overTemplates,
+            byRoute,
+            groups,
+            groupForm,
+            underDetails,
+            channelPage,
+            oneTitle,
+            oneTitleAndDetails,
+        )) {
             outcomeOf(check).outcome.summary shouldContain "could not judge"
             outcomeOf(check).site.writes shouldBe emptyList()
         }

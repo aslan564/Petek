@@ -175,7 +175,7 @@ internal class OwnWorkMaker(
     /** What the page of the button sends by being opened: no answer to a press. */
     private var opening: Set<String> = emptySet()
 
-    /** The path of that page, and its main headings: a site may have one of them on every page. */
+    /** The path of that page, and its main headings: while it is open they say nothing about what came up on it. */
     private var from = ""
     private var titles: Set<String> = emptySet()
 
@@ -461,12 +461,13 @@ internal class OwnWorkMaker(
                 next?.takeIf { it.role == "menuitem" }?.name,
                 field?.name,
             )
+        val shared = if (isThere()) titles else emptySet()
         val headings =
             session
                 .pageFacts()
                 ?.headings
                 .orEmpty()
-                .filter { it !in titles }
+                .filter { it !in shared }
         val told = made.filterNotNull() + headings + headingsOver(among, field, among.filter { it.name == saves } + listOfNotNull(next))
         val open = listOf(trace.addressOf(page), session.currentUrl()).map(::pathOf)
         if (open.any { AboutOthers.gathersPeople(it, told) }) return "it brings people together, who hear of it"
