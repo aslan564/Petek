@@ -96,7 +96,9 @@ class SiteHealthMessagesTest {
     fun `a text cut off is told shortly enough for every report, however long it and its address are`() =
         runTest {
             val cut = facts().copy(clippedTexts = List(10) { "$it Choose which messages we send you about your account and orders" })
-            browser.factsInTurn += listOf(cut, cut, cut.copy(clippedTexts = cut.clippedTexts.take(1)), cut)
+            val one = cut.copy(clippedTexts = cut.clippedTexts.take(1))
+            // Each run looks, looks again, and asks whether the page is laid out for phones.
+            browser.factsInTurn += listOf(cut, cut, cut, one, one, one)
             val page = "/settings/account/notifications-by-mail"
             val args = mapOf("checks" to "mobile", "pages" to page)
 
