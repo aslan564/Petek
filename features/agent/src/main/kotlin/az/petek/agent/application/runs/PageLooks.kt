@@ -45,18 +45,30 @@ internal fun refusalsIn(text: String): Map<String, Int> =
         .groupingBy { it.value.lowercase() }
         .eachCount()
 
-/** The sentences of [text] that say so. */
-internal fun refusingIn(text: String): List<String> =
-    text.split(SENTENCES).map { it.trim() }.filter { it.isNotEmpty() && refusalsIn(it).isNotEmpty() }
+/** A question of the page, whose text was [before] without it and [open] with it. "This cannot be undone" in it refuses nothing. */
+internal class PageQuestion(
+    private val before: String,
+    open: String,
+) {
+    private val warnings = open.split(SENTENCES).map { it.trim() }.filter { refusalsIn(it).isNotEmpty() }
 
-/** Whether the page marks something as wrong now, or says so more often than [before]; what it [asked] is left out where it still stands. */
+    /** [text] without what the question says, as long as that stands there besides what the page said before. */
+    fun leftOutOf(text: String): String =
+        warnings.fold(text) { rest, warning ->
+            if (rest.timesOf(warning) > before.timesOf(warning)) rest.replaceFirst(warning, " ") else rest
+        }
+
+    private fun String.timesOf(part: String) = split(part).size - 1
+}
+
+/** Whether the page marks something as wrong now, or says so more often than [before], apart from what it [asked]. */
 internal suspend fun BrowserSession.saysWrong(
     before: Map<String, Int>,
-    asked: List<String> = emptyList(),
+    asked: PageQuestion? = null,
 ): Boolean {
     if (isSelectorVisible(REFUSED)) return true
-    val rest = asked.fold(snapshot().visibleText) { text, sentence -> text.replaceFirst(sentence, " ") }
-    return refusalsIn(rest).any { (word, times) -> times > (before[word] ?: 0) }
+    val text = snapshot().visibleText
+    return refusalsIn(asked?.leftOutOf(text) ?: text).any { (word, times) -> times > (before[word] ?: 0) }
 }
 
 /** Whether the page tells soon that something is wrong, or marks it, beyond what it said [before]. */

@@ -34,9 +34,9 @@ internal class OwnWorkRemoval(
     /** The page said that something is wrong since the last press. */
     private var wrong = false
 
-    /** What the page said is wrong before anything was pressed, and what its question says so with: "This cannot be undone". */
+    /** What the page said is wrong before anything was pressed, and the question it asked. */
     private var stood: Map<String, Int> = emptyMap()
-    private var question: List<String> = emptyList()
+    private var question: PageQuestion? = null
 
     suspend fun check() {
         var way: List<String>? = null
@@ -62,7 +62,7 @@ internal class OwnWorkRemoval(
         stood = session.refusals()
         val since = guard.begin()
         wrong = false
-        question = emptyList()
+        question = null
         pressDelete(tried) ?: return untried("its page offered another way than before")
         var answers = emptyList<ObservedMutation>()
         for (look in 0..ANSWER_LOOKS) {
@@ -129,7 +129,7 @@ internal class OwnWorkRemoval(
             if (!isKnown("yes ${one.role} '${one.name}'")) return null
             trace.paced("press '${one.name}'") { session.click(one.ref) }
             // The question may stay until the answer is there.
-            question = refusingIn(asked.visibleText) - refusingIn(page.visibleText).toSet()
+            question = PageQuestion(page.visibleText, asked.visibleText)
             wrong = hears()
         } else {
             // "This cannot be undone" of a question is no refusal; without one it is.

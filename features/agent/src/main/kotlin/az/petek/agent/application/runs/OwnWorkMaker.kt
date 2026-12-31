@@ -154,15 +154,21 @@ internal class OwnWorkMaker(
 
     /**
      * The headings that tell what is made: all those of a dialog, also one that stood there before, for what might reach somebody is left
-     * alone. On a page only those over the [field] of the name and what is pressed: it may have other parts ("Meetings").
+     * alone. On a page only those over the [field] of the name and what is pressed, and of what came up before that field: it may have
+     * other parts ("Meetings"). Another page may share its heading with the one before, and it tells all the same.
      */
     private suspend fun headingsOver(
         among: List<PageElement>,
         field: PageElement?,
         pressed: List<PageElement>,
     ): List<String> {
-        val known = if (isThere()) sections else titles
-        val onPage = (listOfNotNull(field) + pressed).filter { it.section !in known }
+        val onPage =
+            if (isThere()) {
+                val before = if (field == null) emptyList() else among.takeWhile { it !== field }
+                (before + listOfNotNull(field) + pressed).filter { it.section !in sections }
+            } else {
+                listOfNotNull(field) + pressed
+            }
         return (among.filter { it.inDialog } + onPage).mapNotNull { it.section }.distinct()
     }
 

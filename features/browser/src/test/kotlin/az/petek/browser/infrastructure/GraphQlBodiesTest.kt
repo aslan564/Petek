@@ -73,6 +73,9 @@ class GraphQlBodiesTest {
         changes(
             """{"query":"query Q { a }","then":"mutation Drop { drop }"}""",
             """{"query":"query Q { a }","mutation":"Drop"}""",
+            """{"query":"query Q { a }","type":"mutation","document":"{ drop }"}""",
+            """{"query":"query Q { a }","next":{"mutation":"drop { x }"}}""",
+            """{"query":"query Q { a }","x":${"{\"a\":".repeat(1_500)}1${"}".repeat(1_500)}}""",
         )
     }
 

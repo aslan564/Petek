@@ -213,6 +213,12 @@ internal enum class WorkDefect {
     /** No defect: the page of a new thing also has a part about meetings. */
     MEETINGS_BELOW,
 
+    /** The page of a new channel has the same heading as the page before, which lists them. */
+    ONE_TITLE,
+
+    /** No defect: the page of a thing warns of the deletion in the words of the question. */
+    WARNS_ON_PAGE,
+
     /** The answer to a deletion is written into the dialog that asked. */
     REFUSES_IN_DIALOG,
 
@@ -490,7 +496,7 @@ internal class WorkSite(
             document.getElementById('new').onclick = () => has('CHANNEL_PAGE') || has('NEW_ON_OWN_PAGE') || has('NEW_ON_PAGE_OF_OTHERS') ? location.href = '/made/new' : has('NEW_ROW_ON_TOP') ? main.lastChild.prepend(rowOf(null)) : has('MAKES_AT_ONCE') ? atOnce()
               : has('GROUP_FORM') ? dialog('Create a group', 'Name', 'Create', name => send('POST', '/api/invite', name)) : has('MEMBERS_FIRST') || has('CUSTOMERS_UNHEADED') || has('CUSTOMERS_OVER_TEMPLATES') ? members() : showMenu(menu, has('MAKES_GROUPS') ? [['Group', invite]] : has('ONLY_INVITES') ? [['Invite a member', invite], ['Import', () => {}]] : [...(/*QUESTIONS*/ ? [['Question', question]] : []), ['Board', board], ['Import', () => {}], ['Invite a member', invite]]);
             const home = () => send('GET', '/api/all').then(all => {
-              main.innerHTML = has('CUSTOMERS_OVER_TEMPLATES') ? '<h1>Templates</h1><ul></ul>' : '<h1>All works</h1><ul></ul>';
+              main.innerHTML = has('ONE_TITLE') ? '<h1>Channels</h1><ul></ul>' : has('CUSTOMERS_OVER_TEMPLATES') ? '<h1>Templates</h1><ul></ul>' : '<h1>All works</h1><ul></ul>';
               if (has('NEW_ROW_ON_TOP')) return all.forEach(t => main.lastChild.append(rowOf(t)));
               all.forEach(t => { const l = make('li'); l.append(make('a', t.name, {href: '/' + t.kind + '/' + t.id})); main.lastChild.append(l); });
             });
@@ -508,7 +514,7 @@ internal class WorkSite(
               });
             });
             const other = () => {
-              if (has('CHANNEL_PAGE')) main.append(make('h1', 'New channel'));
+              if (has('CHANNEL_PAGE')) main.append(make('h1', has('ONE_TITLE') ? 'Channels' : 'New channel'));
               if (has('NEW_ON_PAGE_OF_OTHERS')) { main.append(make('button', 'Done', {onclick: () => send('PUT', '/api/row/77', '')})); return; }
               const i = make('input'); i.setAttribute('aria-label', 'Title');
               main.append(i, make('button', 'Add', {onclick: () => keep('board')(i.value)}), make('p', 'Acme'), make('button', 'Update Acme', {onclick: () => send('PUT', '/api/row/77', '')}));
@@ -542,6 +548,7 @@ internal class WorkSite(
               const inForm = () => { const f = make('form'), i = field(); i.onkeydown = i.onblur = null; f.append(i, make('button', 'Save and notify')); f.onsubmit = e => { e.preventDefault(); send('POST', '/api/invite', i.value).then(() => send('PUT', at, i.value)); }; return f; };
               main.append(has('NAME_BEHIND_BUTTON') ? h : has('NAME_IN_NOTIFYING_FORM') ? inForm() : field(), dots, at2, make('p', '', {id: 'note'}));
               const said = make('p', '', {id: 'said'});
+              if (has('WARNS_ON_PAGE')) main.append(make('p', 'This cannot be undone.'));
               if (/*FIELDS*/) ['Website', 'Budget', 'Remark', 'Contact e-mail'].forEach(f => {
                 const row = make('div'); row.style.cursor = 'pointer';
                 const show = v => { t.fields[f] = v; row.innerHTML = ''; row.append(make('span', f), ' ', make('b', v || f)); };

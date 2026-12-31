@@ -32,4 +32,15 @@ class PageLooksTest {
             text = "That name is invalid"
             session.isRefused(before) shouldBe true
         }
+
+    @Test
+    fun `only what the question itself says is left out, and only while it stands there`() {
+        val warning = "This cannot be undone."
+        val question = PageQuestion("Board. $warning", "Board. $warning Sure? $warning Yes")
+
+        refusalsIn(question.leftOutOf("Board. $warning Sure? $warning")) shouldBe mapOf("cannot" to 1)
+        refusalsIn(question.leftOutOf("Board. $warning")) shouldBe mapOf("cannot" to 1)
+        refusalsIn(question.leftOutOf("Board. $warning It cannot be deleted.")) shouldBe mapOf("cannot" to 2)
+        refusalsIn(question.leftOutOf("Board. It cannot be deleted.")) shouldBe mapOf("cannot" to 1)
+    }
 }

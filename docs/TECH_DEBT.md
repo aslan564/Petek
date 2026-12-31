@@ -95,7 +95,7 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   sorğusu ilə (GET) nəsə dəyişən düymə saxlanmır, yalnız `href`-i olan düymə link sayılır (`OwnWorkRemoval.leads`). Ortaq
   hostinqdəki qonşu ünvanlar (`a.host.example`, `b.host.example`) eyni sayt sayılır (`OwnWork.sameSite`). Pəncərənin
   "Yeni qrup" başlığı `h1` deyilsə və altında heç bir düymə və ya sahə yoxdursa (növbəti başlıq dərhal gəlir), o, oxunmur və qrup yaradıla bilər. Ayrıca səhifədə
-  yalnız adın və basılan düymənin üstündəki `h2` oxunur. Ünvanı dəyişən, amma `role="dialog"` yazılmayan yan paneldə köhnə
+  yalnız adın və basılan düymənin (və həmin səhifədə açılan formada addan əvvəlkilərin) üstündəki `h2` oxunur. Ünvanı dəyişən, amma `role="dialog"` yazılmayan yan paneldə köhnə
   səhifənin başlığı ("Şablonlar") adamlar siyahısına aid sayıla bilər (`OwnWorkMaker.isSource`).
 - **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
   doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
@@ -112,6 +112,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   `{"name":"Mine","query":"query Q { a }"}` sual sayılır və saxlanmır; eyni açar iki dəfə və ya fərqli hərflə (`Query`) yazılanda
   yalnız biri oxunur. Sorğunun yanında saxlanmış dəyişikliyin `id`-si gedirsə, ona da baxılmır. `CHANGES` naxışı `mutation`
   sözündən dərhal sonra tərs xətt və ya BOM gələndə (JSON içində JSON) dəyişikliyi görmür. Testdə `C:\\` ilə bitən mətn bloku yoxdur.
+  `variables` içində saxlanan dəyişiklik də görünmür. Adında `graphql` olmayan ünvana forma kimi göndərilən dəyişikliyin
+  (`query=mutation+Drop…`) adı oxunmur (`isSurely`): o, saxlanır, amma səhifənin öz açılış sorğusu ilə qarışa bilər.
 - **`empty_form` və qeyd sahəsi:** siyahıya qeyd əlavə edən, amma sahəni təmizləməyən forma "qiymətləndirilmədi" sayılır;
   bunu ayırmaq üçün səhifə yenidən açılıb sahə bir də oxunmalıdır. `/.well-known` və `/-admin` ünvanı göstərişdən oxunmur,
   `/{id}/admin` isə `/admin` kimi oxunur; cəm qeyd adları ("Qeydlərinizi yazın") tanınmır. `double_click`: məbləğli forma

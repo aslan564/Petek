@@ -33,13 +33,13 @@ internal object GraphQlBodies {
 
     /** What a GraphQL client sends beside its question; a saved filter has a name or an owner there. */
     private val KEYS = setOf("query", "variables", "operationName", "extensions")
-    private val STORED = setOf("mutation", "subscription")
+    private val NAMES_CHANGE = Regex("\\b(?:mutation|subscription)\\b")
 
     /** Whether [body], sent to [address], speaks GraphQL, or begins a change as GraphQL does. */
     fun speaks(
         address: String,
         body: String,
-    ): Boolean = isSurely(address, body) || changes(body)
+    ): Boolean = isSurely(address, body) || CHANGES.containsMatchIn(OrdersByBody.readable(body))
 
     /**
      * Whether [body], sent to [address], is GraphQL by its form. [speaks] also takes a text such as "your subscription starts today"
@@ -50,19 +50,20 @@ internal object GraphQlBodies {
         body: String,
     ): Boolean = OrdersByBody.isGraphQl(address) || BODY.containsMatchIn(body)
 
-    private fun changes(text: String) = CHANGES.containsMatchIn(OrdersByBody.readable(text))
-
     /** Whether every part of [body] asks a GraphQL service for data and could not change any. */
     fun onlyAsks(body: String): Boolean {
-        val sent = runCatching { Json.parseToJsonElement(body) }.getOrNull() ?: return false
-        return if (sent is JsonArray) sent.isNotEmpty() && sent.all(::asks) else asks(sent)
+        // Whatever cannot be read, such as a body of a thousand lists in each other, is no question.
+        return runCatching {
+            val sent = Json.parseToJsonElement(body)
+            if (sent is JsonArray) sent.isNotEmpty() && sent.all(::asks) else asks(sent)
+        }.getOrDefault(false)
     }
 
     private fun asks(sent: JsonElement): Boolean {
         val query = (sent as? JsonObject)?.get("query") as? JsonPrimitive ?: return false
         val beside = sent.filterKeys { it !in KEYS }
         // A question may be stored together with a change, for later.
-        if (beside.keys.any { it in STORED } || changes(beside.values.joinToString())) return false
+        if (NAMES_CHANGE.containsMatchIn(OrdersByBody.readable(JsonObject(beside).toString()))) return false
         return query.isString && GraphQlDocument(query.content).onlyAsks(named = beside.isNotEmpty())
     }
 }

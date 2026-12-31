@@ -139,8 +139,13 @@ class BuildChecksRunFunctionTest {
     private val refusesAfterQuestion = check(new, WorkDefect.QUESTION_WARNS, WorkDefect.REFUSES_TRASH_IN_WORDS)
     private val refusesInDialog =
         check(new, WorkDefect.QUESTION_WARNS, WorkDefect.REFUSES_TRASH_IN_WORDS, WorkDefect.REFUSES_IN_DIALOG)
+    private val refusesAfterWarning =
+        check(new, WorkDefect.QUESTION_WARNS, WorkDefect.WARNS_ON_PAGE, WorkDefect.REFUSES_TRASH_IN_WORDS)
     private val underDetails = check(new, WorkDefect.GROUP_FORM, WorkDefect.NAME_UNDER_DETAILS)
     private val meetingsBelow = check(new, WorkDefect.NEW_ON_OWN_PAGE, WorkDefect.MEETINGS_BELOW)
+    private val oneTitle = check(new, WorkDefect.CHANNEL_PAGE, WorkDefect.ONE_TITLE)
+    private val warnsOnPage =
+        check(new, WorkDefect.QUESTION_WARNS, WorkDefect.QUESTION_STAYS, WorkDefect.WARNS_ON_PAGE)
     private val isBlank = check(new, WorkDefect.TRASH_IS_BLANK)
     private val breaksAfterEscape = check(new, WorkDefect.BREAKS_AFTER_ESCAPE)
     private val groups = check(new, WorkDefect.MAKES_GROUPS)
@@ -539,7 +544,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `nobody is chosen or brought together for a new thing`() {
-        for (check in listOf(membersFirst, unheaded, overTemplates, byRoute, groups, groupForm, underDetails, channelPage)) {
+        for (check in listOf(membersFirst, unheaded, overTemplates, byRoute, groups, groupForm, underDetails, channelPage, oneTitle)) {
             outcomeOf(check).outcome.summary shouldContain "could not judge"
             outcomeOf(check).site.writes shouldBe emptyList()
         }
@@ -557,7 +562,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `a word of refusal that goes again after a moment was said`() {
-        for (check in listOf(refusesBriefly, refusesAtOnce, refusesAfterQuestion, refusesInDialog)) {
+        for (check in listOf(refusesBriefly, refusesAtOnce, refusesAfterQuestion, refusesAfterWarning, refusesInDialog)) {
             outcomeOf(check).outcome.shouldBeClean()
             outcomeOf(check).outcome.summary shouldContain "the page says that something is wrong"
         }
@@ -565,8 +570,10 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `what a question says before a deletion is no refusal of it`() {
-        outcomeOf(questionStays).outcome.shouldBeClean()
-        outcomeOf(questionStays).outcome.summary shouldNotContain "deleting"
+        for (check in listOf(questionStays, warnsOnPage)) {
+            outcomeOf(check).outcome.shouldBeClean()
+            outcomeOf(check).outcome.summary shouldNotContain "deleting"
+        }
     }
 
     @Test
