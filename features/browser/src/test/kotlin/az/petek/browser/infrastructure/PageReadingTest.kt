@@ -334,8 +334,9 @@ class PageReadingTest {
     @Test
     fun `a label of which three letters or fewer are left before its dots is told, a longer rest or a short word is not`() =
         opened("/texts-squeezed") { session ->
-            session.pageFacts()?.clippedTexts shouldBe 
-                listOf("Commands", "Sidebar items", "Workspace", "Invoices", "istifadəçilər", "Settings", "Calendar", "إعدادات الحساب")
+            session.pageFacts()?.clippedTexts shouldBe
+                listOf("Commands", "Sidebar items", "Workspace", "Invoices", "istifadəçilər", "Settings", "Calendar") +
+                listOf("إعدادات الحساب", "Invitations")
         }
 
     @Test
@@ -607,11 +608,16 @@ class PageReadingTest {
                 "/texts-squeezed" to
                     "<style>div{font:13px monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>" +
                     "<div style='width:18px'>Commands</div><div style='width:32px'> Sidebar items</div>" +
-                    "<div style='width:30px;text-transform:uppercase'><b>Workspace</b></div><div style='width:26px'><a href=/a>Invoices</a></div>" +
+                    "<div style='width:30px;text-transform:uppercase'><b>Workspace</b></div>" +
+                    "<div style='width:26px'><a href=/a>Invoices</a></div>" +
                     "<div lang=az style='width:26px;text-transform:uppercase'>istifadəçilər</div>" +
                     "<div style='width:56px;box-sizing:border-box;padding:0 14px'>Settings</div>" +
                     "<div style='width:46px'><svg width=20 height=9></svg>Calendar</div>" +
                     "<div dir=rtl style='width:24px'>إعدادات الحساب</div>" +
+                    "<div style='width:26px'><i style='display:none'>New</i>Invitations</div>" +
+                    // The dots are at the beginning of these, and the rest of them can be read.
+                    "<div dir=rtl style='width:160px'>reports/2026/december/summary-final.pdf</div>" +
+                    "<div style='width:60px'>إعدادات الحساب والملف الشخصي</div>" +
                     // Enough is left to tell it by, it is short anyway, or other words before it are what is left.
                     "<div style='width:60px'>Opportunities</div><div style='width:20px'>Page</div>" +
                     "<div style='width:60px'><i>Total of</i> <b>everything</b></div>" +

@@ -113,6 +113,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   yazır; `PageReadingTest`-də etiketi olan səhifənin `sizedForPhones == true` yoxlaması yoxdur.
 - **Üç hərfə qədər qısalan yazılar (0.12.3 kod yoxlaması):** bilərəkdən daraldılmış yol göstəricisi (breadcrumb, «Hom…») də
   deyilir; önündə başqa yazı olan və Çin, yapon, koreya yazılı mətnlər deyilmir (orada üç işarə bütöv sözdür).
+- **Yığını (stack) aşan səhifə (0.12.3 kod yoxlaması):** `StackOverflowError`-dan sonra səhifə yenidən açılana qədər bəzi
+  sorğuları cavabsız qala bilər (`translatingFailures`), o arada edilən yoxlama saytı günahlandıra bilər; `page-facts.js`-də
+  `up` adı `parentElement` olan sahəsi olan formada dövrə düşür (köhnədir).
 - **Köməkçi düymə sözləri (`form-fields.js`, `HELPS`):** «Update profile photo» və «Verify new email» köməkçi sayılmır;
   «Update name and photo» üçün test yoxdur.
 - **Mağazanın üç kartı** (stok yarışı, səbət və giriş, birdəfəlik kupon; Faza 19): universal yazılır və Pətəkin öz

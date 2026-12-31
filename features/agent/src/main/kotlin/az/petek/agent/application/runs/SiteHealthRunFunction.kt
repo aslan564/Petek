@@ -46,8 +46,8 @@ import kotlin.time.Duration.Companion.seconds
  * - `mobile`: at `width` (default 375) × 812 the page is not wider than the screen (a phone's job also asks at 320, the
  *   width of a page zoomed in), and no button on it lies under something fixed to the screen wherever the page is scrolled,
  *   and on a phone no button, link or field lies under another one, no two texts lie over each other, no text is cut off
- *   without a sign or down to three letters and no menu or dialog the page opens begins outside the screen, a moment later either; a page without a
- *   viewport tag that breaks any of this is told once for the missing tag alone;
+ *   without a sign or down to three letters and no menu or dialog the page opens begins outside the screen, a moment later
+ *   either; a page without a viewport tag that breaks any of this is told once for the missing tag alone;
  * - `session`: with the cookies gone (an expired session) the page no longer shows the signed-in user; the tester then
  *   signs in again with the `login` flow. Visitors and signed-out testers skip it;
  * - `perf`: how fast the page became usable, as the browser timed it (first byte, DOM ready, load, largest contentful
