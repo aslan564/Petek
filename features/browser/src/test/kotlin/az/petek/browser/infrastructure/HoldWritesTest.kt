@@ -130,6 +130,8 @@ class HoldWritesTest {
             session.presses("#remove") shouldBe listOf("POST $address/rpc")
             session.presses("#ask") shouldBe emptyList()
             session.presses("#mutate") shouldBe listOf("POST $address/graphql")
+            session.presses("#fragment") shouldBe listOf("POST $address/graphql")
+            session.presses("#filter") shouldBe listOf("POST $address/filters")
             session.presses("#named") shouldBe listOf("POST $address/graphql")
             written.toList() shouldBe emptyList()
 
@@ -259,8 +261,8 @@ class HoldWritesTest {
         """
         <!doctype html><h1>Orders</h1><p id=told></p><p id=live></p>
         <button id=page>Page</button><button id=remove>Remove</button><button id=ask>Ask</button><button id=mutate>Mutate</button>
-        <button id=named>Named</button><button id=socket>Socket</button><button id=worker>Worker</button><button id=tab>Tab</button>
-        <button id=many>Many</button>
+        <button id=named>Named</button><button id=fragment>Fragment</button><button id=many>Many</button><button id=tab>Tab</button>
+        <button id=filter>Save the filter</button><button id=socket>Socket</button><button id=worker>Worker</button>
         <script>
         const say = (text) => { document.getElementById('told').textContent = text; };
         const send = (to, body) => fetch(to, { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
@@ -270,6 +272,8 @@ class HoldWritesTest {
         press('remove', () => rpc('remove', { page: 1, status: '' }));
         press('ask', () => send('/graphql', { query: 'query Orders { orders { id } }' }));
         press('mutate', () => send('/graphql', { query: 'mutation Drop { drop { id } }' }));
+        press('fragment', () => send('/graphql', { query: 'fragment F on Card { id }\n\nmutation Drop { drop { ...F } }' }));
+        press('filter', () => send('/filters', { name: 'Mine', query: JSON.stringify({ status: 'open' }) }));
         press('named', () => send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } }));
         press('many', () => Promise.all(Array.from({ length: 1500 }, (_, at) => fetch('/part/' + at).catch(() => {}))));
         press('worker', async () => { await navigator.serviceWorker.register('/worker.js'); await navigator.serviceWorker.ready; });
