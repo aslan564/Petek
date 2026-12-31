@@ -35,6 +35,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.awaitDrawn
 import az.petek.browser.domain.isBotCheck
+import az.petek.browser.domain.mutationsSeen
 import az.petek.browser.domain.saysLoading
 import az.petek.browser.domain.staysOnBotCheck
 import az.petek.core.error.PetekException
@@ -1006,7 +1007,7 @@ class DefaultAgentLoop(
             val session = runtime.session
             val limited =
                 try {
-                    session.mutations(since).any { it.status == TOO_MANY_REQUESTS } ||
+                    session.mutationsSeen(since).any { it.status == TOO_MANY_REQUESTS } ||
                         session.health(since, Duration.INFINITE).failedRequests.any { it.endsWith("-> $TOO_MANY_REQUESTS") }
                 } catch (e: CancellationException) {
                     throw e

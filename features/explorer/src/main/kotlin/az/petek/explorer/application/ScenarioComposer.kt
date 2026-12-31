@@ -504,11 +504,11 @@ internal class ScenarioComposer(
         }
     }
 
-    /** Checks of records and lists, as many as a run has time for beside its other steps. What does not fit is named. */
+    /** Checks of records and lists, as many as a run has time for beside its other steps. What does not fit is named, and a list among it is a spare one ([SpareLists]). */
     private fun fitLongChecks() {
         val dropped = long.without(steps.filter { minutesOf(it) > 0 && it !in lists }, lists, shortSteps)
-        steps.removeAll(dropped)
-        listed.removeAll(dropped)
+        listOf(steps, listed).forEach { it.removeAll(dropped) }
+        SpareLists(settings.setup.listChecks, model, area, recorded).give(listed, steps)
         dropped.forEach { leaveOut("these checks take at most ${ScenarioSettings.LONGEST_RUN} minutes of a run", it.id) }
     }
 

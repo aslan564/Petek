@@ -23,6 +23,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
 
 /** What `site_health` saw is told once: a message many pages and testers met, and a problem its own notes repeat. */
@@ -60,6 +61,21 @@ class PageMessageFindingsTest {
         val findings = judge.findings(run, emptyList(), health("a01", "1 problem(s): $problem", noted = problem))
 
         findings.map { it.findingClass } shouldContainExactly listOf(FindingClass.SITE_CHECK)
+    }
+
+    @Test
+    fun `an error of the page's own program says what it means for a reader, another message does not`() {
+        fun noteOf(message: String) =
+            judge
+                .findings(
+                    run,
+                    emptyList(),
+                    health("a01", "1 problem(s): /: console error: $message", "console error: $message\n  /"),
+                ).single()
+                .note
+
+        noteOf("SyntaxError: \"[object Object]\" is not valid JSON") shouldContain "may keep showing old data"
+        noteOf("Failed to load resource: the server responded with a status of 404") shouldNotContain "old data"
     }
 
     @Test

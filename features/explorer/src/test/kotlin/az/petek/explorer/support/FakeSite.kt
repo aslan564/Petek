@@ -89,6 +89,9 @@ class FakeSite(
     /** Called on every navigation (after the clock advanced), e.g. to cancel the exploring coroutine. */
     var onNavigate: (String) -> Unit = {}
 
+    /** Called with the path of a page before it is read. */
+    var onSnapshot: (String) -> Unit = {}
+
     fun page(
         path: String,
         title: String,
@@ -239,6 +242,7 @@ class FakeSite(
         }
 
         override suspend fun snapshot(): PageSnapshot {
+            onSnapshot(pathOf(current))
             laterRedirects[pathOf(current)]?.takeIf { current.host == base.host }?.let { current = resolve(it) }
             val pending = pendingEmptySnapshots[pathOf(current)] ?: 0
             if (pending > 0) {

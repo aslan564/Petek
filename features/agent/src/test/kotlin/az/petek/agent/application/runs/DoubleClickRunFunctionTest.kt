@@ -16,6 +16,7 @@ import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.TextRows
@@ -84,6 +85,47 @@ class DoubleClickRunFunctionTest {
                 it.status shouldBe ActionStatus.SUCCEEDED
                 it.summary shouldContain "no list shows what was sent"
             }
+        }
+
+    @Test
+    fun `an open list of choices that lies over the button is closed before the double click`() =
+        runTest {
+            site(TextRows(rows = 2, alike = 2, view = ""))
+            val answers = browser.onAction
+            var open = false
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #mail")) open = true
+                if (action == "pressSelector #mail=Escape") open = false
+                if (action == "doubleClickSelector $SEND" && open) throw BrowserActionException("failed: <ul> intercepts pointer events")
+                answers(action)
+            }
+            browser.visibleSelectors += "#mail"
+
+            run().failureReason shouldBe FailureReason.SAVED_TWICE
+        }
+
+    @Test
+    fun `a button something lies over is not judged`() =
+        runTest {
+            browser.onAction = { action ->
+                if (action == "doubleClickSelector $SEND") throw BrowserActionException("failed: <div> intercepts pointer events")
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.judged shouldBe false
+            outcome.summary shouldContain "could not judge the double click"
+        }
+
+    @Test
+    fun `a field something lies over is not judged either`() =
+        runTest {
+            browser.onAction = { action ->
+                if (action.startsWith("fillSelector #title")) throw BrowserActionException("failed: <div> intercepts pointer events")
+            }
+
+            run().judged shouldBe false
         }
 
     @Test

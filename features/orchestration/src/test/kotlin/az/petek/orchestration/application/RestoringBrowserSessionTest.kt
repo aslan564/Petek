@@ -18,14 +18,19 @@ import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.Viewport
+import az.petek.browser.domain.mutationsSeen
 import az.petek.browser.testing.EveryCall
 import az.petek.browser.testing.FakeBrowserSession
 import az.petek.core.testing.FakeHarnessClock
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import kotlin.time.Duration.Companion.seconds
@@ -57,12 +62,13 @@ class RestoringBrowserSessionTest {
     /** Plays a crashed page: the calls [FakeBrowserSession.failOn] names fail as a lost context. */
     private class LosingContext(
         val fake: FakeBrowserSession,
+        val started: Boolean = false,
     ) : BrowserSession by fake {
         override suspend fun clickSelector(selector: String) {
             try {
                 fake.clickSelector(selector)
             } catch (e: BrowserActionException) {
-                throw BrowserContextLostException("Target crashed", e)
+                throw BrowserContextLostException("Target crashed", e, started)
             }
         }
 
@@ -187,6 +193,72 @@ class RestoringBrowserSessionTest {
             shouldThrow<BrowserActionException> { session.downloads(before, 1.seconds) }
             session.downloads(clock.now(), 1.seconds) shouldBe listOf(file)
         }
+
+    @Test
+    fun `a press that a page never answered may have been taken, so it is not made again in the new browser`() =
+        runBlocking<Unit> {
+            val session = RestoringBrowserSession(LosingContext(first, started = true), { fresh() }, { _, _, _ -> }, clock)
+            session.navigate("/orders/7")
+
+            val failure = shouldThrow<BrowserActionException> { session.clickSelector("#pay") }
+
+            failure.message shouldBe "Target crashed; it is not known whether it was done, so it was not done again"
+            (failure is BrowserContextLostException) shouldBe false
+            opened.single().actions shouldContainExactly listOf("navigate /orders/7")
+            session.active shouldBe opened.single()
+        }
+
+    @Test
+    fun `what the lost browser had sent is not known, a request after it was opened again is`() =
+        runBlocking<Unit> {
+            val session = session()
+            val before = clock.now()
+            session.clickSelector("#save")
+            clock.advance(1.seconds)
+            val after = clock.now()
+
+            val late = opened.single().mutated("DELETE", "/orders/7", 200).copy(at = after)
+            opened.single().observedMutations += late
+
+            shouldThrow<RequestsUnknownException> { session.mutations(before) }.seen shouldContain late
+            session.mutationsSeen(before) shouldContain late
+            session.mutations(after) shouldContainExactly listOf(late)
+        }
+
+    @Test
+    fun `a step cancelled while the browser is opened again leaves the guards on the new one`() =
+        runBlocking<Unit> {
+            val opening = CompletableDeferred<Unit>()
+            val go = CompletableDeferred<Unit>()
+            val session =
+                RestoringBrowserSession(
+                    LosingContext(first),
+                    {
+                        opening.complete(Unit)
+                        go.await()
+                        fresh()
+                    },
+                    { _, _, _ -> },
+                    clock,
+                )
+            session.keepOff("site.test") { true }
+            val step = launch { session.clickSelector("#approve") }
+            opening.await()
+            step.cancel()
+            go.complete(Unit)
+            step.join()
+
+            session.active shouldBe opened.single()
+            opened
+                .single()
+                .keptOff
+                .single()
+                .first shouldBe "site.test"
+            // The press of the cancelled step is not made in it.
+            opened.single().actions.shouldBeEmpty()
+        }
+
+    private fun fresh() = FakeBrowserSession("a07").also { opened += it }
 
     @Test
     fun `after the allowed restores the loss reaches the caller`() =

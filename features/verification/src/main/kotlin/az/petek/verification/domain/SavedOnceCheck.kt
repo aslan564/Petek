@@ -13,6 +13,7 @@ package az.petek.verification.domain
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.TextRows
 import az.petek.campaign.domain.AssertionSpec
 import az.petek.evidence.domain.EvidenceSource
@@ -62,6 +63,7 @@ internal class SavedOnceCheck {
         if (after.alike > 1) return duplicate(result, after, input)
         if (still) return result.of(Verdict.PASSED, "there once, also after a reload", null)
 
+        val wrote = wrote(input)
         val undecided =
             when {
                 before.rows == 0 -> "the text stood in no list of the page"
@@ -69,7 +71,9 @@ internal class SavedOnceCheck {
                 pathOf(session.currentUrl()) != pathOf(address) -> "the page opened at another address"
                 after.view != before.view -> "the page opened another view"
                 before.partial || after.partial -> "the page shows only a part of its list"
-                !before.keeps && wroteNothing(input) -> "the page has no place to keep anything, neither a server nor the browser"
+                wrote == null -> "the browser was opened again meanwhile, so nobody can tell whether the page sent it off"
+                before.keeps -> null
+                !wrote -> "the page has no place to keep anything, neither a server nor the browser"
                 else -> null
             }
         if (undecided != null) {
@@ -111,16 +115,25 @@ internal class SavedOnceCheck {
     ): AssertionResult {
         val observed = "${rows.alike} rows that say the same"
         val again =
-            sentAgain(input) ?: return result.of(Verdict.FAILED, observed, "one step left the same thing in the list ${rows.alike} times")
+            try {
+                sentAgain(input)
+            } catch (e: RequestsUnknownException) {
+                return result.of(Verdict.INCONCLUSIVE, observed, "${e.message}: the tester may have sent it twice")
+            } ?: return result.of(Verdict.FAILED, observed, "one step left the same thing in the list ${rows.alike} times")
         return result.of(Verdict.INCONCLUSIVE, observed, "the tester's page sent it more than once ($again), so the site may be right")
     }
 
-    private suspend fun wroteNothing(input: AssertionInput): Boolean {
-        val since = input.actionStartedAt ?: return true
-        return input.session
-            ?.mutations(since)
-            .orEmpty()
-            .isEmpty()
+    /** Whether the page sent something that writes since the step began; null when nobody can tell. */
+    private suspend fun wrote(input: AssertionInput): Boolean? {
+        val since = input.actionStartedAt ?: return false
+        return try {
+            input.session
+                ?.mutations(since)
+                .orEmpty()
+                .isNotEmpty()
+        } catch (e: RequestsUnknownException) {
+            true.takeIf { e.seen.isNotEmpty() }
+        }
     }
 
     /** The accepted request the tester's page sent again after a pause no single click explains; null when there is none. */

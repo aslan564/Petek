@@ -11,6 +11,8 @@
 
 package az.petek.agent.domain
 
+import az.petek.evidence.domain.PAGE_CODE_FAILED
+
 /** What a page reports about itself while a tester's action on it completes. */
 object PageErrors {
     private const val UNCAUGHT = "uncaught: "
@@ -28,7 +30,7 @@ object PageErrors {
     fun uncaught(errors: List<String>): List<String> =
         errors
             .filter { it.startsWith(UNCAUGHT) }
-            .map { "the page's own code failed: ${firstLine(it.removePrefix(UNCAUGHT))}" }
+            .map { "$PAGE_CODE_FAILED${firstLine(it.removePrefix(UNCAUGHT))}" }
             .distinct()
             .take(MAX_ERRORS)
 

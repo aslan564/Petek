@@ -104,6 +104,16 @@ class FormPartsRunFunctionTest {
         }
 
     @Test
+    fun `what a form lost stays told when something covers it later on`() =
+        runBlocking<Unit> {
+            val outcome = check("forgets on back", onOneAddress = true, habits = setOf("covers the way on"))
+            withClue(outcome.summary) {
+                outcome.failureReason shouldBe FailureReason.PARTS_WRONG
+                outcome.summary shouldContain "loses what was typed in"
+            }
+        }
+
+    @Test
     fun `a mistake of the browser's way back is told where the form has no button for it`() =
         runBlocking<Unit> {
             val outcome = check("forgets on browser back", habits = setOf("has no way back"))

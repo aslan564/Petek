@@ -19,6 +19,7 @@ import az.petek.agent.domain.ContactPolicy
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.FormField
+import az.petek.evidence.domain.StepStatus
 import java.math.BigDecimal
 import java.time.ZoneOffset
 
@@ -83,6 +84,9 @@ internal class FormTrialsRunFunction(
         /** The page answered some form in another way than the valid one, so what it says to that one means something. */
         var tellsApart = false
         var emptyAsked = false
+
+        /** How often the form could not be filled in or sent, as something lay over it. */
+        var blocked = 0
     }
 
     /** What a trial left on the page: everything readable now, and what the site did when the form was sent. */
@@ -133,7 +137,7 @@ internal class FormTrialsRunFunction(
         val told = mutableSetOf<FormTrial>()
         val (tried, strangers) = trials.partition { stranger(it.values) == null }
         val sends = tried.any { it.expected != Expected.TYPED }
-        val first = if (sends) attempt(form, emptyMap(), send = true) else null
+        val first = if (sends) uncovered(form) { attempt(form, emptyMap(), send = true) } else null
         val taken = first?.let { taken(form, it) }
         val filled = first?.result
         val places = mutableSetOf<String>()
@@ -142,7 +146,8 @@ internal class FormTrialsRunFunction(
             // A filter sent as it stands changes nothing; what the page shows for other values can be compared all the same.
             val looked = trial.expected == Expected.ACCEPTED && filled?.refused == false && (trial.shows + trial.hides).isNotEmpty()
             if (trial.expected != Expected.TYPED && taken == null && !looked) continue
-            val seen = attempt(form, trial.values, trial.expected != Expected.TYPED, trial.changes) ?: continue
+            val seen =
+                uncovered(form) { attempt(form, trial.values, trial.expected != Expected.TYPED, trial.changes) } ?: continue
             if (taken == null && seen.result != null &&
                 (seen.result.refused || !runtime.session.isSelectorVisible(form.submit) || seen.heldBack)
             ) {
@@ -165,7 +170,7 @@ internal class FormTrialsRunFunction(
             told += one.trial
         }
         val judged = told.size
-        val rest = leftOut(strangers) + untold(tried.size - judged, trials.size, filled)
+        val rest = leftOut(strangers) + untold(tried.size - judged, trials.size, filled) + covered(form)
         val where = addressOf(form.page)
         if (broken.isEmpty()) {
             if (judged == 0) return couldNotJudge("the form on $where", rest.trim())
@@ -176,6 +181,22 @@ internal class FormTrialsRunFunction(
         val words = broken.sortedByDescending { it.ruled }.joinToString("; ") { it.words }
         return failed(reason, "${broken.size} problem(s) with the form on $where: $words.$rest")
     }
+
+    /** What [attempt] saw, null when something lay over the form: the other trials say what they say all the same. */
+    private suspend fun RunTrace.uncovered(
+        form: Form,
+        attempt: suspend () -> Seen?,
+    ): Seen? =
+        try {
+            attempt()
+        } catch (e: ControlCoveredException) {
+            note("try the form", StepStatus.SKIPPED, e.message)
+            form.blocked++
+            null
+        }
+
+    private fun covered(form: Form): String =
+        if (form.blocked == 0) "" else " Something lay over what is to be pressed ${form.blocked} time(s)."
 
     private fun untold(
         untried: Int,
@@ -269,7 +290,7 @@ internal class FormTrialsRunFunction(
         val fields = formOn(form.page, form.submit).orEmpty()
         val texts = fields.filter { it.type !in CHOSEN && it.type != "password" }
         if (texts.isEmpty()) return false
-        attempt(form, texts.associate { it.selector to "" }, send = true)?.let { leftBy(form, it, valid, noise) }
+        uncovered(form) { attempt(form, texts.associate { it.selector to "" }, send = true) }?.let { leftBy(form, it, valid, noise) }
         return form.tellsApart
     }
 
@@ -290,7 +311,7 @@ internal class FormTrialsRunFunction(
             }
             if (turnedDown(seen, taken)) {
                 // The first form may have taken the only place there was: then the valid one is turned down now, too.
-                val again = attempt(form, emptyMap(), send = true)
+                val again = uncovered(form) { attempt(form, emptyMap(), send = true) }
                 if (again == null || turnedDown(again, taken)) return Verdict(emptyList(), told = false)
                 return Verdict(listOf(Broken(ruled, "it turned down ${seen.typed}$rule (${result.describe()})")), told = true)
             }
@@ -400,7 +421,7 @@ internal class FormTrialsRunFunction(
         }
         val old = visibleLines(runtime.session)
         val since = now()
-        FormValues.fill(this, fields, values)
+        notingCovered { FormValues.fill(this, fields, values) }
         fields.lastOrNull { it.selector in values && it.type !in CHOSEN }?.let { press(it.selector, "Tab") }
         val (_, shown) = settle(runtime.session, since, old)
         val text = readable(values)
@@ -415,7 +436,7 @@ internal class FormTrialsRunFunction(
         form: Form,
         values: Map<String, String>,
     ): Boolean {
-        if (!runtime.session.isSelectorVisible(WRONG_FIELD)) return false
+        if (!runtime.session.isSelectorVisible(FormField.INVALID)) return false
         val now = runtime.session.formFields(form.submit).orEmpty()
         return now.filter { it.selector in values && it.type !in CHOSEN && it.type != "password" }.all {
             it.value ==
@@ -552,7 +573,6 @@ internal class FormTrialsRunFunction(
         val TODAY = Regex("today([+-]\\d{1,4})?")
         val CHOSEN = setOf("select", "checkbox", "radio", "range")
         const val MARK_RADIX = 36
-        const val WRONG_FIELD = "input:invalid, select:invalid, textarea:invalid"
         const val MAX_VALUE = 60
     }
 }

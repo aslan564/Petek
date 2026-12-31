@@ -45,6 +45,7 @@ class SessionRunFunctionsTest {
     private val identity = AgentTestData.itEmployee
     private val fixture = RunFunctionFixture(identity)
     private val password = identity.password.reveal()
+    private val shownName = AgentTestData.sel("session.user_name")
 
     @Test
     fun `the standard registry offers every built-in function`() {
@@ -188,6 +189,54 @@ class SessionRunFunctionsTest {
             outcome.status shouldBe ActionStatus.FAILED
             outcome.failureReason shouldBe FailureReason.IDENTITY_MISMATCH
             outcome.summary shouldBe "The session shows 'Əli Kərimov' but this agent is 'Cəmil Əliyev'."
+        }
+
+    @Test
+    fun `a site that shows who is signed in by the e-mail address names the tester too`() =
+        runTest {
+            fixture.site.existingAccount(identity)
+            fixture.site.shownNameOverride = identity.email.uppercase()
+            fixture.run("login")
+
+            fixture.run("verify_identity").summary shouldBe "The session shows '${identity.email.uppercase()}'."
+        }
+
+    @Test
+    fun `a site that shows who is signed in inside a field names the tester too, and another person there is told`() =
+        runTest {
+            fixture.site.existingAccount(identity)
+            fixture.site.shownNameOverride = ""
+            fixture.run("login")
+            fixture.browser.fieldValues[shownName] = identity.displayName
+            fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
+
+            fixture.browser.fieldValues[shownName] = "Əli Kərimov"
+            fixture.run("verify_identity").failureReason shouldBe FailureReason.IDENTITY_MISMATCH
+        }
+
+    @Test
+    fun `the address typed into a sign-in form that is still shown is no proof of a sign-in`() =
+        runTest {
+            fixture.site.existingAccount(identity)
+            fixture.site.shownNameOverride = ""
+            fixture.run("login")
+            fixture.browser.fieldValues[shownName] = identity.email
+            fixture.browser.visibleSelectors += fixture.runtime.target.resolveSelector("register.submit")
+            fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
+
+            val asking =
+                listOf("login.password", "register.password", "verify.code").map(fixture.runtime.target::resolveSelector) +
+                    "input[type=\"password\"]:not([autocomplete=\"new-password\"])"
+            for (field in asking) {
+                fixture.browser.visibleSelectors += field
+                fixture.run("verify_identity").failureReason shouldBe FailureReason.LOGIN_FAILED
+                fixture.browser.visibleSelectors -= field
+            }
+            fixture.browser.visibleSelectors += asking.last()
+
+            // An account page has a field for a new password beside the name.
+            fixture.browser.fieldValues[shownName] = identity.displayName
+            fixture.run("verify_identity").status shouldBe ActionStatus.SUCCEEDED
         }
 
     @Test

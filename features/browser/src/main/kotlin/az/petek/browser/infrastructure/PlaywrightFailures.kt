@@ -84,9 +84,16 @@ internal object PlaywrightFailures {
             Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(secret) + "(?![\\p{L}\\p{N}])").replace(text, "***")
         }
 
-    /** What Playwright says when the page, context or browser behind a session is gone for good. */
+    /** What Playwright says when the page, context or browser behind a session, or its own driver, is gone for good. */
     private val LOST_CONTEXT =
-        listOf("Target page, context or browser has been closed", "Target crashed", "Page crashed", "Browser has been closed")
+        listOf(
+            "Target page, context or browser has been closed",
+            "Target crashed",
+            "Page crashed",
+            "Browser has been closed",
+            "Playwright connection closed",
+            "Failed to read message from driver",
+        )
 
     /**
      * Playwright Java renders driver errors as `Error { message='…' name='…' stack='…' }` followed by a `Call log:`

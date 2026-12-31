@@ -111,6 +111,9 @@ const val WAVE_COVERAGE_ACTION = "coverage"
  */
 const val PAGE_ERRORS_ACTION = "page_errors"
 
+/** How such a record begins to quote an uncaught error of the page's own code; the judge says what that means for a reader. */
+const val PAGE_CODE_FAILED = "the page's own code failed: "
+
 /**
  * The action of the runner's harness step (SKIPPED) for someone a step began without: a tester out since an earlier
  * failure (its agent id, detail [SkipDetail.failedEarlier]), or every actor when nobody active matched (agent id null,
@@ -226,7 +229,8 @@ object OtherOriginsDetail {
 /**
  * The action of the harness step (agent id null, SKIPPED) of a run that stopped early. Detail ([AbortDetail]):
  * `run aborted: <reason>; steps not run: <steps>`, where `<steps>` lists the steps that never began, per wave when the
- * run had waves (`wave 4: read, approve; wave 5: join, read, approve`), `-` when every step began. The reason may itself
+ * run had waves (`wave 4: read, approve; wave 5: join, read, approve`), `-` when every step began. Steps that began and
+ * were stopped before every tester was done with them follow after `; cut short: `, when there are any. The reason may itself
  * contain `; `: read it up to the last `; steps not run: `.
  */
 const val ABORT_ACTION = "abort"
@@ -235,12 +239,20 @@ const val ABORT_ACTION = "abort"
 object AbortDetail {
     private const val LEAD = "run aborted: "
     private const val NOT_RUN = "; steps not run: "
+    private const val CUT_SHORT = "; cut short: "
 
-    /** [notRun]: the steps that never began, one entry per pass (`wave 4: read, approve`). */
+    /**
+     * [notRun]: the steps that never began, one entry per pass (`wave 4: read, approve`); [cutShort]: those that began and
+     * were not finished, in the same form.
+     */
     fun of(
         reason: String,
         notRun: List<String>,
-    ): String = "$LEAD$reason$NOT_RUN${notRun.joinToString("; ").ifEmpty { "-" }}"
+        cutShort: List<String> = emptyList(),
+    ): String {
+        val cut = if (cutShort.isEmpty()) "" else CUT_SHORT + cutShort.joinToString("; ")
+        return "$LEAD$reason$NOT_RUN${notRun.joinToString("; ").ifEmpty { "-" }}$cut"
+    }
 
     /** The abort reason of an [of] detail. */
     fun reason(detail: String?): String? = detail?.substringAfter(LEAD)?.substringBeforeLast(NOT_RUN)?.trim()

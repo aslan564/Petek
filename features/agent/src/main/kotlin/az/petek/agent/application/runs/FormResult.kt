@@ -99,6 +99,8 @@ internal class FormResult(
     val asksMore: Boolean = false,
     /** None of the form's fields is on the page any more. */
     val left: Boolean = false,
+    /** The page kept the form's button disabled, so nobody pressed it. */
+    val heldBack: Boolean = false,
 ) {
     /** What was sent is to be confirmed first, so nothing is taken yet. */
     val waits get() = lines.any { SiteWords.PENDING.containsMatchIn(it.text) }
@@ -141,7 +143,10 @@ internal class FormResult(
 
     fun describe(): String =
         listOfNotNull(
-            writes.joinToString { it.describe() }.ifEmpty { "nothing was sent" },
+            writes
+                .joinToString {
+                    it.describe()
+                }.ifEmpty { if (heldBack) "nothing was sent: the button stayed disabled" else "nothing was sent" },
             "now on $landed".takeIf { moved },
             saying?.let {
                 "it says '${it.text.take(
@@ -180,7 +185,7 @@ internal suspend fun RunTrace.sendForm(
     fields: List<FormField>,
     values: Map<String, String>,
 ): FormResult {
-    FormValues.fill(this, fields, values)
+    notingCovered { FormValues.fill(this, fields, values) }
     val filled = runtime.session.snapshot()
     val before = visibleLines(runtime.session)
     val there = fields.filter { runtime.session.isSelectorVisible(it.selector) }
@@ -190,7 +195,8 @@ internal suspend fun RunTrace.sendForm(
     runtime.session.mutations(now())
     val since = now()
     // A button the page holds back until the form is right refuses it without a word.
-    if (!isHeldBack(submit)) clickUncovered(submit, values.keys)
+    val heldBack = isHeldBack(submit)
+    if (!heldBack) pressUncovered(submit, values.keys) { click(submit) }
     val (writes, shown) = settle(runtime.session, since, before)
     // A number is told like every other one: "limit: 5001" and "limit: 1" say the same.
     val typed = values.values.filter { it.length >= MIN_TYPED && it.any(Char::isLetter) }.sortedByDescending { it.length }
@@ -216,23 +222,25 @@ internal suspend fun RunTrace.sendForm(
         shown,
         asksMore(fieldNames(filled), fieldNames(now), fields),
         there.isNotEmpty() && there.none { runtime.session.isSelectorVisible(it.selector) },
+        heldBack,
     )
 }
 
-/** Presses [submit]; the choices of one of the [typed] fields that stayed open over it are closed first, as somebody at the keyboard would. */
-private suspend fun RunTrace.clickUncovered(
+/** Does [press] on the button [submit]; the choices of one of the [typed] fields that stayed open over it are closed first, as somebody at the keyboard would. */
+internal suspend fun RunTrace.pressUncovered(
     submit: String,
     typed: Set<String>,
-) {
+    press: suspend () -> Unit,
+) = notingCovered {
     try {
-        click(submit)
+        press()
     } catch (e: BrowserActionException) {
         if (!RunTrace.isCovered(e)) throw e
         val last = typed.lastOrNull { runtime.session.isSelectorVisible(it) } ?: throw e
         press(last, "Escape")
         // A window that closed with it took the form along: there is nothing left to press.
         if (!runtime.session.isSelectorVisible(submit) || !runtime.session.isSelectorVisible(last)) throw e
-        click(submit)
+        press()
     }
 }
 

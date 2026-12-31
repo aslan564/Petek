@@ -107,6 +107,7 @@ internal data class SummaryDto(
     val phasesSkipped: Map<String, String>,
     val notes: List<String>,
     val pagesUnread: Int = 0,
+    val pagesLost: Int = 0,
 )
 
 @Serializable
@@ -476,6 +477,7 @@ internal object ExplorationJsonMapper {
             phasesSkipped = phasesSkipped.mapKeys { it.key.name },
             notes = notes,
             pagesUnread = pagesUnread,
+            pagesLost = pagesLost,
         )
 
     private fun SummaryDto.toDomain() =
@@ -491,6 +493,7 @@ internal object ExplorationJsonMapper {
             phasesSkipped = phasesSkipped.mapKeys { enumValueOf<ExplorationPhase>(it.key) },
             notes = notes,
             pagesUnread = pagesUnread,
+            pagesLost = pagesLost,
         )
 
     // ---- the site model ----

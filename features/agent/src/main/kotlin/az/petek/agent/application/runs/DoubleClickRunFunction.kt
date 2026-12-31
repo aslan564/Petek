@@ -85,7 +85,7 @@ internal class DoubleClickRunFunction(
                 open(page)
                 if (!waitFor(submit, FORM_WAIT)) return@execute notJudged("$submit was not shown on ${addressOf(page)}")
             }
-            FormValues.fill(this, fields, values)
+            notingCovered { FormValues.fill(this, fields, values) }
             if (isHeldBack(submit)) return@execute notJudged("$submit on ${addressOf(page)} stays disabled after the form is filled in")
             // A page may change with what is typed (a list that filters itself): a button that is gone is not waited for.
             if (!isVisible(submit)) return@execute notJudged("$submit on ${addressOf(page)} went away when the form was filled in")
@@ -93,7 +93,9 @@ internal class DoubleClickRunFunction(
             val before = visibleLines(runtime.session)
             runtime.session.mutations(now())
             val since = now()
-            paced("double-click $submit") { runtime.session.doubleClickSelector(submit) }
+            pressUncovered(submit, values.keys) {
+                paced("double-click $submit") { runtime.session.doubleClickSelector(submit) }
+            }
             val (writes, _) = settle(runtime.session, since, before)
 
             val sent = writes.joinToString { it.describe() }.ifEmpty { "no request was seen" }

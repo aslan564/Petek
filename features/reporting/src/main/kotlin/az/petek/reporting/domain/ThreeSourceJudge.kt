@@ -128,7 +128,8 @@ class ThreeSourceJudge(
                 val testers = seen.mapNotNull { it.first.agentId }.distinct().size
                 // The reports read the problems of a finding apart at `; `, which a security policy's text holds too.
                 val said = message.said(testers).replace(PageProblems.SEPARATOR, ", ")
-                stepFinding(run, check, FailureKeys.UNHEALTHY_PAGE).copy(b = PageProblems.detail(1, listOf(said)))
+                val finding = stepFinding(run, check, FailureKeys.UNHEALTHY_PAGE)
+                finding.copy(b = PageProblems.detail(1, listOf(said)), note = finding.note + ScriptErrors.meaning(message.text))
             }
     }
 
@@ -183,7 +184,7 @@ class ThreeSourceJudge(
                     a = null,
                     b = step.detail?.let(::compact),
                     c = null,
-                    note = NOTE_PAGE_ERRORS,
+                    note = NOTE_PAGE_ERRORS + ScriptErrors.meaning(step.detail.orEmpty()),
                     artifactIds = emptyList(),
                     evidenceTier = EvidenceTier.UI_NETWORK,
                 )

@@ -1051,7 +1051,7 @@ class DefaultCampaignRunner(
     private fun noted(state: KnownIssueState) = NotedIssue(state.issue.id, state.scenarioStep)
 
     /**
-     * Why the run stopped and which steps never began: per wave when the run has waves (`wave 4: read, approve`), since
+     * Why the run stopped, which steps never began and which were cut short: per wave when the run has waves (`wave 4: read, approve`), since
      * a step that began in the first wave may never have begun in the fourth.
      */
     private suspend fun recordAbort(
@@ -1064,19 +1064,25 @@ class DefaultCampaignRunner(
                 // Stopped before the passes were planned (the identities could not be made): nothing began.
                 listOf(run.campaign.allSteps.joinToString(", ") { it.id })
             } else {
-                run.passes.mapNotNull { pass ->
-                    val steps = pass.steps.map { it.step.id }.filter { run.chosenIn(pass.number, it) == null }
-                    when {
-                        steps.isEmpty() -> null
-                        pass.label == null -> steps.joinToString(", ")
-                        else -> "${pass.label}: ${steps.joinToString(", ")}"
-                    }
-                }
+                run.stepsByPass { pass, step -> run.chosenIn(pass, step) == null }
             }.filter { it.isNotEmpty() }
-        val detail = AbortDetail.of(reason, notRun)
+        val cutShort =
+            run.stepsByPass { pass, step -> run.chosenIn(pass, step).orEmpty().any { !run.isSettled(pass, step, it) } }
+        val detail = AbortDetail.of(reason, notRun, cutShort)
         evidence.system(run, null, ABORT_ACTION, StepStatus.SKIPPED, detail)
         board.message(detail)
     }
+
+    /** The steps of each pass that [chosen] picks, one entry per pass that has any (`wave 4: read, approve`). */
+    private fun RunState.stepsByPass(chosen: (pass: Int, step: String) -> Boolean): List<String> =
+        passes.mapNotNull { pass ->
+            val steps = pass.steps.map { it.step.id }.filter { chosen(pass.number, it) }
+            when {
+                steps.isEmpty() -> null
+                pass.label == null -> steps.joinToString(", ")
+                else -> "${pass.label}: ${steps.joinToString(", ")}"
+            }
+        }
 
     /**
      * A step that resolved to nobody in every execution it had (each wave, the run without waves, the swap) was done by

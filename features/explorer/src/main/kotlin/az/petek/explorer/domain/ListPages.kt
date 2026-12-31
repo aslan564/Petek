@@ -11,6 +11,8 @@
 
 package az.petek.explorer.domain
 
+import az.petek.explorer.domain.SiteModelAccumulator.Companion.ANONYMOUS
+
 /** A page whose list a tester works with: [open] is how a run function opens it, [urlPattern] the page's own pattern. */
 data class ListPage(
     val urlPattern: String,
@@ -52,20 +54,21 @@ object ListPages {
         model: SiteModel,
         area: AskedArea = AskedArea.of(null, model.target),
         filled: Set<String> = emptySet(),
+        most: Int = MAX,
     ): List<ListPage> =
         model.pages
             .filter { it.urlPattern.startsWith("/") }
             .filterNot { WRITES.containsMatchIn(it.urlPattern) }
             // Lists are only read, but those for who runs the site only where the owner gave their address.
-            .filter { !LinkPolicy.isAdminPage(it.urlPattern) || area.covers(it.urlPattern) }
+            .filter { open(it, area) }
             .map { page ->
                 val own = listedAs(page.urlPattern) in filled && !UrlPatterns.hasId(page.urlPattern)
                 page to maxOf(weight(page, model, area.of(page) != Asked.NO), if (own) FILLED else 0)
             }.filter { (_, weight) -> weight > 0 }
             .sortedWith(compareByDescending<Pair<PageModel, Int>> { (page, _) -> area.of(page) }.thenByDescending { (_, weight) -> weight })
-            .mapNotNull { (page, _) -> addressOf(page, model)?.let { ListPage(page.urlPattern, it, page.reachableBy) } }
+            .mapNotNull { (page, _) -> listPageOf(page, model, area) }
             .distinctBy { it.urlPattern }
-            .take(MAX)
+            .take(most)
 
     /** What the list at [pattern] holds, by the last part of its address: `tickets` for `/shop/tickets`. */
     fun listedAs(pattern: String): String =
@@ -101,12 +104,31 @@ object ListPages {
         return listOf((lists || page.rows) to 1, page.table to 2, chooses to 4).sumOf { (has, worth) -> if (has) worth else 0 }
     }
 
-    private fun addressOf(
+    private fun open(
+        page: PageModel,
+        area: AskedArea,
+    ): Boolean = !LinkPolicy.isAdminPage(page.urlPattern) || area.covers(page.urlPattern)
+
+    /**
+     * How [page] is opened and by whom: the page of an object through a list that may be opened too, by those who can open both,
+     * rather one that those who signed in were seen on; failing that, a list everyone sees is open to them as well.
+     */
+    private fun listPageOf(
         page: PageModel,
         model: SiteModel,
-    ): String? {
-        if (!UrlPatterns.hasId(page.urlPattern)) return page.address
-        val list = model.pages.firstOrNull { page.urlPattern in it.lists && !UrlPatterns.hasId(it.urlPattern) } ?: return null
-        return "${list.address}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}"
+        area: AskedArea,
+    ): ListPage? {
+        if (!UrlPatterns.hasId(page.urlPattern)) return ListPage(page.urlPattern, page.address, page.reachableBy)
+        return model.pages
+            .filter { page.urlPattern in it.lists && !UrlPatterns.hasId(it.urlPattern) && open(it, area) }
+            .map { it to (it.reachableBy intersect page.reachableBy) }
+            .maxByOrNull { (_, seen) -> (seen - ANONYMOUS).size }
+            ?.let { (list, seen) ->
+                val open = (seen - ANONYMOUS).isEmpty() && ANONYMOUS in list.reachableBy
+                list to if (open) page.reachableBy else seen
+            }?.takeIf { (_, roles) -> roles.isNotEmpty() }
+            ?.let { (list, roles) ->
+                ListPage(page.urlPattern, "${list.address}$LISTED${page.urlPattern.replace(UrlPatterns.ID, "*")}", roles)
+            }
     }
 }
