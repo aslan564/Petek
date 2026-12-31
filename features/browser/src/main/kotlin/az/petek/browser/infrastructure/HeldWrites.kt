@@ -71,9 +71,14 @@ internal class HeldWrites(
         }
 
     private var sockets: HeldSockets? = null
-    private val tabs = context.pages().toSet()
 
-    fun hold() = context.route(EVERYTHING, handler)
+    /** The tabs there were when holding began. */
+    private var tabs: Set<Page> = emptySet()
+
+    fun hold() {
+        tabs = context.pages().toSet()
+        context.route(EVERYTHING, handler)
+    }
 
     /**
      * Holds what [page] would write from now on, once [answering] has begun; false, with nothing held, unless this [isTight] then. With
@@ -107,7 +112,7 @@ internal class HeldWrites(
     fun take(): List<StoppedWrite> = stopped.toList().also { stopped.clear() }
 
     /** Keeps whatever [page] shows from opening a WebSocket; false when the browser cannot promise that. */
-    fun holdSockets(page: Page): Boolean {
+    private fun holdSockets(page: Page): Boolean {
         sockets = HeldSockets.of(page) { stopped += socket(it) }
         return sockets != null
     }

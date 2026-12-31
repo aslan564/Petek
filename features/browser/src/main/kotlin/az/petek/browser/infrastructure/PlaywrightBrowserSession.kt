@@ -774,7 +774,6 @@ internal class PlaywrightBrowserSession private constructor(
             val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
             val passing = asked.map { it.replace(" /", " $own/") }.toSet()
             val opening = writes.all()
-            // What goes through a socket that is open already is seen by nobody: leaving the page closes it.
             val address = page.url().takeIf { writes.hasOpenSocket }
             val holding = HeldWrites(page.context(), passing, opening)
             val held = holding.begin(page, address, left = writes::left, answering = answering::start) { !writesPastUs() }
