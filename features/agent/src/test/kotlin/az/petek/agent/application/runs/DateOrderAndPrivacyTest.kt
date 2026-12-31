@@ -205,6 +205,7 @@ class DateOrderAndPrivacyTest {
             told(label, MAIL, secret) shouldBe 0
         }
         told("Newsletter about your account", MAIL, secret) shouldBe 1
+        told("Send me marketing emails. You can opt out at any time", MAIL, secret) shouldBe 1
         told("Newsletter", MAIL, secret, AskedOfVisitor("Current password", "password")) shouldBe 0
         told("I do not want special offers", MAIL, TERMS) shouldBe 0
         told("Remember me", MAIL, secret) shouldBe 0

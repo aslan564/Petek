@@ -94,7 +94,7 @@ internal class MarkupFormRunFunction(
             val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
             val address = trace.currentUrl()
             opened = ShownList.pathOf(address)
-            ofOne = NUMBERED.containsMatchIn(address) || "{id}" in PathSegments.generalize(opened, "{id}")
+            ofOne = NUMBERED.containsMatchIn(address) || OF_ONE.containsMatchIn(opened) || "{id}" in PathSegments.generalize(opened, "{id}")
             if (first.none(::takesMarkup)) return notJudged("it has no field for free text")
             // The form of a thing that is there: what is sent changes it.
             workIn(first)?.let { return notJudged("'${it.label}' holds a text already") }
@@ -325,8 +325,10 @@ internal class MarkupFormRunFunction(
 
         val HUMP = Regex("(?<=[a-z])(?=[A-Z])")
 
+        val OF_ONE = Regex("/\\d+(?:[/.]|$)")
+
         /** A query that names one thing of many: `?id=…`, `?room=101`. */
-        val NUMBERED = Regex("[?&](?:\\w*id=|[^=&]+=\\d+(?:&|#|$))", RegexOption.IGNORE_CASE)
+        val NUMBERED = Regex("[?&](?:\\w*id=|[^=&]+=(?:\\d+|[0-9a-f]{8}-[0-9a-f-]{27})(?:&|#|$))", RegexOption.IGNORE_CASE)
         val FREE = setOf("text", LONG_TEXT, "search")
 
         /** Such a field takes code on purpose. */

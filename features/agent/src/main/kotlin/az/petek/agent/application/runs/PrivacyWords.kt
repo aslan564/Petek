@@ -66,7 +66,7 @@ internal object PrivacyWords {
     /** "I do not want your offers", ticked, agrees to nothing. */
     private val REFUSES =
         Regex(
-            "(?<!\\p{L})(?:not|don['’]?t|opt(?:ing)?[- ]out|no|never|without|istəmirəm|göndərməyin|reklams[ıi]z|" +
+            "(?<!\\p{L})(?:not|don['’]?t|(?<=^)opt(?:ing)?[- ]out|no|never|without|istəmirəm|göndərməyin|reklams[ıi]z|" +
                 "не|без|istemiyorum|gönderme|" +
                 "deyil|değil|göndərilmir|yoxdur|yok|yoktur|olmadan|içermez|нет|" +
                 "nu|fără)(?!\\p{L})",
