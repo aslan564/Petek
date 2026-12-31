@@ -38,14 +38,10 @@ object OrdersByBody {
     /** What [body] calls its order; empty when it does not say. */
     fun nameOf(body: String): String = (NAMED.find(body) ?: ORDERS.find(readable(body)))?.groupValues?.get(1).orEmpty()
 
-    /** Whether [body] says that it changes something, or listens for changes. */
-    fun writes(body: String): Boolean = WRITES.containsMatchIn(readable(body))
-
     /** In JSON a new line is written as `\n`, whose letter would stand before the word that follows it. */
     private fun readable(body: String) = ESCAPED.replace(body, " ")
 
     private val ESCAPED = Regex("\\\\(?:[nrt]|u000[9aAdD])")
-    private val WRITES = Regex("\\b(?:mutation|subscription)\\b")
 
     /** Whether [body] makes, adds or sends something. */
     fun makes(body: String): Boolean = MAKES.containsMatchIn(readable(body))
