@@ -98,7 +98,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   yalnız adın və basılan düymənin (və həmin səhifədə açılan formada addan əvvəlkilərin) üstündəki `h2` oxunur. Ünvanı dəyişən, amma `role="dialog"` yazılmayan yan paneldə köhnə
   səhifənin başlığı ("Şablonlar") adamlar siyahısına aid sayıla bilər (`OwnWorkMaker.isSource`).
   Həmin səhifənin özündə açılan formada səhifənin əvvəlki başlığı ("Kanallar") nəyin yaradıldığını demir: ünvan və düymə də
-  susursa, kanal yaradıla bilər.
+  susursa, kanal yaradıla bilər. Ünvanı yalnız `#/…` ilə dəyişən saytda bütün səhifələr eyni səhifə
+  sayılır və `#`-dən sonrakı hissəyə baxılmır (`OwnWorkMaker.pathOf`): eyni boşluq orada da var. Səhifədəki "Uğursuz" sözü
+  silmə sualının uzun cümləsində də keçirsə, saytın eyni sözlə imtinası eşidilməyə bilər (`PageQuestion.timesOf`).
 - **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
   doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
 - **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud
