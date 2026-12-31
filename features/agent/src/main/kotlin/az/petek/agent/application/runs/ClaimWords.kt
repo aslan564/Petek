@@ -61,6 +61,13 @@ internal object ClaimWords {
     private val CONTACTS =
         "email emails mail phone telephone mobile id code number username login sku poçt telefon kod nömrə почта телефон код номер логин posta numara"
             .split(' ')
+
+    /** Parts of a name: a field for one of them does not look for the whole. */
+    private val NAME_PARTS =
+        "first last given family middle surname nick nickname ad adı soyad soyadı имя фамилия отчество isim soyisim"
+            .split(
+                ' ',
+            )
     private val SEARCH = "search find axtar axtarış поиск найти искать ara arama".split(' ')
     private val FOUND =
         (
@@ -197,12 +204,12 @@ internal object ClaimWords {
     /** Whether the controls, which say [used], ask for the typed text as it is, anywhere. */
     fun saysPart(used: List<String>): Boolean = used.any { it.has(PART) }
 
-    /** Whether a search called [field] names a thing people go by, or, loosely, one of [headings]: "Search email or phone". */
+    /** Whether a search called [field] names a thing people go by, a part of a name or, loosely, one of [headings]: "Search email or phone". */
     fun mayLookAt(
         field: String,
         headings: List<String>,
     ): Boolean =
-        field.has(CONTACTS) ||
+        field.has(CONTACTS + NAME_PARTS) ||
             headings.any { heading ->
                 val words = WordMatching.words(heading.replace(UNIT, " "))
                 words.isNotEmpty() && words.all { WordMatching.containsStem(field, listOf(it)) }

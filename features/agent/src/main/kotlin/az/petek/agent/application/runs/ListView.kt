@@ -97,15 +97,16 @@ internal class ListView(
     }
 
     companion object {
+        // Bounded: a page may have a number of any length.
         private val AGE =
             Regex(
-                "\\b(?:\\d+|an?|a few|few|less than a) ?" +
+                "\\b(?:\\d{1,9}|an?|a few|few|less than a) ?" +
                     "(?:s|secs?|m|mins?|h|d|seconds?|minutes?|hours?|days?|weeks?|months?|years?) ago\\b|" +
                     "\\bjust now\\b|\\bnow$|" +
                     "(?<!\\p{L})(?:indicə|az önce|şimdi)(?!\\p{L})|" +
-                    "(?:\\d+|bir neçə|bir) (?:saniyə|dəqiqə|saat|gün|həftə|ay|il) (?:əvvəl|qabaq)|" +
-                    "\\d* ?(?:saniye|dakika|saat|gün|hafta|ay|yıl) önce|только что|" +
-                    "(?:\\d+ |несколько )?(?:секунд|минут|час|дн|день|недел|месяц|год|лет)\\p{L}* назад",
+                    "(?:\\d{1,9}|bir neçə|bir) (?:saniyə|dəqiqə|saat|gün|həftə|ay|il) (?:əvvəl|qabaq)|" +
+                    "\\d{0,9} ?(?:saniye|dakika|saat|gün|hafta|ay|yıl) önce|только что|" +
+                    "(?:\\d{1,9} |несколько )?(?:секунд|минут|час|дн|день|недел|месяц|год|лет)\\p{L}* назад",
                 setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
             )
         private const val NUMBER = "(\\d{1,3}(?:[., ]\\d{3})+|\\d+)"
@@ -147,6 +148,7 @@ internal class ListView(
                 RegexOption.IGNORE_CASE,
             )
 
+        private const val MAX_SENTENCE = 300
         private val LEADING_ZERO = Regex("(?<![\\d.,])0\\d")
 
         fun idOf(row: ListRow): String = row.key.ifEmpty { row.text.replace(AGE, "").replace(Regex("\\s+"), " ") }
@@ -156,7 +158,8 @@ internal class ListView(
             lines: List<String>,
             rows: Int = 0,
         ): Stated? {
-            val own = lines.map { it.trim() }.filterNot(SELECTION::containsMatchIn)
+            // No sentence that counts is that long, and a page may have a number of any length.
+            val own = lines.map { it.trim() }.filter { it.length <= MAX_SENTENCE }.filterNot(SELECTION::containsMatchIn)
             val ranges = own.mapNotNull(::range).distinctBy { it.shown to it.total }
             if (ranges.isNotEmpty()) return ranges.singleOrNull()
             return (own - strangers(own, rows))

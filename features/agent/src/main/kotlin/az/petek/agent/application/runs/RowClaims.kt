@@ -54,10 +54,12 @@ internal object RowClaims {
     private val CURRENCY = Regex("[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|tl|manat|руб)(?!\\p{L})\\.?", RegexOption.IGNORE_CASE)
     private val TOTAL = "total sum cəmi yekun məcmu toplam итого всего сумма".split(' ')
     private val BESIDE_TOTAL = "of the all grand overall in for ümumi общая общий genel".split(' ')
-    private val AMOUNT =
+
+    /** What a row is numbered or named by: its digits are no amount. */
+    private val NUMBERED =
         (
-            "qty quantity amount units pcs hours hrs days nights rooms guests stock rate ədəd say sayı miqdar saat gün gecə " +
-                "количество кол шт часы дни ночей adet miktar gece"
+            "id no nr number code sku ref reference order invoice ticket nömrə kod sifariş номер код заказ счет " +
+                "numara sipariş"
         ).split(' ')
 
     /** Things that are the same ones from row to row: a total of them may count each once. */
@@ -69,22 +71,20 @@ internal object RowClaims {
 
     /**
      * Columns of which a row has one value that stands for nothing else. "Warning" may be chosen for all that is worse too, "4" for
-     * four rooms or more, a type or a category for its parts; nobody can list all such columns, so only a choice in a column that is
-     * called just so is known to leave the other values out.
+     * four rooms or more, a type for its parts, "Germany" for what goes to all of Europe; nobody can list all such columns, so only a
+     * choice in a column that is called just so is known to leave the other values out.
      */
-    private val FLAT =
-        (
-            "country city currency language owner author creator ölkə şəhər valyuta dil sahib müəllif страна город валюта язык владелец " +
-                "автор ülke şehir dil sahip yazar"
-        ).split(' ')
+    private val FLAT = "currency author creator valyuta müəllif валюта автор para yazar".split(' ')
     private val STATUS = "status state vəziyyət статус состояние durum".split(' ')
 
-    /** States that hold no others: "Open" may show what is in progress, "In stock" what is low, "Active" what is on trial. */
+    /**
+     * States that nothing leads out of and that hold no others: "Open" may show what is in progress, "Active" what is on trial,
+     * "Shipped" what is delivered since, "Completed" and "Cancelled" what was paid back.
+     */
     private val FINAL =
         (
-            "failed done completed cancelled canceled draft rejected refunded delivered shipped archived expired suspended paused " +
-                "blocked uğursuz tamamlandı tamamlanıb ləğv rədd qaralama çatdırıldı неудача ошибка выполнено выполнен завершен завершено " +
-                "отменен отменено отклонен отклонено черновик доставлен доставлено başarısız iptal reddedildi taslak teslim"
+            "failed rejected draft expired blocked uğursuz rədd qaralama неудача ошибка отклонен отклонено черновик " +
+                "başarısız reddedildi taslak"
         ).split(' ')
 
     /** "- child" under its parent, in a list that marks its branches in no other way. */
@@ -534,7 +534,6 @@ internal object RowClaims {
         if (!says(line, TOTAL)) return Answer.Untold("\"$line\" does not say that it is a total")
         val odd = after.facts.rows.any { it.pinned || it.nested } || after.facts.grouped || after.facts.lost
         if (odd || !after.isWhole(most)) return notAll()
-        if (after.facts.columns.any { says(it.text, AMOUNT) }) return Answer.Untold("the rows have a quantity of their own")
         // Tax, delivery and discounts stand beside a total, and nobody can tell which of them it holds.
         if (page.any { says(it, EXTRA) } || beside(line, after, page)) return Answer.Untold("other amounts stand beside the total")
         val index = after.columnCalled(column) ?: return Answer.Untold("the list has no single column \"$column\"")
@@ -555,13 +554,12 @@ internal object RowClaims {
         if (answers.any { it != Added.OTHER }) return Answer.Untold("the total may be rounded, or leave out some of the rows")
         val whole = readings.any { read -> read.last() >= read.dropLast(1).max() && read.last() < read.dropLast(1).reduce(BigDecimal::add) }
         if (whole && (says(column, UNIQUE) || says(line, UNIQUE))) return Answer.Untold("the total may count each of \"$column\" once")
-        if (isOfSeveral(after, total)) return Answer.Untold("\"$line\" may be made of several columns")
-        val others =
-            after.facts.columns.indices
-                .filter { it != index }
-        if (isCount(total, cells.size) || others.any { addsUp(after, it, total) }) {
-            return Answer.Untold("\"$line\" may count the rows or add up another column")
+        val others = after.facts.columns.indices - index
+        // One day is a day; between two of them lie the nights that are paid for.
+        if (others.count { isOfDays(after, it) } > 1 || others.any { mayCount(after, it) }) {
+            return Answer.Untold("other numbers stand in the rows, and the total may be made of them too")
         }
+        if (isCount(total, cells.size)) return Answer.Untold("\"$line\" may count the rows")
         val sums =
             readings
                 .map {
@@ -582,13 +580,24 @@ internal object RowClaims {
         rows: Int,
     ): Boolean = ListValues.numbers(listOf(total)).any { it.single().compareTo(rows.toBigDecimal()) == 0 }
 
-    private fun addsUp(
+    private fun isOfDays(
         view: ListView,
-        column: Int,
-        total: String,
+        at: Int,
+    ): Boolean = ListValues.dates(view.textsOf(at).orEmpty()).isNotEmpty()
+
+    /**
+     * Whether column [at] of [view] may hold something a total is made of: a quantity, hours, another currency, "monthly" beside
+     * "yearly". Only what a row is called and numbered by, its state and its day are known not to.
+     */
+    private fun mayCount(
+        view: ListView,
+        at: Int,
     ): Boolean {
-        val parts = view.textsOf(column).orEmpty().map { parted(it)?.first ?: return false }
-        return ListValues.numbers(parts + total).any { read -> added(read.dropLast(1), read.last()) != Added.OTHER }
+        val cells = view.textsOf(at) ?: return true
+        val heading = view.facts.columns[at].text
+        val numbered = ClaimWords.folded(heading).split(' ').all { word -> NUMBERED.any { ClaimWords.folded(it) == word } }
+        if ((heading.isNotBlank() && numbered) || isOfDays(view, at)) return false
+        return (at != 0 && !says(heading, STATUS)) || cells.any { cell -> cell.any(Char::isDigit) }
     }
 
     /** The numbers of each column of [view] that has nothing else, as they can be read. */
@@ -597,32 +606,6 @@ internal object RowClaims {
             val parts = view.textsOf(at).orEmpty().map { parted(it)?.first ?: return@mapNotNull null }
             ListValues.numbers(parts).ifEmpty { null }
         }
-
-    /** Whether [total] is made of several columns: hours at a rate, what came in without what went out, the days of a week. */
-    private fun isOfSeveral(
-        view: ListView,
-        total: String,
-    ): Boolean {
-        val columns = numbersOf(view)
-        if (columns.size > MOST_COLUMNS) return true
-        val asked = ListValues.numbers(listOf(total)).map { it.single().stripTrailingZeros() }
-        val products =
-            columns.indices.flatMap { i ->
-                columns.drop(i + 1).flatMap { other ->
-                    columns[i].flatMap { left -> other.map { left.zip(it, BigDecimal::times).added() } }
-                }
-            }
-        val sums =
-            columns.fold(setOf(BigDecimal.ZERO)) { all, readings ->
-                all +
-                    readings
-                        .map { it.added() }
-                        .flatMap { sum ->
-                            all.flatMap { listOf(it + sum, it - sum) }
-                        }.map { it.stripTrailingZeros() }
-            }
-        return (products + sums).any { made -> asked.any { it.compareTo(made) == 0 } }
-    }
 
     private fun List<BigDecimal>.added(): BigDecimal = fold(BigDecimal.ZERO, BigDecimal::add).stripTrailingZeros()
 
@@ -712,7 +695,6 @@ internal object RowClaims {
     private const val MAX_CHARS = 80
     private const val MOST_ADDED = 12
     private const val MAX_LABEL = 40
-    private const val MOST_COLUMNS = 6
     private const val MAX_DIGITS = 40
     private const val NEAR = 4
 }
