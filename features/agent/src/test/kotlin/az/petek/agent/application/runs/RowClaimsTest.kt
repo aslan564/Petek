@@ -285,6 +285,12 @@ class RowClaimsTest {
             ).shouldBeInstanceOf<Answer.Untold>()
             sum("Total: 19.00", listOf(listOf("Notebook x2", "7.00", "x"), listOf("Tea", "5.00", "x"))).shouldBeInstanceOf<Answer.Untold>()
         }
+        withClue("a month and a year") {
+            sum(
+                "Total: 30.00",
+                listOf(listOf("a", "20.00", "Monthly"), listOf("b", "120.00", "Yearly")),
+            ).shouldBeInstanceOf<Answer.Untold>()
+        }
         withClue("amounts in two currencies") {
             sum("Total: 318.00", listOf(listOf("a", "100", "USD"), listOf("b", "200", "EUR"))).shouldBeInstanceOf<Answer.Untold>()
         }

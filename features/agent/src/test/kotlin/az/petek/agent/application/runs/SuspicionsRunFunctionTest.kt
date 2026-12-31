@@ -1101,6 +1101,8 @@ class SuspicionsRunFunctionTest {
             Triple("Stock status", listOf("In stock", "Low stock", "Out of stock"), "a, In stock; b, Low stock; c, Out of stock"),
             Triple("Status", listOf("Open", "In progress", "Closed"), "a, Open; b, In progress; c, Closed"),
             Triple("Status", listOf("Shipped", "Delivered", "Draft"), "a, Shipped; b, Delivered; c, Draft"),
+            Triple("Status", listOf("Cancelled", "Refunded", "Draft"), "a, Cancelled; b, Refunded; c, Draft"),
+            Triple("Country", listOf("Germany", "Europe", "Peru"), "a, Germany; b, Europe; c, Peru"),
             Triple("Country level", listOf("B", "A", "C"), "a, B; b, A; c, C"),
             Triple("Type", listOf("Vehicle", "Car", "House"), "a, Vehicle; b, Car; c, House"),
         )) {
@@ -1238,21 +1240,6 @@ class SuspicionsRunFunctionTest {
             click("Load more"),
             suspect("reload", "Failed"),
         )
-
-    @Test
-    fun `a place may show what goes everywhere`() {
-        for ((name, place, all) in listOf(Triple("Country", "Germany", "Worldwide"), Triple("City", "Berlin", "Remote"))) {
-            healthy(
-                choosing(name, place, all, "Peru"),
-                "Name, $name",
-                "a, $place; b, $all; c, Peru",
-                without("c"),
-                "something else that was chosen",
-                pick(name, place),
-                obeyed(name, "is", place),
-            )
-        }
-    }
 
     @Test
     fun `items of all orders are no count of the orders`() =

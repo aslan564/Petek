@@ -62,17 +62,6 @@ internal object RowClaims {
                 "numara sipariş"
         ).split(' ')
 
-    /** A total in one currency, or unit, of amounts in several. */
-    private val UNITS = "currency unit units valyuta vahid валюта единица единицы ед birim".split(' ')
-    private val CODE = Regex("\\p{Lu}{3}")
-
-    /** What takes in every other thing of its kind, whatever was chosen. */
-    private val EVERYWHERE =
-        (
-            "worldwide global international remote online all any everywhere bütün dünya uzaqdan onlayn " +
-                "все весь любой удаленно онлайн tüm uzaktan"
-        ).split(' ')
-
     /** Things that are the same ones from row to row: a total of them may count each once. */
     private val UNIQUE =
         (
@@ -82,24 +71,20 @@ internal object RowClaims {
 
     /**
      * Columns of which a row has one value that stands for nothing else. "Warning" may be chosen for all that is worse too, "4" for
-     * four rooms or more, a type or a category for its parts; nobody can list all such columns, so only a choice in a column that is
-     * called just so is known to leave the other values out.
+     * four rooms or more, a type for its parts, "Germany" for what goes to all of Europe; nobody can list all such columns, so only a
+     * choice in a column that is called just so is known to leave the other values out.
      */
-    private val FLAT =
-        (
-            "country city currency language owner author creator ölkə şəhər valyuta dil sahib müəllif страна город валюта язык владелец " +
-                "автор ülke şehir dil sahip yazar"
-        ).split(' ')
+    private val FLAT = "currency author creator valyuta müəllif валюта автор para yazar".split(' ')
     private val STATUS = "status state vəziyyət статус состояние durum".split(' ')
 
     /**
      * States that nothing leads out of and that hold no others: "Open" may show what is in progress, "Active" what is on trial,
-     * "Shipped" what is delivered since, "Completed" what was paid back.
+     * "Shipped" what is delivered since, "Completed" and "Cancelled" what was paid back.
      */
     private val FINAL =
         (
-            "failed cancelled canceled rejected draft expired blocked uğursuz ləğv rədd qaralama неудача ошибка отменен " +
-                "отменено отклонен отклонено черновик başarısız iptal reddedildi taslak"
+            "failed rejected draft expired blocked uğursuz rədd qaralama неудача ошибка отклонен отклонено черновик " +
+                "başarısız reddedildi taslak"
         ).split(' ')
 
     /** "- child" under its parent, in a list that marks its branches in no other way. */
@@ -217,7 +202,6 @@ internal object RowClaims {
         ) {
             return true
         }
-        if (says(cell, EVERYWHERE)) return true
         return choosing.typed &&
             view.rows[at]
                 .cells
@@ -602,8 +586,8 @@ internal object RowClaims {
     ): Boolean = ListValues.dates(view.textsOf(at).orEmpty()).isNotEmpty()
 
     /**
-     * Whether column [at] of [view] may hold something a total is made of: a quantity, hours, an amount that is taken off, another
-     * currency. Only words, days and what a row is numbered by are known not to.
+     * Whether column [at] of [view] may hold something a total is made of: a quantity, hours, another currency, "monthly" beside
+     * "yearly". Only what a row is called and numbered by, its state and its day are known not to.
      */
     private fun mayCount(
         view: ListView,
@@ -613,8 +597,7 @@ internal object RowClaims {
         val heading = view.facts.columns[at].text
         val numbered = ClaimWords.folded(heading).split(' ').all { word -> NUMBERED.any { ClaimWords.folded(it) == word } }
         if ((heading.isNotBlank() && numbered) || isOfDays(view, at)) return false
-        return says(heading, UNITS) ||
-            cells.any { it.any(Char::isDigit) || CURRENCY.containsMatchIn(it) || CODE.matches(it.trim()) }
+        return (at != 0 && !says(heading, STATUS)) || cells.any { cell -> cell.any(Char::isDigit) }
     }
 
     /** The numbers of each column of [view] that has nothing else, as they can be read. */
