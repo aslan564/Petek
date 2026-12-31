@@ -17,6 +17,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -33,6 +35,7 @@ internal class OnlyWayOut(
     private val connect: (String, Int) -> Socket,
 ) : AutoCloseable {
     private val door = ServerSocket(0, WAITING, InetAddress.getLoopbackAddress())
+    private val closed = CountDownLatch(1)
     private val passing = ConcurrentHashMap.newKeySet<Socket>()
 
     @Volatile
@@ -46,7 +49,7 @@ internal class OnlyWayOut(
                 val browser = runCatching { door.accept() }.getOrNull()
                 if (browser == null) {
                     // Closed, or nothing is left to open: asking again at once would only burn the processor.
-                    Thread.sleep(NEXT_TRY_MS)
+                    closed.await(NEXT_TRY_MS, TimeUnit.MILLISECONDS)
                     continue
                 }
                 Thread.ofVirtual().name("way-out-one").start { serve(browser) }
@@ -65,6 +68,7 @@ internal class OnlyWayOut(
     override fun close() {
         shut()
         runCatching { door.close() }
+        closed.countDown()
     }
 
     private fun serve(browser: Socket) {
