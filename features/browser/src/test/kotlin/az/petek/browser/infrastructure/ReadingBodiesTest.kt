@@ -46,6 +46,7 @@ class ReadingBodiesTest {
             """{"sort":[{"id":"b7f"},{"id":"a1c"}]}""",
             """{"sort":["task-9","task-5"]}""",
             """{"sort":{"id":"b7f","pinned":true}}""",
+            """{"sort":{"id":"b7f","position":-1}}""",
             """{"sort":[{"id":"b7f","first":true}]}""",
             """{"search":{"name":"Cheap flats","notifyDaily":true}}""",
         ).forEach { withClue(it) { ReadingBodies.asks(it) shouldBe false } }
@@ -78,7 +79,9 @@ class ReadingBodiesTest {
         )) {
             asks("POST https://portal.example/api/$path", """{"pageSize":50}""") shouldBe false
         }
-        asks("POST https://portal.example/api.php?action=log", """{"page":2}""") shouldBe false
+        for (query in listOf("action=log", "r=site%2Flog", "r=grid%2Fsave", "action=store&nonce=ab1")) {
+            asks("POST https://portal.example/api.php?$query", """{"page":2}""") shouldBe false
+        }
         asks("POST https://portal.example/api/tasks/reorder", """{"sort":"name"}""") shouldBe false
         asks("POST https://portal.example/api/store/products", """{"page":1,"limit":24}""") shouldBe true
         asks("PUT https://portal.example/api/list", """{"page":2}""") shouldBe false

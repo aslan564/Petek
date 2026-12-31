@@ -202,7 +202,11 @@ class MarkupFormRunFunctionTest {
             val name = FormField("#name", "text", "Your name", optional = false, value = AgentTestData.itEmployee.displayName)
             val text = FormField("#text", "textarea", "Text", optional = false)
             val secret = FormField("#secret", "password", "New password", optional = true)
-            val own = listOf("/profile", "/account/contact-details", "/profile/contact", "/contacts/anna").map { it to listOf(name, text) }
+            val own =
+                listOf("/profile", "/my/contact", "/account/contact-details", "/profile/contact", "/contacts/anna").map {
+                    it to
+                        listOf(name, text)
+                }
             for ((page, fields) in own + ("/contact" to listOf(name, text, secret))) {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)
                 fixture.browser.visibleSelectors += listOf("#send", "#text")
@@ -222,6 +226,15 @@ class MarkupFormRunFunctionTest {
             for ((page, fields) in listOf(
                 "/rooms/101/edit" to listOf(number, text),
                 "/rooms/101" to listOf(number, text),
+                "/room.php?id=101" to listOf(number, text),
+                "/edit-room.php" to listOf(number, text),
+                "/account-settings" to listOf(text),
+                "/users/7" to
+                    listOf(
+                        FormField("#role", "select", "Role", optional = false, options = listOf("admin", "user"), value = "admin"),
+                        text,
+                    ),
+                "/tickets/5" to listOf(box, text),
                 "/settings/notifications" to listOf(text, box),
             )) {
                 val fixture = RunFunctionFixture(AgentTestData.itEmployee, contractSite = false)

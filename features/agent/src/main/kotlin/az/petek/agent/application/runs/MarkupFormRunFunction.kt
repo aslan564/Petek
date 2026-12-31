@@ -86,9 +86,14 @@ internal class MarkupFormRunFunction(
         /** Where the form stands: `page` may name a button, or the first thing of a list. */
         private var opened = ""
 
+        /** Whether that is the address of one thing of many. */
+        private var ofOne = false
+
         suspend fun run(): ActionOutcome {
             val first = trace.formOn(page, submit) ?: return notJudged("the form was not shown")
-            opened = ShownList.pathOf(trace.currentUrl())
+            val address = trace.currentUrl()
+            opened = ShownList.pathOf(address)
+            ofOne = OF_ONE.containsMatchIn(opened) || ID.containsMatchIn(address)
             if (first.none(::takesMarkup)) return notJudged("it has no field for free text")
             // The form of a thing that is there: what is sent changes it.
             workIn(first)?.let { return notJudged("'${it.label}' holds a text already") }
@@ -265,8 +270,9 @@ internal class MarkupFormRunFunction(
         /** The field of [form] with something in it that this check did not put there: the thing is there, and sending changes it. */
         private fun workIn(form: List<FormField>): FormField? =
             form.firstOrNull {
-                val said = if (OF_ONE.containsMatchIn(opened)) it.type != "select" else it.type in WRITTEN && !it.numeric
-                said && isFilled(it) && !isOwn(it) && !isTheirs(it, form)
+                val filled = isFilled(it) && !isOwn(it) && !isTheirs(it, form)
+                // Beside one thing only an empty text is surely a remark: a box or a choice says how the thing is.
+                if (ofOne) filled || it.type !in WRITTEN else filled && it.type in WRITTEN && !it.numeric
             }
 
         private fun isFilled(field: FormField): Boolean =
@@ -302,16 +308,18 @@ internal class MarkupFormRunFunction(
         /** The address of a form that writes to somebody and changes nothing that is there: `/contact`, `/en/contact-us`. */
         val MESSAGE =
             Regex(
-                "/(?:[a-z]{2}/|pages?/)?(?:contact|contact[-_]?us|feedback|support|help|enquiry|inquiry|message|elaqe|bize-yazin|" +
+                "/(?:(?!my|me)[a-z]{2}/|pages?/)?(?:contact|contact[-_]?us|feedback|support|help|enquiry|inquiry|message|" +
+                    "elaqe|bize-yazin|" +
                     "iletisim|destek|kontakty?|kontakte|obratnaya-svyaz)(?:\\.\\w+)?/?",
                 RegexOption.IGNORE_CASE,
             )
 
         /** The address of a form that says how something that is there shall be. */
-        val KEPT = Regex("(?:^|/)(?:edit|update|settings?|preferences?|profile)(?:[/.?]|$)", RegexOption.IGNORE_CASE)
+        val KEPT = Regex("(?<![a-z])(?:edit|update|settings?|preferences?|profile)(?![a-z])", RegexOption.IGNORE_CASE)
 
         /** The address of one thing of many. */
         val OF_ONE = Regex("/\\d+(?:[/.?]|$)")
+        val ID = Regex("[?&]\\w*id=", RegexOption.IGNORE_CASE)
         val FREE = setOf("text", LONG_TEXT, "search")
 
         /** Such a field takes code on purpose. */

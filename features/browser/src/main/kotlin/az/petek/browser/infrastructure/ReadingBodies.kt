@@ -40,7 +40,7 @@ internal object ReadingBodies {
     /** What stands under a sorting: which column, and which way round. */
     private val SORTINGS = setOf("sort", "sorting", "orderby")
     private val COLUMNS = setOf("id", "field", "column", "name", "by", "key")
-    private val WAYS = setOf("asc", "desc", "ascending", "descending", "-1")
+    private val WAYS = setOf("asc", "desc", "ascending", "descending")
     private val TURNED = setOf("asc", "desc", "ascending", "descending", "reverse")
     private val BOOLEANS = setOf("true", "false")
     private val SOUGHT = setOf("value", "regex", "text")

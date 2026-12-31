@@ -151,14 +151,17 @@ internal class HeldWrites(
             )
 
         /** Kept when sent there, unless the address ends in a word that asks: `/events/search`. */
-        private val NOTED = Regex("(?<![a-z])(?:views?|log|logs|events?|filters|store$)(?![a-z])", RegexOption.IGNORE_CASE)
+        private val NOTED = Regex("(?<![a-z])(?:views?|log|logs|events?|filters|store(?=$|&))(?![a-z])", RegexOption.IGNORE_CASE)
         private val ASKED = Regex("(?:^|/)(?:search|list|query|find|filter)/?$", RegexOption.IGNORE_CASE)
+        private val CODED = Regex("%[0-9a-f]{2}", RegexOption.IGNORE_CASE)
         private val HUMP = Regex("(?<=[a-z])(?=[A-Z])")
 
         /** Whether [address], a path with its query, says that something is kept there; `saveOrder` is two words. */
         private fun keeps(address: String): Boolean {
             val words = HUMP.replace(address, "-")
-            if (KEEPS.containsMatchIn(words) || NOTED.containsMatchIn(words.substringAfter('?', ""))) return true
+            // Any mark may stand in a query as a code: `r=site%2Flog`.
+            val query = CODED.replace(address.substringAfter('?', ""), "/").let { HUMP.replace(it, "-") }
+            if (KEEPS.containsMatchIn(words) || KEEPS.containsMatchIn(query) || NOTED.containsMatchIn(query)) return true
             return !ASKED.containsMatchIn(address.substringBefore('?')) && NOTED.containsMatchIn(words.substringBefore('?'))
         }
 

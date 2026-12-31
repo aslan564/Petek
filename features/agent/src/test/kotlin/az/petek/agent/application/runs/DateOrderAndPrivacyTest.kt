@@ -194,7 +194,11 @@ class DateOrderAndPrivacyTest {
         val none =
             listOf("Order updates without marketing", "Reklamsız sifariş bildirişləri", "Только статус заказа, без рекламы") +
                 listOf("Рассылка о статусе заказа", "Yalnız sifariş xəbərləri, reklam deyil", "Sadece sipariş bildirimleri, reklam değil") +
-                "Sifariş xəbərləri (reklam göndərilmir)"
+                listOf(
+                    "Sifariş xəbərləri (reklam göndərilmir)",
+                    "Sipariş bildirimleri (reklam içermez)",
+                    "Уведомления о заказе, рекламы нет",
+                )
         for (label in none) {
             told(label, MAIL, secret) shouldBe 0
         }
