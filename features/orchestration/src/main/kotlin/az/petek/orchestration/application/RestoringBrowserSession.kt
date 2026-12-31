@@ -176,8 +176,9 @@ internal class RestoringBrowserSession(
     private fun reopenedSince(since: HarnessTimestamp): Boolean = restoredAt?.let { it.monotonicNanos >= since.monotonicNanos } == true
 
     override suspend fun navigate(pathOrUrl: String) {
-        // An empty page sends nothing.
-        if (pathOrUrl == EMPTY_PAGE) guarded { it.navigate(pathOrUrl) } else reaching { it.navigate(pathOrUrl) }
+        // An empty page sends nothing, and is where a browser that lets writes out waits for its page.
+        if (lets && pathOrUrl == EMPTY_PAGE) return
+        reaching { it.navigate(pathOrUrl) }
         lastUrl = pathOrUrl
     }
 

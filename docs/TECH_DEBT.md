@@ -67,8 +67,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   yoxlanmır; «Shipping cost: low to high» qiymətə görə yoxlanır; «Sent EUR 2000» tarix kimi oxunur; «Downgrade», «Void invoice»,
   «Aboneliği bitir» ləğv sayılmır; «Reply & close», «Müdirə göndər», «Ответить и решить», «Yöneticiye gönder» qeydi dəyişən düymə
   kimi tanınmır, «Fayl yüklə», «Прикрепить файл» isə tanınmadığı üçün basılmır (`MaySend`); yaratma sözləri iki siyahıdadır (`AboutOthers.MAKING`, `Resources.VERB_SEGMENTS`).
-- **0.12.2 kod yoxlamasından qalan xırdalar:** valyuta siyahısı səkkiz yerdədir (`basket-facts.js`, `range-filters.js`,
-  `ValueFormats`, `MoneyTexts`, `RowClaims`, `ListValues`, `ListRangeTrials`, `SiteWords`), «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), ünvanın səhifə və görünüş açarları iki yerdə (`ListActs.PAGING` və
+- **0.12.2 kod yoxlamasından qalan xırdalar:** valyuta siyahısı doqquz yerdədir (`basket-facts.js`, `range-filters.js`,
+  `ValueFormats`, `MoneyTexts`, `RowClaims`, `ListValues`, `ListRangeTrials`, `ListOrder`, `SiteWords`),
+  «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), ünvanın səhifə və görünüş açarları iki yerdə (`ListActs.PAGING` və
   `LOOKS`, `list-facts.js`-də `NO_FILTER`, orada `tab`, `style`, `display` hələ seçim sayılır): yeni dil əlavə olunanda hamısı yenilənməlidir; bir-birinin üstünə düşən yazıların axtarışı (`page-facts.js`) böyük
   səhifədə vaxtla məhdud deyil.
 - **Skriptin GET sorğusu ilə dəyişiklik (`suspicions`, `list_checks`):** düymə saytı `fetch` ilə göndərilən GET sorğusu vasitəsilə
@@ -104,8 +105,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Daim görünən `role="alert"` bildirişi** olan səhifədə `list_checks` aralıqları (ən az, ən çox) yoxlamır və bunu nəticədə demir.
 - **Mühakimə olunmayan addımın hadisəsi:** `emits` olan addım "mühakimə edilmədi" ilə bitəndə hadisə yayılmır və onu gözləyən
   testerlər vaxt bitənə qədər gözləyib "not received" ilə uğursuz sayılır; səbəblə buraxılmalıdırlar (`StepExecutor.failedEmitter`).
-- **`suspicions`, `reload`:** ünvan seçimi yalnız kodla və ümumi adla saxlayırsa (`?s=3`, sahənin adı «Status»), itən seçim deyilmir:
-  belə açar sıralama və ya vaxt nişanı da ola bilər (`ClaimCheck.isAskedFor`, `ListActs.FILTERING`).
+- **`suspicions`, `reload`:** ünvan seçimi yalnız kodla və ümumi adla saxlayırsa (`?s=3`, sahənin adı «Status») və ya sıralama kodla
+  yazılırsa (`?sort=3`), itən seçim deyilmir:
+  belə açar sıralama və ya vaxt nişanı da ola bilər (`ClaimCheck.isAskedFor`, `ListActs.sifts`).
 - **GraphQL sorğusunun yanındakı dəyişiklik:** gövdədə `query` oxuma sorğusudursa, tanınmayan açarın içindəki `mutation` (məsələn,
   `{"query": "query…", "mutation": "mutation…"}`) saxlanmır; GraphQL standartında belə açar yoxdur (`GraphQlBodies.asks`).
 - **Aralıqda valyuta müqayisə olunmur:** «Price (AZN)» sahələri «Price (USD)» sütununa aid sayılır; valyuta sözləri də

@@ -304,9 +304,9 @@ internal class ClaimCheck(
     }
 
     /**
-     * Whether an address promises [text], chosen by [chooser]: what that action or a later one added to the address [without]
-     * it says the text or is about the field, or the only key the action itself added is one that lists filter by (`?status=3`).
-     * What the [last] address no longer holds promises nothing.
+     * Whether the [last] address promises [text], chosen by [chooser]: something in it that was not there before the choice
+     * ([without]) says the text, or has a key about the field, or is the only key that came [with] the choice and one that lists
+     * filter by (`?status=3`). A key that sorts promises only what it says.
      */
     private fun isAskedFor(
         chooser: MadeAction,
@@ -315,20 +315,17 @@ internal class ClaimCheck(
         with: String,
         last: String,
     ): Boolean {
-        val had = partsOf(without).toSet()
-        val stay = partsOf(last)
-        val own = (partsOf(with) - had).filter { part -> stay.any { it.key == part.key } }
-        val names = ClaimWords.folded("${chooser.field} ${chooser.section}").split(' ')
+        val new = partsOf(last) - partsOf(without).toSet()
+        val own = new.filter(partsOf(with).toSet()::contains).filterNot { ListActs.LOOKS.matches(it.key) }
+        val names = ListActs.keyWords("${chooser.field} ${chooser.section}")
 
-        fun isAbout(part: AddressPart) = ClaimWords.folded(part.key).split(' ').any { it.isNotEmpty() && it in names }
+        fun isAbout(part: AddressPart) = ListActs.keyWords(part.key).let { key -> ListActs.maySift(key) && key.any(names::contains) }
 
-        fun says(part: AddressPart) =
-            ClaimWords.isIn(part.text, text) && (!ListActs.LOOKS.matches(part.key) || text.any(Char::isLetter))
-        return own.singleOrNull { !ListActs.LOOKS.matches(it.key) }?.let { it.isState || ListActs.FILTERING.containsMatchIn(it.key) } == true ||
-            (own + (stay - had)).any { (isAbout(it) && '=' in it.text) || says(it) }
+        fun says(part: AddressPart) = ClaimWords.isIn(part.text, text) && (!ListActs.LOOKS.matches(part.key) || text.any(Char::isLetter))
+        return new.any { isAbout(it) || says(it) } || own.singleOrNull()?.let { it.isState || ListActs.sifts(it.key) } == true
     }
 
-    /** A path or a `key=value` of an address, or a whole [isState] nobody can read. */
+    /** A `key=value` of an address, a path (which has no key), or a whole [isState] nobody can read. */
     private data class AddressPart(
         val key: String,
         val text: String,
@@ -337,18 +334,19 @@ internal class ClaimCheck(
 
     /** The path of [address] and its keys with their values, those of its `#…` too, but for where in the list it stands. */
     private fun partsOf(address: String): List<AddressPart> {
-        val state = address.substringAfter('#', "")
-        if (state.length > MOST_PART && state.trimEnd('=').all { it.isLetterOrDigit() || it in "+_%" }) {
-            return partsOf(address.substringBefore('#')) + AddressPart("#", state, isState = true)
-        }
-        // A `#…` of one word names a part of the page.
-        val shown = state.takeIf { '=' in it || '/' in it }
+        val state = ListActs.decoded(address.substringAfter('#', "")).trimEnd('=')
+        // The name of a part of the page is long too, but is not written like this.
+        val isState =
+            state.length > MOST_PART && state.all { it.isLetterOrDigit() || it in "+_" } &&
+                listOf(Char::isDigit, Char::isUpperCase, Char::isLowerCase).all { state.any(it) }
+        if (isState) return partsOf(address.substringBefore('#')) + AddressPart("", state, isState = true)
+        val shown = address.substringAfter('#', "").takeIf { '=' in it || '/' in it }
         return listOfNotNull(address.substringBefore('#').substringAfter("://").substringAfter('/', ""), shown)
             .flatMap { it.split('?', '&') }
             .map { part -> ListActs.decoded(part).trim('/') }
             .filterNot { it.isEmpty() || it.substringAfter('=', "-").isEmpty() }
-            .map { AddressPart(it.substringBefore('='), it) }
-            .filterNot { '=' in it.text && ListActs.PAGING.matches(it.key) }
+            .map { AddressPart(if ('=' in it) it.substringBefore('=') else "", it) }
+            .filterNot { ListActs.PAGING.matches(it.key) }
     }
 
     /** `10,000` is `10000`, and 01.05.2024 is 2024-05-01. */

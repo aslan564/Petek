@@ -93,12 +93,15 @@ internal object ListActs {
             RegexOption.IGNORE_CASE,
         )
 
-    /** Keys by which lists are filtered, whatever language the page speaks: `?statusId=3`. */
-    val FILTERING =
-        Regex(
-            "status|state|filter|categor|type|priorit|assignee|owner|author|role|group|label|tag|brand|colou?r|country|city|department",
-            RegexOption.IGNORE_CASE,
-        )
+    /** Words of the keys by which lists are filtered, whatever language the page speaks: `?statusId=3`. */
+    private val SIFTING =
+        (
+            "status statuses state states filter filters category categories type types priority assignee owner author role label labels " +
+                "tag tags brand color colour country city department"
+        ).split(' ').toSet()
+
+    /** Words of the keys that sort, group or lay out, whatever else they say: `?sort_by=status`, `?viewType=list`. */
+    private val ORDERING = "sort sorting order ordering dir direction by group view layout scheme".split(' ').toSet()
 
     /** `page=2` turns a page, `page=delete` opens one. */
     private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
@@ -109,6 +112,15 @@ internal object ListActs {
 
     /** [text] of an address as it was before it was written there: `In%20progress` is "In progress". */
     fun decoded(text: String): String = runCatching { URLDecoder.decode(text, Charsets.UTF_8) }.getOrDefault(text)
+
+    /** The words of a [key] of an address, or of a name: `statusId` is "status" and "id". */
+    fun keyWords(key: String): Set<String> = foldedWords(key.replace(CAMEL, " ").replace('_', ' ')).toSet()
+
+    /** Whether a key of these [words] may filter a list, going by what it does not say. */
+    fun maySift(words: Set<String>): Boolean = words.none(ORDERING::contains)
+
+    /** Whether [key] says that it filters a list. */
+    fun sifts(key: String): Boolean = keyWords(key).let { maySift(it) && it.any(SIFTING::contains) }
 
     /** Whether a control that says [label] does something. */
     fun does(label: String): Boolean = acts(DONE.replace(label, " "))

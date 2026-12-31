@@ -1262,6 +1262,13 @@ class SuspicionsRunFunctionTest {
                 Triple("Status", "Failed", "?view=list"),
                 Triple("Status", "Failed", "?page=1&sort=name"),
                 Triple("Status", "Failed", "?t=1735600000"),
+                Triple("Filter by status", "Failed", "?sort_by=name"),
+                Triple("Order status", "Failed", "?order=desc"),
+                Triple("Status", "Failed", "?viewType=list"),
+                Triple("Status", "Failed", "/estates/state"),
+                Triple("Status", "Failed", "#searchResultsContainer"),
+                Triple("Status", "Failed", "#search_results_container"),
+                Triple("Status", "Failed", "#/departments"),
                 Triple("Status", "Failed", "#search-results-container"),
                 Triple("Department", "Jobs", "/?page=1"),
                 Triple("Status", "Failed", "#/?page=1"),
@@ -1305,18 +1312,21 @@ class SuspicionsRunFunctionTest {
     }
 
     @Test
-    fun `an address that a later action wrote anew promises only what it says`() =
-        healthy(
-            choosing("Status", "Failed") + "<label>Search <input id=q></label>",
-            "Name, Status",
-            "anna, Failed; ben, Failed; cid, Done",
-            "at('m').onchange = () => { show(row => cell(row, 1) === 'Failed'); history.replaceState(null, '', '?status=3'); };" +
-                "entered('q', word => { show(row => cell(row, 0) === word); history.replaceState(null, '', '?q=' + word); });",
-            "the address does not say",
-            pick("Status", "Failed"),
-            type("Search", "anna"),
-            suspect("reload", "Failed"),
-        )
+    fun `an address that a later action wrote anew promises only what it says`() {
+        for ((chosen, searched) in listOf("status=3" to "q=", "filter=Failed" to "filter=")) {
+            healthy(
+                choosing("Status", "Failed") + "<label>Search <input id=q></label>",
+                "Name, Status",
+                "anna, Failed; ben, Failed; cid, Done",
+                "at('m').onchange = () => { show(row => cell(row, 1) === 'Failed'); history.replaceState(null, '', '?$chosen'); };" +
+                    "entered('q', word => { show(row => cell(row, 0) === word); history.replaceState(null, '', '?$searched' + word); });",
+                "the address does not say",
+                pick("Status", "Failed"),
+                type("Search", "anna"),
+                suspect("reload", "Failed"),
+            )
+        }
+    }
 
     @Test
     fun `a column in thousands is not held to a number that is not`() {

@@ -169,6 +169,7 @@ class RestoringBrowserSessionTest {
             shouldThrow<BrowserActionException> { session.navigate("/tickets/7") }
             shouldThrow<BrowserActionException> { session.reload() }
             shouldThrow<BrowserActionException> { session.clickSelector("#approve") }
+            session.navigate("about:blank")
             session.currentUrl()
 
             fresh.actions shouldBe emptyList()
