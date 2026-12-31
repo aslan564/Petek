@@ -46,6 +46,10 @@ data class SetupFunctions(
     val formTrials: String = "form_trials",
     /** Makes a record of its own with a form and follows it through the site ([az.petek.explorer.domain.NewRecordForms]). */
     val recordChecks: String = "record_checks",
+    /** Fills a shop's basket, looks at it, changes it and leaves it empty again; nothing is ordered. */
+    val basketChecks: String = "basket_checks",
+    /** Goes through a form in several parts and back ([az.petek.explorer.domain.FormSteps]). */
+    val formParts: String = "form_parts",
 )
 
 /**

@@ -24,7 +24,8 @@ class MaySendWordsTest {
                 listOf("Sepete ekle", "Favorilere ekle", "Отправить", "Göndər", "Gönder", "Yazıl", "Send message") +
                 listOf("Üye ekle", "Medya ekle", "Kampanya ekle", "Kateqoriya əlavə et", "Hədiyyə əlavə et", "Rezervasiya göndər") +
                 listOf("Send message to seller", "Add to calendar", "Add to shopping cart", "Добавить в календарь", "Sign up") +
-                listOf("İstək siyahısına əlavə et")
+                listOf("İstək siyahısına əlavə et", "Reserve Now", "Rezerv et", "Bron et", "Забронировать", "Rezervasyon yap") +
+                listOf("Rezervasiya et", "Bronla", "Rezerve et")
         for (button in own) {
             withClue(button) { MaySend.mayChangeTheThing(ActionKind.CREATE, "/requests/{id}", button) shouldBe false }
         }
@@ -37,7 +38,23 @@ class MaySendWordsTest {
                 listOf("Submit for approval", "Send back", "Təsdiqə göndər", "Geri göndər", "Отправить обратно", "Geri gönder") +
                 listOf("Bloklananlara əlavə et", "Yasaklılara ekle", "Add to banned")
         for (button in closes +
-            listOf("Send to bin", "ARXİVƏ GÖNDƏR", "ОТПРАВИТЬ В КОРЗИНУ", "Add to blacklist", "Çöpe gönder", "Check out")) {
+            listOf(
+                "Send to bin",
+                "ARXİVƏ GÖNDƏR",
+                "ОТПРАВИТЬ В КОРЗИНУ",
+                "Add to blacklist",
+                "Çöpe gönder",
+                "Check out",
+                "Unreserve",
+                "Reserve and pay",
+                "Book & pay now",
+                "Submit payment",
+                "Reserve and buy",
+                "Забронировать и оплатить",
+                "Rezerv et və ödə",
+                "Release reservation",
+                "Mark as reserved",
+            )) {
             withClue(button) { MaySend.mayChangeTheThing(ActionKind.CREATE, "/requests/{id}", button) shouldBe true }
         }
     }

@@ -12,6 +12,7 @@
 package az.petek.app.panel.explorer
 
 import az.petek.app.panel.PanelTargets
+import az.petek.explorer.domain.ExplorationRequest
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -176,7 +177,7 @@ internal class AnswerBook(
     }
 
     companion object {
-        const val HEADING = "Kəşfiyyatçının suallarına cavablarım:"
+        const val HEADING = ExplorationRequest.ANSWERS_HEADING
         const val FILE_NAME = "answers.json"
     }
 }

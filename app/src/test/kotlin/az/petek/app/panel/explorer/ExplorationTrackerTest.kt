@@ -239,6 +239,9 @@ class ExplorationTrackerTest {
         val full = tracker().apply { apply(ExplorerFixtures.finished(ExplorerFixtures.summary(pageBudgetReached = true))) }
         full.view(at(1)).status shouldBe ExplorationStatus.FINISHED
         full.view(at(1)).message shouldBe "Səhifə limiti (40) doldu; bəzi səhifələrə baxılmadı."
+        val counted = ExplorerFixtures.summary(pageBudgetReached = true, pagesUnread = 12)
+        tracker().apply { apply(ExplorerFixtures.finished(counted)) }.view(at(1)).message shouldBe
+            "Səhifə limiti (40) doldu; tapılan 12 səhifəyə baxılmadı."
     }
 
     @Test

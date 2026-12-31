@@ -48,6 +48,16 @@ class UrlPatternsTest {
     }
 
     @Test
+    fun `a query that names what the page is for makes a page of its own`() {
+        UrlPatterns.of("/wiki?action=_new") shouldBe "/wiki?action=_new"
+        UrlPatterns.of("https://site.test/wiki?lang=en&action=edit&token=a1") shouldBe "/wiki?action=edit"
+        UrlPatterns.of("/wiki?action=17&sort=new") shouldBe "/wiki"
+        UrlPatterns.pathOf(URI("https://site.test/wiki?action=_new&token=a1")) shouldBe "/wiki?action=_new"
+        UrlPatterns.ofRequest(URI("https://site.test/wiki?action=_new")) shouldBe "/wiki"
+        UrlPatterns.pageId("/wiki?action=_new") shouldBe "wiki-action-new"
+    }
+
+    @Test
     fun `query strings, fragments, trailing slashes and hosts do not change the pattern`() {
         UrlPatterns.of("https://site.test/login?next=%2Ftickets#top") shouldBe "/login"
         UrlPatterns.of("/tickets/") shouldBe "/tickets"

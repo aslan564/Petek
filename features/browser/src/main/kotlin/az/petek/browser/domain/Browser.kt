@@ -652,12 +652,23 @@ data class PageFacts(
      * (slides, tabs, menus, dialogs) are not told.
      */
     val overlaps: List<OverlapFact> = emptyList(),
+    /** Texts of the page's own flow drawn over each other on the screen the page has now, so that neither can be read. */
+    val textOverlaps: List<OverlapFact> = emptyList(),
+    /** Texts and labels of buttons cut in the middle, with neither a sign ("…") nor a way to scroll to the rest. */
+    val clippedTexts: List<String> = emptyList(),
 )
 
-/** The control [name] lies under the control [over]. */
+/** The control (or text) [name] lies under the control (or text) [over]. */
 data class OverlapFact(
     val name: String,
     val over: String,
+)
+
+/** What the control [name] opens begins [px] pixels outside the screen on the [side] (`left`, `right`, `top`). */
+data class LayerFact(
+    val name: String,
+    val side: String,
+    val px: Int,
 )
 
 /** A language version of a page: its `hreflang` (`az`, `en-GB`, `x-default`) and its absolute address. */
@@ -844,10 +855,13 @@ interface BrowserSession {
     /**
      * Presses [selector] to see what it opens while nothing the page writes leaves the browser: until [endLookBehind] every
      * request that could change something is stopped. Refused on a page that could write past that (a WebSocket, a service
-     * worker). Adapters that cannot keep the default.
+     * worker). [typed] is put into the fields first (selector to text), for a button that only leads on from a form that is
+     * filled in. Adapters that cannot keep the default.
      */
-    suspend fun lookBehind(selector: String): Unit =
-        throw BrowserActionException("looking behind a button is not implemented for this session")
+    suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String> = emptyMap(),
+    ): Unit = throw BrowserActionException("looking behind a button is not implemented for this session")
 
     /**
      * Leaves the page [lookBehind] was used on for an empty one, puts back what the site had kept in the browser before the
@@ -1049,6 +1063,18 @@ interface BrowserSession {
 
     /** What a visitor can check on the current page without acting on it ([PageFacts]); null when the session cannot read it. */
     suspend fun pageFacts(): PageFacts? = null
+
+    /** What keeps a visitor with a screen reader or without a mouse from using the page; null when the session cannot tell. */
+    suspend fun accessFacts(): AccessFacts? = null
+
+    /** What the page lets a visitor put into a basket and what its basket holds; null when the session cannot tell. Presses nothing. */
+    suspend fun basketFacts(): BasketFacts? = null
+
+    /**
+     * Opens and closes again what the page says opens a menu or a dialog, and tells what lies partly outside the screen.
+     * It presses, so the caller first lets nothing out that writes ([holdWrites]); empty when the session cannot tell.
+     */
+    suspend fun layersOutside(): List<LayerFact> = emptyList()
 
     /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */
     suspend fun rowsWith(text: String): TextRows? = null

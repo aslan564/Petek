@@ -20,6 +20,7 @@ import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -50,7 +51,16 @@ class HoldWritesTest {
                 val path = exchange.requestURI.path
                 if (exchange.requestMethod != "GET") written += "$path $body"
                 val worker = path == "/worker.js"
-                val page = (if (worker) WORKER else PAGE).toByteArray()
+                val page =
+                    (
+                        if (worker) {
+                            WORKER
+                        } else if (path == "/frames") {
+                            PAGE + FRAMES
+                        } else {
+                            PAGE
+                        }
+                    ).toByteArray()
                 exchange.responseHeaders.add("Content-Type", if (worker) "text/javascript" else "text/html; charset=utf-8")
                 exchange.sendResponseHeaders(200, page.size.toLong())
                 exchange.responseBody.write(page)
@@ -119,6 +129,8 @@ class HoldWritesTest {
             session.presses("#remove") shouldBe listOf("POST $address/rpc")
             session.presses("#ask") shouldBe emptyList()
             session.presses("#mutate") shouldBe listOf("POST $address/graphql")
+            session.presses("#fragment") shouldBe listOf("POST $address/graphql")
+            session.presses("#filter") shouldBe listOf("POST $address/filters")
             session.presses("#named") shouldBe listOf("POST $address/graphql")
             written.toList() shouldBe emptyList()
 
@@ -173,6 +185,17 @@ class HoldWritesTest {
         }
 
     @Test
+    fun `a frame whose page has not arrived does not keep the tester waiting`() =
+        withPage("/frames") { session ->
+            withTimeout(20.seconds) {
+                session.holdWrites() shouldBe true
+                session.presses("#remove") shouldBe listOf("POST $address/rpc")
+                session.releaseWrites()
+            }
+            session.presses("#mutate") shouldBe emptyList()
+        }
+
+    @Test
     fun `a service worker that takes the page over while it is held is noticed`() =
         withPage("/") { session ->
             session.holdWrites(emptySet()) shouldBe true
@@ -201,6 +224,10 @@ class HoldWritesTest {
     }
 
     private companion object {
+        /** One further down that the browser only loads when somebody scrolls there, and one that shows a page. */
+        const val FRAMES =
+            "<iframe src='/shown'></iframe><div style='height:9000px'></div><iframe src='/later' loading='lazy'></iframe>"
+
         const val GREETING = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         const val WORKER =
             "self.addEventListener('install', () => self.skipWaiting());" +
@@ -212,7 +239,8 @@ class HoldWritesTest {
         """
         <!doctype html><h1>Orders</h1><p id=told></p><p id=live></p>
         <button id=page>Page</button><button id=remove>Remove</button><button id=ask>Ask</button><button id=mutate>Mutate</button>
-        <button id=named>Named</button><button id=socket>Socket</button><button id=worker>Worker</button>
+        <button id=named>Named</button><button id=fragment>Fragment</button>
+        <button id=filter>Save the filter</button><button id=socket>Socket</button><button id=worker>Worker</button>
         <script>
         const say = (text) => { document.getElementById('told').textContent = text; };
         const send = (to, body) => fetch(to, { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
@@ -222,6 +250,8 @@ class HoldWritesTest {
         press('remove', () => rpc('remove', { page: 1, status: '' }));
         press('ask', () => send('/graphql', { query: 'query Orders { orders { id } }' }));
         press('mutate', () => send('/graphql', { query: 'mutation Drop { drop { id } }' }));
+        press('fragment', () => send('/graphql', { query: 'fragment F on Card { id }\n\nmutation Drop { drop { ...F } }' }));
+        press('filter', () => send('/filters', { name: 'Mine', query: JSON.stringify({ status: 'open' }) }));
         press('named', () => send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } }));
         press('worker', async () => { await navigator.serviceWorker.register('/worker.js'); await navigator.serviceWorker.ready; });
         const connect = () => new Promise((done) => {

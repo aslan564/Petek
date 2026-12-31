@@ -20,7 +20,8 @@ package az.petek.explorer.domain
  * different ways (who may, what happens, who sees it) before the same way twice.
  *
  * What the owner asked about ([TestIdea.asked]) comes first: it gets two places of every three, and the rest of the site
- * shares the others. On a large site the rounds alone would give the part the owner named one place among dozens.
+ * shares the others. On a large site the rounds alone would give the part the owner named one place among dozens. Pages
+ * whose address the owner gave are dealt before those only a word of the instructions points at.
  */
 object IdeaSelection {
     private const val OTHERS_SHARE = 3
@@ -35,9 +36,11 @@ object IdeaSelection {
         max: Int,
     ): List<TestIdea> {
         if (ideas.size <= max) return ideas
-        val (asked, others) = ideas.partition { it.asked }
+        val (asked, others) = ideas.partition { it.asked != Asked.NO }
         val forOthers = minOf(others.size, max - minOf(asked.size, max - max / OTHERS_SHARE))
-        val picked = deal(asked, model, max - forOthers) + deal(others, model, forOthers)
+        val (byAddress, byWord) = asked.partition { it.asked == Asked.BY_ADDRESS }
+        val first = deal(byAddress, model, max - forOthers)
+        val picked = first + deal(byWord, model, max - forOthers - first.size) + deal(others, model, forOthers)
         return ideas.filter { it in picked }
     }
 

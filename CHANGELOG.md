@@ -3,6 +3,109 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.12.2 (2026-12-30)
+
+Without a scenario Pətək now goes to the part of the site you name, opens the pages behind its cards and buttons, and checks
+baskets, forms in several parts, lists and its own records much further.
+
+### Changes you will notice
+
+- **`page_checks` without `checks` tries three more things:** `access`, `formats` and `repeats`. A site that passed before may
+  now fail on a button without a name. For the old set name the checks yourself:
+  `checks: anchors,images,alt,meta,leaks,totals,plural,counts,order,objects,next,outbound,mirrors,lists`.
+- **`site_health` looks at narrower phones too.** `mobile` now also opens the page 320 px wide, and it tells cut-off texts and
+  menus that open outside the screen.
+- **`record_checks` deletes the first record it made itself.** The others stay on the site, as before.
+- **A drafted scenario also shops, up to the payment, and goes through forms in parts.** These two checks never press "Buy
+  now", pay, order or send the last part of a form that does. As before, a draft does try the site's own payment form when it
+  has one: keep the test site's payments in test mode.
+- **An address in "do not touch /invoices" is left alone by the explorer, the trial touch and the drafts,** however the sentence is
+  put, in any of the four languages; in doubt it counts as forbidden. A page or a form that leads or writes there is left out
+  too, and the notes of the exploration name what was left alone. Until now it only was no address to begin with.
+- **The checks after a written flow that stopped where the browser could not go on are "not evaluated".** Until now they ran on
+  the page of the step before and could blame the site for it. The step itself still fails.
+- **`goto` to the `#` address the page already stands on loads the page anew.**
+- **`page_checks` tells a picture that does not load once,** not again on every page that shows it.
+- **More changes are held back while Pətək only looks.** Where it presses a button to see what opens, a GraphQL change behind a
+  fragment, and a saved filter whose value looks like a GraphQL question, were taken for questions and reached the site.
+
+### Finds more
+
+- **A room or a table is reserved again without a scenario.** 0.12.1 took "Reserve now" for a button that changes the room.
+- **The part of the site you name is the part that is tested.** Addresses and telling words of your instructions decide what is
+  crawled, which forms and lists are tried and which steps a drafted scenario holds. A sentence that says what to leave alone
+  no longer draws the tester there. When you give addresses, the first round of the crawl reads only pages under them, for every
+  tester; the records and lists of an administration page are worked with only when you gave its address.
+- **`list_checks` asks what people ask of a list.** A search, a filter or a sorting that makes the list forget another one,
+  `%` or `_` taken for "anything", going back to an earlier search where the page still writes the newer word into the field,
+  a blank page past the last one, and sortings behind a menu, a link or a heading.
+- **`record_checks` follows its own records further.** A text taken out that comes back, a fraction silently changed, a long
+  name that breaks the list on a phone, a tablet or a desktop, a refusal that empties the form or shows the program's own
+  words, a sorted list that forgets its order after an edit or a deletion, and a deleted record that is still there. It deletes
+  only the first record it made itself, by the button in that record's own row. Forms that take one word only (a tag, a
+  branch) are filled in too. Blanks are tried in every text that names the record, a long name of many words in the list as
+  well as one long word, and where a name can never be changed another text of the record is. An edit form is opened from the
+  record's own row or by the address of its pencil, never from somebody else's row.
+- **A rule kept in the settings is a record too.** Where you give the address of a part of the settings that keeps a list of
+  its own (`/settings/tags`), its empty form is filled in and followed like any other. A form that shows what is set already,
+  and the parts about access, keys and people, are left alone as before.
+- **A phone and a tablet show more.** `site_health` tells texts that lie over each other or are cut off without a sign,
+  and menus and dialogs that open outside the screen; the words of a side menu folded to nothing are left out. A button painted
+  over the end of a heading is told as well. The same problem in every row of a list is told once.
+- **More lists are read:** one with a single row, a table without headings that holds one link in every row, and a grid drawn
+  on a canvas that keeps its rows as a table for screen readers.
+- **A list is worked once it has something in it.** Where a drafted scenario fills in the form of a list, the list is worked
+  after that, not while it is still empty. A choice in a menu (an author, an assignee) or of a label in a row is kept or
+  forgotten like any other, and a search has to find an accented word in either case. What every link of a page carries along
+  (`?state=open&sort=recent`) is no choice, so tabs beside a sorting are tried as the filters they are.
+- **The way back from a choice.** After "Assigned to you", the list's own "All" has to show every row again. An empty list is
+  still asked whether a search or a tab forgets the choices made before it, and a record without a name is not taken for a
+  sorting that went wrong.
+- **`record_checks` tries what a site forgets to expect:** a name with a bracket nobody closed, which must not break the site,
+  and the same name twice, where the second must not take the place of the first without a word. "1 comments" is told on a
+  new record's own page and where a search finds one row, not only on the pages of `page_checks`.
+- **An edit has to keep the rules a new record has.** On two more records of its own `record_checks` tries the name of another
+  record, which must not push that one off the site, and a name of blanks; an edit that is refused must keep what was typed.
+- **A field whose id is made up at every drawing is found again.** Ids like `:r3:` or a UUID are no longer written down; the
+  field is found by its name, its label or its place.
+- **Pages told apart by a deed in the address are pages of their own** (`/wiki?action=new`). A feed (RSS) is no longer judged
+  as a page.
+- **Forms are filled in as a person does.** A sign-in button that stays disabled is not waited for, a box with a drawn one over
+  it is ticked with the keyboard, and the search of a list of choices and the fields of a part that is switched off are left
+  alone.
+- **Pages behind buttons and cards are found.** A product card, "Checkout" or "Next" that opens a page without being a link is
+  followed like one, while nothing that writes is let out. A form in several parts is filled in to learn the part behind it, and
+  that part's form is tested too (`page: "/join pass #next"`).
+- **`basket_checks` shops as a visitor does,** up to but never including the payment: what was added is there with its price,
+  the sums, the tax and the delivery are right, `+`, `−`, odd quantities, sold-out things, unknown codes and a reload do what
+  they should. It leaves the basket empty and never touches one that held something before.
+- **`form_parts` goes back and forth in a form of several parts:** what was typed must still be there, and the last part must
+  show each value under its own name and never the password.
+- **`page_checks` listens like a screen reader and reads numbers.** `access`: fields and buttons without a name, things only a
+  mouse can reach, texts too faint to read. `formats`: `8506.788016184606`, `2026-01-05T10:00Z`, one price in two ways. `totals`
+  reads a summary with tax, discount and delivery as well.
+- **Back works where a site draws its pages itself.** The browser's back button is judged by the page's own history, so a page
+  drawn without loading is gone back from like any other.
+- **A page with a frame that never arrives no longer stops a tester for good.** A map or a video further down that the browser
+  loads only when somebody scrolls there, or one whose server is silent, kept `list_checks` waiting for ever in 0.12.1.
+- **Addresses that begin with a sign are read whole:** `/-/admin/users`, `/~sam`, `/@sam`. The first was read as
+  `/admin/users`, so neither "test" nor "do not touch" met the page.
+- **A note that stays in its field may be cleared.** `empty_form` no longer calls it a defect that a form of one field takes an
+  empty note, when the field still holds the note once it is saved. A note that leaves its field, as one added to a list does,
+  still has to say something.
+- **`empty_form` tries more wrong values:** a name of spaces, letters for a telephone number or a post code, half a person, an
+  address cut off at its `@`. **`double_click` watches the balance:** an amount taken twice is told although no list shows it.
+- **`page_checks` finds a sentence written twice,** one right under the other (`repeats`), and tells the same missing heading
+  or description once, with its pages.
+- **A tester stays signed in.** `empty_form` and `form_trials` no longer send a sign-up form as a tester who is signed in; on
+  some sites that ended the session, and every later step met the sign-in page.
+- **`edit_form` puts a title back whose change moved the page.** Where the address is made of the title (a wiki), the form is
+  opened again at its new address, or by the "Edit" of the page the site led to; until now the changed title stayed.
+- **A form is sent although a list of choices stayed open over its button:** the list is closed with Escape first. Until now
+  such a step ended as a browser error.
+- **The report says what the page limit kept closed.** When the limit is reached, the panel names how many pages were found and
+  not opened. "Previous result" and "Next page" are no longer taken for the button that sends the search above them.
+
 ## 0.12.1 (2026-12-30)
 
 Pətək now works a site's lists and follows a new record from its form to its page, tells a problem once instead of on
@@ -166,6 +269,10 @@ every page, and raises fewer false alarms. A test also says before it explores w
   page whose own words read like a refusal. A record found in the list is kept, whatever the requests say.
 - `record_checks`: "Registration deadline" beside "Start date" is no end of a period. An end before its start is `rule_broken`
   only when the page says so, and "Names do not have to be unique" is no rule that they must.
+- `record_checks` left a form alone as one that "writes to somebody" when it had a line like "Write a note about this page
+  update". Beside other fields such a line is a part of the record. A form with a commit message is still left alone.
+- When a run has no time for every list, the draft keeps the most telling ones. A list the draft itself fills was left out first.
+- `record_checks`: the very same form sent twice, where the site leads to the first record again, is one record and nothing lost.
 - "Nothing was saved" and "Not yet completed" are no success, in four languages.
 - `edit_form` with `fields: own` took any row with the word "Pətək" (a honeycomb) for a test's own. It asks for a run's code now.
 - When a text that a step was to save does not show and the page sent nothing, the note says so, and names the field for which

@@ -24,8 +24,12 @@ object ListPages {
     const val MAX = 8
     private const val LISTED = '>'
 
+    /** Before a table with nothing to choose, after one with a search or a filter. */
+    private const val FILLED = 6
+
     /** The most letters of a button that only sorts or filters ("Sort by newest"). */
     private const val SHORT = 24
+    private val WRITES = Regex("[/=][_-]?(?:new|create|add|edit)/?(?:[?#]|$)", RegexOption.IGNORE_CASE)
     private val CHOICES =
         Regex(
             "(?<!\\p{L})(?:sort(?:s|ed|ing|by)?|order[ _-]?by|ordering|filter(?:s|ed|ing)?|status(?:es)?|categor(?:y|ies)|durum|" +
@@ -39,33 +43,62 @@ object ListPages {
 
     /**
      * One page per template, those with the most to work with first: a page that offers a choice or a search, then a table,
-     * then a plain list. A page of one object (`/projects/{id}`) is taken when it has a table and a list leads to it.
+     * then a plain list; before all of them the pages the owner asked about ([area]), even when their list was not
+     * recognised: the step looks for itself and says so when there is none. A page of one object (`/projects/{id}`) is
+     * taken when it has a table and a list leads to it; a page that only makes or edits one thing is not. A page that lists
+     * what the draft itself makes ([filled], as [listedAs] calls it) has something to work with by then, however empty it was.
      */
-    fun of(model: SiteModel): List<ListPage> =
+    fun of(
+        model: SiteModel,
+        area: AskedArea = AskedArea.of(null, model.target),
+        filled: Set<String> = emptySet(),
+    ): List<ListPage> =
         model.pages
             .filter { it.urlPattern.startsWith("/") }
-            .map { it to weight(it, model) }
-            .filter { (_, weight) -> weight > 0 }
-            .sortedByDescending { (_, weight) -> weight }
+            .filterNot { WRITES.containsMatchIn(it.urlPattern) }
+            // Lists are only read, but those for who runs the site only where the owner gave their address.
+            .filter { !LinkPolicy.isAdminPage(it.urlPattern) || area.covers(it.urlPattern) }
+            .map { page ->
+                val own = listedAs(page.urlPattern) in filled && !UrlPatterns.hasId(page.urlPattern)
+                page to maxOf(weight(page, model, area.of(page) != Asked.NO), if (own) FILLED else 0)
+            }.filter { (_, weight) -> weight > 0 }
+            .sortedWith(compareByDescending<Pair<PageModel, Int>> { (page, _) -> area.of(page) }.thenByDescending { (_, weight) -> weight })
             .mapNotNull { (page, _) -> addressOf(page, model)?.let { ListPage(page.urlPattern, it, page.reachableBy) } }
             .distinctBy { it.urlPattern }
             .take(MAX)
 
+    /** What the list at [pattern] holds, by the last part of its address: `tickets` for `/shop/tickets`. */
+    fun listedAs(pattern: String): String =
+        pattern
+            .substringBefore('?')
+            .trimEnd('/')
+            .substringAfterLast('/')
+            .lowercase()
+
     private fun weight(
         page: PageModel,
         model: SiteModel,
+        asked: Boolean,
     ): Int {
         // A button that sorts or filters stands by a list, whatever the list is built of.
         val sorts = model.actions.any { it.pageId == page.id && it.name.length <= SHORT && chooses(it.name) }
         val lists =
             sorts || page.lists.isNotEmpty() || model.pages.any { it.urlPattern == "${page.urlPattern.trimEnd('/')}/${UrlPatterns.ID}" }
-        if (!page.table && (!lists || UrlPatterns.hasId(page.urlPattern))) return 0
         val chooses =
             sorts ||
                 page.forms.any { form ->
                     form.fields.any { it.type == "search" || chooses("${it.name} ${it.label}") }
                 }
-        return listOf(lists to 1, page.table to 2, chooses to 4).sumOf { (has, worth) -> if (has) worth else 0 }
+        if (!page.table && ((!lists && !page.rows) || UrlPatterns.hasId(page.urlPattern))) {
+            return if (!asked || UrlPatterns.hasId(page.urlPattern)) {
+                0
+            } else if (chooses) {
+                5
+            } else {
+                1
+            }
+        }
+        return listOf((lists || page.rows) to 1, page.table to 2, chooses to 4).sumOf { (has, worth) -> if (has) worth else 0 }
     }
 
     private fun addressOf(

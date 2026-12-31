@@ -175,7 +175,7 @@ internal class SharedBoardSite(
             }
         return "<h1>Elanlar</h1>" +
             "<form action=\"/\" role=\"search\"><label>Axtar <input type=\"search\" name=\"q\" value=\"${search.escaped()}\"" +
-            " data-testid=\"board-search\">" +
+            " autocomplete=\"off\" data-testid=\"board-search\">" +
             "</label><button data-testid=\"board-search-go\">Axtar</button></form>" +
             "<ul>$rows</ul>" + (if (shown.isEmpty()) "<p>Nəticə yoxdur.</p>" else "") +
             fields("/items", Item("", "1"), "item-submit", "Elan əlavə et")
@@ -245,6 +245,7 @@ internal class SharedBoardSite(
         val html =
             "<!DOCTYPE html><html lang=\"az\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">" +
                 "<meta name=\"description\" content=\"Hamının elan lövhəsi.\"><link rel=\"icon\" href=\"data:,\">" +
+                "<style>body{overflow-wrap:anywhere}</style>" +
                 "<title>${title.escaped()} · Lövhə</title></head><body><nav><a href=\"/\">Lövhə</a> ${who.orEmpty()}</nav>" +
                 "<main>$content</main></body></html>"
         val bytes = html.toByteArray()

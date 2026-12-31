@@ -13,6 +13,7 @@ package az.petek.explorer.domain
 
 import az.petek.browser.domain.AboutOthers
 import az.petek.browser.domain.RecordCandidate
+import az.petek.browser.domain.WordMatching
 
 /** A form that makes a new record, the page it stands on and, when it was seen, the page that lists such records. */
 data class NewRecordForm(
@@ -20,6 +21,8 @@ data class NewRecordForm(
     val form: FormModel,
     val submit: String,
     val list: String?,
+    /** It adds a rule to a part of the settings ([NewRecordForms]): it comes empty, so no text is there to write over. */
+    val rule: Boolean,
 )
 
 /**
@@ -32,11 +35,15 @@ object NewRecordForms {
      * Those first that a tester can follow best: under the target's own path, on or behind a button of the page that lists such
      * things, with a list elsewhere that leads to the record, on a page of their own (`/items/new`), near the target, with a field
      * that names the record; more fields only break a tie. A second form of one area of the site waits until every area had one.
+     * Pages for those who run the site are left out, except where the owner's instructions ([area]) give their address.
      */
-    fun of(model: SiteModel): List<NewRecordForm> {
+    fun of(
+        model: SiteModel,
+        area: AskedArea = AskedArea.of(null, model.target),
+    ): List<NewRecordForm> {
         val target = segments(model.target.path.orEmpty())
         val found =
-            candidates(model)
+            candidates(model, area)
                 .filter { about(model, it) == null }
                 .sortedWith(
                     compareByDescending<NewRecordForm> { segments(it.page.urlPattern).take(target.size) == target }
@@ -54,11 +61,18 @@ object NewRecordForms {
     }
 
     /** The forms that look like one for a new record but are none to try things on, with the reason ([AboutOthers]). */
-    fun leftAlone(model: SiteModel): List<Pair<NewRecordForm, String>> =
-        candidates(model).mapNotNull { form -> about(model, form)?.let { form to it } }
+    fun leftAlone(
+        model: SiteModel,
+        area: AskedArea = AskedArea.of(null, model.target),
+    ): List<Pair<NewRecordForm, String>> = candidates(model, area).mapNotNull { form -> about(model, form)?.let { form to it } }
 
-    private fun candidates(model: SiteModel): List<NewRecordForm> =
-        model.pages.flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form) } }
+    private fun candidates(
+        model: SiteModel,
+        area: AskedArea,
+    ): List<NewRecordForm> =
+        model.pages
+            .filter(area::mayWorkOn)
+            .flatMap { page -> page.forms.mapNotNull { form -> found(model, page, form, area) } }
 
     /** What the things of [page] are, by its address without the word for making and what follows it. */
     private fun resourceOf(page: PageModel): List<String> = segments(page.urlPattern).takeWhile { !isVerb(it) && !it.startsWith('_') }
@@ -121,29 +135,79 @@ object NewRecordForms {
         model: SiteModel,
         page: PageModel,
         form: FormModel,
+        area: AskedArea,
     ): NewRecordForm? {
         val submit = form.submitSelector ?: return null
         val action = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }
         val name = action?.name.orEmpty()
+        val rule =
+            addsARule(page, form, area) && isKeptInAList(page, form, name) &&
+                !MaySend.decides(form.kind, form.purpose, form.actionPath.orEmpty(), name)
         val leftAlone =
-            form.kind != ActionKind.CREATE || LinkPolicy.isAdminPage(page.urlPattern) ||
+            !(form.kind == ActionKind.CREATE || rule) ||
                 MaySend.refusal(form, page.urlPattern, page.reachableBy, name, action?.httpPath.orEmpty()) != null ||
                 FormClassifier.READING_FORMS.any { form.purpose.startsWith(it) } ||
                 form.fields.any { it.type == "password" || (it.type == "file" && it.required) } || form.fields.none(::names)
-        return if (leftAlone) null else NewRecordForm(page, form, submit, listing(model, page, form))
+        return if (leftAlone) null else NewRecordForm(page, form, submit, listing(model, page, form), rule)
     }
+
+    /**
+     * A part of the settings that keeps a list of its own (`/settings/tags`), where the owner asked for that address: its form
+     * comes empty and wants a text, whatever kind its button was taken for ("Save rule", "Protect tag"). A form that shows what is set holds texts.
+     */
+    private fun addsARule(
+        page: PageModel,
+        form: FormModel,
+        area: AskedArea,
+    ): Boolean {
+        val under = settingsOf(page)
+        val letsIn =
+            under.any { part ->
+                LETS_IN_BY_WORD.containsMatchIn(part.replace(JOINED, "")) ||
+                    WordMatching.words(part).any { it in LETS_IN }
+            }
+        return under.isNotEmpty() && !letsIn && area.covers(page.urlPattern) &&
+            form.kind in setOf(ActionKind.CREATE, ActionKind.UPDATE, ActionKind.SUBMIT, ActionKind.OTHER) &&
+            form.fields.any { it.required && names(it) } && form.fields.none { it.prefilled }
+    }
+
+    /**
+     * "Save rule", "Protect tag", `/settings/labels`: a form is let in among the settings only by what lists of rules keep, said by
+     * its button, its address or a pattern it asks for; and never when its button makes a key.
+     */
+    private fun isKeptInAList(
+        page: PageModel,
+        form: FormModel,
+        button: String,
+    ): Boolean {
+        val said = button.ifBlank { form.purpose }
+        val asked = form.fields.filter { it.required }.map { "${it.label} ${it.name}" }
+        return listOf(said, form.opener.orEmpty()).none { LETS_IN_BY_WORD.containsMatchIn(it) } &&
+            ((settingsOf(page) + said).any { WordMatching.containsStem(it, KEPT) } || asked.any { WordMatching.containsStem(it, PATTERNS) })
+    }
+
+    /** The parts of the address of [page] below its settings: `tags` of `/shop/settings/tags`. */
+    private fun settingsOf(page: PageModel): List<String> =
+        page.urlPattern
+            .split('/')
+            .dropWhile { !it.equals("settings", ignoreCase = true) }
+            .drop(1)
+            .map { it.replace(GLUED, "-") }
 
     /** What `record_checks` asks of the page itself before it sends anything, asked of the model. */
     private fun about(
         model: SiteModel,
         candidate: NewRecordForm,
     ): String? {
-        val (page, form, submit, list) = candidate
+        val (page, form, submit, list, rule) = candidate
+
+        // A rule is added to a list of its own, which stands among the settings.
+        fun place(path: String) = if (rule) path.replace("/settings/", "/") else path
         val name = model.actions.firstOrNull { it.pageId == page.id && it.selector == submit }?.name
         return AboutOthers.refusal(
             RecordCandidate(
-                page = page.urlPattern,
-                action = form.actionPath.orEmpty(),
+                page = place(page.urlPattern),
+                action = place(form.actionPath.orEmpty()),
                 button = name.orEmpty(),
                 says =
                     listOfNotNull(
@@ -154,8 +218,8 @@ object NewRecordForms {
                         submit,
                     ),
                 opener = form.opener.orEmpty(),
-                fields = form.fields.map { RecordCandidate.Asked("${it.label} ${it.name}", it.type) },
-                listed = list != null,
+                fields = form.fields.map { RecordCandidate.Asked("${it.label} ${it.name}", it.type, it.label) },
+                listed = rule || list != null,
             ),
         )
     }
@@ -190,6 +254,66 @@ object NewRecordForms {
         val lists = plain.firstOrNull { "$records/${UrlPatterns.ID}" in it.lists } ?: plain.firstOrNull { it.urlPattern == records }
         return lists?.address ?: page.address.takeIf { listsItself(model, page) && !UrlPatterns.hasId(page.urlPattern) }
     }
+
+    private val GLUED = Regex("(?<=[\\p{Ll}\\p{N}])(?=\\p{Lu})")
+    private val JOINED = Regex("[-_]")
+    private val PATTERNS = listOf("rule", "rules", "pattern", "qayda", "şablon", "правил", "шаблон", "kural", "desen")
+    private val KEPT =
+        PATTERNS + listOf("tag", "tags", "label", "teq", "teqlər", "etiket", "тег", "теги", "метка", "метки", "метку")
+
+    /** Parts of words, as an address glues them (`apikeys`, `deployKeys`, `app-passwords`); one too many only leaves a form alone. */
+    private val LETS_IN_BY_WORD =
+        Regex(
+            "key|pass|auth|token|secret|credential|saml|sso|ldap|2fa|mfa|factor|account|bank|payout|payment|billing|card|" +
+                "firewall|allowlist|whitelist|denylist|blocklist|blacklist|automation|forward|integration|" +
+                "açar|parol|şifrə|ключ|парол|anahtar|şifre",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** Whole words of an address: what lets somebody or something in, sends something out, or is not the tester's to change. */
+    private val LETS_IN =
+        setOf(
+            "ip",
+            "network",
+            "networks",
+            "cors",
+            "proxy",
+            "routing",
+            "sharing",
+            "manager",
+            "collaboration",
+            "collaborators",
+            "security",
+            "access",
+            "applications",
+            "profile",
+            "variables",
+        ) +
+            setOf(
+                "ssh",
+                "deploy",
+                "hooks",
+                "webhooks",
+                "redirects",
+                "domains",
+                "blocked",
+                "bans",
+                "actions",
+                "runners",
+            ) +
+            setOf(
+                "email",
+                "emails",
+                "notifications",
+                "members",
+                "users",
+                "teams",
+                "roles",
+                "permissions",
+                "api",
+                "developer",
+                "developers",
+            )
 
     /** What a thing is called by, in the words forms use for it. */
     private val CALLED =

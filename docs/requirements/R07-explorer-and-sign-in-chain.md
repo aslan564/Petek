@@ -38,6 +38,35 @@ must be able to register, read the OTP, and fall back to provided credentials if
   is a job, dealt out, and dealt round again as a second look when there are more testers than jobs; a page's links
   are asked about once); where people sign in, the pages a visitor sees are checked before anyone signs in and each
   role's own pages after the scenario (owner's decision, 2026-09-27).
+- The owner's instructions decide where the explorer goes and what a draft holds (`AskedArea`): pages whose address they
+  give first, then pages their telling words point at; "outside this area" and "except" tell nothing. Without
+  instructions nothing changes. When addresses are given, the first round reads only pages under them, for every pass; the
+  rest of the places are shared out afterwards. Administration pages are worked with only when their address was given.
+- A page whose address names a deed (`?action=new`, `?do=edit`) is a page of its own in the site model (`UrlPatterns`); other
+  parameters still do not make one.
+- `record_checks` is drafted once per kind of record (`NewRecordForms`): a form that makes the same thing in many places
+  (`/files/new/<branch>`) counts once, and an empty form under `/settings/<part>` counts only when the instructions gave that
+  address. Access, keys, security, people and secrets are never such a part.
+- Behind a page's buttons and cards the explorer looks while no request that writes is let out (`OpenedForms`,
+  `BrowserSession.lookBehind`): a press that leads to another page of the site makes that page one of the crawl's, a form that
+  opens is a form of the page (`opener`). A form whose button only leads on (`FormSteps`, `FormModel.leadsOn`) is filled in with
+  made-up values to see the part behind it (`behindForm`); a run reaches that part with `<page> pass <button>`.
+- `basket_checks` is drafted for at most two pages that show things to buy with a button that adds them, `form_parts` for
+  at most two forms in several parts, from their first part, outside the administration pages and only when no part pays, orders
+  or decides (`FormParts`); the others are named as left out. Neither pays or sends the whole form.
+- What the instructions say to leave alone is read before what they ask for (`AskedArea`, `Instructions`). A sentence without any
+  word of refusing only says where to go. In one that has such a word, in English, Azerbaijani, Russian or Turkish, an address is
+  asked for only when the sentence clearly says so and refuses something else ("test /labels, but do not delete anything");
+  in doubt it is forbidden, and so are the lines of a list under "Do not touch:". The notes of the exploration name every
+  forbidden address. Only addresses close a page: "do not touch the invoices" without one just does not lead the tester there.
+- A forbidden address, and all below it unless a longer address in the instructions asks for that one (`AskedArea.forbids`), is
+  followed by no crawl (`LinkPolicy`); a page that leads there by itself is not learned, and neither is the next part of a form
+  that stands there. The trial touch and the drafts use neither such a page nor a form elsewhere that writes to it
+  (`AskedArea.allowed`); without having seen where a form in parts goes on, or when the closed address is the basket's, those
+  steps are left out. Not held to it: the page the exploration starts from (the notes say so), the sign-in, and what a tester
+  does in a scenario somebody wrote by hand. Records, forms in parts and lists on a page for those who run the site are worked
+  only where the instructions give its address.
+- A form with several submit buttons is described by the one the site marks as primary, else by the first (`PageHeuristics`).
 - Logged-in sessions are opened once the visitor's walk is done (`RoleWalkSource`, Faza 25.1), with the site as that
   walk saw it, and only when a phase needs them. `TestCompanyRoleSessions` (app) then creates a test company through the
   test API with the site's own target profile from the scenario catalog (`CatalogSetupProfiles`, Faza 8), but only

@@ -45,10 +45,16 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 import java.net.URI
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
-/** `record_checks` against [RecordSite] in real Chromium: nothing to say about a healthy site, a word on each planted defect. */
+/**
+ * `record_checks` against [RecordSite] in real Chromium: nothing to say about a healthy site, a word on each planted defect.
+ * A test may wait for the checks started before its own, so it is given longer.
+ */
+@Timeout(value = 12, unit = TimeUnit.MINUTES)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RecordChecksRunFunctionTest {
     private val clock = SystemHarnessClock()
@@ -57,12 +63,16 @@ class RecordChecksRunFunctionTest {
     private val scope = CoroutineScope(Dispatchers.IO)
 
     /** A check waits a lot, so several run at the same time, each on a site of its own. */
-    private val atOnce = Semaphore(5)
+    private val atOnce = Semaphore(8)
     private val started = CompletableDeferred<Unit>()
 
     private class Checked(
         val outcome: ActionOutcome,
+        /** All there ever was, the deleted ones too. */
         val things: List<RecordSite.Thing>,
+        val deleted: List<Int>,
+        /** How often everything was deleted at once. */
+        val emptied: Int,
     )
 
     private val things = mapOf("page" to "/things/new", "submit" to "#save")
@@ -71,6 +81,13 @@ class RecordChecksRunFunctionTest {
     private val healthy = check(things)
     private val healthyLate = check(notes)
     private val refusesSigns = check(things, Defect.REFUSES_SIGNS)
+    private val oneWord = check(things, Defect.TAKES_ONE_WORD)
+    private val deleteForgets = check(things, Defect.DELETE_FORGETS_SORTING)
+    private val deleteLeaves = check(things, Defect.DELETE_LEAVES_PAGE)
+    private val deleteKeeps = check(things, Defect.DELETE_KEEPS)
+    private val deleteBreaks = check(things, Defect.DELETE_BREAKS)
+    private val inAColumn = check(things, Defect.STANDS_IN_A_COLUMN)
+    private val asksWhich = check(things, Defect.ASKS_WHICH)
     private val approves = check(things, Defect.WAITS_FOR_APPROVAL)
     private val escapesTwice = check(things, Defect.ESCAPES_TWICE)
     private val cuts = check(things, Defect.CUTS_NAMES)
@@ -81,6 +98,10 @@ class RecordChecksRunFunctionTest {
     private val losesEdits = check(things, Defect.LOSES_EDITS)
     private val losesEditsLate = check(notes, Defect.LOSES_EDITS)
     private val staysOldLate = check(notes, Defect.LIST_STAYS_OLD)
+    private val pencils = check(things, Defect.BARE_PENCILS)
+    private val leadsToList = check(things, Defect.LEADS_TO_LIST)
+    private val locksNames = check(things, Defect.LOCKS_NAMES)
+    private val locksAndLoses = check(things, Defect.LOCKS_NAMES, Defect.LOSES_EDITS)
     private val empties = check(things, Defect.EDIT_EMPTIES_NOTES)
     private val staysOld = check(things, Defect.LIST_STAYS_OLD)
     private val cancelSaves = check(things, Defect.CANCEL_SAVES)
@@ -94,6 +115,28 @@ class RecordChecksRunFunctionTest {
     private val ownTag = check(things, Defect.NEEDS_OWN_TAG)
     private val invites = check(mapOf("page" to "/crew", "submit" to "#save"))
     private val breaks = check(things, Defect.BREAKS_ON_SIGNS, Defect.BREAKS_ON_LONG)
+    private val takesTwice = check(things, Defect.SAYS_NO_RULE)
+    private val replaces = check(things, Defect.SAME_NAME_REPLACES)
+    private val sameAgainIsOne = check(things, Defect.SAME_AGAIN_IS_ONE)
+    private val sameAgainReplaces = check(things, Defect.SAME_AGAIN_REPLACES)
+    private val sameNameWritesOver = check(things, Defect.SAME_NAME_WRITES_OVER)
+    private val sameAgainLeadsToList = check(things, Defect.SAME_AGAIN_REPLACES, Defect.LEADS_TO_LIST)
+    private val breaksOnBrackets = check(things, Defect.BREAKS_ON_BRACKETS)
+    private val editTakesBlanks = check(things, Defect.EDIT_TAKES_BLANKS)
+    private val editTakesPlace = check(things, Defect.EDIT_TAKES_PLACE)
+    private val editTakesBlanksAndNames = check(things, Defect.EDIT_TAKES_BLANKS, Defect.SAYS_NO_RULE)
+    private val asksToWait = check(things, Defect.ASKS_TO_WAIT, Defect.SAYS_NO_RULE)
+    private val saysMust = check(things, Defect.SAYS_WHAT_MUST_BE, Defect.SAYS_NO_RULE)
+    private val sameNameEmpties = check(things, Defect.SAME_NAME_EMPTIES)
+    private val editForgets = check(things, Defect.EDIT_REFUSAL_FORGETS)
+    private val counts = check(things, Defect.COUNTS_ONE_AS_MANY)
+    private val spreads = check(things, Defect.LONG_WORD_SPREADS)
+    private val neverWraps = check(things, Defect.NEVER_WRAPS)
+    private val covers = check(things, Defect.LONG_WORD_COVERS)
+    private val refusalEmpties = check(things, Defect.REFUSAL_EMPTIES, Defect.REFUSAL_NAMES_CODE)
+    private val keepsEmptied = check(things, Defect.KEEPS_EMPTIED)
+    private val dropsFractions = check(things, Defect.DROPS_FRACTIONS)
+    private val forgetsSorting = check(notes, Defect.EDIT_FORGETS_SORTING)
     private val notOurs =
         listOf("/users/new", "/payments/new", "/settings/webhooks").map { check(mapOf("page" to it, "submit" to "#save")) }
 
@@ -123,7 +166,12 @@ class RecordChecksRunFunctionTest {
                         val outcome = run(session, args)
                         // What was there before is as it was.
                         site.changed shouldNotContain 0
-                        Checked(outcome, site.things.toList())
+                        Checked(
+                            outcome,
+                            (site.things + site.deleted).distinct().sortedBy { it.id },
+                            site.deleted.map { it.id },
+                            site.emptied.get(),
+                        )
                     } finally {
                         session.close()
                     }
@@ -174,18 +222,116 @@ class RecordChecksRunFunctionTest {
 
         val made = runBlocking { healthy.await().things }.drop(1)
         withClue(made.map { it.name }) {
-            // The first one, later renamed; the blank, long, negative, turned and doubled ones were all refused.
-            made.size shouldBe 1
-            made.single().amount shouldBe "1208.5"
-            made.single().kind shouldBe "steel"
+            // The first one, later renamed, the one of a long word, the one with a fraction, the one with a bracket and the two an edit is tried on; the blank, long, negative, turned and doubled ones were all refused.
+            made.size shouldBe 6
+            made.first().amount shouldBe "1208.5"
+            made.first().kind shouldBe "steel"
+        }
+    }
+
+    @Test
+    fun `an edit link that is only a picture is found by its address`() {
+        outcomeOf(pencils).shouldBeClean()
+    }
+
+    @Test
+    fun `a record is changed from its own row where its form leads back to the list, and nobody else's is`() {
+        outcomeOf(leadsToList).shouldBeClean()
+        withClue(outcomeOf(leadsToList).summary) { outcomeOf(leadsToList).summary shouldNotContain "no edit form was found" }
+    }
+
+    @Test
+    fun `where a name cannot be changed another text of the record is, and an edit that is lost is told`() {
+        outcomeOf(locksNames).shouldBeClean()
+        withClue(outcomeOf(locksNames).summary) { outcomeOf(locksNames).summary shouldNotContain "no edit form was found" }
+        outcomeOf(locksAndLoses).shouldTell(FailureReason.EDIT_LOST, "its edit form holds the old one")
+    }
+
+    @Test
+    fun `a long name of many words that widens the list is told, though a word of its own fits the screen`() {
+        val summary = outcomeOf(neverWraps).summary
+        withClue(summary) {
+            summary shouldContain "a name of one long word makes the list"
+            summary shouldContain "a name of 300 characters makes the list"
+            summary shouldContain "wider than a 1280px screen"
+        }
+    }
+
+    @Test
+    fun `an edit keeps the rules the form for a new record has`() {
+        outcomeOf(editTakesBlanks).shouldTell(FailureReason.RULE_BROKEN, "an edit took nothing but blanks for its name")
+        outcomeOf(editTakesPlace).shouldTell(FailureReason.RECORD_WRONG, "an edit took the name of another record")
+        outcomeOf(editForgets).shouldTell(FailureReason.UNEXPECTED_RESULT, "loses what was typed in 'Notes'")
+    }
+
+    @Test
+    fun `a button that deletes more than the record is never pressed`() =
+        runBlocking<Unit> {
+            // Asked "Delete all" or "Delete", it takes the one that means the record alone.
+            for ((check, deleted) in listOf(inAColumn to emptyList(), asksWhich to listOf(1))) {
+                val done = check.await()
+                withClue(done.outcome.summary) {
+                    done.emptied shouldBe 0
+                    done.deleted shouldBe deleted
+                    // What was not pressed is named, and found nothing.
+                    ("deleting it again" in done.outcome.summary.substringAfter("Not tried: ", "")) shouldBe deleted.isEmpty()
+                    done.outcome.summary.substringBefore("Not tried: ") shouldNotContain "delet"
+                }
+            }
+        }
+
+    @Test
+    fun `the check deletes its first record and nothing else, and tells what deleting leaves behind`() {
+        val summary = outcomeOf(deleteForgets).summary
+        withClue(summary) { summary shouldContain "deleting it from the list sorted by 'Name' puts the usual order back" }
+        outcomeOf(deleteLeaves).shouldTell(FailureReason.RECORD_WRONG, "still opens after the site deleted it")
+        outcomeOf(deleteKeeps).shouldTell(FailureReason.RECORD_WRONG, "the list still shows it after the site deleted it")
+        outcomeOf(deleteBreaks).shouldTell(FailureReason.UNHEALTHY_PAGE, "the site answered with an error to deleting it")
+        runBlocking { healthy.await().deleted } shouldBe listOf(1)
+    }
+
+    @Test
+    fun `a site that takes one word for a name is judged with such names`() {
+        outcomeOf(oneWord).shouldBeClean()
+        withClue(outcomeOf(oneWord).summary) {
+            runBlocking { oneWord.await().things }.drop(1).map { it.name.take(6) }.toSet() shouldBe setOf("petek-")
         }
     }
 
     @Test
     fun `a healthy site that saves late, lists later still and edits in a dialog gives no finding`() {
         outcomeOf(healthyLate).shouldBeClean()
-        runBlocking { healthyLate.await().things }.single { it.id != 0 }.name shouldContain "dəyişdi"
+        withClue(outcomeOf(healthyLate).summary) {
+            runBlocking { healthyLate.await().things }.first { it.id != 0 }.name shouldContain "sıralandı"
+        }
     }
+
+    @Test
+    fun `a name of one long word that spreads the list, or lies over what stands beside it, is told`() {
+        outcomeOf(spreads).summary shouldContain "a name of one long word makes the list"
+        outcomeOf(covers).summary shouldContain "in the list a long name and 'Edit' lie over each other"
+    }
+
+    @Test
+    fun `a refusal that empties the form or speaks in names of the code is told`() =
+        outcomeOf(refusalEmpties).shouldTell(
+            FailureReason.UNEXPECTED_RESULT,
+            "a refusal calls the field 'Name *' by its name in the code, 'ThingName'",
+            "empties what was typed in",
+        )
+
+    @Test
+    fun `a text that comes back after it was taken out, and a fraction that is dropped, are told`() {
+        outcomeOf(keepsEmptied).shouldTell(FailureReason.EDIT_LOST, "the site took 'Notes' without its text")
+        outcomeOf(dropsFractions).shouldTell(FailureReason.UNEXPECTED_RESULT, "it took 1.5 in 'Amount', but holds '1' there")
+    }
+
+    @Test
+    fun `an edit saved in a sorted list that puts the usual order back is told`() =
+        outcomeOf(forgetsSorting).shouldTell(
+            FailureReason.UNEXPECTED_RESULT,
+            "saving an edit in the list sorted by 'Name' puts the usual order back",
+        )
 
     @Test
     fun `a site that takes plain names only is checked with one, and one that asks for approval is not judged`() {
@@ -216,6 +362,29 @@ class RecordChecksRunFunctionTest {
         val lost = outcomeOf(losesLetters)
         lost.failureReason shouldBe FailureReason.RECORD_WRONG
         lost.summary shouldContain "lost letters or signs"
+    }
+
+    @Test
+    fun `a second record of the same name may stand beside the first, but not take its place`() {
+        outcomeOf(takesTwice).shouldBeClean()
+        outcomeOf(replaces).shouldTell(FailureReason.UNEXPECTED_RESULT, "the list shows one of the two")
+        // The very same sent again is a second press of the button to the site: nothing is lost.
+        outcomeOf(sameAgainIsOne).shouldBeClean()
+        for (loses in listOf(sameAgainReplaces, sameNameWritesOver, sameAgainLeadsToList)) {
+            outcomeOf(loses).shouldTell(FailureReason.UNEXPECTED_RESULT, "the list shows one of the two")
+        }
+        // "Too many requests" and a page that says what "must" be done are no rule against a name.
+        outcomeOf(asksToWait).shouldBeClean()
+        outcomeOf(saysMust).shouldBeClean()
+        outcomeOf(sameNameEmpties).shouldTell(FailureReason.UNEXPECTED_RESULT, "empties what was typed in")
+        outcomeOf(editTakesBlanksAndNames).shouldTell(FailureReason.RULE_BROKEN, "an edit took nothing but blanks for its name")
+    }
+
+    @Test
+    fun `a site that breaks on a bracket nobody closed, and one that counts one comment in the plural, are told`() {
+        outcomeOf(breaksOnBrackets)
+            .shouldTell(FailureReason.UNHEALTHY_PAGE, "answered with an error to a name with a bracket nobody closed, twice")
+        outcomeOf(counts).shouldTell(FailureReason.UNEXPECTED_RESULT, "its own page counts one thing in the plural: \"1 comments\"")
     }
 
     @Test
@@ -264,6 +433,7 @@ class RecordChecksRunFunctionTest {
             "it took -2 in 'Amount', where the page says the least is 0",
             "it took an end before the start ('End date' before 'Start date')",
             "it took the same name twice although the page says 'A name must be unique.'",
+            "an edit took nothing but blanks for its name",
         )
     }
 

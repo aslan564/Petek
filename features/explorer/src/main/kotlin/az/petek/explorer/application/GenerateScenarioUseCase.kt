@@ -32,6 +32,7 @@ import az.petek.core.ids.IdGenerator
 import az.petek.core.model.RegistrationMode
 import az.petek.core.time.HarnessClock
 import az.petek.explorer.domain.ActionKind
+import az.petek.explorer.domain.AskedArea
 import az.petek.explorer.domain.CardCoverage
 import az.petek.explorer.domain.CardState
 import az.petek.explorer.domain.CoveredIdea
@@ -41,7 +42,6 @@ import az.petek.explorer.domain.ExplorationObserver
 import az.petek.explorer.domain.ExplorationRepository
 import az.petek.explorer.domain.GateMaps
 import az.petek.explorer.domain.IdeaSelection
-import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.ScenarioDraft
 import az.petek.explorer.domain.SiteKinds
 import az.petek.explorer.domain.SiteModel
@@ -193,10 +193,18 @@ class GenerateScenarioUseCase(
     ): Attempt {
         // The limit bounds the steps an AI does; a form sent wrongly by code costs no AI, so such ideas have places of their own.
         val (byCode, byAi) = actionIdeas.partition { it.byCode(model) }
-        val taken = (IdeaSelection.pick(byAi, model, request.maxIdeas) + IdeaSelection.pick(byCode, model, request.maxIdeas)).toSet()
+        val taken =
+            (
+                IdeaSelection.pick(
+                    byAi,
+                    model,
+                    request.maxIdeas,
+                ) + IdeaSelection.pick(byCode, model, request.maxIdeas * CODE_SHARE)
+            ).toSet()
         val chosen = actionIdeas.filter { it in taken }
+        val area = AskedArea.of(request.instructions, model.target).within(model)
         val composer =
-            ScenarioComposer(model, settings, request.testApi, templates, actorParser, request.readOnly, Keywords.of(request.instructions))
+            ScenarioComposer(model, settings, request.testApi, templates, actorParser, request.readOnly, area)
         val (covered, unwritten) = composer.compose(chosen + others)
         return Attempt(chosen, composer, covered, unwritten)
     }
@@ -471,6 +479,9 @@ class GenerateScenarioUseCase(
 
     private companion object {
         const val ANNOUNCE_ATTEMPTS = 3
+
+        /** An idea that code carries out alone takes seconds and no AI, so a draft takes so many times more of them. */
+        const val CODE_SHARE = 3
 
         /** How many of the ideas the limit cut the coverage line names; the rest are counted. */
         const val MAX_CUT_NAMED = 5

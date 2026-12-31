@@ -63,6 +63,8 @@ class SessionRunFunctionsTest {
                 "empty_form",
                 "search_form",
                 "list_checks",
+                "basket_checks",
+                "form_parts",
                 "double_click",
                 "edit_form",
                 "wrong_login",

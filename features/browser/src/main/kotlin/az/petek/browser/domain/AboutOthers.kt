@@ -32,6 +32,8 @@ data class RecordCandidate(
     data class Asked(
         val words: String,
         val type: String,
+        /** What a visitor reads beside it, when that is known. */
+        val label: String = words,
     )
 }
 
@@ -57,9 +59,11 @@ object AboutOthers {
 
             listOf(form.button, form.opener).any { WordMatching.containsStem(split(it), PEOPLE) } -> "it lets somebody in"
 
+            listOf(form.button, form.opener).any { CREDENTIAL.containsMatchIn(split(it)) } -> "it makes a key that lets somebody in"
+
             listOf(form.button, form.opener).any { TAKES_PART.containsMatchIn(split(it)) } -> "it books a place or joins something"
 
-            typed.any { MESSAGE.containsMatchIn(split(it.words)) } -> "its form writes to somebody"
+            typed.any { MESSAGE.containsMatchIn(split(it.words)) && !isNoteOfChange(it, form.fields) } -> "its form writes to somebody"
 
             typed.any(::isContact) -> "its form asks how to reach somebody"
 
@@ -68,6 +72,20 @@ object AboutOthers {
             else -> null
         }
     }
+
+    /**
+     * "Write a note about this page update": such a line beside what is written is kept with the change and nobody is written to.
+     * Alone it is still a message, and so is one that is called a message besides or stands in a form that says whom it reaches. A
+     * commit message is not let through: a form with one may change, merge or revert what others wrote. Narrower than what
+     * `record_checks` takes for words about a change, as this one lets a form be sent.
+     */
+    private fun isNoteOfChange(
+        field: RecordCandidate.Asked,
+        fields: List<RecordCandidate.Asked>,
+    ): Boolean =
+        fields.count { it.type !in CHOSEN } > 1 && NOTE_OF_CHANGE.containsMatchIn(split(field.words)) &&
+            !FOR_WHOM.containsMatchIn(split(field.words)) && fields.none { REACHED.containsMatchIn(split(it.words)) } &&
+            !MESSAGE.containsMatchIn(NOTE_OF_CHANGE.replace(split(field.label), " "))
 
     /**
      * Who leaves an e-mail address or a phone number is answered, booked, invited or written to, whatever the button says ("Записаться",
@@ -111,9 +129,31 @@ object AboutOthers {
     private val CHOSEN = setOf("checkbox", "radio", "select", "file", "hidden")
     private val CONTACT_TYPES = setOf("email", "tel")
 
+    /** Whoever holds what such a button makes gets into the account or the site; a bare "key" may be one of a map or a translation. */
+    private val CREDENTIAL =
+        Regex(
+            "(?<!\\p{L})(?:tokens?|token[iıuü]|secrets?|credentials?|(?:api|access|ssh|deploy|gpg) keys?|api açar\\p{L}*|токен\\p{L}*|" +
+                "(?:api|ssh) ключ\\p{L}*|api anahtar\\p{L}*)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
+
     /** A message in the forms a field is called by; `iletişim` (contact) begins like one. */
     private val MESSAGE =
         Regex("(?<!\\p{L})(?:messages?|msg|mesaj\\p{L}*|сообщени\\p{L}*|ileti(?:niz|n|yi)?)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    private val NOTE_OF_CHANGE =
+        Regex(
+            "(?<!\\p{L})note (?:about|of) (?:this|the) (?:(?:page|document|article|file|text|entry) (?:update|change|edit)|edit|revision)" +
+                "(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
+    private val FOR_WHOM = Regex("(?<!\\p{L})(?:to|for)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    private val REACHED =
+        Regex(
+            "(?<!\\p{L})(?:send|notif\\p{L}+|recipients?|audience|e ?mail\\p{L}*|followers?|subscribers?|" +
+                "customers?|clients?|users?|members?|people|" +
+                "everyone|everybody|team|reviewers?|readers?)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
     private val CONTACT =
         Regex(
             "(?<!\\p{L})(?:e ?mail|user ?name|nickname|istifadəçi adı|имя пользователя|kullanıcı adı|phone|telephone|mobile|telefon\\p{L}*|e ?poçt\\p{L}*|e ?posta\\p{L}*|почт\\p{L}*|телефон\\p{L}*)(?!\\p{L})",
@@ -186,7 +226,8 @@ object AboutOthers {
             setOf("şərh!", "cavab!", "уведомлени", "заявк", "заявлени", "обращени", "жалоб", "отзыв", "запрос", "пожертв", "заказ") +
             setOf("коммент", "ответить!", "bildirim", "başvur", "talep!", "talebi", "şikayet", "yorum", "bağış!", "bağışla", "sipariş")
 
-    private val PARTAKING = folded("book", "enroll", "enrol", "join", "attend", "bron", "qoşul", "yazıl", "записаться", "katıl", "kayıt-ol")
+    private val PARTAKING =
+        folded("book", "enroll", "enrol", "join", "attend", "bron", "qoşul", "yazıl", "записаться", "katıl", "kayıt-ol")
 
     /** "Book room" books and "Add book" does not. */
     private val TAKES_PART =

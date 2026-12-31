@@ -38,12 +38,15 @@ internal object LeakedText {
         val lines = visibleText.lines().map { it.trim() }
         val words = lines.filter { VALUE.containsMatchIn(it) || MARKUP.containsMatchIn(it) }
         val signs = lines.filter(ESCAPED::containsMatchIn)
-        if ((words.isEmpty() && signs.isEmpty()) || PROGRAMMING.containsMatchIn(visibleText)) return null
+        if ((words.isEmpty() && signs.isEmpty()) || aboutPrograms(visibleText)) return null
         return listOfNotNull(
             "shows a program's word instead of a value: ${shown(words)}".takeIf { words.isNotEmpty() },
             "shows the code of a sign instead of the sign: ${shown(signs)}".takeIf { signs.isNotEmpty() },
         ).joinToString("; ")
     }
+
+    /** Whether the page itself speaks of programming. */
+    fun aboutPrograms(visibleText: String): Boolean = PROGRAMMING.containsMatchIn(visibleText)
 
     private fun shown(lines: List<String>): String = lines.distinct().take(MAX_SHOWN).joinToString("; ") { "\"${it.take(MAX_LINE)}\"" }
 }

@@ -16,6 +16,7 @@ import az.petek.core.ids.IdGenerator
 import az.petek.core.model.MessageKeys
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
+import az.petek.explorer.domain.AskedArea
 import az.petek.explorer.domain.ExplorationBudget
 import az.petek.explorer.domain.ExplorationEvent
 import az.petek.explorer.domain.ExplorationFinding
@@ -26,12 +27,13 @@ import az.petek.explorer.domain.ExplorationRequest
 import az.petek.explorer.domain.ExplorationStatus
 import az.petek.explorer.domain.ExplorationSummary
 import az.petek.explorer.domain.FindingKind
-import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.Provenance
+import az.petek.explorer.domain.RobotsRules
 import az.petek.explorer.domain.Severity
 import az.petek.explorer.domain.SiteModelAccumulator
 import az.petek.explorer.domain.SiteOrigin
+import az.petek.explorer.domain.UrlPatterns
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -125,17 +127,25 @@ internal class ExplorationContext(
     val startedAt: HarnessTimestamp,
 ) {
     val origin: SiteOrigin = SiteOrigin.of(request.target)
-    val keywords: Set<String> = Keywords.of(request.grounding)
-    var policy: LinkPolicy = LinkPolicy(origin, closed = request.closed)
+    val area: AskedArea = AskedArea.of(request.grounding, request.target)
+    var policy: LinkPolicy = policyWith(RobotsRules.NONE)
     var robotsChecked = false
+
+    /** Which links are followed where the site's `robots.txt` says [robots]. */
+    fun policyWith(robots: RobotsRules) = LinkPolicy(origin, robots, request.closed) { area.forbids(UrlPatterns.of(it)) }
 
     /** Nobody could tell what `robots.txt` closes, so only the first page was read. */
     var robotsUnknown = false
 
     /** How often a button was pressed to see what it opens, by its selector ([OpenedForms]). */
     val lookedBehind = LinkedHashMap<String, Int>()
+
+    /** Selectors of the buttons that led to a page the instructions say to leave alone. */
+    val leadAway = LinkedHashSet<String>()
     val pagesVisitedByRole = LinkedHashMap<String, Int>()
-    var pageBudgetReached = false
+
+    /** Patterns of the pages that were found and that the page limit kept the exploration from. */
+    val pagesUnread = HashSet<String>()
 
     /** Patterns of the pages read so far, whoever read them: what a limit of the whole run counts ([ExplorationBudget.wholeRun]). */
     val readPages = HashSet<String>()
@@ -183,9 +193,10 @@ internal class ExplorationContext(
             llmCalls = analyst.calls,
             llmAnswersRejected = analyst.answersRejected,
             durationMs = startedAt.elapsedUntil(clock.now()).inWholeMilliseconds,
-            pageBudgetReached = pageBudgetReached,
+            pageBudgetReached = pagesUnread.isNotEmpty(),
             phasesRun = phasesRun.toList(),
             phasesSkipped = phasesSkipped.toMap(),
             notes = (notes + listOfNotNull(analyst.disabledReason)).distinct(),
+            pagesUnread = (pagesUnread - readPages).size,
         )
 }

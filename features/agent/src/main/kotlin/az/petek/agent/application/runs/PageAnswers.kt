@@ -27,7 +27,7 @@ private const val MAX_LOOKS = 40
 private const val SILENT_LOOKS = 9
 
 /** "Processing…": the answer is still to come. */
-private val BUSY = Regex("(…|\\.\\.\\.)$")
+internal val BUSY = Regex("(…|\\.\\.\\.)$")
 
 /** The text with every number written `#`, so a counter or an id does not make two answers differ. */
 internal fun String.withoutNumbers(): String = replace(NUMBERS, "#").replace(SPACES, " ").trim(' ', ':', '-', '–', '—', ',', '·', '|')

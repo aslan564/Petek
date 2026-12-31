@@ -11,8 +11,10 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.ListLink
 import az.petek.browser.domain.ListRow
+import az.petek.browser.domain.ListWay
 import az.petek.browser.domain.UnsafeLinks
 import az.petek.browser.domain.WordMatching
 
@@ -72,6 +74,8 @@ internal object ListActs {
     private val HARMLESS_KEY =
         Regex("(?:sort|order)(?:_?(?:by|dir))?|dir|direction|page|p|offset|limit|per_?page|q|search", RegexOption.IGNORE_CASE)
 
+    private val STATUS_KEY = Regex("state|status|filter|type|is|view|show", RegexOption.IGNORE_CASE)
+
     /** `page=2` turns a page, `page=delete` opens one. */
     private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
     private val HOST = Regex("^https?://[^/?#]*", RegexOption.IGNORE_CASE)
@@ -86,6 +90,40 @@ internal object ListActs {
         address: String,
         here: String,
     ): Boolean = does(label) || changesOf(address, here).any { acts(DONE.replace(it, " ")) }
+
+    /** [facts] of the list at [here] without the links beside it that do something. */
+    fun without(
+        facts: ListFacts,
+        here: String,
+    ): ListFacts {
+        fun List<ListWay>.shows() = filterNot { does(it.label, it.address, here) || actsByKey(it.address, here) }
+        // A link in a row is a deed on its thing as easily as a filter: "Star", `?done=3`.
+        val chips =
+            facts.chips.shows().filterNot { chip ->
+                !isStatus(chip.address, here) && foldedWords(chip.label).any { it in ROW_ACTS }
+            }
+        return facts.copy(ways = facts.ways.shows(), chips = chips)
+    }
+
+    /** Whether [address], reached from [here], asks for a deed rather than for another look at the list: `?toggle=7`, `?sort=name&archive=1`. */
+    fun leadsToDeed(
+        address: String,
+        here: String,
+    ): Boolean = does("", address, here) || actsByKey(address, here)
+
+    /** `?complete=12` does it, `?state=complete` only asks for those that are. */
+    private fun actsByKey(
+        address: String,
+        here: String,
+    ): Boolean =
+        changesOf(address, here).drop(1).any { part ->
+            part.split('&').any { asked -> foldedWords(asked.substringBefore('=').replace(CAMEL, " ")).any { it in ROW_ACTS } }
+        }
+
+    private fun isStatus(
+        address: String,
+        here: String,
+    ): Boolean = changesOf(address, here).drop(1).any { STATUS_KEY.matches(it.substringBefore('=')) }
 
     /** Whether the button that sends a form and says [label] may do more than show the list otherwise. */
     fun sends(label: String): Boolean = does(label) || foldedWords(label).any { it in ROW_ACTS }

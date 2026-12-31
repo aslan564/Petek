@@ -46,6 +46,10 @@ internal class HealthRecorder(
     /** The session is opening an address itself. Session thread only, like the browser's own events. */
     private var opening = false
 
+    /** Whether the page in the tab answered a form that was posted: loading it again would post it once more. */
+    var answersPost = false
+        private set
+
     private data class Timed<T>(
         val at: HarnessTimestamp,
         val value: T,
@@ -80,14 +84,19 @@ internal class HealthRecorder(
         }
     }
 
-    /** The answer to a page the browser loads in the tab itself; a redirect is only the way to the next one. */
+    /**
+     * The answer to a page the browser loads in the tab itself; a redirect is only the way to the next one, and after an answer
+     * that does not replace the page (nothing to show, or a file to save) the one before stays.
+     */
     fun pageAnswered(
         method: String,
         url: String,
         status: Int,
         at: HarnessTimestamp,
+        isFile: Boolean = false,
     ) {
         if (status in REDIRECTS) return
+        if (!isFile && status !in NOTHING_TO_SHOW) answersPost = !method.equals("GET", ignoreCase = true)
         val place = site.place(url) ?: return
         add(pages, Timed(at, PageAnswer(method.uppercase(), place.address, status, byAddress = opening)))
     }
@@ -192,6 +201,7 @@ internal class HealthRecorder(
     private companion object {
         const val DEFAULT_CAPACITY = 500
         const val FIRST_ERROR = 400
+        private val NOTHING_TO_SHOW = setOf(204, 205)
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
         const val CALLED_OFF = "net::ERR_ABORTED"
         const val MAX_TEXT = 300

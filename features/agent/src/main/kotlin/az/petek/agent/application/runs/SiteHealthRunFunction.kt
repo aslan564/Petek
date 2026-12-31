@@ -16,6 +16,8 @@ import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.SlowResponse
 import az.petek.browser.domain.isBotCheck
 import az.petek.campaign.domain.FlowNames
@@ -24,7 +26,10 @@ import az.petek.evidence.domain.PAGE_MESSAGE_ACTION
 import az.petek.evidence.domain.PageMessage
 import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -38,9 +43,10 @@ import kotlin.time.Duration.Companion.seconds
  * - `console`: no `console.error` or uncaught exception, and no request to the site failed (4xx/5xx or no answer);
  * - `slow`: no request to the site took `slow_ms` (default 3000) or more;
  * - `back`: after following the page's first link, the back button returns to the page;
- * - `mobile`: at `width` (default 375) × 812 the page is not wider than the screen, and no button on it lies under
- *   something fixed to the screen wherever the page is scrolled, and on a phone no button, link or field lies under another
- *   one, a moment later either;
+ * - `mobile`: at `width` (default 375) × 812 the page is not wider than the screen (a phone's job also asks at 320, the
+ *   width of a page zoomed in), and no button on it lies under something fixed to the screen wherever the page is scrolled,
+ *   and on a phone no button, link or field lies under another one, no two texts lie over each other, no text is cut off
+ *   without a sign and no menu or dialog the page opens begins outside the screen, a moment later either;
  * - `session`: with the cookies gone (an expired session) the page no longer shows the signed-in user; the tester then
  *   signs in again with the `login` flow. Visitors and signed-out testers skip it;
  * - `perf`: how fast the page became usable, as the browser timed it (first byte, DOM ready, load, largest contentful
@@ -99,6 +105,8 @@ internal class SiteHealthRunFunction(
             val problems = mutableListOf<String>()
             // What the browser said, by message: every page may repeat it, and it is one problem all the same.
             val messages = LinkedHashMap<String, PageMessage>()
+            // A menu of the header is opened on every page and is one problem all the same.
+            val layers = mutableSetOf<String>()
             val session = runtime.session
             val screens = Screens(this)
             var firstFailing: PageShare.Job? = null
@@ -173,6 +181,8 @@ internal class SiteHealthRunFunction(
                             .map { (_, same) -> same.maxBy(SlowResponse::millis) }
                             .forEach { problems += "$where: ${it.describe()}" }
                     }
+                    // After what the page said was read: a request held back here fails by the tester's own doing.
+                    if ("mobile" in checks) checkMenus(job, path, where, width, problems, layers)
                     if ((problems.size > before || saidWrong) && firstFailing == null) firstFailing = job
                 }
                 if ("session" in checks) checkSessionExpiry(jobs.first().page, problems)
@@ -223,7 +233,13 @@ internal class SiteHealthRunFunction(
         if (device == Device.DESKTOP) return
         val screen = device?.width ?: width
         val overflow = act("measure $path at ${screen}px") { runtime.session.horizontalOverflow(screen, device?.height ?: PHONE_HEIGHT) }
-        if (overflow != null && overflow > TOLERANCE_PX) problems += "$where is $overflow px wider than a ${screen}px screen"
+        if (overflow != null && overflow > TOLERANCE_PX) {
+            problems += "$where is $overflow px wider than a ${screen}px screen"
+        } else if (overflow != null && device == Device.PHONE) {
+            // A zoomed-in page and the smallest phones have this width; nobody should have to scroll it sideways either.
+            val narrow = act("measure $path at ${NARROWEST}px") { runtime.session.horizontalOverflow(NARROWEST, device.height) } ?: 0
+            if (narrow > TOLERANCE_PX) problems += "$where is $narrow px wider than a ${NARROWEST}px screen"
+        }
         // A job of a device is on its screen already; without one the page is looked at on a phone and put back.
         val own = if (device == null) runtime.session.resizeViewport(screen, PHONE_HEIGHT) else null
         try {
@@ -231,15 +247,74 @@ internal class SiteHealthRunFunction(
             facts.coveredButtons.forEach {
                 problems += "$where: the button '$it' lies under something else on a ${screen}px screen and cannot be pressed"
             }
-            if (facts.overlaps.isEmpty()) return
+            if (facts.overlaps.isEmpty() && facts.textOverlaps.isEmpty() && facts.clippedTexts.isEmpty()) return
             // A layout still moving into place passes through such states: only what stays so is told.
             delay(STAYS)
-            val stayed = act("look for covered buttons on $path again") { runtime.session.pageFacts() }?.overlaps.orEmpty()
-            facts.overlaps.filter { it in stayed }.forEach {
+            val stayed = act("look for covered buttons on $path again") { runtime.session.pageFacts() } ?: return
+            facts.overlaps.filter { it in stayed.overlaps }.forEach {
                 problems += "$where: '${it.name}' lies under '${it.over}' on a ${screen}px screen and cannot be pressed"
+            }
+            // The rows of a list are laid out alike, so what lies over the same text in several of them is one problem.
+            val lying = facts.textOverlaps.filter { it in stayed.textOverlaps }.toMutableList()
+            while (lying.isNotEmpty()) {
+                val one = lying.removeFirst()
+                val alike = lying.filter { it.name == one.name || it.over == one.over }
+                lying -= alike.toSet()
+                val more = if (alike.isEmpty()) "" else ", and so in ${alike.size} more places"
+                problems += "$where: the texts '${one.name}' and '${one.over}' lie over each other on a ${screen}px screen$more"
+            }
+            facts.clippedTexts.filter { it in stayed.clippedTexts }.forEach {
+                problems += "$where: '$it' is cut off on a ${screen}px screen, with no sign of the rest and no way to scroll to it"
             }
         } finally {
             own?.let { runtime.session.resizeViewport(it.width, it.height) }
+        }
+    }
+
+    /** Menus and dialogs of the page that open outside the screen of a phone or a tablet, each told once per step. */
+    private suspend fun RunTrace.checkMenus(
+        job: PageShare.Job,
+        path: String,
+        where: String,
+        width: Int,
+        problems: MutableList<String>,
+        layers: MutableSet<String>,
+    ) {
+        val device = job.device
+        if (device == Device.DESKTOP) return
+        val screen = device?.width ?: width
+        val own = if (device == null) runtime.session.resizeViewport(screen, PHONE_HEIGHT) else null
+        try {
+            for (layer in openedOutside(path)) {
+                val words = "what '${layer.name}' opens begins ${layer.px} px outside a ${screen}px screen (${layer.side})"
+                if (layers.add("${layer.name} ${layer.side} $screen")) problems += "$where: $words"
+            }
+        } finally {
+            own?.let { runtime.session.resizeViewport(it.width, it.height) }
+        }
+    }
+
+    /** Opens the page's menus and dialogs with nothing let out that writes, each time twice before it is told. */
+    private suspend fun RunTrace.openedOutside(path: String): List<LayerFact> {
+        val session = runtime.session
+        if (!act("let the page change nothing on the site") { session.holdWrites() }) return emptyList()
+        return try {
+            val first = act("open the menus of $path") { session.layersOutside() }
+            if (first.isEmpty()) return emptyList()
+            val again = act("open the menus of $path again") { session.layersOutside() }
+            first.filter { it in again }
+        } finally {
+            // What the page puts off for a moment must not go out once writes are let through again.
+            withContext(NonCancellable) {
+                try {
+                    session.reload()
+                } catch (e: BrowserActionException) {
+                    note("the page was not loaded again after its menus were opened", StepStatus.SKIPPED, e.message)
+                    withTimeoutOrNull(LEAVING) { session.navigate("about:blank") }
+                } finally {
+                    session.releaseWrites()
+                }
+            }
         }
     }
 
@@ -305,10 +380,12 @@ internal class SiteHealthRunFunction(
         const val DEFAULT_WIDTH = 375
         const val DEFAULT_MAX_LINKS = 30
         private const val PHONE_HEIGHT = 812
+        private const val NARROWEST = 320
+        private val LEAVING = 10.seconds
         private const val TOLERANCE_PX = 1
         private val STAYS = 1.seconds
         private const val BROKEN = 400
-        private const val MAX_LISTED = 10
+        private const val MAX_LISTED = 15
 
         /** Shorter than the longest detail a step record keeps, so no page of a message is cut off. */
         private const val MAX_KEPT = 1_800

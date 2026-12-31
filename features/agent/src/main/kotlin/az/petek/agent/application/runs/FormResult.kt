@@ -11,9 +11,13 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.FormField
+import az.petek.browser.domain.FormParts
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageSnapshot
+import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
 
 private const val INVALID_FIELD = "[aria-invalid=\"true\"]"
@@ -22,12 +26,21 @@ private const val INVALID_FIELD = "[aria-invalid=\"true\"]"
 private const val PRAISE = ".success, .alert-success, .is-success, [class*=\"success-\"], [class*=\"-success\"], [class*=\"_success\"]"
 private val SUCCESS = 200..299
 internal const val REFUSED_FROM = 400
+private const val BROKEN_FROM = 500
+private val NO_RULE = setOf(401, 403, 408, 429)
 private const val MIN_TYPED = 3
+
+/** What a tester types into a part it only has to get past. */
+private const val PART_TEXT = "Petek"
 private const val MAX_LINE = 80
 internal val FORM_WAIT = 10.seconds
+private val EDITOR_LOADS = 1.seconds
 
 /** What a visitor types into or chooses from, as the accessibility tree calls it. */
 private val FIELD_ROLES = setOf("textbox", "spinbutton", "combobox", "searchbox", "checkbox", "radio", "listbox")
+
+/** A name of blanks between quotes says as much as a name that was taken out of them. */
+private val EMPTY_QUOTES = Regex("[\"'«“„]\\s*[\"'»”“]")
 
 /** Whether somebody is signed in: the page names them, or offers to sign out. */
 internal suspend fun RunTrace.signedIn(): Boolean =
@@ -39,13 +52,29 @@ internal suspend fun RunTrace.formOn(
     submit: String,
 ): List<FormField>? {
     // The button that shows the form may be gone once the form was sent often enough: every bill is paid.
-    if (RunTrace.PRESSED !in page) {
+    if (RunTrace.PRESSED !in page && RunTrace.PASSED !in page) {
         open(page)
     } else if (!opens(page)) {
         return null
     }
     if (!waitFor(submit, FORM_WAIT)) return null
-    return act("read the fields of the form") { runtime.session.formFields(submit) }
+    val fields = act("read the fields of the form") { runtime.session.formFields(submit) }
+    if (fields?.any { it.type == "textarea" } != true) return fields
+    // An editor that loads late takes the place of the plain field, which nobody can type in any more.
+    delay(EDITOR_LOADS)
+    return fields.filter { it.type != "textarea" || runtime.session.isSelectorVisible(it.selector) }
+}
+
+/** Fills in the form of [button], one part of several, and sends it on; whether another part or page is shown now. */
+internal suspend fun RunTrace.passForm(button: String): Boolean {
+    if (!waitFor(button, FORM_WAIT)) return false
+    val fields = act("read the fields of the form") { runtime.session.formFields(button) }.orEmpty()
+    val name = runtime.session.readText(button).orEmpty()
+    FormParts.refusal(ShownList.pathOf(currentUrl()), name, fields.map { "${it.label} ${it.names}" })?.let {
+        throw RunFailure(FailureReason.MISSING_PREREQUISITE, "the form of ${describe(button)} is not passed: $it")
+    }
+    val result = sendForm(button, fields, FormValues.of(fields, runtime.identity, now(), PART_TEXT))
+    return result.moved || (fields.isNotEmpty() && result.left)
 }
 
 /** What the site did with the form: its answers to the page's own requests, the address, and the new texts. */
@@ -68,10 +97,18 @@ internal class FormResult(
     val shown: Set<String> = emptySet(),
     /** The form's own fields are gone and others stand there: the page went on to a next step. */
     val asksMore: Boolean = false,
+    /** None of the form's fields is on the page any more. */
+    val left: Boolean = false,
 ) {
     /** What was sent is to be confirmed first, so nothing is taken yet. */
     val waits get() = lines.any { SiteWords.PENDING.containsMatchIn(it.text) }
     val refused get() = invalid || writes.any { it.status >= REFUSED_FROM } || lines.any { it.refuses }
+
+    /** The site took what was sent: every request it was asked by was answered well. */
+    val taken get() = !refused && !waits && writes.isNotEmpty() && writes.all { it.status < REFUSED_FROM }
+
+    /** Refused for what was sent, not for who sent it, how often, or because the site broke. */
+    val ruled get() = refused && writes.none { it.status in NO_RULE || it.status >= BROKEN_FROM }
 
     /** A refusal, or nothing at all: the browser itself or the page kept the form back. */
     val turnedDown get() = refused || (writes.isEmpty() && !moved && lines.isEmpty())
@@ -85,18 +122,28 @@ internal class FormResult(
 
     /**
      * Accepted beyond doubt: a site that sends the browser back to the same page without a word of what was typed
-     * may as well have refused in words nobody listed here.
+     * may as well have refused in words nobody listed here. A part of a longer form is taken when the next part is shown.
      */
-    val confirmed get() = accepted && (lines.any { it.typed } || (moved && writes.isNotEmpty()) || writes.any { it.status in SUCCESS })
+    val confirmed
+        get() =
+            accepted &&
+                (lines.any { it.typed } || (moved && writes.isNotEmpty()) || writes.any { it.status in SUCCESS } || (left && !searched))
 
     /** Nothing was sent, and the page says that it is done. */
     val done get() = showed && !refused && (praised || lines.any { SiteWords.DONE.containsMatchIn(it.text) })
+
+    /** The line that tells most: a refusal, else what was said once the page was done working. */
+    private val saying
+        get() =
+            lines.filter { it.text.isNotEmpty() }.let { said ->
+                said.firstOrNull { it.refuses } ?: said.firstOrNull { !BUSY.containsMatchIn(it.text) } ?: said.firstOrNull()
+            }
 
     fun describe(): String =
         listOfNotNull(
             writes.joinToString { it.describe() }.ifEmpty { "nothing was sent" },
             "now on $landed".takeIf { moved },
-            (lines.firstOrNull { it.refuses } ?: lines.firstOrNull { it.text.isNotEmpty() })?.let {
+            saying?.let {
                 "it says '${it.text.take(
                     MAX_LINE,
                 )}'"
@@ -136,20 +183,22 @@ internal suspend fun RunTrace.sendForm(
     FormValues.fill(this, fields, values)
     val filled = runtime.session.snapshot()
     val before = visibleLines(runtime.session)
+    val there = fields.filter { runtime.session.isSelectorVisible(it.selector) }
     val praisedBefore = runtime.session.isSelectorVisible(PRAISE)
     val address = currentUrl()
     // Read once before the start, so answers to earlier requests are not taken for this one's.
     runtime.session.mutations(now())
     val since = now()
     // A button the page holds back until the form is right refuses it without a word.
-    if (!isHeldBack(submit)) click(submit)
+    if (!isHeldBack(submit)) clickUncovered(submit, values.keys)
     val (writes, shown) = settle(runtime.session, since, before)
     // A number is told like every other one: "limit: 5001" and "limit: 1" say the same.
     val typed = values.values.filter { it.length >= MIN_TYPED && it.any(Char::isLetter) }.sortedByDescending { it.length }
     val lines =
         shown
             .map { line ->
-                FormLine(typed.fold(line) { text, value -> text.replace(value, "") }.withoutNumbers(), typed.any { it in line })
+                val said = typed.fold(line) { text, value -> text.replace(value, "") }.replace(EMPTY_QUOTES, "\"\"")
+                FormLine(said.withoutNumbers(), typed.any { it in line })
             }.toSet()
     val landed = currentUrl()
     val now = runtime.session.snapshot()
@@ -166,7 +215,25 @@ internal suspend fun RunTrace.sendForm(
         linesOf(now),
         shown,
         asksMore(fieldNames(filled), fieldNames(now), fields),
+        there.isNotEmpty() && there.none { runtime.session.isSelectorVisible(it.selector) },
     )
+}
+
+/** Presses [submit]; the choices of one of the [typed] fields that stayed open over it are closed first, as somebody at the keyboard would. */
+private suspend fun RunTrace.clickUncovered(
+    submit: String,
+    typed: Set<String>,
+) {
+    try {
+        click(submit)
+    } catch (e: BrowserActionException) {
+        if (!RunTrace.isCovered(e)) throw e
+        val last = typed.lastOrNull { runtime.session.isSelectorVisible(it) } ?: throw e
+        press(last, "Escape")
+        // A window that closed with it took the form along: there is nothing left to press.
+        if (!runtime.session.isSelectorVisible(submit) || !runtime.session.isSelectorVisible(last)) throw e
+        click(submit)
+    }
 }
 
 internal fun linesOf(page: PageSnapshot): List<String> =

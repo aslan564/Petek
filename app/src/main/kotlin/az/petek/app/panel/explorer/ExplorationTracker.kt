@@ -322,6 +322,7 @@ internal class ExplorationTracker(
             when {
                 summary.status == ExplorationStatus.TIMED_OUT -> "Vaxt büdcəsi bitdi; öyrənilənlər saxlanıldı."
                 summary.status == ExplorationStatus.CANCELLED -> "Dayandırıldı; öyrənilənlər saxlanıldı."
+                summary.pagesUnread > 0 -> "Səhifə limiti (${budget.maxPages}) doldu; tapılan ${summary.pagesUnread} səhifəyə baxılmadı."
                 summary.pageBudgetReached -> "Səhifə limiti (${budget.maxPages}) doldu; bəzi səhifələrə baxılmadı."
                 else -> null
             }

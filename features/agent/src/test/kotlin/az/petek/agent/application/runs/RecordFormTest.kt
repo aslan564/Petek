@@ -28,7 +28,7 @@ class RecordFormTest {
         val first = FormField("#limit", "text", "Usage limit", optional = false, value = "1", required = true)
         val name = FormField("#name", "text", label, optional = false)
 
-        (RecordForm.of(listOf(first, name))?.name?.selector == "#name") shouldBe found
+        (RecordForm.of(listOf(first, name), "/things")?.name?.selector == "#name") shouldBe found
     }
 
     private fun day(label: String) = FormField("#$label", "date", label, optional = false)
@@ -36,7 +36,7 @@ class RecordFormTest {
     private fun periodOf(
         start: String,
         end: String,
-    ) = RecordForm.of(listOf(FormField("#name", "text", "Name", optional = false), day(start), day(end)))?.period
+    ) = RecordForm.of(listOf(FormField("#name", "text", "Name", optional = false), day(start), day(end)), "/things")?.period
 
     @ParameterizedTest
     @CsvSource(
@@ -133,6 +133,34 @@ class RecordFormTest {
 
         (RecordForm.refusal("/", "#go", fields, button, listed = true) != null) shouldBe true
         (RecordForm.refusal("/things/new", "#go", answered, button) != null) shouldBe true
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Write a note about this page update (optional).,true",
+        "Commit message,false",
+        "Message,false",
+        "Note for the team,false",
+        "Message for the change manager,false",
+        "Message about this update,false",
+        "Send followers a note about this update,false",
+        "Note about this update,false",
+        "Note about this page update for your manager,false",
+        "Message to customers: a note about this edit,false",
+    )
+    fun `a note kept with the change is no message to somebody`(
+        says: String,
+        kept: Boolean,
+    ) {
+        val note = FormField("#note", "text", says, optional = true, names = "message")
+        val title = FormField("#title", "text", "Title", optional = false)
+        val text = FormField("#text", "textarea", "Content", optional = false)
+
+        (RecordForm.refusal("/things/new", "#go", listOf(title, text, note), "Save page") == null) shouldBe kept
+        RecordForm.refusal("/things/new", "#go", listOf(note), "Save page") shouldBe "its form writes to somebody"
+        for (beside in listOf(FormField("#n", "checkbox", "Notify followers", optional = true), title.copy(label = "Recipients"))) {
+            RecordForm.refusal("/things/new", "#go", listOf(title, note, beside), "Save page") shouldBe "its form writes to somebody"
+        }
     }
 
     @ParameterizedTest

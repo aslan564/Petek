@@ -11,11 +11,14 @@
 
 package az.petek.orchestration.application
 
+import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
@@ -173,7 +176,10 @@ internal class ProgressReportingSession(
 
     override suspend fun takeKeptOff(): String? = tracked { delegate.takeKeptOff() }
 
-    override suspend fun lookBehind(selector: String) = tracked { delegate.lookBehind(selector) }
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) = tracked { delegate.lookBehind(selector, typed) }
 
     override suspend fun endLookBehind(): List<String> = tracked { delegate.endLookBehind() }
 
@@ -222,6 +228,12 @@ internal class ProgressReportingSession(
     ): WindowPlace? = tracked { delegate.windowPlace(selector, text) }
 
     override suspend fun pageFacts(): PageFacts? = tracked { delegate.pageFacts() }
+
+    override suspend fun accessFacts(): AccessFacts? = tracked { delegate.accessFacts() }
+
+    override suspend fun basketFacts(): BasketFacts? = tracked { delegate.basketFacts() }
+
+    override suspend fun layersOutside(): List<LayerFact> = tracked { delegate.layersOutside() }
 
     override suspend fun rowsWith(text: String): TextRows? = tracked { delegate.rowsWith(text) }
 

@@ -14,6 +14,7 @@ package az.petek.orchestration.application
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
@@ -64,13 +65,19 @@ class ClosedPathsBrowserSession(
 
     override suspend fun doubleClickSelector(selector: String) = acting { delegate.doubleClickSelector(selector) }
 
-    override suspend fun lookBehind(selector: String) = acting { delegate.lookBehind(selector) }
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) = acting { delegate.lookBehind(selector, typed) }
 
     override suspend fun hoverSelector(selector: String) = acting { delegate.hoverSelector(selector) }
 
     override suspend fun goBack(): Boolean = acting { delegate.goBack() }
 
     override suspend fun reload() = acting { delegate.reload() }
+
+    // It opens the page's menus.
+    override suspend fun layersOutside(): List<LayerFact> = acting { delegate.layersOutside() }
 
     // It loads the page again.
     override suspend fun look(request: LookRequest): PageLook? = acting { delegate.look(request) }

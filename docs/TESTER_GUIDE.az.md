@@ -184,7 +184,10 @@ sonrakıların hamısını sındırır.
   Nəsə yaradan forma üçün
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
   şey saxlanırsa, keçmir. Düymə bir-birinə bənzər sətirlərin siyahısındadırsa və onun sətrində sahə yoxdursa, addım qərar
-  vermir: yadda saxlanılanları tanımaq üçün mətn yoxdur. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  vermir: yadda saxlanılanları tanımaq üçün mətn yoxdur. Mağaza üçün `run: {function: basket_checks, args: {page: /shop}}`
+  yazın: səbəti doldurur, cəmini və saylarını yoxlayır, sonra boşaldır, heç vaxt ödəmir. Bir neçə addımlı forma üçün
+  `run: {function: form_parts, args: {page: /join, submit: "#next"}}` yazın: geri qayıdanda yazılanlar itirsə, keçmir. Belə
+  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
   (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
   `shows` mətni yeni olmalıdır: səhifədə forma doldurulmazdan əvvəl də olan mətn heç nə demir və yekunda bu yazılır.
@@ -193,7 +196,7 @@ sonrakıların hamısını sındırır.
   Yeni qeydi formadan öz səhifəsinə, siyahıya və redaktə formasına qədər izləmək üçün yazın:
   `run: {function: record_checks, args: {page: /items/new, submit: "#save", list: /items}}`. Forma siyahının üstündə və ya
   yanındadırsa, `list` yazılmaya bilər. Kiməsə yazan forma (mesaj, cavab üçün ünvan) göndərilmir. Düyməsində yalnız "Göndər" yazılan
-  forma da göndərilmir, əgər nə `list`, nə də ünvan (`/items/new`) onun qeyd yaratdığını göstərir: addım buraxılır. Yaratdığı qeydlər saytda qalır, adları "Pətək" sözü ilə başlayır.
+  forma da göndərilmir, əgər nə `list`, nə də ünvan (`/items/new`) onun qeyd yaratdığını göstərir: addım buraxılır. Yaratdığı birinci qeydi silmənin işlədiyini yoxlamaq üçün özü silir; qalanları saytda qalır, adları "Pətək" sözü ilə başlayır.
   Layihə başqasının yazısının üstünə yazan, bütün saytın ayarını və ya testçinin öz giriş məlumatını dəyişən formanı heç vaxt
   göndərmir, özünün yaratmadığı heç nəyi ləğv etmir, dayandırmır və pulunu qaytarmır. Yalnız özünün yaratdığını təsdiqləyir, rədd edir və ya bağlayır; belə forma yoxlanmalıdırsa, addımını bərpa edə bildiyiniz saytda özünüz yazın. Belə addım saytın nə etdiyini ayırd edə bilməyəndə buraxılmış sayılır, hesabat isə onu
   yoxlanmayanların arasında adı ilə göstərir.

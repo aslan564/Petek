@@ -29,18 +29,24 @@ internal class HeldSockets private constructor(
     fun release() {
         runCatching { browser.send("Page.removeScriptToEvaluateOnNewDocument", JsonObject().apply { addProperty("identifier", script) }) }
         runCatching { browser.detach() }
-        page.frames().forEach { frame -> runCatching { frame.evaluate(FREE) } }
+        page.frames().forEach { frame -> runCatching { within(frame, FREE) } }
     }
 
     companion object {
         private const val TELL = "__petekSocketWanted"
         private const val HOLD =
-            "(() => { if (window.__petekFreeSockets) return; const real = window.WebSocket; " +
+            "(() => { if (window.__petekFreeSockets) return true; const real = window.WebSocket; " +
                 "window.WebSocket = class extends real { constructor(url) { " +
                 "try { window.$TELL(String(url).split('?')[0]); } catch (e) {} " +
                 "throw new DOMException('not opened', 'SecurityError'); } }; " +
-                "window.__petekFreeSockets = () => { window.WebSocket = real; delete window.__petekFreeSockets; }; })()"
-        private const val FREE = "() => { if (window.__petekFreeSockets) window.__petekFreeSockets(); }"
+                "window.__petekFreeSockets = () => { window.WebSocket = real; delete window.__petekFreeSockets; }; return true; })()"
+        private const val FREE = "(() => { if (window.__petekFreeSockets) window.__petekFreeSockets(); return true; })()"
+
+        /** How long the page itself gets to answer on a busy machine, a frame in it, and one whose page did not begin to arrive. */
+        private const val PAGE_ANSWER_MS = 20_000.0
+        private const val ANSWER_MS = 5_000.0
+        private const val EMPTY_ANSWER_MS = 300.0
+        private const val POLLING_MS = 50.0
 
         /** Null when the browser cannot promise it (not Chromium). */
         fun of(
@@ -67,13 +73,27 @@ internal class HeldSockets private constructor(
             }
         }
 
-        /** A frame that went away meanwhile opens nothing any more. */
+        /** A frame that went away meanwhile, or whose page did not begin to arrive yet (a map further down), opens nothing. */
         private fun holdIn(frame: Frame) {
             try {
-                frame.evaluate(HOLD)
+                within(frame, HOLD)
             } catch (e: PlaywrightException) {
-                if (!frame.isDetached) throw e
+                if (!frame.isDetached && frame.url().isNotEmpty()) throw e
             }
+        }
+
+        /** `evaluate` waits for ever on a frame without a document, so [script] is waited for as a condition, which ends. */
+        private fun within(
+            frame: Frame,
+            script: String,
+        ) {
+            val limit =
+                when {
+                    frame.parentFrame() == null -> PAGE_ANSWER_MS
+                    frame.url().isEmpty() -> EMPTY_ANSWER_MS
+                    else -> ANSWER_MS
+                }
+            frame.waitForFunction(script, null, Frame.WaitForFunctionOptions().setTimeout(limit).setPollingInterval(POLLING_MS))
         }
     }
 }

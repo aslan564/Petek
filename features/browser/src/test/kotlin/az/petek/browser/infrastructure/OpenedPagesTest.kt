@@ -225,6 +225,19 @@ class OpenedPagesTest {
             session.snapshot().visibleText shouldNotBe before.visibleText
         }
 
+    @Test
+    fun `the back button works between pages a site draws without loading them, and says so`() =
+        inSession { session ->
+            session.goBack() shouldBe false
+            session.navigate("/app")
+            session.clickSelector("#plain")
+            session.currentUrl() shouldBe "$siteUrl/app/plain"
+
+            session.goBack() shouldBe true
+
+            session.currentUrl() shouldBe "$siteUrl/app"
+        }
+
     private companion object {
         const val API_MS = 400L
         const val TRICKLE_MS = 60L

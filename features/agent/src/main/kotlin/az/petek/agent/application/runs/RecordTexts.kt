@@ -22,7 +22,7 @@ internal data class RecordText(
     val whole: String,
 ) {
     /** What it begins with: enough to find it by. */
-    val first: String get() = "${OwnTexts.MARK} $code"
+    val first: String get() = if (whole.startsWith(OwnTexts.WORD_MARK)) "${OwnTexts.WORD_MARK}$code" else "${OwnTexts.MARK} $code"
     val last: String get() = endOf(code)
 
     /** The words that stand between tags in it. */
@@ -52,6 +52,15 @@ internal data class RecordText(
             word: String = "qeyd",
         ) = RecordText(code, "${OwnTexts.MARK} $code $word ${endOf(code)}")
 
+        /** One word of small letters: what a tag, a branch or a short address takes. */
+        fun word(code: String) = RecordText(code, "${OwnTexts.WORD_MARK}$code-${endOf(code)}")
+
+        /** A name with a bracket nobody closed: a pattern for a site that reads one in it, plain text for any other. */
+        fun bracket(
+            code: String,
+            isWord: Boolean,
+        ) = RecordText(code, if (isWord) "${OwnTexts.WORD_MARK}$code[a-" else "${OwnTexts.MARK} $code [a- ${endOf(code)}")
+
         /** A name with all that breaks addresses and pages, as much of it as [most] characters hold (0: no limit). */
         fun awkward(
             code: String,
@@ -67,6 +76,12 @@ internal data class RecordText(
         /** Three lines with a lone `<`, quotes and letters of several alphabets. */
         fun lines(code: String) =
             RecordText(code, "${OwnTexts.MARK} $code birinci & \"iki\"\n5 < 6 və 50% a/b\nüçüncü ƏĞİı 😀 ${endOf(code)}")
+
+        /** A name whose last word has no place to break, [length] characters in all. */
+        fun oneWord(
+            code: String,
+            length: Int,
+        ) = RecordText(code, "${OwnTexts.MARK} $code".padEnd(length, 'W'))
 
         /** [length] characters of words. */
         fun long(

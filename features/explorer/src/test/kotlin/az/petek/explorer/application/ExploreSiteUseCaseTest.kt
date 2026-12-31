@@ -44,6 +44,7 @@ import az.petek.llm.testing.ScriptedLlmClient
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -580,6 +581,19 @@ class ExploreSiteUseCaseTest {
         }
 
     @Test
+    fun `an address the owner wrote is opened first, though no page links to it, and what is below it next`() =
+        runTest {
+            publicSite()
+            site.page("/archive/labels", "Labels") { link("Red", "/archive/labels/red") }
+            site.page("/archive/labels/red", "Red") { text("A label") }
+
+            val result = useCase().execute(request(budget = ExplorationBudget(maxPages = 3), instructions = "Yoxla: /archive/labels"))
+
+            result.model.pages.map { it.urlPattern } shouldContainExactly
+                listOf("/login", "/archive/labels", "/archive/labels/red")
+        }
+
+    @Test
     fun `logged-in roles are compared to infer who may not do what`() =
         runTest {
             loggedInSite()
@@ -833,6 +847,28 @@ class ExploreSiteUseCaseTest {
             refused.message shouldContain "production host"
             repository.records.shouldBeEmpty()
             site.sessions.shouldBeEmpty()
+        }
+
+    @Test
+    fun `a page the instructions say to leave alone is not read, not even where another link leads to it`() =
+        runTest {
+            site.page("/", "Portal") {
+                link("Labels", "/labels")
+                link("Reports", "/reports")
+                link("Old reports", "/old-reports")
+            }
+            site.page("/labels", "Labels") { link("Reports of labels", "/reports/labels") }
+            site.page("/reports", "Reports") {}
+            site.page("/reports/labels", "Reports of labels") {}
+            site.redirect("/old-reports", "/reports")
+
+            val result = useCase().execute(request(instructions = "Test everything, but do not touch /reports."), observer = observer)
+
+            result.model.pages.map { it.urlPattern } shouldBe listOf("/", "/labels")
+            val notes = result.record.summary!!.notes
+            notes shouldContain "Left alone, as the instructions say: /reports"
+            notes shouldContain
+                "anonymous: /old-reports leads to /reports, which the instructions say to leave alone, so it was not learned"
         }
 
     @Test
@@ -1510,8 +1546,185 @@ class ExploreSiteUseCaseTest {
                     "[data-testid=\"refresh\"]",
                     ":text-is(\"Plătește\")",
                     ":text-is(\"Yeni hesab\")",
+                    // A card that names a bill may open it.
+                    "[data-petek-ref=\"4\"]",
                 ).map { "lookBehind $it" }
             site.sessions.flatMap { it.actions }.none { it.startsWith("click") } shouldBe true
+        }
+
+    @Test
+    fun `a form behind a card is learned with words that open the card again, not with a mark that is gone by then`() =
+        runTest {
+            fun FakeSite.PageBuilder.cards() {
+                clickable("Azərsu, iyul 20 AZN")
+                clickable("Azərişıq, iyul 14 AZN")
+            }
+            site.page("/", "Hesablar") { cards() }
+            site.page("/noting", "Hesablar") {
+                cards()
+                form("/note") {
+                    field("note", "text", "Qeyd")
+                    submit("Yadda saxla", "save")
+                }
+            }
+            site.opens += "[data-petek-ref=\"1\"]" to "/noting"
+
+            val home =
+                useCase()
+                    .execute(request())
+                    .model.pages
+                    .first { it.urlPattern == "/" }
+
+            home.forms.single().opener shouldBe ":text-is(\"Azərsu, iyul 20 AZN\")"
+        }
+
+    @Test
+    fun `a page that only a button or a card leads to is read like one behind a link, one that is written to is not`() =
+        runTest {
+            site.page("/", "Shop") {
+                clickable("Blue mug 12.00")
+                clickable("Green mug 14.00")
+                clickable("Our story")
+                button("Cart (0)", "cart")
+                button("Restock", "restock")
+                button("Log out", "leave")
+            }
+            site.page("/goods/7", "Blue mug") { text("In stock") }
+            site.page("/story", "Our story") { text("Since 1990") }
+            site.page("/basket", "Cart") { button("Checkout", "checkout") }
+            site.page("/checkout", "Checkout") { text("Nothing to pay") }
+            site.page("/restocked", "Restocked") { text("Done") }
+            site.page("/bye", "Bye") { text("Bye") }
+            site.leads += mapOf("Blue mug 12.00" to "/goods/7", "Our story" to "/story")
+            site.leads +=
+                mapOf("cart" to "/basket", "checkout" to "/checkout", "restock" to "/restocked", "leave" to "/bye")
+                    .mapKeys { "[data-testid=\"${it.key}\"]" }
+            site.writes += "[data-testid=\"restock\"]"
+
+            val pages =
+                useCase()
+                    .execute(request())
+                    .model.pages
+                    .map { it.urlPattern }
+
+            pages shouldContainAll listOf("/", "/goods/{id}", "/story", "/basket", "/checkout")
+            pages.none { it in setOf("/restocked", "/bye") } shouldBe true
+        }
+
+    @Test
+    fun `neither a link nor a button that leads to a page to be left alone is an action to try`() =
+        runTest {
+            site.page("/", "Desk") {
+                link("New bill", "/invoices/new")
+                link("New label", "/labels/new")
+                button("Open the bills", "bills")
+                button("Open the labels", "labels")
+            }
+            site.page("/invoices/new", "New bill") { text("Bill") }
+            site.page("/invoices", "Bills") { text("Bills") }
+            site.page("/labels/new", "New label") { text("Label") }
+            site.page("/labels", "Labels") { text("Labels") }
+            site.leads += mapOf("bills" to "/invoices", "labels" to "/labels").mapKeys { "[data-testid=\"${it.key}\"]" }
+            // The page behind it writes down that it was seen.
+            site.writes += "[data-testid=\"bills\"]"
+            val names = listOf("New bill", "New label", "Open the bills", "Open the labels")
+            val llm =
+                ScriptedLlmClient { request ->
+                    buildJsonObject {
+                        put("purpose", "Page")
+                        putJsonArray("actions") {
+                            names.forEach { name ->
+                                Regex("""\[(\d+)] (?:button|link) "$name"""").find(prompt(request))?.let { found ->
+                                    addJsonObject {
+                                        put("ref", found.groupValues[1].toInt())
+                                        put("name", name)
+                                        put("kind", "CREATE")
+                                    }
+                                }
+                            }
+                        }
+                        putJsonArray("unknowns") {}
+                    }
+                }
+
+            suspend fun actions(instructions: String?) =
+                useCase(llm)
+                    .execute(request(instructions = instructions))
+                    .model.actions
+                    .map { it.name }
+                    .toSet()
+
+            actions(null) shouldBe names.toSet()
+            actions("Do not touch /invoices.") shouldBe setOf("New label", "Open the labels")
+        }
+
+    @Test
+    fun `a button of the header that leads to a page to be left alone is no action on any page`() =
+        runTest {
+            val pages = listOf("/labels", "/tags", "/people", "/prices")
+            site.page("/", "Desk") { pages.forEach { link("Go to $it", it) } }
+            pages.forEach { path -> site.page(path, "List $path") { button("New invoice") } }
+            site.page("/invoices", "Bills") { text("Bills") }
+            site.leads["role=button[name=\"New invoice\"]"] = "/invoices"
+            val llm =
+                ScriptedLlmClient { request ->
+                    buildJsonObject {
+                        put("purpose", "Page")
+                        putJsonArray("actions") {
+                            Regex("""\[(\d+)] button "New invoice"""").find(prompt(request))?.let { found ->
+                                addJsonObject {
+                                    put("ref", found.groupValues[1].toInt())
+                                    put("name", "New invoice")
+                                    put("kind", "CREATE")
+                                }
+                            }
+                        }
+                        putJsonArray("unknowns") {}
+                    }
+                }
+
+            suspend fun places(instructions: String?) =
+                useCase(llm)
+                    .execute(request(instructions = instructions))
+                    .model.actions
+                    .size
+
+            places(null) shouldBe pages.size
+            places("Do not touch /invoices.") shouldBe 0
+        }
+
+    @Test
+    fun `the parts of a form are learned one after the other, whether or not each opens at its own address`() =
+        runTest {
+            site.page("/", "Start") { link("Join", "/join") }
+            site.page("/join", "Personal") {
+                form("/join") {
+                    field("First name", "name")
+                    submit("Next", "to-account")
+                }
+            }
+            site.page("/join/account", "Account") {
+                form("/join/account") {
+                    field("Email", "email", "email")
+                    submit("Next", "to-review")
+                }
+            }
+            site.page("/join/review", "Review") {
+                form("/join/review") {
+                    textarea("Remarks", "remarks")
+                    submit("Create account", "create")
+                }
+            }
+            site.leads["[data-testid=\"to-account\"]"] = "/join/account"
+            site.opens["[data-testid=\"to-review\"]"] = "/join/review"
+            site.needs += site.leads.keys + site.opens.keys
+
+            val pages = useCase().execute(request()).model.pages
+
+            pages.map { it.urlPattern } shouldContainAll listOf("/join", "/join/account")
+            val review =
+                pages.first { it.urlPattern == "/join/account" }.forms.single { it.submitSelector == "[data-testid=\"create\"]" }
+            review.openedFrom("/join/account") shouldBe "/join/account pass [data-testid=\"to-review\"]"
         }
 
     @Test

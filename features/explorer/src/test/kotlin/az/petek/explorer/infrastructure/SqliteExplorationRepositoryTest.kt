@@ -97,6 +97,7 @@ class SqliteExplorationRepositoryTest {
             phasesRun = listOf(ExplorationPhase.ANONYMOUS),
             phasesSkipped = mapOf(ExplorationPhase.TRIAL_TOUCH to "allowWrites is false"),
             notes = listOf("robots.txt keeps 1 path rule(s) out of the exploration"),
+            pagesUnread = 7,
         )
 
     private val finding =

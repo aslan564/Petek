@@ -65,9 +65,43 @@ class RecordTextsTest {
         val slug = field("Slug")
         val title = field("Title")
         val email = field("Contact e-mail")
-        RecordForm.of(listOf(slug, email, title)).shouldNotBeNull().name shouldBe title
-        RecordForm.of(listOf(slug, email)) shouldBe null
-        RecordForm.of(listOf(field("Title", value = "Somebody's"))) shouldBe null
+        RecordForm.of(listOf(slug, email, title), "/things").shouldNotBeNull().name shouldBe title
+        RecordForm.of(listOf(slug, email), "/things") shouldBe null
+        RecordForm.of(listOf(field("Title", value = "Somebody's")), "/things") shouldBe null
+        // On a page for a new one the text is a proposal.
+        RecordForm.of(listOf(field("Title", value = "Home")), "/wiki?action=_new").shouldNotBeNull()
+        RecordForm.of(listOf(field("Title", value = "Home")), "/newsletter/1") shouldBe null
+    }
+
+    @Test
+    fun `a name said with the kind of the record is found, and a colour never takes its place`() {
+        val colour = field("#").copy(names = "color", required = true)
+        for (label in listOf("Voucher Name", "Label name", "Name")) {
+            RecordForm
+                .of(listOf(colour, field(label)), "/things")
+                .shouldNotBeNull()
+                .name.label shouldBe label
+        }
+        for (label in listOf("User name", "Domain name", "Bank name", "Street")) {
+            RecordForm
+                .of(listOf(field(label), field("Title")), "/things")
+                .shouldNotBeNull()
+                .name.label shouldBe "Title"
+        }
+        RecordForm.of(listOf(colour), "/things") shouldBe null
+        val rule = field("Protected tag pattern").copy(required = true)
+        RecordForm.of(listOf(rule, field("Teams")), "/things").shouldNotBeNull().name shouldBe rule
+    }
+
+    @Test
+    fun `a second name of a record is known, and the nameless search of a list of choices is no text of it`() {
+        val tag = field("Tag name")
+        val title = field("Title")
+        val form = RecordForm.of(listOf(tag, title, field("Remark"), field("")), "/releases/new").shouldNotBeNull()
+
+        form.name shouldBe tag
+        form.titles shouldBe listOf(title)
+        form.others.map { it.label } shouldBe listOf("Title", "Remark")
     }
 
     @Test
@@ -78,5 +112,13 @@ class RecordTextsTest {
         RecordForm.refusal("/things/new", "role=button[name=\"Delete all\"]", listOf(field("Name"))) shouldBe
             "its button does more than save a record"
         RecordForm.refusal("/things/new", "#save", listOf(field("Name"))) shouldBe null
+        RecordForm.refusal("/things/new", "#save", listOf(field("Name")), button = "Create token") shouldBe
+            "it makes a key that lets somebody in"
+        val others = "its page is about people, access, money or messages"
+        val rule = field("Pattern").copy(required = true)
+        RecordForm.refusal("/shop/settings", "#save", listOf(rule)) shouldBe others
+        RecordForm.refusal("/shop/settings/general", "#save", listOf(field("Support phone"))) shouldBe others
+        RecordForm.refusal("/shop/settings/general", "#save", listOf(rule, field("Motto").copy(value = "Tea"))) shouldBe others
+        RecordForm.refusal("/shop/settings/tags", "#save", listOf(rule, field("Note"))) shouldBe null
     }
 }

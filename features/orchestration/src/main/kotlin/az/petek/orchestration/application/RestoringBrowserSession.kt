@@ -11,6 +11,8 @@
 
 package az.petek.orchestration.application
 
+import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
@@ -18,6 +20,7 @@ import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.HttpProbeResult
+import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.ListFacts
 import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
@@ -172,7 +175,10 @@ internal class RestoringBrowserSession(
 
     override suspend fun takeKeptOff(): String? = guarded { it.takeKeptOff() }
 
-    override suspend fun lookBehind(selector: String) = guarded { it.lookBehind(selector) }
+    override suspend fun lookBehind(
+        selector: String,
+        typed: Map<String, String>,
+    ) = guarded { it.lookBehind(selector, typed) }
 
     override suspend fun endLookBehind(): List<String> = guarded { it.endLookBehind() }
 
@@ -292,6 +298,12 @@ internal class RestoringBrowserSession(
     ): WindowPlace? = guarded { it.windowPlace(selector, text) }
 
     override suspend fun pageFacts(): PageFacts? = guarded { it.pageFacts() }
+
+    override suspend fun accessFacts(): AccessFacts? = guarded { it.accessFacts() }
+
+    override suspend fun basketFacts(): BasketFacts? = guarded { it.basketFacts() }
+
+    override suspend fun layersOutside(): List<LayerFact> = guarded { it.layersOutside() }
 
     override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
 

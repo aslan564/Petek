@@ -130,6 +130,8 @@ class ExploreSiteUseCase(
                 clock = clock,
                 startedAt = started,
             )
+        val alone = context.area.forbidden
+        if (alone.isNotEmpty()) context.notes += "Left alone, as the instructions say: ${alone.sorted().joinToString()}"
         logger.info { "Exploration $id of ${request.target} started (phases ${request.phases.sorted()})" }
         emitter.emit {
             ExplorationEvent.Started(it, request.target, request.phases.sorted(), request.grounding, request.budget, request.allowWrites)
@@ -175,7 +177,7 @@ class ExploreSiteUseCase(
     ): ExplorationResult {
         val before = context.takeIf { it.request.seed == null }?.let { repository.latestModel(it.request.target) }
         val model =
-            saveModel(context, partial = status != ExplorationStatus.COMPLETED || context.pageBudgetReached || context.robotsUnknown)
+            saveModel(context, partial = status != ExplorationStatus.COMPLETED || context.pagesUnread.isNotEmpty() || context.robotsUnknown)
         if (before != null) controlsGone(context, before, model)
         context.findings.settleMessages()
         val summary = context.summary(status)
@@ -288,11 +290,23 @@ class ExploreSiteUseCase(
         /** Shares what the first round left of a limit of the whole run, and says whether pages stay unread. */
         private suspend fun readTheRest() {
             if (!wholeRun) return
+            if (context.area.leads) {
+                for (pass in passes) {
+                    if (context.deadlinePassed()) return
+                    pass.goOn(context.pagesLeft, onlyAsked = true)
+                }
+                // What is left is everybody's: one role's other pages say no more than another's.
+                passes.forEachIndexed { index, pass ->
+                    if (context.deadlinePassed()) return
+                    val sharing = passes.size - index
+                    pass.goOn((context.pagesLeft + sharing - 1) / sharing)
+                }
+            }
             for (pass in passes) {
                 if (context.deadlinePassed()) return
                 pass.goOn(context.pagesLeft)
             }
-            context.pageBudgetReached = passes.any { it.leftUnread() }
+            context.pagesUnread += passes.flatMap { it.leftUnread() }
         }
 
         private suspend fun roleBased() {
