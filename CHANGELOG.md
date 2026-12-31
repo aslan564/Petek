@@ -25,6 +25,19 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
 - **A text the site calls too short is sent again as long as the site asks** before the form is judged.
 - **Two forms of one part of a page, told apart by a heading, each get their own fields** in the check steps as well, not only in
   the explorer. A coupon is sent by the button beside it, not by "Checkout".
+- **`list_checks` types what people type and takes changes back.** It searches a row by its whole name, types a least and a
+  most into the fields of a range (also the wrong way round, and with a comma between the thousands) and holds the rows to
+  them, and looks whether Back and an emptied search bring the first rows back.
+- **`record_checks` tells a cancelled text that comes back.** What was typed into the edit form and cancelled must not stand
+  there again when the form is opened anew.
+- **`list_checks` goes on to another list.** `instead` names pages whose lists are tried when the list of `page` cannot be judged;
+  a draft fills it by itself.
+
+### Easier to read
+
+- **All problems of a check are in a file on its step** when the text of the finding cannot hold them.
+- **Cut-off texts of one page and screen are one problem** with "and N more", so counts of problems fall without a loss.
+- **A finding that quotes a script error says what that means** for whoever reads it.
 
 ### Fewer false alarms
 

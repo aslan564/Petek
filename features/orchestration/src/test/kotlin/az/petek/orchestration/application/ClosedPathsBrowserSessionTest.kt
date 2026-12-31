@@ -217,6 +217,7 @@ class ClosedPathsBrowserSessionTest {
                 "pageFacts",
                 "rowsWith",
                 "listFacts",
+                "rangeFilters",
                 "formFields",
                 "pageTiming",
                 "takeOpenedPages",

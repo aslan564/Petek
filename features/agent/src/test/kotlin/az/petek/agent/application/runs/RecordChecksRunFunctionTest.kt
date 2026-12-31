@@ -106,6 +106,9 @@ class RecordChecksRunFunctionTest {
     private val empties = check(things, Defect.EDIT_EMPTIES_NOTES)
     private val staysOld = check(things, Defect.LIST_STAYS_OLD)
     private val cancelSaves = check(things, Defect.CANCEL_SAVES)
+    private val cancelKeepsText = check(notes, Defect.CANCEL_KEEPS_TEXT)
+    private val cancelAsks = check(notes, Defect.CANCEL_ASKS)
+    private val closeKeepsDraft = check(notes, Defect.CLOSE_KEEPS_DRAFT)
     private val escapeSaves = check(notes, Defect.ESCAPE_SAVES)
     private val escapeDead = check(notes, Defect.ESCAPE_DOES_NOTHING)
     private val takesAll =
@@ -428,6 +431,18 @@ class RecordChecksRunFunctionTest {
         outcomeOf(staysOld).shouldTell(FailureReason.RECORD_WRONG, "the list still shows its old name")
         outcomeOf(staysOldLate).shouldTell(FailureReason.RECORD_WRONG, "the list still shows its old name")
         outcomeOf(cancelSaves).shouldTell(FailureReason.RECORD_WRONG, "was saved by pressing the button that cancels")
+    }
+
+    @Test
+    fun `a cancelled text that stands in the edit form again is for a person to look at`() =
+        outcomeOf(cancelKeepsText).shouldTell(FailureReason.UNEXPECTED_RESULT, "cancelled stands there again once the form is opened anew")
+
+    @Test
+    fun `a cancel that asks first, and a draft kept by Close, are nothing wrong`() {
+        for (check in listOf(cancelAsks, closeKeepsDraft)) {
+            val outcome = outcomeOf(check)
+            withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        }
     }
 
     @Test

@@ -99,6 +99,7 @@ internal object ListValues {
         )
     private const val CURRENCY = "(?:[$€£₼₽₺¥₴₸]|(?<!\\p{L})(?:usd|eur|azn|gbp|rub|try|manat|руб|tl)(?!\\p{L}))"
     private val MONEY = Regex("$CURRENCY\\s*\\d|\\d\\s*$CURRENCY", RegexOption.IGNORE_CASE)
+    private val AMOUNT = Regex("(?:$CURRENCY\\s*)?[-−]?\\d[\\d.,'’ ]*(?:$CURRENCY\\.?)?", RegexOption.IGNORE_CASE)
     private val SHARE = Regex("^\\d+(?:[.,]\\d+)?\\s*/\\s*\\d+(?:[.,]\\d+)?$")
 
     /** A sentence that names a day or a price is still a sentence. */
@@ -106,6 +107,12 @@ internal object ListValues {
 
     /** Whether [text] is a number or a full date by itself. */
     fun isValue(text: String): Boolean = numbers(listOf(text)).isNotEmpty() || dates(listOf(text)).isNotEmpty()
+
+    /** How many prices [text] names. */
+    fun prices(text: String): Int = MONEY.findAll(text).count()
+
+    /** Whether [text] is a number, or a price, and nothing else: no `$50K`, no `1.2 MB`, no `#1004`, whose digits are not what it says. */
+    fun isAmount(text: String): Boolean = AMOUNT.matches(text.replace(NO_BREAK, " ").trim())
 
     /** Whether [text] is a value whose place among others is not known for sure: a month, a weekday, a price, "3/10". */
     fun isHardToCompare(text: String): Boolean {

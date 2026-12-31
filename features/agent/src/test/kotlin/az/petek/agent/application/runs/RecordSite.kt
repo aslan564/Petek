@@ -43,6 +43,13 @@ internal enum class Defect {
     EDIT_EMPTIES_NOTES,
     LIST_STAYS_OLD,
     CANCEL_SAVES,
+    CANCEL_KEEPS_TEXT,
+
+    /** "Cancel" asks whether to throw away what was typed, in place of the form. */
+    CANCEL_ASKS,
+
+    /** The form is left by "Close", which keeps what was typed as a draft. */
+    CLOSE_KEEPS_DRAFT,
     ESCAPE_SAVES,
     ESCAPE_DOES_NOTHING,
     TAKES_BLANKS,
@@ -220,6 +227,9 @@ internal class RecordSite(
                         .replace("HOST", if (has(Defect.SAVES_ELSEWHERE)) "http://127.0.0.1:${elsewhere.address.port}" else "")
                         .replace("ESCAPES", "${!has(Defect.ESCAPE_DOES_NOTHING)}")
                         .replace("SAVES", "${has(Defect.ESCAPE_SAVES)}")
+                        .replace("KEEPS", "${has(Defect.CANCEL_KEEPS_TEXT) || has(Defect.CLOSE_KEEPS_DRAFT)}")
+                        .replace("ASKS", "${has(Defect.CANCEL_ASKS)}")
+                        .replace(">Cancel<", if (has(Defect.CLOSE_KEEPS_DRAFT)) ">Close<" else ">Cancel<")
                         .replace("FORGETS", "${has(Defect.EDIT_FORGETS_SORTING)}"),
                 )
             }
@@ -619,9 +629,10 @@ internal class RecordSite(
             <h1>Notes</h1><a href="?sort=new">Newest</a> <a href="?sort=name">Name</a><button id=add>New note</button><p id=said role=status></p><ul id=list></ul>
             <dialog id=box aria-modal=true><form id=form>
               <label>Title * <input id=title name=name></label><label>Notes <textarea id=notes name=notes></textarea></label>
-              <p id=wrong role=alert></p><button id=keep>Save</button><button type=button id=close>Cancel</button></form></dialog>
+              <p id=wrong role=alert></p><button id=keep>Save</button><button type=button id=close>Cancel</button></form>
+              <div id=sure hidden><p>Discard changes?</p><button type=button>Keep editing</button><button type=button>Discard</button></div></dialog>
             <script>
-              const at = id => document.getElementById(id); let editing = null;
+              const at = id => document.getElementById(id); let editing = null, left = false;
               async function draw() {
                 const all = await (await fetch('/api/notes')).json(); at('list').replaceChildren();
                 for (const one of all) {
@@ -631,7 +642,8 @@ internal class RecordSite(
                 }
               }
               function show(one) {
-                editing = one; at('title').value = one ? one.name : ''; at('notes').value = one ? one.notes : '';
+                if (KEEPS && one && editing && editing.id === one.id && left) return at('box').showModal();
+                left = false; editing = one; at('title').value = one ? one.name : ''; at('notes').value = one ? one.notes : '';
                 at('wrong').textContent = ''; at('box').showModal();
               }
               async function send() {
@@ -642,7 +654,10 @@ internal class RecordSite(
                 at('box').close(); at('said').textContent = 'Saved'; setTimeout(draw, 1200);
                 if (FORGETS) history.replaceState(null, '', location.pathname);
               }
-              at('add').onclick = () => show(null); at('close').onclick = () => at('box').close();
+              at('add').onclick = () => show(null); at('close').onclick = () => {
+                if (ASKS && editing && at('title').value !== editing.name) { at('form').hidden = true; at('sure').hidden = false; return; }
+                left = true; at('box').close();
+              };
               at('form').onsubmit = event => { event.preventDefault(); setTimeout(send, 300); };
               at('box').addEventListener('cancel', event => { if (SAVES) send(); });
               at('box').addEventListener('keydown', event => { if (event.key === 'Escape' && !ESCAPES) event.preventDefault(); });

@@ -366,6 +366,45 @@ class PageReadingTest {
         }
 
     @Test
+    fun `two fields for the least and the most are a range with the words around them, a form that sends something is none`() =
+        opened("/ranges") { session ->
+            val ranges = session.rangeFilters()
+            ranges.map { listOf(it.least, it.most, it.submit) } shouldBe listOf(listOf("#a1", "#a2", "#go"), listOf("#b1", "#b2", null))
+            ranges.map { it.takesText } shouldBe listOf(true, false)
+            ranges.map { it.name } shouldBe listOf("price", "weight")
+        }
+
+    @Test
+    fun `a range whose form leads elsewhere is none, and one that Enter would send by another button is never applied`() =
+        opened("/ranges-sent") { session ->
+            session.rangeFilters().map { it.least to it.submit } shouldBe
+                listOf("#c1" to "", "#d1" to "", "#e1" to "", "#g1" to "", "#h1" to null, "#i1" to "")
+        }
+
+    @Test
+    fun `a range is about what stands nearest to it, and about nothing where the page says two things`() =
+        opened("/ranges-named") { session ->
+            session.rangeFilters().map { it.name } shouldBe
+                listOf("amount", "price per m²", "unit price", "", "", "price")
+        }
+
+    @Test
+    fun `a range whose own words say less than what stands beside them is about nothing known`() =
+        opened("/ranges-narrower") { session ->
+            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "", "price")
+        }
+
+    @Test
+    fun `a label of the pair does not hide the line over it that says more`() =
+        opened("/ranges-labelled") { session ->
+            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "", "price")
+        }
+
+    @Test
+    fun `a range of another language is about its own word`() =
+        opened("/ranges-az") { session -> session.rangeFilters().map { it.name } shouldBe listOf("qiymət") }
+
+    @Test
     fun `a grid drawn on a canvas is read from the table inside it, and nothing of it can be pressed`() =
         opened("/drawn") { session ->
             val list = session.listFacts()!!
@@ -556,6 +595,52 @@ class PageReadingTest {
                     "<a href='?sort=new'>Newest</a> <a href='?sort=name'>Name</a>" +
                     "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
                 "/list-lone" to "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
+                "/ranges" to
+                    "<div><p>Price</p><p>Between</p><input id=a1 placeholder=Min> and <input id=a2 placeholder=Max>" +
+                    "<button id=go>Apply filter</button></div>" +
+                    "<fieldset><legend>Weight</legend><input id=b1 name=weightFrom type=number>" +
+                    "<input id=b2 name=weightTo type=number></fieldset>" +
+                    "<form method=post><input name=from placeholder=From><input name=to placeholder=To><button>Book</button></form>" +
+                    "<div><input placeholder=Min><input placeholder=Max><input placeholder=Name></div>",
+                "/ranges-sent" to
+                    "<form action=/alerts/create><input id=a1 placeholder=Min><input placeholder=Max><button>Apply</button></form>" +
+                    "<div><input id=b1 placeholder=Min><form><input placeholder=Max><button>Apply</button></form></div>" +
+                    "<form><input id=c1 placeholder=Min><input placeholder=Max><button style='display:none'>Delete all</button></form>" +
+                    "<form id=f><input id=d1 placeholder=Min><input placeholder=Max></form><button form=f>Delete these</button>" +
+                    "<form><input id=e1 placeholder=Min><input placeholder=Max><input type=image alt='Save alert'></form>" +
+                    "<p><input id=g1 placeholder=Min><input placeholder=Max><button>Reprice all</button></p>" +
+                    "<p><input id=h1 placeholder=Min><input placeholder=Max><button>Clear</button></p>" +
+                    "<form><input type=hidden name=action value=reprice><input placeholder=Min>" +
+                    "<input placeholder=Max><button>Apply</button></form>" +
+                    "<form id=j></form><input type=hidden form=j name=action value=reprice>" +
+                    "<p><input form=j placeholder=Min><input form=j placeholder=Max></p>" +
+                    "<form><input id=i1 placeholder=Min><input placeholder=Max><input type=button value='Reprice all'></form>",
+                "/ranges-named" to
+                    "<div><p>24 items</p><p>Amount</p><input placeholder=Min><input placeholder=Max><span>7 results</span></div><hr>" +
+                    "<div><h2>Price</h2><label>Price per m² from <input></label><label>to <input></label></div><hr>" +
+                    "<div><input aria-label='Unit price, min'><input aria-label='Unit price, max'></div><hr>" +
+                    "<div><p>Stock</p><input name=amount_min placeholder=Min><input name=amount_max placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><input placeholder=Min><input placeholder=Max> per night</div><hr>" +
+                    "<div>Price ($): $5 — $94 <input placeholder=Min>" +
+                    "<input placeholder=Max><button>Apply</button> <a href=/x>Clear</a></div>",
+                "/ranges-narrower" to
+                    "<div><h3>Price per m²</h3><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><label>Price from <input placeholder='per m²'></label><label>Price to <input></label></div><hr>" +
+                    "<div><p>Price</p><input name=price_per_sqm_min placeholder=Min>" +
+                    "<input name=price_per_sqm_max placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><button>Weight</button><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><p>30-day total</p><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Refine by</p><p>24 items</p><label>Price from <input name=filter.v.price.gte></label>" +
+                    "<label>Price to <input name=filter.v.price.lte></label></div>",
+                "/ranges-labelled" to
+                    "<div><h3>Price per m²</h3><label>Min price <input></label><label>Max price <input></label></div><hr>" +
+                    "<div><h3>Price per m²</h3><p>Choose one</p><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><h3>Price</h3><p>(per m²)</p><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><p>Price</p><p>7 nights</p><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><input name=price_m2_min placeholder=Min><input name=price_m2_max placeholder=Max></div><hr>" +
+                    "<div><h3>Price</h3><label for=k1>From</label><input id=k1><label for=k2>To</label><input id=k2></div>",
+                "/ranges-az" to
+                    "<div><span>Qiymət aralığı</span><input placeholder='ən az'><input placeholder='ən çox'></div>",
                 "/list-pressed" to
                     listOf("One lamp", "Two lamps", "Old lamp").joinToString("", "<ul>", "</ul>") { "<li>$it <button>Edit</button></li>" },
                 "/list-heads" to
