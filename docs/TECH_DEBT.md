@@ -108,6 +108,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **`suspicions`, `reload`:** ünvan seçimi yalnız kodla və ümumi adla saxlayırsa (`?s=3`, sahənin adı «Status») və ya sıralama kodla
   yazılırsa (`?sort=3`), itən seçim deyilmir:
   belə açar sıralama və ya vaxt nişanı da ola bilər (`ClaimCheck.isAskedFor`, `ListActs.sifts`).
+  Eyni səbəbdən «Order status» və `?order_status=3`, «Created by» və `?created_by=3`, `?group=3`, `?brands=3` də deyilmir
+  (`ListActs.ORDERING`, `SIFTING`). Əksinə, açarla sahənin bir ümumi sözü bəs edir: «Payment status» ünvanda qalmayıb, sonrakı addım
+  `?paymentMethod=2` yazıbsa, ya da «Customer ID» və `?requestId=…`, yalan tapıntı ola bilər; rəqəmli uzun lövbər də
+  (`#SearchResultsContainer2`) oxunmaz vəziyyət sayılır. Çox uzun ünvanın (on minlərlə açar) müqayisəsi vaxtla məhdud deyil.
 - **GraphQL sorğusunun yanındakı dəyişiklik:** gövdədə `query` oxuma sorğusudursa, tanınmayan açarın içindəki `mutation` (məsələn,
   `{"query": "query…", "mutation": "mutation…"}`) saxlanmır; GraphQL standartında belə açar yoxdur (`GraphQlBodies.asks`).
 - **Aralıqda valyuta müqayisə olunmur:** «Price (AZN)» sahələri «Price (USD)» sütununa aid sayılır; valyuta sözləri də
