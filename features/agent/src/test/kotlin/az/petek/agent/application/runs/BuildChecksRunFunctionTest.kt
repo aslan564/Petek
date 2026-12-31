@@ -137,6 +137,10 @@ class BuildChecksRunFunctionTest {
     private val slowly = check(new, WorkDefect.SIDE_CALL_FAILS, WorkDefect.MAKES_SLOWLY)
     private val questionStays = check(new, WorkDefect.QUESTION_WARNS, WorkDefect.QUESTION_STAYS)
     private val refusesAfterQuestion = check(new, WorkDefect.QUESTION_WARNS, WorkDefect.REFUSES_TRASH_IN_WORDS)
+    private val refusesInDialog =
+        check(new, WorkDefect.QUESTION_WARNS, WorkDefect.REFUSES_TRASH_IN_WORDS, WorkDefect.REFUSES_IN_DIALOG)
+    private val underDetails = check(new, WorkDefect.GROUP_FORM, WorkDefect.NAME_UNDER_DETAILS)
+    private val meetingsBelow = check(new, WorkDefect.NEW_ON_OWN_PAGE, WorkDefect.MEETINGS_BELOW)
     private val isBlank = check(new, WorkDefect.TRASH_IS_BLANK)
     private val breaksAfterEscape = check(new, WorkDefect.BREAKS_AFTER_ESCAPE)
     private val groups = check(new, WorkDefect.MAKES_GROUPS)
@@ -522,18 +526,20 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `on another page only what says that it keeps the new thing is pressed`() {
-        outcomeOf(ownPage).outcome.shouldBeClean()
-        outcomeOf(ownPage)
-            .site.things
-            .single { it.id > 1 }
-            .thrownAway shouldBe true
+        for (check in listOf(ownPage, meetingsBelow)) {
+            outcomeOf(check).outcome.shouldBeClean()
+            outcomeOf(check)
+                .site.things
+                .single { it.id > 1 }
+                .thrownAway shouldBe true
+        }
         outcomeOf(pageOfOthers).outcome.summary shouldContain "could not judge"
         outcomeOf(pageOfOthers).site.writes shouldBe emptyList()
     }
 
     @Test
     fun `nobody is chosen or brought together for a new thing`() {
-        for (check in listOf(membersFirst, unheaded, overTemplates, byRoute, groups, groupForm, channelPage)) {
+        for (check in listOf(membersFirst, unheaded, overTemplates, byRoute, groups, groupForm, underDetails, channelPage)) {
             outcomeOf(check).outcome.summary shouldContain "could not judge"
             outcomeOf(check).site.writes shouldBe emptyList()
         }
@@ -551,7 +557,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `a word of refusal that goes again after a moment was said`() {
-        for (check in listOf(refusesBriefly, refusesAtOnce, refusesAfterQuestion)) {
+        for (check in listOf(refusesBriefly, refusesAtOnce, refusesAfterQuestion, refusesInDialog)) {
             outcomeOf(check).outcome.shouldBeClean()
             outcomeOf(check).outcome.summary shouldContain "the page says that something is wrong"
         }

@@ -30,17 +30,27 @@ internal object GraphQlBodies {
 
     // As a change begins: a word of its own, and what is changed after it. A list of subscriptions is none.
     private val CHANGES = Regex("\\b(?:mutation|subscription)\\b[\\s,+]*+[\\w{(@#]")
-    private val ESCAPED = Regex("\\\\(?:u([0-9a-fA-F]{4})|[bfnrt])|%([0-9a-fA-F]{2})")
-    private const val HEXADECIMAL = 16
 
     /** What a GraphQL client sends beside its question; a saved filter has a name or an owner there. */
     private val KEYS = setOf("query", "variables", "operationName", "extensions")
+    private val STORED = setOf("mutation", "subscription")
 
     /** Whether [body], sent to [address], speaks GraphQL, or begins a change as GraphQL does. */
     fun speaks(
         address: String,
         body: String,
-    ): Boolean = OrdersByBody.isGraphQl(address) || BODY.containsMatchIn(body) || CHANGES.containsMatchIn(unescaped(body))
+    ): Boolean = isSurely(address, body) || changes(body)
+
+    /**
+     * Whether [body], sent to [address], is GraphQL by its form. [speaks] also takes a text such as "your subscription starts today"
+     * for a change, which is right to hold something back and wrong to let it out.
+     */
+    fun isSurely(
+        address: String,
+        body: String,
+    ): Boolean = OrdersByBody.isGraphQl(address) || BODY.containsMatchIn(body)
+
+    private fun changes(text: String) = CHANGES.containsMatchIn(OrdersByBody.readable(text))
 
     /** Whether every part of [body] asks a GraphQL service for data and could not change any. */
     fun onlyAsks(body: String): Boolean {
@@ -50,12 +60,9 @@ internal object GraphQlBodies {
 
     private fun asks(sent: JsonElement): Boolean {
         val query = (sent as? JsonObject)?.get("query") as? JsonPrimitive ?: return false
-        return query.isString && GraphQlDocument(query.content).onlyAsks(named = sent.keys.any { it !in KEYS })
+        val beside = sent.filterKeys { it !in KEYS }
+        // A question may be stored together with a change, for later.
+        if (beside.keys.any { it in STORED } || changes(beside.values.joinToString())) return false
+        return query.isString && GraphQlDocument(query.content).onlyAsks(named = beside.isNotEmpty())
     }
-
-    private fun unescaped(text: String): String =
-        ESCAPED.replace(text) { found ->
-            val code = found.groupValues[1] + found.groupValues[2]
-            if (code.isEmpty()) " " else code.toInt(HEXADECIMAL).toChar().toString()
-        }
 }

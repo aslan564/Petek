@@ -45,6 +45,13 @@ class OrdersByBodyTest {
     }
 
     @Test
+    fun `an order that a form sends is read like any other`() {
+        val body = "query=mutation+AddNote%7BcreateComment%28cardId%3A%227%22%29%7Bid%7D%7D"
+        OrdersByBody.makes(body) shouldBe true
+        OrdersByBody.nameOf(body) shouldBe "AddNote"
+    }
+
+    @Test
     fun `an order after a fragment is one, however its lines are broken`() {
         val body = """{"query":"fragment F on Card {\n id\n}\n\nmutation DropCard {\ncreateNote(x: 1) { id } }"}"""
         OrdersByBody.makes(body) shouldBe true

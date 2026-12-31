@@ -34,9 +34,9 @@ internal class OwnWorkRemoval(
     /** The page said that something is wrong since the last press. */
     private var wrong = false
 
-    /** What the page said is wrong before anything was pressed, and what it says with its question open. */
+    /** What the page said is wrong before anything was pressed, and what its question says so with: "This cannot be undone". */
     private var stood: Map<String, Int> = emptyMap()
-    private var question: Map<String, Int> = emptyMap()
+    private var question: List<String> = emptyList()
 
     suspend fun check() {
         var way: List<String>? = null
@@ -62,7 +62,7 @@ internal class OwnWorkRemoval(
         stood = session.refusals()
         val since = guard.begin()
         wrong = false
-        question = emptyMap()
+        question = emptyList()
         pressDelete(tried) ?: return untried("its page offered another way than before")
         var answers = emptyList<ObservedMutation>()
         for (look in 0..ANSWER_LOOKS) {
@@ -107,7 +107,8 @@ internal class OwnWorkRemoval(
             way += step
             return known == null || known.getOrNull(way.lastIndex) == step
         }
-        val before = session.snapshot().elements
+        val page = session.snapshot()
+        val before = page.elements
         val direct = before.filter { it.enabled && BuildWords.deletes(it) }
         val button = if (direct.isEmpty()) trace.inMenu(before, BuildWords::deletes) else direct.singleOrNull()
         if (button == null || leads(button)) return null
@@ -128,7 +129,7 @@ internal class OwnWorkRemoval(
             if (!isKnown("yes ${one.role} '${one.name}'")) return null
             trace.paced("press '${one.name}'") { session.click(one.ref) }
             // The question may stay until the answer is there.
-            question = refusalsIn(asked.visibleText)
+            question = refusingIn(asked.visibleText) - refusingIn(page.visibleText).toSet()
             wrong = hears()
         } else {
             // "This cannot be undone" of a question is no refusal; without one it is.
@@ -142,15 +143,9 @@ internal class OwnWorkRemoval(
         var said = false
         repeat(ANSWERED_LOOKS) {
             delay(ANSWERED / ANSWERED_LOOKS)
-            said = said || saysWrong()
+            said = said || session.saysWrong(stood, question)
         }
         return said
-    }
-
-    /** "This cannot be undone" is no refusal while the question is open; once it is gone, "cannot" is a word of the answer. */
-    private suspend fun saysWrong(): Boolean {
-        val isOpen = question.isNotEmpty() && session.snapshot().elements.any { it.inDialog }
-        return session.saysWrong(if (isOpen) stood + question.mapValues { (word, times) -> maxOf(times, stood[word] ?: 0) } else stood)
     }
 
     /** A link is a question to the server, which nothing holds back, also when it is called an entry of a menu. */

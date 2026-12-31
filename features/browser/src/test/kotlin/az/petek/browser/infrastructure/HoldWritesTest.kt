@@ -139,6 +139,10 @@ class HoldWritesTest {
             session.clickSelector("#comment")
             session.waitForText("done #comment", 5.seconds).found shouldBe true
             session.stoppedRequests().map { it.makes to it.order } shouldBe listOf(true to "Say")
+            // A text about a subscription is no GraphQL: whoever lets something out has to look at its address.
+            session.clickSelector("#invite")
+            session.waitForText("done #invite", 5.seconds).found shouldBe true
+            session.stoppedRequests().map { it.name to it.byBody } shouldBe listOf("POST $address/invitations" to false)
             session.presses("#fragment") shouldBe listOf("POST $address/graphql")
             session.presses("#filter") shouldBe listOf("POST $address/filters")
             session.presses("#named") shouldBe listOf("POST $address/graphql")
@@ -286,7 +290,7 @@ class HoldWritesTest {
         """
         <!doctype html><h1>Orders</h1><p id=told></p><p id=live></p>
         <button id=page>Page</button><button id=remove>Remove</button><button id=ask>Ask</button><button id=mutate>Mutate</button>
-        <button id=comment>Comment</button><button id=tab>Tab</button>
+        <button id=comment>Comment</button><button id=invite>Invite</button><button id=tab>Tab</button>
         <button id=named>Named</button><button id=fragment>Fragment</button>
         <button id=filter>Save the filter</button><button id=socket>Socket</button><button id=worker>Worker</button>
         <script>
@@ -299,6 +303,7 @@ class HoldWritesTest {
         press('ask', () => send('/graphql', { query: 'query Orders { orders { id } }' }));
         press('mutate', () => send('/graphql', { query: 'mutation Drop { drop { id } }' }));
         press('comment', () => send('/graphql', { query: 'mutation Say { createComment(on: 4) { createdAt } }' }));
+        press('invite', () => send('/invitations', { userIds: [5], note: 'your subscription starts today' }));
         press('tab', () => { window.open('/again'); });
         if (location.pathname === '/again') setInterval(() => send('/again', {}), 200);
         press('fragment', () => send('/graphql', { query: 'fragment F on Card { id }\n\nmutation Drop { drop { ...F } }' }));

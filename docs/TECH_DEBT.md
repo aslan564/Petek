@@ -94,7 +94,9 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   buraxılmamış sorğular açılır; səhifə göndərə bilmədiyini `localStorage`-də saxlayıb sonra göndərsə, bu görünmür; adi ünvan
   sorğusu ilə (GET) nəsə dəyişən düymə saxlanmır, yalnız `href`-i olan düymə link sayılır (`OwnWorkRemoval.leads`). Ortaq
   hostinqdəki qonşu ünvanlar (`a.host.example`, `b.host.example`) eyni sayt sayılır (`OwnWork.sameSite`). Pəncərənin
-  "Yeni qrup" başlığı `h1` deyilsə və altında heç bir düymə və ya sahə yoxdursa (növbəti başlıq dərhal gəlir), o, oxunmur və qrup yaradıla bilər.
+  "Yeni qrup" başlığı `h1` deyilsə və altında heç bir düymə və ya sahə yoxdursa (növbəti başlıq dərhal gəlir), o, oxunmur və qrup yaradıla bilər. Ayrıca səhifədə
+  yalnız adın və basılan düymənin üstündəki `h2` oxunur. Ünvanı dəyişən, amma `role="dialog"` yazılmayan yan paneldə köhnə
+  səhifənin başlığı ("Şablonlar") adamlar siyahısına aid sayıla bilər (`OwnWorkMaker.isSource`).
 - **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
   doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
 - **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud

@@ -116,7 +116,7 @@ internal class HeldWrites(
         val body = PageWrites.bodyOf(request)
         val query = request.url().substringAfter('?', "")
         val said = body.orEmpty()
-        val byBody = GraphQlBodies.speaks(name, said)
+        val byBody = GraphQlBodies.isSurely(name, said)
         val asked = NamedIds.of(query)
         val named = if (body == null) null else NamedIds.of(said)
         return StoppedWrite(
@@ -157,7 +157,7 @@ internal class HeldWrites(
             if (request.method().uppercase() in READING) return ""
             val body = PageWrites.bodyOf(request).orEmpty()
             return runCatching {
-                if (GraphQlBodies.speaks(PageWrites.nameOf(request), body)) OrdersByBody.nameOf(body) else ""
+                if (GraphQlBodies.isSurely(PageWrites.nameOf(request), body)) OrdersByBody.nameOf(body) else ""
             }.getOrDefault("")
         }
     }

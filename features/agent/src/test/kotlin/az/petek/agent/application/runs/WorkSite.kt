@@ -207,6 +207,15 @@ internal enum class WorkDefect {
     /** The box of a field goes away once something is typed into it. */
     BOX_GOES_AWAY,
 
+    /** The name in a dialog stands under a heading of its own. */
+    NAME_UNDER_DETAILS,
+
+    /** No defect: the page of a new thing also has a part about meetings. */
+    MEETINGS_BELOW,
+
+    /** The answer to a deletion is written into the dialog that asked. */
+    REFUSES_IN_DIALOG,
+
     /** The question before a deletion says that it cannot be undone. */
     QUESTION_WARNS,
 
@@ -445,7 +454,7 @@ internal class WorkSite(
             if (has('BREAKS_AFTER_ESCAPE')) document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.activeElement.tagName === 'INPUT') sessionStorage.broken = 1; }, true);
             document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('[role=menu]').forEach(m => m.remove()); });
             const dialog = (title, label, button, act) => {
-              over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="' + title + '"><h2>' + title + '</h2><label>' + label + ' <input id="given"></label><label>Description <textarea></textarea></label><button id="off">Cancel</button><button id="ok" disabled>' + button + '</button><p id="said"></p></div>';
+              over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="' + title + '"><h2>' + title + '</h2>' + (has('NAME_UNDER_DETAILS') ? '<label>Colour <input></label><h3>Details</h3>' : '') + '<label>' + label + ' <input id="given"></label><label>Description <textarea></textarea></label><button id="off">Cancel</button><button id="ok" disabled>' + button + '</button><p id="said"></p></div>';
               const given = document.getElementById('given'), ok = document.getElementById('ok');
               given.oninput = () => ok.disabled = !given.value.trim();
               document.getElementById('off').onclick = () => over.innerHTML = '';
@@ -503,6 +512,7 @@ internal class WorkSite(
               if (has('NEW_ON_PAGE_OF_OTHERS')) { main.append(make('button', 'Done', {onclick: () => send('PUT', '/api/row/77', '')})); return; }
               const i = make('input'); i.setAttribute('aria-label', 'Title');
               main.append(i, make('button', 'Add', {onclick: () => keep('board')(i.value)}), make('p', 'Acme'), make('button', 'Update Acme', {onclick: () => send('PUT', '/api/row/77', '')}));
+              if (has('MEETINGS_BELOW')) main.append(make('h2', 'Meetings'), make('button', 'Show all'));
             };
             const own = () => kind === 'made' ? other() : kind === 'project' || kind === 'lists' ? project() : send('GET', '/api/' + kind + '/' + parseInt(slug)).then(t => {
               const at = '/api/' + kind + '/' + t.id; main.innerHTML = '';
@@ -519,7 +529,7 @@ internal class WorkSite(
               };
               const at2 = make('div', '', {id: 'more'}), h = make('h1', t.name), dots = make('button', '…');
               const all = () => send('DELETE', '/api/' + kind).catch(() => setTimeout(all, 1000));
-              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', has('TRASH_NAMES_OTHERS') ? '["77"]' : '')).then(() => { if (!has('REFUSES_TRASH_IN_WORDS')) return has('QUESTION_STAYS') ? setTimeout(() => location.reload(), 4500) : location.reload(); said.textContent = 'The last board cannot be deleted.'; if (has('REFUSES_TRASH_BRIEFLY')) setTimeout(() => said.textContent = '', 1000); });
+              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', has('TRASH_NAMES_OTHERS') ? '["77"]' : '')).then(() => { if (!has('REFUSES_TRASH_IN_WORDS')) return has('QUESTION_STAYS') ? setTimeout(() => location.reload(), 4500) : location.reload(); if (has('REFUSES_IN_DIALOG')) { over.innerHTML = '<div role="dialog" aria-modal="true"><p>The last board cannot be deleted.</p><button>OK</button></div>'; return; } said.textContent = 'The last board cannot be deleted.'; if (has('REFUSES_TRASH_BRIEFLY')) setTimeout(() => said.textContent = '', 1000); });
               if (has('DELETE_LINK_OF_OTHERS')) main.append(make('a', 'Delete', {href: '/board/1/drop'}));
               const items = has('DELETE_LINK_OF_OTHERS') ? [['Duplicate', () => {}]] : [['Duplicate', () => {}], ['Move to trash', () => {
                 if (has('DELETES_AT_ONCE')) { sessionStorage.tried = 1; return trash(); }

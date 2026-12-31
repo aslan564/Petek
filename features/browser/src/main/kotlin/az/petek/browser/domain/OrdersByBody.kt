@@ -38,10 +38,18 @@ object OrdersByBody {
     /** What [body] calls its order; empty when it does not say. */
     fun nameOf(body: String): String = (NAMED.find(body) ?: ORDERS.find(readable(body)))?.groupValues?.get(1).orEmpty()
 
-    /** In JSON a new line is written as `\n`, whose letter would stand before the word that follows it. */
-    private fun readable(body: String) = ESCAPED.replace(body, " ")
+    /**
+     * [body] with its signs as they are meant: JSON writes a new line as `\n`, whose letter would stand before the word that follows it,
+     * and a form writes a bracket as `%28`.
+     */
+    fun readable(body: String): String =
+        ESCAPED.replace(body) { found ->
+            val code = found.groupValues[1] + found.groupValues[2]
+            if (code.isEmpty()) " " else code.toInt(HEXADECIMAL).toChar().toString()
+        }
 
-    private val ESCAPED = Regex("\\\\(?:[nrt]|u000[9aAdD])")
+    private val ESCAPED = Regex("\\\\(?:u([0-9a-fA-F]{4})|[bfnrt])|%([0-9a-fA-F]{2})|\\+")
+    private const val HEXADECIMAL = 16
 
     /** Whether [body] makes, adds or sends something. */
     fun makes(body: String): Boolean = MAKES.containsMatchIn(readable(body))

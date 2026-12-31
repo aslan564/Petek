@@ -45,9 +45,19 @@ internal fun refusalsIn(text: String): Map<String, Int> =
         .groupingBy { it.value.lowercase() }
         .eachCount()
 
-/** Whether the page marks something as wrong now, or says so more often than [before]. */
-internal suspend fun BrowserSession.saysWrong(before: Map<String, Int>): Boolean =
-    isSelectorVisible(REFUSED) || refusals().any { (word, times) -> times > (before[word] ?: 0) }
+/** The sentences of [text] that say so. */
+internal fun refusingIn(text: String): List<String> =
+    text.split(SENTENCES).map { it.trim() }.filter { it.isNotEmpty() && refusalsIn(it).isNotEmpty() }
+
+/** Whether the page marks something as wrong now, or says so more often than [before]; what it [asked] is left out where it still stands. */
+internal suspend fun BrowserSession.saysWrong(
+    before: Map<String, Int>,
+    asked: List<String> = emptyList(),
+): Boolean {
+    if (isSelectorVisible(REFUSED)) return true
+    val rest = asked.fold(snapshot().visibleText) { text, sentence -> text.replaceFirst(sentence, " ") }
+    return refusalsIn(rest).any { (word, times) -> times > (before[word] ?: 0) }
+}
 
 /** Whether the page tells soon that something is wrong, or marks it, beyond what it said [before]. */
 internal suspend fun BrowserSession.isRefused(before: Map<String, Int>): Boolean {
@@ -61,6 +71,7 @@ internal suspend fun BrowserSession.isRefused(before: Map<String, Int>): Boolean
 /** The page, or the browser itself, marks what stands there as wrong. */
 internal const val REFUSED = ":is([aria-invalid=\"true\"], input:invalid:focus, textarea:invalid:focus)"
 
+private val SENTENCES = Regex("[.!?…\\n]+")
 private val FAILED =
     BuildWords.word(
         "went wrong|try again|unable to|could ?n[o'’]t|alınmadı|yenidən cəhd\\p{L}*|не удалось|попробуйте|не получилось|tekrar dene\\p{L}*|olmadı",

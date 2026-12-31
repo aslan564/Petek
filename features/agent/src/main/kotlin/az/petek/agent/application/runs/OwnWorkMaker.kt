@@ -148,9 +148,23 @@ internal class OwnWorkMaker(
         among.none(BuildWords::asksForSomebody) &&
         refusal("create", among.filter(BuildWords::isText), element) == null
 
-    /** A heading that stood there before says nothing about a list that came up since. */
+    /** A heading that stood there before says nothing about a list that came up since, also in a dialog with an address of its own. */
     private suspend fun isSource(option: PageElement) =
         BuildWords.isSource(option) && !((option.inDialog || isThere()) && option.section in sections)
+
+    /**
+     * The headings that tell what is made: all those of a dialog, also one that stood there before, for what might reach somebody is left
+     * alone. On a page only those over the [field] of the name and what is pressed: it may have other parts ("Meetings").
+     */
+    private suspend fun headingsOver(
+        among: List<PageElement>,
+        field: PageElement?,
+        pressed: List<PageElement>,
+    ): List<String> {
+        val known = if (isThere()) sections else titles
+        val onPage = (listOfNotNull(field) + pressed).filter { it.section !in known }
+        return (among.filter { it.inDialog } + onPage).mapNotNull { it.section }.distinct()
+    }
 
     /** What the page of the button sends by being opened: no answer to a press. */
     private var opening: Set<String> = emptySet()
@@ -447,17 +461,9 @@ internal class OwnWorkMaker(
                 ?.headings
                 .orEmpty()
                 .filter { it !in titles }
-        val over = among.filter { it.inDialog || !isThere() || it.section !in sections }.mapNotNull { it.section }
+        val told = made.filterNotNull() + headings + headingsOver(among, field, among.filter { it.name == saves } + listOfNotNull(next))
         val open = listOf(trace.addressOf(page), session.currentUrl()).map(::pathOf)
-        if (open.any {
-                AboutOthers.gathersPeople(
-                    it,
-                    made.filterNotNull() + headings + over,
-                )
-            }
-        ) {
-            return "it brings people together, who hear of it"
-        }
+        if (open.any { AboutOthers.gathersPeople(it, told) }) return "it brings people together, who hear of it"
         val special = if (among.isEmpty()) emptyList() else SOMEBODY.filter { it !in asksAnyway && session.isSelectorVisible(it) }
         if (PASSWORD in special) return "its form asks for a password"
         // An entry of a menu says what is made; what a list offers (a table called "Orders") is only what it is made from.
