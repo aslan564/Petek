@@ -148,6 +148,7 @@ internal class ListView(
                 RegexOption.IGNORE_CASE,
             )
 
+        private const val MAX_SENTENCE = 300
         private val LEADING_ZERO = Regex("(?<![\\d.,])0\\d")
 
         fun idOf(row: ListRow): String = row.key.ifEmpty { row.text.replace(AGE, "").replace(Regex("\\s+"), " ") }
@@ -157,7 +158,8 @@ internal class ListView(
             lines: List<String>,
             rows: Int = 0,
         ): Stated? {
-            val own = lines.map { it.trim() }.filterNot(SELECTION::containsMatchIn)
+            // No sentence that counts is that long, and a page may have a number of any length.
+            val own = lines.map { it.trim() }.filter { it.length <= MAX_SENTENCE }.filterNot(SELECTION::containsMatchIn)
             val ranges = own.mapNotNull(::range).distinctBy { it.shown to it.total }
             if (ranges.isNotEmpty()) return ranges.singleOrNull()
             return (own - strangers(own, rows))

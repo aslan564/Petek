@@ -62,11 +62,16 @@ internal object RowClaims {
                 "numara sipariş"
         ).split(' ')
 
-    /** "Notebook x2", "Tea (3)": a quantity in the name. */
-    private val TIMES = Regex("[x×*]\\s?\\d|\\d\\s?[x×*]|\\(\\d{1,9}\\)", RegexOption.IGNORE_CASE)
+    /** A total in one currency, or unit, of amounts in several. */
+    private val UNITS = "currency unit units valyuta vahid валюта единица единицы ед birim".split(' ')
+    private val CODE = Regex("\\p{Lu}{3}")
 
     /** What takes in every other thing of its kind, whatever was chosen. */
-    private val EVERYWHERE = "worldwide global international all any everywhere bütün dünya все весь любой tüm".split(' ')
+    private val EVERYWHERE =
+        (
+            "worldwide global international remote online all any everywhere bütün dünya uzaqdan onlayn " +
+                "все весь любой удаленно онлайн tüm uzaktan"
+        ).split(' ')
 
     /** Things that are the same ones from row to row: a total of them may count each once. */
     private val UNIQUE =
@@ -93,8 +98,8 @@ internal object RowClaims {
      */
     private val FINAL =
         (
-            "failed cancelled canceled rejected draft expired blocked uğursuz ləğv rədd qaralama неудача ошибка отменен отменено отклонен " +
-                "отклонено черновик başarısız iptal reddedildi taslak"
+            "failed cancelled canceled rejected draft expired blocked uğursuz ləğv rədd qaralama неудача ошибка отменен " +
+                "отменено отклонен отклонено черновик başarısız iptal reddedildi taslak"
         ).split(' ')
 
     /** "- child" under its parent, in a list that marks its branches in no other way. */
@@ -565,7 +570,9 @@ internal object RowClaims {
         if (answers.any { it != Added.OTHER }) return Answer.Untold("the total may be rounded, or leave out some of the rows")
         val whole = readings.any { read -> read.last() >= read.dropLast(1).max() && read.last() < read.dropLast(1).reduce(BigDecimal::add) }
         if (whole && (says(column, UNIQUE) || says(line, UNIQUE))) return Answer.Untold("the total may count each of \"$column\" once")
-        if (after.facts.columns.indices.any { it != index && mayCount(after, it) }) {
+        val others = after.facts.columns.indices - index
+        // One day is a day; between two of them lie the nights that are paid for.
+        if (others.count { isOfDays(after, it) } > 1 || others.any { mayCount(after, it) }) {
             return Answer.Untold("other numbers stand in the rows, and the total may be made of them too")
         }
         if (isCount(total, cells.size)) return Answer.Untold("\"$line\" may count the rows")
@@ -589,17 +596,25 @@ internal object RowClaims {
         rows: Int,
     ): Boolean = ListValues.numbers(listOf(total)).any { it.single().compareTo(rows.toBigDecimal()) == 0 }
 
-    /** Whether column [at] of [view] may hold something a total is made of: a quantity, hours, an amount that is taken off. */
+    private fun isOfDays(
+        view: ListView,
+        at: Int,
+    ): Boolean = ListValues.dates(view.textsOf(at).orEmpty()).isNotEmpty()
+
+    /**
+     * Whether column [at] of [view] may hold something a total is made of: a quantity, hours, an amount that is taken off, another
+     * currency. Only words, days and what a row is numbered by are known not to.
+     */
     private fun mayCount(
         view: ListView,
         at: Int,
     ): Boolean {
         val cells = view.textsOf(at) ?: return true
         val heading = view.facts.columns[at].text
-        if (cells.none { it.any(Char::isDigit) } || says(heading, NUMBERED)) return false
-        // What a row is called may have a number in it: "Desk 120".
-        if (at == 0 && cells.all { it.any(Char::isLetter) }) return cells.any(TIMES::containsMatchIn)
-        return ListValues.dates(cells).isEmpty()
+        val numbered = ClaimWords.folded(heading).split(' ').all { word -> NUMBERED.any { ClaimWords.folded(it) == word } }
+        if ((heading.isNotBlank() && numbered) || isOfDays(view, at)) return false
+        return says(heading, UNITS) ||
+            cells.any { it.any(Char::isDigit) || CURRENCY.containsMatchIn(it) || CODE.matches(it.trim()) }
     }
 
     /** The numbers of each column of [view] that has nothing else, as they can be read. */

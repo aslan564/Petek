@@ -1240,16 +1240,19 @@ class SuspicionsRunFunctionTest {
         )
 
     @Test
-    fun `a country may show what goes everywhere`() =
-        healthy(
-            choosing("Country", "Germany", "Worldwide", "Peru"),
-            "Name, Country",
-            "a, Germany; b, Worldwide; c, Peru",
-            without("c"),
-            "something else that was chosen",
-            pick("Country", "Germany"),
-            obeyed("Country", "is", "Germany"),
-        )
+    fun `a place may show what goes everywhere`() {
+        for ((name, place, all) in listOf(Triple("Country", "Germany", "Worldwide"), Triple("City", "Berlin", "Remote"))) {
+            healthy(
+                choosing(name, place, all, "Peru"),
+                "Name, $name",
+                "a, $place; b, $all; c, Peru",
+                without("c"),
+                "something else that was chosen",
+                pick(name, place),
+                obeyed(name, "is", place),
+            )
+        }
+    }
 
     @Test
     fun `items of all orders are no count of the orders`() =

@@ -253,7 +253,10 @@ class RowClaimsTest {
     fun `a total that is not the sum is told`() {
         sum("Total: 1,295.75").shouldBeInstanceOf<Answer.Right>()
         sum("Total: 1,290.00").shouldBeInstanceOf<Answer.Wrong>()
-        sum("Total: 90.00", listOf(listOf("Desk 120", "50.00", "x"), listOf("Lamp 4", "60.00", "x"))).shouldBeInstanceOf<Answer.Wrong>()
+        sum(
+            "Total: 90.00",
+            listOf(listOf("Desk", "50.00", "2024-03-01"), listOf("Lamp", "60.00", "2024-03-02")),
+        ).shouldBeInstanceOf<Answer.Wrong>()
     }
 
     @Test
@@ -276,7 +279,38 @@ class RowClaimsTest {
         }
         withClue("what was spent is taken away") { sum("Total: 170.00", priced("200.00", "30.00")).shouldBeInstanceOf<Answer.Untold>() }
         withClue("a quantity in the name") {
+            sum(
+                "Total: 26.00",
+                listOf(listOf("Apples 2 kg", "3.00", "x"), listOf("Pears 5 kg", "4.00", "x")),
+            ).shouldBeInstanceOf<Answer.Untold>()
             sum("Total: 19.00", listOf(listOf("Notebook x2", "7.00", "x"), listOf("Tea", "5.00", "x"))).shouldBeInstanceOf<Answer.Untold>()
+        }
+        withClue("amounts in two currencies") {
+            sum("Total: 318.00", listOf(listOf("a", "100", "USD"), listOf("b", "200", "EUR"))).shouldBeInstanceOf<Answer.Untold>()
+        }
+        for (heads in listOf(listOf("In", "Cost", "Out"), listOf("Room", "Cost", "Number of nights"))) {
+            withClue(heads) {
+                val stays = listOf(listOf("2024-03-01", "50.00", "2024-03-04"), listOf("2024-03-01", "70.00", "2024-03-03"))
+                val view = view(stays) { it.copy(columns = heads.map { name -> ListColumn(name) }) }
+                val nights =
+                    view(listOf(listOf("a", "50.00", "3"), listOf("b", "70.00", "2"))) {
+                        it.copy(columns = heads.map { name -> ListColumn(name) })
+                    }
+                RowClaims
+                    .sum(
+                        "Total: 290.00",
+                        "Cost",
+                        if (heads.first() ==
+                            "In"
+                        ) {
+                            view
+                        } else {
+                            nights
+                        },
+                        4,
+                        emptyList(),
+                    ).shouldBeInstanceOf<Answer.Untold>()
+            }
         }
         withClue("other numbers in the rows") {
             sum("Total: 165.00", listOf(listOf("a", "50.00", "1:30"), listOf("b", "60.00", "1:30"))).shouldBeInstanceOf<Answer.Untold>()
