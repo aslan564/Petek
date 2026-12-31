@@ -1100,6 +1100,7 @@ class SuspicionsRunFunctionTest {
             Triple("Availability", listOf("In stock", "Low stock", "Out of stock"), "a, In stock; b, Low stock; c, Out of stock"),
             Triple("Stock status", listOf("In stock", "Low stock", "Out of stock"), "a, In stock; b, Low stock; c, Out of stock"),
             Triple("Status", listOf("Open", "In progress", "Closed"), "a, Open; b, In progress; c, Closed"),
+            Triple("Status", listOf("Shipped", "Delivered", "Draft"), "a, Shipped; b, Delivered; c, Draft"),
             Triple("Country level", listOf("B", "A", "C"), "a, B; b, A; c, C"),
             Triple("Type", listOf("Vehicle", "Car", "House"), "a, Vehicle; b, Car; c, House"),
         )) {
@@ -1205,10 +1206,10 @@ class SuspicionsRunFunctionTest {
     @Test
     fun `a total of hours at a rate, of several columns, or of visitors who came twice, is no sum of the column`() {
         for ((heads, line, why) in listOf(
-            Triple("Task, Hours, Rate", "Total: 9001", "a quantity of their own"),
-            Triple("Task, Width, Height", "Total: 9000", "several columns"),
-            Triple("Month, Expense, Income", "Total: 10", "several columns"),
-            Triple("Week, Monday, Tuesday", "Total: 290", "several columns"),
+            Triple("Task, Hours, Rate", "Total: 9001", "other numbers"),
+            Triple("Task, Width, Height", "Total: 9000", "other numbers"),
+            Triple("Month, Expense, Income", "Total: 10", "other numbers"),
+            Triple("Week, Monday, Tuesday", "Total: 290", "other numbers"),
             Triple("Day, Visitors, Orders", "Total: 120", "once"),
         )) {
             healthy(
@@ -1236,6 +1237,18 @@ class SuspicionsRunFunctionTest {
             type("Search", "Failed"),
             click("Load more"),
             suspect("reload", "Failed"),
+        )
+
+    @Test
+    fun `a country may show what goes everywhere`() =
+        healthy(
+            choosing("Country", "Germany", "Worldwide", "Peru"),
+            "Name, Country",
+            "a, Germany; b, Worldwide; c, Peru",
+            without("c"),
+            "something else that was chosen",
+            pick("Country", "Germany"),
+            obeyed("Country", "is", "Germany"),
         )
 
     @Test

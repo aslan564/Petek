@@ -206,7 +206,7 @@ class RowClaimsTest {
         (other("Maya Chen", 0, "Search by e-mail") == null) shouldBe false
         (other("Boris Petrov", 1) == null) shouldBe false
         (other("Boris Petrov", 1, "Search by name") == null) shouldBe false
-        for (field in listOf("Search emails", "Search email or phone", "Search created", "First name")) {
+        for (field in listOf("Search emails", "Search email or phone", "Search created", "First name", "Surname", "Ad")) {
             withClue(field) { (other("Maya Chen", 0, field) == null) shouldBe false }
         }
         // Its last word may be about a column that is called otherwise.
@@ -253,6 +253,7 @@ class RowClaimsTest {
     fun `a total that is not the sum is told`() {
         sum("Total: 1,295.75").shouldBeInstanceOf<Answer.Right>()
         sum("Total: 1,290.00").shouldBeInstanceOf<Answer.Wrong>()
+        sum("Total: 90.00", listOf(listOf("Desk 120", "50.00", "x"), listOf("Lamp 4", "60.00", "x"))).shouldBeInstanceOf<Answer.Wrong>()
     }
 
     @Test
@@ -274,6 +275,12 @@ class RowClaimsTest {
                 .shouldBeInstanceOf<Answer.Untold>()
         }
         withClue("what was spent is taken away") { sum("Total: 170.00", priced("200.00", "30.00")).shouldBeInstanceOf<Answer.Untold>() }
+        withClue("a quantity in the name") {
+            sum("Total: 19.00", listOf(listOf("Notebook x2", "7.00", "x"), listOf("Tea", "5.00", "x"))).shouldBeInstanceOf<Answer.Untold>()
+        }
+        withClue("other numbers in the rows") {
+            sum("Total: 165.00", listOf(listOf("a", "50.00", "1:30"), listOf("b", "60.00", "1:30"))).shouldBeInstanceOf<Answer.Untold>()
+        }
         withClue("a number nobody reads") {
             sum("Total: 5", priced("1" + "0".repeat(100_000), "2")).shouldBeInstanceOf<Answer.Untold>()
         }

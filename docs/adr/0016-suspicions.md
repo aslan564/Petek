@@ -21,8 +21,8 @@ fault, and a testing tool that reports what a model believes reports faults that
 - **Every other reason goes first.** Numbers with units, days near midnight, cut texts, more pages, tax beside a total, results
   drawn elsewhere, a row whose value could not be chosen itself (it may belong to the one chosen), words a search takes apart,
   what a search finds by other forms or names of a word (typed text is held to a column only where the page says "contains"), a choice in a column whose values may take one another in (only final states such as
-  "Failed", and countries, owners and the like are known not to, `RowClaims.FLAT` and `FINAL`: "Warning" may mean "and worse", "Open" "in progress" too), a range typed backwards, a total or a count that was there before the choice, a total made of several columns or of visitors who came
-  twice, a count over several kinds, a second tick in the same filter (out of sight too), a choice not applied yet, a category or a type that holds others, rows that come by a
+  "Failed", and countries, owners and the like are known not to, `RowClaims.FLAT` and `FINAL`: "Warning" may mean "and worse", "Open" "in progress" too), a range typed backwards, a total or a count that was there before the choice, a total beside other numbers in the rows (hours, quantities) or of
+  visitors who came twice, a count over several kinds, a second tick in the same filter (out of sight too), a choice not applied yet, a category or a type that holds others, rows that come by a
   connection that is held back, fields the browser fills in again on the way back: none of them is a finding. `finds` also needs a part of the
   text to find the row, which shows that the search looks there at all.
 - **It only looks.** Writing requests are held back in the browser as for `list_checks`, and a claim whose replay wanted to send one
