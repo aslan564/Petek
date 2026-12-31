@@ -226,7 +226,42 @@
     }
     return Array.from(found.values()).slice(0, 5);
   };
-  // Texts cut in the middle by a box that hides the rest without a sign ("…") and without a way to scroll to it.
+  // Whether the dots of [at] leave at most three letters of a text that begins it: "Sid…" names nothing to anybody.
+  const LEFT_OF_TEXT = 3;
+  // Three signs of these are a word or more.
+  const WORD_SIGNS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  const firstTexts = new Map();
+  const firstText = (at) => {
+    if (!firstTexts.has(at)) {
+      const walk = document.createTreeWalker(at, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        if (!/\S/.test(walk.currentNode.nodeValue)) continue;
+        const shown = document.createRange();
+        shown.selectNodeContents(walk.currentNode);
+        if (shown.getBoundingClientRect().width > 0) break;
+      }
+      firstTexts.set(at, walk.currentNode);
+    }
+    return firstTexts.get(at);
+  };
+  const squeezed = (node, said, line, at, style, edge) => {
+    if (said.length <= LEFT_OF_TEXT + 1 || WORD_SIGNS.test(said.slice(0, LEFT_OF_TEXT + 1)) || firstText(at) !== node) return false;
+    const start = node.nodeValue.search(/\S/);
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + LEFT_OF_TEXT + 1);
+    const letters = range.getBoundingClientRect();
+    // The dots take more room than this in every font, so what is told here is really gone.
+    const dots = parseFloat(style.fontSize) / 2;
+    const inset = (side) => parseFloat(style[`padding${side}`]) + parseFloat(style[`border${side}Width`]);
+    // The dots stand where the box ends, so a text that runs the other way (a path in a box from right to left) loses its
+    // beginning and keeps the rest: that is no text squeezed to its first letters.
+    return style.direction === 'rtl'
+      ? edge.left - line.left > 5 && line.right - letters.right < 2 && letters.left - dots < edge.left + inset('Left')
+      : line.right - edge.right > 5 && letters.left - line.left < 2 && letters.right + dots > edge.right - inset('Right');
+  };
+  // Texts cut in the middle by a box that hides the rest without a sign ("…") and without a way to scroll to it, and those
+  // whose sign leaves next to nothing of them.
   const clippedTexts = () => {
     const moving = document.getAnimations().filter((it) => it.playState === 'running' && it.effect && it.effect.target)
       .map((it) => it.effect.target);
@@ -245,7 +280,14 @@
       if (said.length < 2 || !visible(el) || el.closest('pre, code, textarea, select, option, script, style, [contenteditable]')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
-      const cut = Array.from(range.getClientRects()).some((box) => {
+      const lines = Array.from(range.getClientRects());
+      // One answer for all lines of a text: it is asked about its first one alone.
+      const known = new Map();
+      const shortened = (at, style, edge) => {
+        if (!known.has(at)) known.set(at, squeezed(node, said, lines[0], at, style, edge));
+        return known.get(at);
+      };
+      const cut = lines.some((box) => {
         if (box.width < 12 || box.height < 6) return false;
         for (const at of up(el)) {
           const style = getComputedStyle(at);
@@ -261,6 +303,7 @@
               return style.position !== 'absolute' && box.width > 30 && !!row &&
                 row.getBoundingClientRect().height <= 4 * box.height && canBeSeen(row.getBoundingClientRect(), row);
             }
+            if (shortened(at, style, edge)) return canBeSeen(edge, at);
             const control = el.closest(CONTROL);
             const all = Array.from(at.querySelectorAll(CONTROL)).filter(visible);
             if (!control || !at.contains(control) || all.length < 2 || all[0] === control) return false;

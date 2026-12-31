@@ -132,11 +132,11 @@ class ListChecksRunFunctionTest {
                 }
             }
         }
-        val outcome = on(ListSite(), "/plain", "counts", around = closed, others = "/issues")
+        val outcome = within(ListSite(), "/plain", "counts", around = closed, others = "/issues")!!
 
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
         outcome.summary shouldContain "is closed to testers"
-        on(ListSite(), "/plain", "counts", around = closed).judged shouldBe false
+        within(ListSite(), "/plain", "counts", around = closed)!!.judged shouldBe false
     }
 
     @Test

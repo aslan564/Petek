@@ -36,6 +36,10 @@ import kotlin.time.Duration
  * Not every Playwright call has a timeout: a question to a page whose own code never ends is never answered, and everything
  * after it, closing the session included, would wait for ever. So a block that runs longer than [limit] is broken off:
  * [breakOff] is called from another thread and has to make the block fail.
+ *
+ * Its stack is large: while requests are routed, Playwright 1.63 answers the next one from within the one before
+ * (`BrowserContextImpl.handleRoute` waits for `updateInterceptionPatterns`), so a page that asks for some hundreds of files at
+ * once runs out of an ordinary stack. Memory is taken only as deep as it gets, and kept until the thread ends.
  */
 internal class ConfinedThread(
     val name: String,
@@ -53,7 +57,7 @@ internal class ConfinedThread(
     private var running = 0L
 
     private val executor: ExecutorService =
-        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, name).apply { isDaemon = true } }
+        Executors.newSingleThreadExecutor { runnable -> Thread(null, runnable, name, STACK_BYTES).apply { isDaemon = true } }
 
     /**
      * Runs [block] on the thread. Throws [RejectedExecutionException] once the thread is [close]d. [extra] is what the block
@@ -123,5 +127,6 @@ internal class ConfinedThread(
         val WATCH =
             ScheduledThreadPoolExecutor(1) { runnable -> Thread(runnable, "browser-watch").apply { isDaemon = true } }
                 .apply { removeOnCancelPolicy = true }
+        const val STACK_BYTES = 64L * 1024 * 1024
     }
 }

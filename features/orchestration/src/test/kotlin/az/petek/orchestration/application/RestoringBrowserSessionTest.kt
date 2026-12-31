@@ -168,7 +168,7 @@ class RestoringBrowserSessionTest {
             // The next step is no longer held back, and has a browser that works.
             session.releaseWrites()
             session.navigate("/tickets/7")
-            fresh.actions.shouldNotBeEmpty()
+            fresh.actions.isEmpty() shouldBe false
         }
 
     @Test

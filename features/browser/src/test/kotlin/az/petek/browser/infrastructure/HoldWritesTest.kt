@@ -163,6 +163,16 @@ class HoldWritesTest {
         }
 
     @Test
+    fun `a page that asks for more than a thousand things at once while it is held does not end the run`() =
+        withPage("/") { session ->
+            session.holdWrites(setOf("POST /rpc", "POST /graphql")) shouldBe true
+            session.clickSelector("#many")
+            session.waitForText("done #many", 60.seconds).found shouldBe true
+            session.stoppedWrites() shouldBe emptyList()
+            session.stillHoldsWrites() shouldBe true
+        }
+
+    @Test
     fun `a page that opens a socket by itself is held without it`() =
         withPage("/live") { session ->
             session.waitForText("connected", 5.seconds).found shouldBe true
@@ -250,6 +260,7 @@ class HoldWritesTest {
         <!doctype html><h1>Orders</h1><p id=told></p><p id=live></p>
         <button id=page>Page</button><button id=remove>Remove</button><button id=ask>Ask</button><button id=mutate>Mutate</button>
         <button id=named>Named</button><button id=socket>Socket</button><button id=worker>Worker</button><button id=tab>Tab</button>
+        <button id=many>Many</button>
         <script>
         const say = (text) => { document.getElementById('told').textContent = text; };
         const send = (to, body) => fetch(to, { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
@@ -260,6 +271,7 @@ class HoldWritesTest {
         press('ask', () => send('/graphql', { query: 'query Orders { orders { id } }' }));
         press('mutate', () => send('/graphql', { query: 'mutation Drop { drop { id } }' }));
         press('named', () => send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } }));
+        press('many', () => Promise.all(Array.from({ length: 1500 }, (_, at) => fetch('/part/' + at).catch(() => {}))));
         press('worker', async () => { await navigator.serviceWorker.register('/worker.js'); await navigator.serviceWorker.ready; });
         const connect = () => new Promise((done) => {
           const live = document.getElementById('live');

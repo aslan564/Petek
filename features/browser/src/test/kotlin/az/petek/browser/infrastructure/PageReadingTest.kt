@@ -332,6 +332,14 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a label of which three letters or fewer are left before its dots is told, a longer rest or a short word is not`() =
+        opened("/texts-squeezed") { session ->
+            session.pageFacts()?.clippedTexts shouldBe
+                listOf("Commands", "Sidebar items", "Workspace", "Invoices", "istifadəçilər", "Settings", "Calendar") +
+                listOf("إعدادات الحساب", "Invitations")
+        }
+
+    @Test
     fun `a text cut off further down or aside in a part that scrolls, or under a link over its whole card, is told`() =
         opened("/cut-further-down") { session ->
             session.pageFacts()?.clippedTexts shouldBe listOf("A name far down the page", "A name far aside", "A name on a card")
@@ -682,6 +690,28 @@ class PageReadingTest {
                     "<a href=/f>Folded in a part that scrolls</a></nav></div>" +
                     "<section style='height:200px'><nav class=short style='width:0'>" +
                     "<b>Folded beside the page</b></nav><p>Text</p></section>",
+                "/texts-squeezed" to
+                    "<style>div{font:13px monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>" +
+                    "<div style='width:18px'>Commands</div><div style='width:32px'> Sidebar items</div>" +
+                    "<div style='width:30px;text-transform:uppercase'><b>Workspace</b></div>" +
+                    "<div style='width:26px'><a href=/a>Invoices</a></div>" +
+                    "<div lang=az style='width:26px;text-transform:uppercase'>istifadəçilər</div>" +
+                    "<div style='width:56px;box-sizing:border-box;padding:0 14px'>Settings</div>" +
+                    "<div style='width:46px'><svg width=20 height=9></svg>Calendar</div>" +
+                    "<div dir=rtl style='width:24px'>إعدادات الحساب</div>" +
+                    "<div style='width:26px'><i style='display:none'>New</i>Invitations</div>" +
+                    // The dots are at the beginning of these, and the rest of them can be read.
+                    "<div dir=rtl style='width:160px'>reports/2026/december/summary-final.pdf</div>" +
+                    "<div style='width:60px'>إعدادات الحساب والملف الشخصي</div>" +
+                    // Enough is left to tell it by, it is short anyway, or other words before it are what is left.
+                    "<div style='width:60px'>Opportunities</div><div style='width:20px'>Page</div>" +
+                    "<div style='width:60px'><i>Total of</i> <b>everything</b></div>" +
+                    "<div style='width:60px'><i style='display:contents'>Total of</i> <b>everybody</b></div>" +
+                    "<div style='width:70px'>Fits well</div><div style='width:56px'>系统设置中心</div>" +
+                    "<div style='width:42px;white-space:normal;height:16px'>Two words</div>" +
+                    // A menu that is folded away, and a line that is cut after two rows.
+                    "<nav style='width:0;overflow:hidden'><div style='width:20px'>Dashboards</div></nav>" +
+                    "<div style='width:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical'>Descriptions</div>",
                 "/cut-further-down" to
                     "<style>b{display:block;width:80px;white-space:nowrap;overflow:hidden}</style>" +
                     "<div style='height:300px;overflow:hidden'><main style='height:300px;overflow-y:auto'>" +

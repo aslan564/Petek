@@ -17,6 +17,8 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   code can look up: a choice that stays after going back or is lost by a reload, rows that do not fit the choice, a search that
   does not find a row by its own text, a count or a total that is not the rows', a server error. Code makes the same actions
   again on the page opened anew, twice; only what is wrong both times is in the report. Nothing is saved, sent or deleted.
+- **A label of which three letters or fewer are left before its dots is told.** "Sid…" for "Sidebar items" on a phone was taken for
+  a text cut off with a sign.
 - **A site without a server that takes the empty form just like the filled one is told.** Until now both saying "Quote ready" was
   "could not judge". "Issued" and "granted" are words of success, too.
 - **A form gets values its fields take.** The example in the field decides where its name says nothing ("NNNN-NNNN", "e.g. 95",
@@ -50,6 +52,9 @@ under **Changes you will notice** first. Releases before 0.7.0 are described in 
   example, but for one that is all the name its field has.
 - **A site without a viewport tag is told once for the missing tag.** A phone shows its pages shrunk, so "61 px wider" and "texts lie
   over each other", true only in a narrow window, are not told of it.
+- **A site that asks for thousands of things at once no longer ends the run.** While what a page writes was held back, each of its
+  requests took a part of the browser thread's stack, and a large application ran out of it (`StackOverflowError`). The stack is
+  larger now, and a page that is still too deep for it fails that tester's actions alone.
 - **A step that could not be judged tells the other testers of nothing it made.**
 - **A form or button something lies over is "not evaluated"**, not an error of the browser.
 - **A page that stops answering for 150 seconds gets a new browser** instead of holding up the tester; what the old one had sent is

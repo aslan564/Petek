@@ -92,7 +92,7 @@ internal class RecordPlaces(
                 }
             }
         return beside.map { "a long name and '${it.take(MAX_SHOWN)}' lie over each other" } +
-            facts.clippedTexts.filter { it.contains(code, ignoreCase = true) }.map { "a long name is cut off without a sign" }
+            facts.clippedTexts.filter { it.contains(code, ignoreCase = true) }.map { "a long name is cut off with no way to see the rest" }
     }
 
     /** Opens the list of [record] by a sorting its own menu offers; null when none stays in the address. */

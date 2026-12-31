@@ -33,9 +33,13 @@ internal inline fun <T> translatingFailures(
         throw PlaywrightFailures.describe(action, e, typedText)
     } catch (e: IOException) {
         throw PlaywrightFailures.describe(action, e, typedText)
+    } catch (_: StackOverflowError) {
+        // One tester's page went deeper than the thread's stack ([ConfinedThread]): that ends this action, not everybody's run.
+        throw PlaywrightFailures.describe(action, IllegalStateException(PlaywrightFailures.TOO_MUCH_AT_ONCE), typedText)
     }
 
 internal object PlaywrightFailures {
+    const val TOO_MUCH_AT_ONCE = "the page asked for more at once than the browser's connection can take"
     private const val MAX_REASON_CHARS = 400
 
     /** How much of a shortened reason is taken from the end, where Playwright names what blocked the action. */
