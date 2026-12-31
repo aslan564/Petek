@@ -279,8 +279,7 @@ internal class ClaimCheck(
         val with = again(made[at])
         made.drop(at + 1).forEach { again(it) }
         val before = standing()
-        val chosen = choicesIn(with.url) - choicesIn(without.url).toSet()
-        val asksForIt = (chosen + choicesIn(before.url)).any { ClaimWords.isIn(it, text) } || chosen.any { it.isAbout(made[at]) }
+        val asksForIt = isAskedFor(made[at], text, without.url, with.url, before.url)
         if (!asksForIt) return Answer.Untold("the address does not say \"$text\", so a reload may forget it")
         if (before.standing(text) == 0) return Answer.Untold("no control shows \"$text\"")
         val rows = list(null)
@@ -304,23 +303,38 @@ internal class ClaimCheck(
         return Answer.Wrong("reload ${text.plain()}", "${ShownList.pathOf(after.url)} opened again does not show \"$text\" any more")
     }
 
-    /** What [address] may say of a choice: its path, and its keys but for the page of the list and how it is shown. */
-    private fun choicesIn(address: String): List<String> {
-        val parts =
-            address
-                .substringBefore('#')
-                .substringAfter("://")
-                .substringAfter('/', "")
-                .split('?', '&')
-        return listOf(parts.first()) + parts.drop(1).filterNot { ListActs.NO_CHOICE.matches(it.substringBefore('=')) } +
-            listOf(address.substringAfter('#', ""))
+    /**
+     * Whether an address promises [text], chosen by [chooser]: what that action or a later one added to the address [without]
+     * it says the text or is about the field, or it is the only thing the action itself changed there (`?s=3`).
+     */
+    private fun isAskedFor(
+        chooser: MadeAction,
+        text: String,
+        without: String,
+        with: String,
+        last: String,
+    ): Boolean {
+        val names = ClaimWords.folded("${chooser.field} ${chooser.section}").split(' ')
+
+        fun isAbout(part: String) = ClaimWords.folded(part.substringBefore('=', "")).split(' ').any { it.isNotEmpty() && it in names }
+
+        fun says(part: String) = ClaimWords.isIn(part, text)
+        val had = partsOf(without).toSet()
+        val own = partsOf(with) - had
+        val looks = { part: String -> ListActs.LOOKS.matches(part.substringBefore('=', "")) }
+        return own.filterNot(looks).size == 1 ||
+            (own + (partsOf(last) - had)).any { isAbout(it) || (says(it) && (!looks(it) || text.any(Char::isLetter))) }
     }
 
-    /** Whether this part of an address is about what [chooser] chooses: `status=3`, or a state of the page nobody can read. */
-    private fun String.isAbout(chooser: MadeAction): Boolean {
-        val key = ClaimWords.folded(substringBefore('=', "")).split(' ').filter { it.isNotEmpty() }
-        val names = ClaimWords.folded("${chooser.field} ${chooser.section}").split(' ')
-        return key.any { it in names } || (length > MOST_PART && none { it in "/?&=.- " })
+    /** The path of [address] and its keys with their values, those of its `#…` too, but for where in the list it stands. */
+    private fun partsOf(address: String): List<String> {
+        val page = address.substringBefore('#').substringAfter("://").substringAfter('/', "")
+        // A short `#…` names a part of the page, a longer one holds its state.
+        val state = address.substringAfter('#', "").takeIf { it.length > MOST_PART || it.any { sign -> sign in "=/" } }
+        return listOfNotNull(page, state)
+            .flatMap { it.split('?', '&') }
+            .map { ListActs.decoded(it) }
+            .filterNot { it.isEmpty() || it.endsWith('=') || ListActs.PAGING.matches(it.substringBefore('=')) }
     }
 
     /** `10,000` is `10000`, and 01.05.2024 is 2024-05-01. */

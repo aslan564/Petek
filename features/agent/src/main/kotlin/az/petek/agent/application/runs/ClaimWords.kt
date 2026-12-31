@@ -80,7 +80,7 @@ internal object ClaimWords {
                 "группа раздел отдел kategori klasör grup bölüm"
         ).split(' ')
     private val UNIT = Regex("\\([^)]*\\)")
-    private val COUNTER = Regex("\\((?:0|[1-9]\\d*)\\)")
+    private val COUNTER = Regex("\\((?:0|[1-9]\\d*(?:[., \u00A0]\\d{3})*)\\+?\\)")
     private val CLOSES = "close bağla закрыть kapat".split(' ')
     private val SIGNS = listOf("≥", ">=", ">") to listOf("≤", "<=", "<")
     private val COUNTED = Regex("\\s*[(\\[]\\d[\\d.,  ]*[)\\]]\\s*$")
@@ -227,7 +227,7 @@ internal object ClaimWords {
         UNIT
             .findAll(name)
             .map { it.value.plain() }
-            .filterNot(COUNTER::matches)
+            .filter { unit -> unit.any { it.isLetterOrDigit() || it in "$€£₼₽₺%" } && !COUNTER.matches(unit) }
             .toSet()
 
     /** Whether [name] says no more than that something is chosen or compared: "Filter", "From". */

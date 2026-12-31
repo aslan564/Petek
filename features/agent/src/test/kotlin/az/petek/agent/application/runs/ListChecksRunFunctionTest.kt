@@ -22,8 +22,11 @@ import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
 import az.petek.browser.domain.ClosedPageException
+import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.infrastructure.PlaywrightBrowserEngine
+import az.petek.core.time.HarnessTimestamp
 import az.petek.core.time.SystemHarnessClock
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
@@ -137,6 +140,23 @@ class ListChecksRunFunctionTest {
         withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
         outcome.summary shouldContain "is closed to testers"
         within(ListSite(), "/plain", "counts", around = closed)!!.judged shouldBe false
+        // Nothing was opened, so the checks of the step would look at the page of the one before.
+        val none = within(ListSite(), "/plain", "counts", around = closed, others = "/plain?all=1")!!
+        withClue(none.summary) { none.failureReason shouldBe FailureReason.BROWSER_ERROR }
+    }
+
+    @Test
+    fun `a browser that was replaced as the list opened does not end its checks`() {
+        val replaced = { real: BrowserSession ->
+            object : BrowserSession by real {
+                override suspend fun mutations(since: HarnessTimestamp): List<ObservedMutation> =
+                    throw RequestsUnknownException("the browser was opened again meanwhile", real.mutations(since))
+            }
+        }
+        val outcome = within(ListSite(), "/issues", "counts", around = replaced)!!
+
+        withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        outcome.judged shouldBe true
     }
 
     @Test

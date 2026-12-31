@@ -1242,31 +1242,44 @@ class SuspicionsRunFunctionTest {
         )
 
     @Test
-    fun `an address that only says the page of the list does not ask for the choice`() {
-        for ((address, lost) in listOf("?page=1&per_page=20" to false, "?pageIndex=0" to false, "#list" to false, "?status=3" to true)) {
+    fun `a reload is held to a choice that the address got with it, and to no other`() {
+        val kept =
+            listOf(
+                Triple("Status", "Failed", "?page=1&status=3"),
+                Triple("Status", "In progress", "?page=1&state=In%20progress"),
+                Triple("Status", "Failed", "?filters=%7B%22state%22%3A%22Failed%22%7D&sort=name"),
+                Triple("Вид", "Failed", "?s=3"),
+                Triple("Size", "Large", "?size=large"),
+                Triple("Status", "Failed", "?tab=failed"),
+                Triple("Status", "Failed", "#/list?page=1&f=3"),
+            )
+        val forgotten =
+            listOf(
+                Triple("Status", "Failed", "?page=1&per_page=20"),
+                Triple("Status", "Failed", "?pageIndex=0"),
+                Triple("Status", "Failed", "?status="),
+                Triple("Status", "Failed", "?view=list"),
+                Triple("Status", "Failed", "#list"),
+                Triple("Department", "Jobs", ""),
+                Triple("Priority", "1", "?page=1"),
+                Triple("Priority", "1", "?page%5Bnumber%5D=1&take=1&size=1"),
+                Triple("Priority", "1", "#/list?page=1"),
+                Triple("Priority", "1", ""),
+            )
+        for ((case, lost) in kept.map { it to true } + forgotten.map { it to false }) {
+            val (field, choice, address) = case
             filtered(
-                choosing("Status", "Failed", "Done"),
-                listOf("Name", "Status"),
-                states + listOf(listOf("d1", "Failed")),
-                "at('m').onchange = () => { show(row => cell(row, 1) === 'Failed'); history.replaceState(null, '', '/jobs$address'); };",
+                choosing(field, choice, "Other"),
+                listOf("Name", field),
+                listOf(listOf("a", choice), listOf("b", "Other"), listOf("c", choice)),
+                (if (address.startsWith("#/")) "if (!location.hash) history.replaceState(null, '', '#/list');" else "") +
+                    "at('m').onchange = () => { show(row => cell(row, 1) === '$choice');" +
+                    " history.replaceState(null, '', '/jobs$address'); };",
             ).tried {
-                val ran = on(it.baseUrl, pick("Status", "Failed"), suspect("reload", "Failed"))
-                withClue(address) { if (lost) ran.saysWrong("any more") else ran.saysNothingWrong("the address does not say") }
-            }
-        }
-    }
-
-    @Test
-    fun `the page of the list or the host does not say a choice that is a number`() {
-        for (address in listOf("?page=1", "?page[number]=1&take=1", "")) {
-            filtered(
-                choosing("Priority", "1", "2"),
-                listOf("Name", "Priority"),
-                listOf(listOf("a", "1"), listOf("b", "2")),
-                "at('m').onchange = () => { show(row => cell(row, 1) === '1'); history.replaceState(null, '', '/jobs$address'); };",
-            ).tried {
-                val ran = on(it.baseUrl, pick("Priority", "1"), suspect("reload", "1"))
-                withClue(address) { ran.saysNothingWrong("the address does not say") }
+                val ran = on(it.baseUrl, pick(field, choice), suspect("reload", choice))
+                withClue("$field=$choice $address") {
+                    if (lost) ran.saysWrong("any more") else ran.saysNothingWrong("the address does not say")
+                }
             }
         }
     }

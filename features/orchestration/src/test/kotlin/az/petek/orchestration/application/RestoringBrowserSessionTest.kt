@@ -157,18 +157,26 @@ class RestoringBrowserSessionTest {
                 object : BrowserSession by fresh {
                     override suspend fun holdWrites(asked: Set<String>): Boolean = false
                 }
-            val session = RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, _ -> }, clock, maxRestores = 1)
+            val told = mutableListOf<String?>()
+            val session =
+                RestoringBrowserSession(LosingContext(first), { reopened }, { _, _, url -> told += url }, clock, maxRestores = 1)
             session.navigate("/tickets")
             session.holdWrites(emptySet()) shouldBe true
 
             shouldThrow<BrowserActionException> { session.clickSelector("#approve") }
+            // Whoever does not mind the first refusal is refused again.
+            session.stillHoldsWrites() shouldBe false
+            shouldThrow<BrowserActionException> { session.navigate("/tickets/7") }
+            shouldThrow<BrowserActionException> { session.reload() }
+            shouldThrow<BrowserActionException> { session.clickSelector("#approve") }
+            session.currentUrl()
 
             fresh.actions shouldBe emptyList()
+            told shouldBe listOf(null)
 
-            // The next step is no longer held back, and has a browser that works.
+            // The next step is no longer held back, and finds its page.
             session.releaseWrites()
-            session.navigate("/tickets/7")
-            fresh.actions.isEmpty() shouldBe false
+            fresh.actions shouldBe listOf("navigate /tickets")
         }
 
     @Test

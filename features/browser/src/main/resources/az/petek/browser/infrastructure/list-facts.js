@@ -340,7 +340,7 @@
       nested: !!el.querySelector('optgroup') || options.some((option) => /^[\s\u00a0]*[-–—├└│>]|^\u00a0+/.test(option.text)),
     });
   }
-  const NO_FILTER = /^(page|p|pg|offset|start|cursor|after|before|sort|order|orderby|order_by|sortby|sort_by|dir|direction|lang|language|locale|hl|theme|view|layout|format|export|download|print|action|do|cmd|op|method|token|per_page|perpage|limit|size|page_size|pagesize)$/i;
+  const NO_FILTER = /^(paged?|p|pg|page[_-]?(no|num|number|index|size)|page\[\w+\]|offset|start|skip|take|cursor|after|before|sort|order|orderby|order_by|sortby|sort_by|dir|direction|lang|language|locale|hl|theme|view|layout|format|export|download|print|action|do|cmd|op|method|token|per[_-]?page|limit|size)$/i;
   // What the page's own links carry along though its address does not say it (?state=open&sort=recent on every tab) chooses nothing.
   const carried = {};
   const linked = Array.from(new Set(Array.from(document.querySelectorAll('a[href]'))

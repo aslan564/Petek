@@ -68,8 +68,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   «Aboneliği bitir» ləğv sayılmır; «Reply & close», «Müdirə göndər», «Ответить и решить», «Yöneticiye gönder» qeydi dəyişən düymə
   kimi tanınmır, «Fayl yüklə», «Прикрепить файл» isə tanınmadığı üçün basılmır (`MaySend`); yaratma sözləri iki siyahıdadır (`AboutOthers.MAKING`, `Resources.VERB_SEGMENTS`).
 - **0.12.2 kod yoxlamasından qalan xırdalar:** valyuta siyahısı dörd yerdədir (`basket-facts.js`, `OrderSums`, `PageTotals`,
-  `ValueFormats`), «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), «seçim yoxdur» sözləri iki yerdə (`NO_CHOICE`,
-  `NO_FILTER`): yeni dil əlavə olunanda hamısı yenilənməlidir; bir-birinin üstünə düşən yazıların axtarışı (`page-facts.js`) böyük
+  `ValueFormats`), «səbətə at» sözləri iki yerdə (`basket-facts.js`, `ShopPages`), ünvanın səhifə və görünüş açarları iki yerdə (`ListActs.PAGING` və
+  `LOOKS`, `list-facts.js`-də `NO_FILTER`, orada `tab`, `style`, `display` hələ seçim sayılır): yeni dil əlavə olunanda hamısı yenilənməlidir; bir-birinin üstünə düşən yazıların axtarışı (`page-facts.js`) böyük
   səhifədə vaxtla məhdud deyil.
 - **Skriptin GET sorğusu ilə dəyişiklik (`suspicions`, `list_checks`):** düymə saytı `fetch` ilə göndərilən GET sorğusu vasitəsilə
   dəyişirsə və adında bunu demirsə (GET adətən yalnız oxuyur), sorğu saxlanmır: `HeldWrites` GET-i buraxır, `ListActs.asksForDeed`
@@ -104,9 +104,10 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **Daim görünən `role="alert"` bildirişi** olan səhifədə `list_checks` aralıqları (ən az, ən çox) yoxlamır və bunu nəticədə demir.
 - **Mühakimə olunmayan addımın hadisəsi:** `emits` olan addım "mühakimə edilmədi" ilə bitəndə hadisə yayılmır və onu gözləyən
   testerlər vaxt bitənə qədər gözləyib "not received" ilə uğursuz sayılır; səbəblə buraxılmalıdırlar (`StepExecutor.failedEmitter`).
-  Valyuta sözləri `RowClaims`, `ListValues` və `MoneyTexts`-də də ayrıca yazılıb.
-- **Aralıqda valyuta müqayisə olunmur:** «Price (AZN)» sahələri «Price (USD)» sütununa aid sayılır; valyuta sözləri də iki yerdədir
-  (`range-filters.js`, `ListRangeTrials`). Brauzerin öz rədd etdiyi ədəd (`step`) və yalnız yazı ilə deyilən «yeri dəyişdirildi»
+- **GraphQL sorğusunun yanındakı dəyişiklik:** gövdədə `query` oxuma sorğusudursa, tanınmayan açarın içindəki `mutation` (məsələn,
+  `{"query": "query…", "mutation": "mutation…"}`) saxlanmır; GraphQL standartında belə açar yoxdur (`GraphQlBodies.asks`).
+- **Aralıqda valyuta müqayisə olunmur:** «Price (AZN)» sahələri «Price (USD)» sütununa aid sayılır; valyuta sözləri də beş yerdədir
+  (`range-filters.js`, `ListRangeTrials`, `RowClaims`, `ListValues`, `MoneyTexts`). Brauzerin öz rədd etdiyi ədəd (`step`) və yalnız yazı ilə deyilən «yeri dəyişdirildi»
   xəbəri də tanınmır. Yazısı bir dildə, kod adı başqa dildə olan sahələr («Qiymət», `name=price_min`) yoxlanmır.
 - **Sətirdə «Sil» düyməsi «⋯» menyusunun arxasındadırsa,** `record_checks` silməni sınamır və bunu nəticədə demir.
 - **Bir siyahı səhvi iki dəfə:** eyni səhvi `page_checks` (`unhealthy_page`) və `list_checks` (`rule_broken`) ayrı-ayrı tapıntı kimi

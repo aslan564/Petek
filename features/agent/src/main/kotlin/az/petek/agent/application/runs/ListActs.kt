@@ -17,6 +17,7 @@ import az.petek.browser.domain.ListRow
 import az.petek.browser.domain.ListWay
 import az.petek.browser.domain.UnsafeLinks
 import az.petek.browser.domain.WordMatching
+import java.net.URLDecoder
 
 /**
  * Tells what stands beside or in a list and does something to it ("Delete", "Empty trash", `?archive=1`) from what only shows it
@@ -78,12 +79,17 @@ internal object ListActs {
     private val ORDERS = setOf("do", "action", "cmd", "command", "op", "operation", "task", "exec")
     private val STATUS_KEY = Regex("state|status|filter|type|is|view|show", RegexOption.IGNORE_CASE)
 
-    /** Keys of an address that turn pages or change how the page looks, not which rows it shows and in which order. */
-    val NO_CHOICE =
+    /** Keys of an address that say where in a list one stands and how much of it is shown; `list-facts.js` leaves out the same. */
+    val PAGING =
         Regex(
-            "paged?|p|pg|page[_-]?(?:no|num|number|index|size)|page\\[\\w+]|offset|start|skip|take|cursor|after|before|" +
-                "lang|language|locale|hl|theme|view|layout|format|display|style|export|" +
-                "download|print|action|do|cmd|op|method|token|per[_-]?page|limit|size|tab",
+            "paged?|p|pg|page[_-]?(?:no|num|number|index|size)|page\\[\\w+]|offset|start|skip|take|cursor|after|before|per[_-]?page|limit",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** Keys that mostly change how a page looks or what it does; now and then one is a choice of its own: `?size=large`, `?tab=failed`. */
+    val LOOKS =
+        Regex(
+            "lang|language|locale|hl|theme|view|layout|format|display|style|export|download|print|action|do|cmd|op|method|token|size|tab",
             RegexOption.IGNORE_CASE,
         )
 
@@ -93,6 +99,9 @@ internal object ListActs {
     private const val MAX_LED = 2
     private val LED_TO = Regex("^(?:https?:/)?/", RegexOption.IGNORE_CASE)
     private val CAMEL = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
+
+    /** [text] of an address as it was before it was written there: `In%20progress` is "In progress". */
+    fun decoded(text: String): String = runCatching { URLDecoder.decode(text, Charsets.UTF_8) }.getOrDefault(text)
 
     /** Whether a control that says [label] does something. */
     fun does(label: String): Boolean = acts(DONE.replace(label, " "))

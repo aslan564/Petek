@@ -56,6 +56,9 @@ import kotlin.time.Duration
  * when the tester had signed in, so it is still signed in), the page the tester was on is opened again, [onRestored]
  * records it, and the call is made once more, unless it acts on a page that stopped answering ([BrowserContextLostException.started]). At most [maxRestores] times per run; after that the loss is final and
  * the exception reaches the caller as before. The old context is closed quietly. Every other failure passes through.
+ *
+ * A new context that cannot hold back what the lost one held ([holdWrites]) stays on its empty page: nothing is opened or
+ * pressed there until [releaseWrites], which opens the page, or a [holdWrites] that succeeds.
  */
 internal class RestoringBrowserSession(
     initial: BrowserSession,
@@ -76,6 +79,10 @@ internal class RestoringBrowserSession(
     /** What the session was asked to hold back ([holdWrites]); a new context must not let it out. */
     @Volatile
     private var held: Set<String>? = null
+
+    /** Whether the new context lets out what was to be held: it must not get to a page then. */
+    @Volatile
+    private var lets = false
 
     /** What the session was told to keep off ([keepOff]); a new context must not open it either. */
     private val keptOff = CopyOnWriteArrayList<Triple<String, Boolean, (String) -> Boolean>>()
@@ -109,13 +116,20 @@ internal class RestoringBrowserSession(
      * again, but the call is not made twice.
      */
     private suspend fun <T> acting(call: suspend (BrowserSession) -> T): T =
-        guarded { session ->
+        reaching { session ->
             try {
                 call(session)
             } catch (e: BrowserContextLostException) {
                 if (!e.started || !restore(session, e)) throw e
                 throw BrowserActionException("${e.message}; it is not known whether it was done, so it was not done again", e)
             }
+        }
+
+    /** [call] may make a page send something, so it waits until the browser holds that back or need not any more. */
+    private suspend fun <T> reaching(call: suspend (BrowserSession) -> T): T =
+        guarded { session ->
+            if (lets) throw BrowserActionException(LETS_OUT)
+            call(session)
         }
 
     /** True when a new context is in place (by this call or by a concurrent one that saw the same loss). */
@@ -149,20 +163,18 @@ internal class RestoringBrowserSession(
             }
         current = fresh
         restoredAt = clock.now()
-        if (!holds) {
-            // What was asked for now might change something; the new browser stays on its empty page for the steps after this one.
-            throw BrowserActionException("the browser was opened anew and can no longer keep the page from changing something", cause)
-        }
+        lets = !holds
         screen?.let { runCatching { fresh.resizeViewport(it.width, it.height) } }
-        val url = lastUrl
+        val url = lastUrl.takeIf { holds }
         if (url != null) runCatching { fresh.navigate(url) }
         onRestored(restores, cause.message.orEmpty(), url)
+        if (lets) throw BrowserActionException(LETS_OUT, cause)
     }
 
     private fun reopenedSince(since: HarnessTimestamp): Boolean = restoredAt?.let { it.monotonicNanos >= since.monotonicNanos } == true
 
     override suspend fun navigate(pathOrUrl: String) {
-        guarded { it.navigate(pathOrUrl) }
+        reaching { it.navigate(pathOrUrl) }
         lastUrl = pathOrUrl
     }
 
@@ -202,7 +214,7 @@ internal class RestoringBrowserSession(
 
     override suspend fun clickSelector(selector: String) = acting { it.clickSelector(selector) }
 
-    override suspend fun hoverSelector(selector: String) = guarded { it.hoverSelector(selector) }
+    override suspend fun hoverSelector(selector: String) = reaching { it.hoverSelector(selector) }
 
     override suspend fun doubleClickSelector(selector: String) = acting { it.doubleClickSelector(selector) }
 
@@ -220,7 +232,7 @@ internal class RestoringBrowserSession(
     override suspend fun lookBehind(
         selector: String,
         typed: Map<String, String>,
-    ) = guarded { it.lookBehind(selector, typed) }
+    ) = reaching { it.lookBehind(selector, typed) }
 
     override suspend fun endLookBehind(): List<String> = guarded { it.endLookBehind() }
 
@@ -287,7 +299,7 @@ internal class RestoringBrowserSession(
 
     override suspend fun count(selector: String): Int = guarded { it.count(selector) }
 
-    override suspend fun currentUrl(): String = guarded { it.currentUrl() }.also { lastUrl = it }
+    override suspend fun currentUrl(): String = guarded { it.currentUrl() }.also { if (!lets) lastUrl = it }
 
     override suspend fun screenshot(): ByteArray = guarded { it.screenshot() }
 
@@ -325,7 +337,7 @@ internal class RestoringBrowserSession(
 
     override suspend fun links(): List<String> = guarded { it.links() }
 
-    override suspend fun goBack(): Boolean = guarded { it.goBack() }
+    override suspend fun goBack(): Boolean = reaching { it.goBack() }
 
     override suspend fun clearCookies() = guarded { it.clearCookies() }
 
@@ -360,20 +372,27 @@ internal class RestoringBrowserSession(
 
     override suspend fun rangeFilters(): List<RangeFilter> = guarded { it.rangeFilters() }
 
-    override suspend fun holdWrites(asked: Set<String>): Boolean = guarded { it.holdWrites(asked) }.also { held = asked.takeIf { _ -> it } }
+    override suspend fun holdWrites(asked: Set<String>): Boolean =
+        guarded { it.holdWrites(asked) }.also {
+            held = asked.takeIf { _ -> it }
+            if (it) lets = false
+        }
 
-    override suspend fun stillHoldsWrites(): Boolean = guarded { it.stillHoldsWrites() }
+    override suspend fun stillHoldsWrites(): Boolean = guarded { !lets && it.stillHoldsWrites() }
 
     override suspend fun stoppedWrites(): List<String> = guarded { it.stoppedWrites() }
 
     override suspend fun releaseWrites() {
         held = null
         guarded { it.releaseWrites() }
+        if (!lets) return
+        lets = false
+        lastUrl?.let { url -> runCatching { current.navigate(url) } }
     }
 
     override suspend fun formFields(submitSelector: String): List<FormField>? = guarded { it.formFields(submitSelector) }
 
-    override suspend fun reload() = guarded { it.reload() }
+    override suspend fun reload() = reaching { it.reload() }
 
     override suspend fun pageTiming(): PageTiming? = guarded { it.pageTiming() }
 
@@ -386,5 +405,6 @@ internal class RestoringBrowserSession(
 
     companion object {
         const val DEFAULT_MAX_RESTORES = 2
+        private const val LETS_OUT = "the browser was opened anew and can no longer keep the page from changing something"
     }
 }

@@ -94,7 +94,9 @@ internal class ListChecksRunFunction(
                     checkList(page, args["list"]?.trim()?.ifEmpty { null }, checks, limit)
                 } catch (e: ClosedPageException) {
                     if (others.isEmpty()) throw e
+                    // The reason tells the runner that the checks of the step would look at the page of the one before.
                     notJudged("${addressOf(page)} is closed to testers (${e.message?.trimEnd('.')})")
+                        .copy(failureReason = FailureReason.BROWSER_ERROR)
                 }
             if (outcome.judged) outcome else insteadOf(outcome, page, others.distinct(), checks) { limit - started.elapsedUntil(now()) }
         }
@@ -134,7 +136,13 @@ internal class ListChecksRunFunction(
             }
             tried += then.summary.substringAfter(": ")
         }
-        return if (tried.size == 1) outcome else couldNotJudge("the list", tried.joinToString(" "))
+        return if (tried.size ==
+            1
+        ) {
+            outcome
+        } else {
+            couldNotJudge("the list", tried.joinToString(" ")).copy(failureReason = outcome.failureReason)
+        }
     }
 
     private suspend fun RunTrace.checkList(
