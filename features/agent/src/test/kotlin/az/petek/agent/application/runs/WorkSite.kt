@@ -192,6 +192,9 @@ internal enum class WorkDefect {
     /** As [CUSTOMERS_UNHEADED], over a page whose own heading names something to make things from. */
     CUSTOMERS_OVER_TEMPLATES,
 
+    /** The dialog behind "New" has an address of its own. */
+    DIALOG_BY_ROUTE,
+
     /** "New" leads to a page of its own, whose heading alone says that a channel is made. */
     CHANNEL_PAGE,
 
@@ -204,7 +207,10 @@ internal enum class WorkDefect {
     /** The box of a field goes away once something is typed into it. */
     BOX_GOES_AWAY,
 
-    /** The question before a deletion says that it cannot be undone, and stays until the answer is there. */
+    /** The question before a deletion says that it cannot be undone. */
+    QUESTION_WARNS,
+
+    /** That question stays a while after the answer is there. */
     QUESTION_STAYS,
 
     /** Nothing asks whether a thing is to be deleted. */
@@ -457,6 +463,7 @@ internal class WorkSite(
               main.append(list);
             };
             const members = () => {
+              if (has('DIALOG_BY_ROUTE')) history.pushState(null, '', '/home/new');
               over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="New">' + (has('CUSTOMERS_UNHEADED') || has('CUSTOMERS_OVER_TEMPLATES') ? '<div>Whom is it for?</div>' : '<h2>Add members</h2>') + '<input aria-label="Search"><div role="listbox"></div><button id="next" disabled>Next</button></div>';
               ['Alice', 'Bob'].forEach(n => { const o = make('div', n, {tabIndex: 0, onclick: () => { document.getElementById('next').disabled = false; }}); o.setAttribute('role', 'option'); over.querySelector('[role=listbox]').append(o); });
               document.getElementById('next').onclick = invite;
@@ -512,12 +519,12 @@ internal class WorkSite(
               };
               const at2 = make('div', '', {id: 'more'}), h = make('h1', t.name), dots = make('button', '…');
               const all = () => send('DELETE', '/api/' + kind).catch(() => setTimeout(all, 1000));
-              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', has('TRASH_NAMES_OTHERS') ? '["77"]' : '')).then(() => { if (!has('REFUSES_TRASH_IN_WORDS')) return location.reload(); said.textContent = 'The last board cannot be deleted.'; if (has('REFUSES_TRASH_BRIEFLY')) setTimeout(() => said.textContent = '', 1000); });
+              const trash = () => has('TRASH_ALL_AGAIN') ? all() : (has('TRASH_TAKES_ALL') ? send('DELETE', '/api/' + kind) : send('PUT', at + '/trash', has('TRASH_NAMES_OTHERS') ? '["77"]' : '')).then(() => { if (!has('REFUSES_TRASH_IN_WORDS')) return has('QUESTION_STAYS') ? setTimeout(() => location.reload(), 4500) : location.reload(); said.textContent = 'The last board cannot be deleted.'; if (has('REFUSES_TRASH_BRIEFLY')) setTimeout(() => said.textContent = '', 1000); });
               if (has('DELETE_LINK_OF_OTHERS')) main.append(make('a', 'Delete', {href: '/board/1/drop'}));
               const items = has('DELETE_LINK_OF_OTHERS') ? [['Duplicate', () => {}]] : [['Duplicate', () => {}], ['Move to trash', () => {
                 if (has('DELETES_AT_ONCE')) { sessionStorage.tried = 1; return trash(); }
-                over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?' + (has('QUESTION_STAYS') ? ' This cannot be undone.' : '') + '</p></div>';
-                over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { sessionStorage.tried = 1; if (has('QUESTION_STAYS')) return setTimeout(trash, 1000); over.innerHTML = ''; trash(); }}));
+                over.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Sure?"><p>Move this to the trash?' + (has('QUESTION_WARNS') ? ' This cannot be undone.' : '') + '</p></div>';
+                over.firstChild.append(make('button', 'Cancel', {onclick: () => over.innerHTML = ''}), make('button', 'Move to trash', {onclick: () => { sessionStorage.tried = 1; if (!has('QUESTION_STAYS')) over.innerHTML = ''; trash(); }}));
               }]];
               if (has('NAME_BEHIND_BUTTON')) items.unshift(['Rename', () => { h.replaceWith(field()); const i = document.getElementById('title'); i.focus(); if (has('NAME_NOTIFIES')) { i.onkeydown = i.onblur = null; i.after(make('button', 'Save and notify', {onclick: () => send('POST', '/api/invite', i.value).then(() => send('PUT', at, i.value))})); } }]);
               if (has('DELETE_OF_OTHERS_LATER') && sessionStorage.tried) main.append(make('button', 'Delete', {onclick: () => send('DELETE', '/api/row/77')}));

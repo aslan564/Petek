@@ -149,7 +149,8 @@ internal class OwnWorkMaker(
         refusal("create", among.filter(BuildWords::isText), element) == null
 
     /** A heading that stood there before says nothing about a list that came up since. */
-    private suspend fun isSource(option: PageElement) = BuildWords.isSource(option) && !(isThere() && option.section in sections)
+    private suspend fun isSource(option: PageElement) =
+        BuildWords.isSource(option) && !((option.inDialog || isThere()) && option.section in sections)
 
     /** What the page of the button sends by being opened: no answer to a press. */
     private var opening: Set<String> = emptySet()
@@ -439,7 +440,6 @@ internal class OwnWorkMaker(
                 chosenKind,
                 next?.takeIf { it.role == "menuitem" }?.name,
                 field?.name,
-                field?.takeIf { it.inDialog || !isThere() || it.section !in sections }?.section,
             )
         val headings =
             session
@@ -447,8 +447,17 @@ internal class OwnWorkMaker(
                 ?.headings
                 .orEmpty()
                 .filter { it !in titles }
+        val over = among.filter { it.inDialog || !isThere() || it.section !in sections }.mapNotNull { it.section }
         val open = listOf(trace.addressOf(page), session.currentUrl()).map(::pathOf)
-        if (open.any { AboutOthers.gathersPeople(it, made.filterNotNull() + headings) }) return "it brings people together, who hear of it"
+        if (open.any {
+                AboutOthers.gathersPeople(
+                    it,
+                    made.filterNotNull() + headings + over,
+                )
+            }
+        ) {
+            return "it brings people together, who hear of it"
+        }
         val special = if (among.isEmpty()) emptyList() else SOMEBODY.filter { it !in asksAnyway && session.isSelectorVisible(it) }
         if (PASSWORD in special) return "its form asks for a password"
         // An entry of a menu says what is made; what a list offers (a table called "Orders") is only what it is made from.

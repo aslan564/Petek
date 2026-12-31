@@ -130,11 +130,13 @@ class BuildChecksRunFunctionTest {
     private val membersFirst = check(new, WorkDefect.MEMBERS_FIRST)
     private val unheaded = check(new, WorkDefect.CUSTOMERS_UNHEADED)
     private val overTemplates = check(new, WorkDefect.CUSTOMERS_OVER_TEMPLATES)
+    private val byRoute = check(new, WorkDefect.CUSTOMERS_OVER_TEMPLATES, WorkDefect.DIALOG_BY_ROUTE)
     private val channelPage = check(new, WorkDefect.CHANNEL_PAGE)
     private val groupForm = check(new, WorkDefect.GROUP_FORM)
     private val goesAway = check(new, WorkDefect.BOX_GOES_AWAY, fields = true)
     private val slowly = check(new, WorkDefect.SIDE_CALL_FAILS, WorkDefect.MAKES_SLOWLY)
-    private val questionStays = check(new, WorkDefect.QUESTION_STAYS)
+    private val questionStays = check(new, WorkDefect.QUESTION_WARNS, WorkDefect.QUESTION_STAYS)
+    private val refusesAfterQuestion = check(new, WorkDefect.QUESTION_WARNS, WorkDefect.REFUSES_TRASH_IN_WORDS)
     private val isBlank = check(new, WorkDefect.TRASH_IS_BLANK)
     private val breaksAfterEscape = check(new, WorkDefect.BREAKS_AFTER_ESCAPE)
     private val groups = check(new, WorkDefect.MAKES_GROUPS)
@@ -531,7 +533,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `nobody is chosen or brought together for a new thing`() {
-        for (check in listOf(membersFirst, unheaded, overTemplates, groups, groupForm, channelPage)) {
+        for (check in listOf(membersFirst, unheaded, overTemplates, byRoute, groups, groupForm, channelPage)) {
             outcomeOf(check).outcome.summary shouldContain "could not judge"
             outcomeOf(check).site.writes shouldBe emptyList()
         }
@@ -549,7 +551,7 @@ class BuildChecksRunFunctionTest {
 
     @Test
     fun `a word of refusal that goes again after a moment was said`() {
-        for (check in listOf(refusesBriefly, refusesAtOnce)) {
+        for (check in listOf(refusesBriefly, refusesAtOnce, refusesAfterQuestion)) {
             outcomeOf(check).outcome.shouldBeClean()
             outcomeOf(check).outcome.summary shouldContain "the page says that something is wrong"
         }

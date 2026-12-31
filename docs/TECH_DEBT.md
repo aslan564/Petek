@@ -93,7 +93,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
 - **`build_checks`-in xırdaları:** saxlanan sorğulardan sonra həm səhifəni yeniləmək, həm də `about:blank` alınmasa, səhifə
   buraxılmamış sorğular açılır; səhifə göndərə bilmədiyini `localStorage`-də saxlayıb sonra göndərsə, bu görünmür; adi ünvan
   sorğusu ilə (GET) nəsə dəyişən düymə saxlanmır, yalnız `href`-i olan düymə link sayılır (`OwnWorkRemoval.leads`). Ortaq
-  hostinqdəki qonşu ünvanlar (`a.host.example`, `b.host.example`) eyni sayt sayılır (`OwnWork.sameSite`).
+  hostinqdəki qonşu ünvanlar (`a.host.example`, `b.host.example`) eyni sayt sayılır (`OwnWork.sameSite`). Pəncərənin
+  "Yeni qrup" başlığı `h1` deyilsə və altında heç bir düymə və ya sahə yoxdursa (növbəti başlıq dərhal gəlir), o, oxunmur və qrup yaradıla bilər.
 - **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
   doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
 - **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud
