@@ -144,6 +144,9 @@ internal object RowClaims {
         if (!ClaimWords.ask(comparison, said, claim.value)) return Answer.Untold("what was used does not say ${comparison.key}")
         val index = after.columnCalled(claim.column) ?: return Answer.Untold("the list has no single column \"${claim.column}\"")
         val cells = after.textsOf(index) ?: return Answer.Untold("the rows do not line up with the headings")
+        if (claim.value.any(Char::isDigit) && ClaimWords.unitsIn(claim.column) != ClaimWords.unitsIn(choosing.field)) {
+            return Answer.Untold("the column and what was typed may be in different units")
+        }
         if (comparison == Comparison.IS && choosing.typed && !ClaimWords.saysEqual(said)) {
             return Answer.Untold("a part of \"${claim.column}\" may be enough for what was typed")
         }

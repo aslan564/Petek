@@ -1242,6 +1242,33 @@ class SuspicionsRunFunctionTest {
         )
 
     @Test
+    fun `an address that only says the page of the list does not ask for the choice`() {
+        for ((address, lost) in listOf("?page=1" to false, "#list" to false, "?page=1&status=3" to true)) {
+            filtered(
+                choosing("Status", "Failed", "Done"),
+                listOf("Name", "Status"),
+                states + listOf(listOf("d1", "Failed")),
+                "at('m').onchange = () => { show(row => cell(row, 1) === 'Failed'); history.replaceState(null, '', '/jobs$address'); };",
+            ).tried {
+                val ran = on(it.baseUrl, pick("Status", "Failed"), suspect("reload", "Failed"))
+                withClue(address) { if (lost) ran.saysWrong("any more") else ran.saysNothingWrong("the address does not say") }
+            }
+        }
+    }
+
+    @Test
+    fun `a column in thousands is not held to a number that is not`() =
+        healthy(
+            "<label>Min salary <input id=m></label>",
+            "Name, Salary (k)",
+            "a, 60; b, 70; c, 20",
+            without("c"),
+            "different units",
+            type("Min salary", "50000"),
+            obeyed("Salary (k)", "at_least", "50000"),
+        )
+
+    @Test
     fun `items of all orders are no count of the orders`() =
         healthy(
             choosing("Status", "Failed") + "<p id=t></p>",

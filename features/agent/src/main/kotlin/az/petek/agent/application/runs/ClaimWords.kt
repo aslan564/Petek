@@ -221,6 +221,14 @@ internal object ClaimWords {
         heading: String,
     ): Boolean = same(name, heading) || thing(name).let { it.isNotEmpty() && it == thing(heading) }
 
+    /** The unit a [name] gives in brackets: "Salary (k)"; a number there counts something. */
+    fun unitsIn(name: String): Set<String> =
+        UNIT
+            .findAll(name)
+            .map { it.value.plain() }
+            .filter { unit -> unit.any(Char::isLetter) || unit.any { it in "$€£₼₽₺%" } }
+            .toSet()
+
     /** Whether [name] says no more than that something is chosen or compared: "Filter", "From". */
     fun namesNothing(name: String): Boolean = thing(name).isEmpty()
 
