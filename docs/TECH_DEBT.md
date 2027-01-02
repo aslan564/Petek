@@ -88,6 +88,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   qaytarır.
 - **Saxlanan sorğuların xırdaları:** `HeldSockets` çərçivələri növbə ilə soruşur: 30 boş çərçivəli səhifədə saxlamaq və
   buraxmaq təxminən 9 saniyə çəkə bilər (ümumi hədd lazımdır); `site_health` menyunu açanda çıxan skript xətası deyilmir.
+  Soketlər yalnız testerin öz səhifəsində saxlanır: saxlanan basış yeni vərəq açsa və o vərəq öz WebSocket-i ilə yazsa, yazı
+  brauzerdən çıxır (`HeldWrites.holdSockets`; adi sorğular bütün vərəqlərdə saxlanır).
 - **«Səhifədən çıx, sonra sorğuları burax» qaydası üç yerdə yazılıb:** `HeldTrial.whileNothingIsSent`, `ListDriver` və
   `SiteHealthRunFunction.openedOutside`; onlar bir ortaq funksiyaya keçməlidir (yalnız `ListDriver` soketi rədd edilmiş səhifəni yenidən qoşur).
 - **`build_checks`-in xırdaları:** saxlanan sorğulardan sonra həm səhifəni yeniləmək, həm də `about:blank` alınmasa, səhifə
@@ -101,6 +103,7 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   susursa, kanal yaradıla bilər. Ünvanı yalnız `#/…` ilə dəyişən saytda bütün səhifələr eyni səhifə
   sayılır və `#`-dən sonrakı hissəyə baxılmır (`OwnWorkMaker.pathOf`): eyni boşluq orada da var. Səhifədəki "Uğursuz" sözü
   silmə sualının uzun cümləsində də keçirsə, saytın eyni sözlə imtinası eşidilməyə bilər (`PageQuestion.timesOf`).
+  Düymənin öz səhifəsində açılan, pəncərə olmayan formanın başlıqlarının (`OwnWorkMaker.headingsOver`) ayrıca testi yoxdur.
 - **`list_checks`, geri qayıdanda axtarış xanası:** xana yeni sözü göstərir, `value` atributu isə başqadırsa, brauzerin
   doldurduğu ilə saytın unutduğu ayrılmır və qiymətləndirilmir. Ayırmaq üçün səhifənin yenidən yüklənib-yüklənmədiyi bilinməlidir.
 - **`list_checks`, sonuncudan sonrakı səhifə:** səhifənin boşluğu yalnız ayrıca sətirdəki `(0)` və ya `0 / 0` ilə deyilibsə, yaxud
