@@ -89,6 +89,8 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   Yalnız sorğusundakı altı rəqəmdən uzun nömrə ilə fərqlənən iki skript (`/load?id=100001` və `/load?id=100002`) eyni skript sayılır.
   Ünvanında nömrə olmayan mövcud obyektin formasında yalnız yuvarlaq məbləğ (100) və ya bir rəqəmli say doludursa, `markup_form` onu
   yeni forma sayır.
+  Tarixi və ya seçimi dolu, mətni boş olan belə forma da yeni sayılır. Sayt yoxlamanın özünün yazdığı rəqəmi sahədə saxlayırsa,
+  ikinci göndəriş "başqa obyektdir" deyə dayandırılır və nəticə "yoxlanmadı" olur.
   Forma göndəriləndən sonra addımın vaxtı bitsə, `markup_form` arxada nə qaldığını demir. `OnlyWayOut` hər oxunuşa ayrıca hədd qoyur:
   bir-bir bayt göndərən yerli proqram bağlantını sınaq bitənə qədər saxlaya bilər.
   Açılışda adi `POST` ilə məlumat oxuyan (gövdəsində səhifə,
