@@ -485,6 +485,8 @@ data class ObservedMutation(
     val at: HarnessTimestamp,
     /** The API's origin (`https://api.example.com`) for a request that went there; null for the target's own origin. */
     val origin: String? = null,
+    /** What a GraphQL request calls its order; empty for any other, and where it does not say. */
+    val order: String = "",
 ) {
     /** `POST /tickets/t2/approve -> 303`, the form used in verdicts and reports; the API's address is written in full. */
     fun describe(): String = "$method ${origin.orEmpty()}$path -> $status"
@@ -1098,6 +1100,19 @@ interface BrowserSession {
 
     /** What [holdWrites] stopped since this was last asked (`POST https://site.example/save`). */
     suspend fun stoppedWrites(): List<String> = emptyList()
+
+    /** The same as [stoppedWrites], and takes them like it, with the things each request names. */
+    suspend fun stoppedRequests(): List<StoppedWrite> = stoppedWrites().map { StoppedWrite(it, known = false) }
+
+    /**
+     * While writes are held, those that [rule] says yes to go out all the same, from now on until it is null again; everything else stays
+     * stopped. [rule] is asked in the middle of the request, so it only looks at what it is given, and notes it at most. Each is told which of [words]
+     * it holds ([StoppedWrite.says]). A session that cannot do so lets none out.
+     */
+    suspend fun letThrough(
+        words: Set<String> = emptySet(),
+        rule: ((StoppedWrite) -> Boolean)?,
+    ) {}
 
     suspend fun releaseWrites() {}
 

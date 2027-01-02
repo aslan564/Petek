@@ -196,7 +196,7 @@ enum class FailureReason(
 
     /**
      * `site_health` found broken links, console or network errors, slow requests, a bad back button or layout, or the
-     * site broke (a server error) where a sign-in was to be refused.
+     * site broke (a server error) where a sign-in was to be refused. `build_checks`: making a new thing broke the site, twice.
      */
     UNHEALTHY_PAGE("unhealthy_page"),
 
@@ -248,19 +248,19 @@ enum class FailureReason(
     /** `search_form`: a list sorted by price is not in the order of its prices. */
     WRONG_SORTING("wrong_sorting"),
 
-    /** `form_trials`: the site took what its own page says it must not take, or turned down what the page allows. */
+    /** `form_trials`: the site took what its own page says it must not take, or turned down what the page allows. `build_checks`: it kept blanks as a name. */
     RULE_BROKEN("rule_broken"),
 
-    /** `form_trials`: a number, a text or an answer is not what the trial expected; a person should look. */
+    /** `form_trials`: a number, a text or an answer is not what the trial expected; a person should look. `build_checks`: a value is refused without a word. */
     UNEXPECTED_RESULT("unexpected_result"),
 
-    /** `edit_form`: a change the site said it saved was gone when the page was opened again. */
+    /** `edit_form`, `build_checks`: a change the site said it saved was gone when the page was opened again. */
     EDIT_LOST("edit_lost"),
 
     /** `double_click`: one double click on a form's button left the same thing in the list more than once. */
     SAVED_TWICE("saved_twice"),
 
-    /** `record_checks`: a record this run made is not shown, kept or changed as it was typed. */
+    /** `record_checks`, `build_checks`: a record this run made is not shown, kept or changed as it was typed. */
     RECORD_WRONG("record_wrong"),
 
     /** `basket_checks`: a basket does not hold, count or sum what the tester put into it. */

@@ -36,18 +36,19 @@ internal class MutationRecorder(
     private val lock = Any()
     private val recorded = ArrayDeque<ObservedMutation>()
 
-    /** One answer the page got; [url] is the request's absolute URL and [method] its HTTP method. */
+    /** One answer the page got; [url] is the request's absolute URL and [method] its HTTP method, [order] what it orders where one address takes all. */
     fun responded(
         method: String,
         url: String,
         status: Int,
         at: HarnessTimestamp,
+        order: String = "",
     ) {
         val verb = method.uppercase()
         if (verb !in ObservedMutation.METHODS) return
         val place = site.place(url) ?: return
         if (VisitCounters.covers(place.path)) return
-        val mutation = ObservedMutation(verb, place.path, status, at, place.origin)
+        val mutation = ObservedMutation(verb, place.path, status, at, place.origin, order)
         synchronized(lock) {
             recorded.addLast(mutation)
             while (recorded.size > capacity) recorded.removeFirst()

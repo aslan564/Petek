@@ -125,6 +125,13 @@ class MutationRecorderTest {
     }
 
     @Test
+    fun `what a request orders is kept where one address takes all orders`() {
+        val recorder = recorder()
+        recorder.responded("POST", "https://staging.portal.test/graphql", 200, at(1), "RenameBoard")
+        recorder.since(at(0)).map { it.order } shouldBe listOf("RenameBoard")
+    }
+
+    @Test
     fun `capacity must be positive`() {
         shouldThrow<IllegalArgumentException> { recorder(capacity = 0) }.message shouldBe "capacity must be at least 1, was 0"
     }

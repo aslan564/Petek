@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import kotlinx.coroutines.delay
@@ -58,7 +59,8 @@ internal class RecordCheck(
         val endsLast = PageRules.endAfterStart(said)?.take(MAX_SHOWN)
 
         val record =
-            maker.create() ?: return findings.outcome("the site did not take the form filled in${maker.answer?.let { " ($it)" }.orEmpty()}")
+            maker.create()
+                ?: return findings.outcome("no record was made with the form filled in${maker.answer?.let { " ($it)" }.orEmpty()}")
         if (!pages.find(record)) return findings.outcome("no page shows the new record: ${record.result.describe()}")
         part("the record as typed") { shown.of(record) }
         part("an edit") { edited(record) }
@@ -97,6 +99,10 @@ internal class RecordCheck(
             check()
         } catch (_: ClosedPageException) {
             findings.untried += name
+        } catch (e: BrowserActionException) {
+            // What the parts before it found is told all the same.
+            if (!RunTrace.isCovered(e)) throw e
+            findings.untried += "$name (something lies over what it presses)"
         }
     }
 

@@ -311,7 +311,7 @@ internal class RecordPages(
 
     private suspend fun elements(): List<PageElement> = session.snapshot().elements
 
-    private companion object {
+    internal companion object {
         const val FIND_ROUNDS = 3
         const val EDIT_LOOKS = 12
         const val MAX_BUTTON = 40

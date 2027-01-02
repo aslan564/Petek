@@ -19,6 +19,7 @@ import az.petek.browser.domain.SessionOptions
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
@@ -128,7 +129,20 @@ class HoldWritesTest {
 
             session.presses("#remove") shouldBe listOf("POST $address/rpc")
             session.presses("#ask") shouldBe emptyList()
+            session.clickSelector("#mutate")
+            session.waitForText("done #mutate", 5.seconds).found shouldBe true
+            session.stoppedRequests().single().let {
+                it.name shouldBe "POST $address/graphql"
+                it.byBody shouldBe true
+            }
             session.presses("#mutate") shouldBe listOf("POST $address/graphql")
+            session.clickSelector("#comment")
+            session.waitForText("done #comment", 5.seconds).found shouldBe true
+            session.stoppedRequests().map { it.makes to it.order } shouldBe listOf(true to "Say")
+            // A text about a subscription is no GraphQL: whoever lets something out has to look at its address.
+            session.clickSelector("#invite")
+            session.waitForText("done #invite", 5.seconds).found shouldBe true
+            session.stoppedRequests().map { it.name to it.byBody } shouldBe listOf("POST $address/invitations" to false)
             session.presses("#fragment") shouldBe listOf("POST $address/graphql")
             session.presses("#filter") shouldBe listOf("POST $address/filters")
             session.presses("#named") shouldBe listOf("POST $address/graphql")
@@ -137,6 +151,43 @@ class HoldWritesTest {
             session.releaseWrites()
             session.presses("#mutate") shouldBe emptyList()
             written.size shouldBe 1
+        }
+
+    @Test
+    fun `only what a rule allows goes out while requests are held, and nothing once it is gone`() =
+        withPage("/") { session ->
+            session.holdWrites(emptySet()) shouldBe true
+            val told = CopyOnWriteArrayList<Set<String>>()
+            session.letThrough(setOf("REMOVE", "tea")) {
+                told += it.says
+                it.known && it.name.endsWith("/rpc") && it.ids == setOf("1")
+            }
+
+            session.presses("#remove") shouldBe emptyList()
+            written.toList() shouldBe listOf("""/rpc {"method":"remove","params":{"page":1,"status":""}}""")
+            told.toList() shouldBe listOf(setOf("REMOVE"))
+            session.presses("#page") shouldBe listOf("POST $address/rpc")
+            session.presses("#mutate") shouldBe listOf("POST $address/graphql")
+
+            session.letThrough { error("a rule that fails") }
+            session.presses("#remove") shouldBe listOf("POST $address/rpc")
+            session.letThrough(rule = null)
+            session.presses("#remove") shouldBe listOf("POST $address/rpc")
+            written.toList() shouldBe emptyList()
+        }
+
+    @Test
+    fun `a tab opened while requests are held does not send its own afterwards`() =
+        withPage("/") { session ->
+            session.holdWrites(emptySet()) shouldBe true
+            session.presses("#tab")
+            delay(1.seconds)
+
+            session.reload()
+            session.releaseWrites()
+            delay(1.5.seconds)
+
+            written.filter { it.startsWith("/again") } shouldBe emptyList()
         }
 
     @Test
@@ -239,6 +290,7 @@ class HoldWritesTest {
         """
         <!doctype html><h1>Orders</h1><p id=told></p><p id=live></p>
         <button id=page>Page</button><button id=remove>Remove</button><button id=ask>Ask</button><button id=mutate>Mutate</button>
+        <button id=comment>Comment</button><button id=invite>Invite</button><button id=tab>Tab</button>
         <button id=named>Named</button><button id=fragment>Fragment</button>
         <button id=filter>Save the filter</button><button id=socket>Socket</button><button id=worker>Worker</button>
         <script>
@@ -250,6 +302,10 @@ class HoldWritesTest {
         press('remove', () => rpc('remove', { page: 1, status: '' }));
         press('ask', () => send('/graphql', { query: 'query Orders { orders { id } }' }));
         press('mutate', () => send('/graphql', { query: 'mutation Drop { drop { id } }' }));
+        press('comment', () => send('/graphql', { query: 'mutation Say { createComment(on: 4) { createdAt } }' }));
+        press('invite', () => send('/invitations', { userIds: [5], note: 'your subscription starts today' }));
+        press('tab', () => { window.open('/again'); });
+        if (location.pathname === '/again') setInterval(() => send('/again', {}), 200);
         press('fragment', () => send('/graphql', { query: 'fragment F on Card { id }\n\nmutation Drop { drop { ...F } }' }));
         press('filter', () => send('/filters', { name: 'Mine', query: JSON.stringify({ status: 'open' }) }));
         press('named', () => send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } }));

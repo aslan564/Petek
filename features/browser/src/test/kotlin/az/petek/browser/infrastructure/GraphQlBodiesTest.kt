@@ -69,6 +69,28 @@ class GraphQlBodiesTest {
     }
 
     @Test
+    fun `a change stored beside a question is one`() {
+        changes(
+            """{"query":"query Q { a }","then":"mutation Drop { drop }"}""",
+            """{"query":"query Q { a }","mutation":"Drop"}""",
+            """{"query":"query Q { a }","type":"mutation","document":"{ drop }"}""",
+            """{"query":"query Q { a }","type":"MUTATION","document":"{ drop }"}""",
+            """{"query":"query Q { a }","mutationText":"{ drop }"}""",
+            """{"query":"query Q { a }","next":{"mutation":"drop { x }"}}""",
+            """{"query":"query Q { a }","x":${"{\"a\":".repeat(1_500)}1${"}".repeat(1_500)}}""",
+        )
+    }
+
+    @Test
+    fun `a text that only sounds like a change is not surely GraphQL`() {
+        val text = """{"projectId":"0f8fad5b-d9cb-469f-a165-70867728950e","userIds":[5],"note":"your subscription starts today"}"""
+        GraphQlBodies.speaks("/api/invitations", text) shouldBe true
+        GraphQlBodies.isSurely("/api/invitations", text) shouldBe false
+        GraphQlBodies.isSurely("/graphql", "{}") shouldBe true
+        GraphQlBodies.isSurely("/api", """{"query":"mutation AddCard { add }"}""") shouldBe true
+    }
+
+    @Test
     fun `a very long request is read like a short one`() {
         val fields = "field\\n".repeat(50_000)
 

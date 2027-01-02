@@ -95,6 +95,7 @@ class RecordChecksRunFunctionTest {
     private val runsTags = check(things, Defect.RUNS_TAGS)
     private val gone = check(things, Defect.OWN_PAGE_GONE)
     private val otherValues = check(things, Defect.KEEPS_ANOTHER_NUMBER, Defect.SHOWS_ANOTHER_CHOICE)
+    private val covered = check(things, Defect.KEEPS_ANOTHER_NUMBER, Defect.EDIT_COVERED)
     private val losesEdits = check(things, Defect.LOSES_EDITS)
     private val losesEditsLate = check(notes, Defect.LOSES_EDITS)
     private val staysOldLate = check(notes, Defect.LIST_STAYS_OLD)
@@ -288,6 +289,16 @@ class RecordChecksRunFunctionTest {
         outcomeOf(deleteKeeps).shouldTell(FailureReason.RECORD_WRONG, "the list still shows it after the site deleted it")
         outcomeOf(deleteBreaks).shouldTell(FailureReason.UNHEALTHY_PAGE, "the site answered with an error to deleting it")
         runBlocking { healthy.await().deleted } shouldBe listOf(1)
+    }
+
+    @Test
+    fun `what was found before a button that something lies over is still told`() {
+        val outcome = outcomeOf(covered)
+        withClue(outcome.summary) {
+            outcome.failureReason shouldBe FailureReason.RECORD_WRONG
+            outcome.summary shouldContain "Not tried: "
+            outcome.summary shouldContain "an edit"
+        }
     }
 
     @Test

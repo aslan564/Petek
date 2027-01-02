@@ -23,7 +23,6 @@ import az.petek.campaign.domain.StepAction
 import az.petek.campaign.domain.StepPhase
 import az.petek.campaign.domain.TemplateRenderer
 import az.petek.campaign.domain.Tenant
-import az.petek.campaign.domain.TrialValue
 import az.petek.campaign.domain.WaitForSpec
 import az.petek.core.model.RegistrationMode
 import az.petek.core.model.Role
@@ -35,7 +34,6 @@ import az.petek.explorer.domain.Drafts
 import az.petek.explorer.domain.FieldModel
 import az.petek.explorer.domain.FormClassifier
 import az.petek.explorer.domain.FormModel
-import az.petek.explorer.domain.FormTrials
 import az.petek.explorer.domain.Keywords
 import az.petek.explorer.domain.LinkPolicy
 import az.petek.explorer.domain.ListPages
@@ -161,6 +159,7 @@ internal class ScenarioComposer(
         when ((step.action as? StepAction.Run)?.function) {
             settings.setup.listChecks -> ScenarioSettings.LIST_MINUTES
             settings.setup.recordChecks -> ScenarioSettings.RECORD_MINUTES
+            settings.setup.buildChecks -> ScenarioSettings.BUILD_MINUTES
             else -> 0
         }
 
@@ -192,7 +191,7 @@ internal class ScenarioComposer(
                     }
             }
         // Before the checks of the pages, which end the run: following a record is more telling than one more look.
-        if (!readOnly) listOf(::recordChecks, ::basketChecks, ::formParts, ::listChecks).forEach { it() }
+        if (!readOnly) listOf(::buildChecks, ::recordChecks, ::basketChecks, ::formParts, ::listChecks).forEach { it() }
         val outcomes = ofActions + siteChecks(siteWide)
         formTrials()
         fitLongChecks()
@@ -317,6 +316,22 @@ internal class ScenarioComposer(
             }
     }
 
+    /** `build_checks` with the buttons that start something new and show no form ([DraftedMakers]), whatever the ideas. */
+    private fun buildChecks() {
+        val makers = DraftedMakers(model, area) { "${site(it.action.name)} of ${it.page.urlPattern}" }
+        makers.chosen(::literal, ::leaveOut).forEach { (page, action) ->
+            val role = actorRole(action)
+            val address = objectPage(page)?.first
+            if (role == null || address == null) {
+                return@forEach leaveOut("no tester can open its page by an address", "${site(action.name)} of ${page.urlPattern}")
+            }
+            val about = area.words.joinToString(",").takeIf { it.isNotEmpty() && literal(it) }
+            val args = listOfNotNull("page" to address, "button" to action.selector, about?.let { "about" to it })
+            val id = Slugs.firstFree("${Slugs.of(action.name).ifEmpty { "new" }}-build") { it !in stepIds }
+            steps += step(id, StepPhase.MAIN, single(role), StepAction.Run(settings.setup.buildChecks, args.toMap()))
+        }
+    }
+
     /** `basket_checks` on the pages of a shop ([ShopPages]); the check itself says so when nothing there has a price. */
     private fun basketChecks() {
         val pages = ShopPages.of(model)
@@ -392,7 +407,7 @@ internal class ScenarioComposer(
             }.take(MAX_TRIED_FORMS)
             .forEach { (page, form) ->
                 val submit = form.submitSelector?.takeIf(::literal) ?: return@forEach
-                val args = form.trials?.let(::trialArgs).orEmpty()
+                val args = form.trials?.let { TrialArgs.of(it, ::literal) }.orEmpty()
                 val opener = form.opener
                 if ((args.size < 2 && opener == null) || (opener != null && !literal(opener))) return@forEach
                 val action = actionOf(form, page)
@@ -510,22 +525,6 @@ internal class ScenarioComposer(
         steps.removeAll(dropped)
         listed.removeAll(dropped)
         dropped.forEach { leaveOut("a run takes at most ${ScenarioSettings.LONGEST_RUN} minutes", it.id) }
-    }
-
-    /** `valid` and `trial_1`, … as the run function reads them; a trial with braces is left out ([literal]). */
-    private fun trialArgs(trials: FormTrials): Map<String, String> {
-        fun values(values: Map<String, String>) = values.map { (selector, value) -> "$selector = ${TrialValue.write(value)}" }
-        val valid = values(trials.valid).joinToString(TRIAL_PARTS)
-        if (!literal(valid)) return emptyMap()
-        val written =
-            trials.trials
-                .map { trial ->
-                    val said =
-                        trial.shows.map { "shows: $it" } + trial.hides.map { "hides: $it" } +
-                            trial.changes.map { "changes: ${it.label} by ${it.by}" } + listOfNotNull(trial.rule?.let { "rule: $it" })
-                    (listOf(trial.expectation.name.lowercase()) + values(trial.values) + said).joinToString(TRIAL_PARTS)
-                }.filter(::literal)
-        return mapOf("valid" to valid) + written.mapIndexed { index, trial -> "trial_${index + 1}" to trial }
     }
 
     private fun openAdminPage(page: PageModel): Boolean = MaySend.isOpenAdminPage(page.urlPattern, page.reachableBy)
@@ -1407,8 +1406,6 @@ internal class ScenarioComposer(
         /** The most pages one group of site-wide checks visits. */
         const val MAX_SITE_PAGES = 20
 
-        /** What stands between the parts of a trial, as `form_trials` reads them. */
-        const val TRIAL_PARTS = " | "
         const val MAX_TRIED_FORMS = 8
 
         /** Following one record through the site takes a tester about a minute. */

@@ -74,6 +74,27 @@ object AboutOthers {
     }
 
     /**
+     * Whether what is made on [page] (an address or its pattern), or called by one of [words], brings people together, who hear of it at
+     * once: a group, a chat, a meeting. A record of that name is left alone where a thing is built only to try the site.
+     */
+    fun gathersPeople(
+        page: String,
+        words: List<String>,
+    ): Boolean {
+        val place = segments(page).lastOrNull { part -> part.none { it.isDigit() || it == '{' } && part !in MAKING }
+        return (words + place.orEmpty()).any { GATHERS.containsMatchIn(WordMatching.fold(split(it))) }
+    }
+
+    private val GATHERS =
+        Regex(
+            "(?<!\\p{L})(?:(?:chat|conversation|group|channel|meeting|call|thread)s?|(?:" +
+                listOf("qrup", "söhbət", "kanal", "görüş", "zəng", "чат", "групп", "бесед", "канал", "встреч", "звон")
+                    .plus(listOf("sohbet", "grup", "toplantı"))
+                    .joinToString("|", transform = WordMatching::fold) + ")\\p{L}*)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /**
      * "Write a note about this page update": such a line beside what is written is kept with the change and nobody is written to.
      * Alone it is still a message, and so is one that is called a message besides or stands in a form that says whom it reaches. A
      * commit message is not let through: a form with one may change, merge or revert what others wrote. Narrower than what

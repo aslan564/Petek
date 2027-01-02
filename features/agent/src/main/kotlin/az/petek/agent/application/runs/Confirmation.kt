@@ -60,9 +60,11 @@ internal object Confirmation {
         return REMOVES.matches(name) || ONLY_YES.matches(name) || (asksOnly && ONLY_CONFIRM.matches(name))
     }
 
+    /** Whether [name] speaks of one thing: neither of all of them, nor of what holds others, nor of a number of them. */
+    fun isNarrow(name: String): Boolean = name.none(Char::isDigit) && !WIDER.containsMatchIn(name)
+
     /** No button with a sum or a count on it is about the one thing. */
-    private fun narrow(element: PageElement): Boolean =
-        element.role in PRESSED && element.enabled && element.name.none(Char::isDigit) && !WIDER.containsMatchIn(element.name)
+    private fun narrow(element: PageElement): Boolean = element.role in PRESSED && element.enabled && isNarrow(element.name)
 
     /**
      * The buttons of [after] that were surely not in [before]. Both lists stand in the order of the page: what is the same at

@@ -31,6 +31,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.StoppedWrite
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
@@ -314,6 +315,14 @@ internal class RestoringBrowserSession(
     override suspend fun stillHoldsWrites(): Boolean = guarded { it.stillHoldsWrites() }
 
     override suspend fun stoppedWrites(): List<String> = guarded { it.stoppedWrites() }
+
+    override suspend fun stoppedRequests(): List<StoppedWrite> = guarded { it.stoppedRequests() }
+
+    /** A context opened anew meanwhile lets nothing out until it is asked again. */
+    override suspend fun letThrough(
+        words: Set<String>,
+        rule: ((StoppedWrite) -> Boolean)?,
+    ) = guarded { it.letThrough(words, rule) }
 
     override suspend fun releaseWrites() {
         held = null

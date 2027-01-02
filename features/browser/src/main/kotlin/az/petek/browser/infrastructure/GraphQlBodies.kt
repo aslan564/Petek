@@ -11,6 +11,7 @@
 
 package az.petek.browser.infrastructure
 
+import az.petek.browser.domain.OrdersByBody
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -22,8 +23,6 @@ import kotlinx.serialization.json.JsonPrimitive
  * question counts as a change.
  */
 internal object GraphQlBodies {
-    private val ADDRESS = Regex("/[^/]*(?:graphql|gql)[^/]*(?:/|$)", RegexOption.IGNORE_CASE)
-
     // The repeats give nothing back, so a long text cannot run them out of stack. What a search field sends as its "query" is
     // a word, GraphQL's opens a brace or says what it is.
     private val BODY =
@@ -31,32 +30,40 @@ internal object GraphQlBodies {
 
     // As a change begins: a word of its own, and what is changed after it. A list of subscriptions is none.
     private val CHANGES = Regex("\\b(?:mutation|subscription)\\b[\\s,+]*+[\\w{(@#]")
-    private val ESCAPED = Regex("\\\\(?:u([0-9a-fA-F]{4})|[bfnrt])|%([0-9a-fA-F]{2})")
-    private const val HEXADECIMAL = 16
 
     /** What a GraphQL client sends beside its question; a saved filter has a name or an owner there. */
     private val KEYS = setOf("query", "variables", "operationName", "extensions")
+    private val NAMES_CHANGE = Regex("mutation|subscription", RegexOption.IGNORE_CASE)
 
     /** Whether [body], sent to [address], speaks GraphQL, or begins a change as GraphQL does. */
     fun speaks(
         address: String,
         body: String,
-    ): Boolean = ADDRESS.containsMatchIn(address) || BODY.containsMatchIn(body) || CHANGES.containsMatchIn(unescaped(body))
+    ): Boolean = isSurely(address, body) || CHANGES.containsMatchIn(OrdersByBody.readable(body))
+
+    /**
+     * Whether [body], sent to [address], is GraphQL by its form. [speaks] also takes a text such as "your subscription starts today"
+     * for a change, which is right to hold something back and wrong to let it out.
+     */
+    fun isSurely(
+        address: String,
+        body: String,
+    ): Boolean = OrdersByBody.isGraphQl(address) || BODY.containsMatchIn(body)
 
     /** Whether every part of [body] asks a GraphQL service for data and could not change any. */
     fun onlyAsks(body: String): Boolean {
-        val sent = runCatching { Json.parseToJsonElement(body) }.getOrNull() ?: return false
-        return if (sent is JsonArray) sent.isNotEmpty() && sent.all(::asks) else asks(sent)
+        // Whatever cannot be read, such as a body of a thousand lists in each other, is no question.
+        return runCatching {
+            val sent = Json.parseToJsonElement(body)
+            if (sent is JsonArray) sent.isNotEmpty() && sent.all(::asks) else asks(sent)
+        }.getOrDefault(false)
     }
 
     private fun asks(sent: JsonElement): Boolean {
         val query = (sent as? JsonObject)?.get("query") as? JsonPrimitive ?: return false
-        return query.isString && GraphQlDocument(query.content).onlyAsks(named = sent.keys.any { it !in KEYS })
+        val beside = sent.filterKeys { it !in KEYS }
+        // A question may be stored together with a change, for later.
+        if (NAMES_CHANGE.containsMatchIn(OrdersByBody.readable(JsonObject(beside).toString()))) return false
+        return query.isString && GraphQlDocument(query.content).onlyAsks(named = beside.isNotEmpty())
     }
-
-    private fun unescaped(text: String): String =
-        ESCAPED.replace(text) { found ->
-            val code = found.groupValues[1] + found.groupValues[2]
-            if (code.isEmpty()) " " else code.toInt(HEXADECIMAL).toChar().toString()
-        }
 }

@@ -34,6 +34,7 @@ import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
 import az.petek.browser.domain.RealtimeTransport
 import az.petek.browser.domain.SessionOptions
+import az.petek.browser.domain.StoppedWrite
 import az.petek.browser.domain.TargetPaths
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
@@ -773,23 +774,9 @@ internal class PlaywrightBrowserSession private constructor(
             val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
             val passing = asked.map { it.replace(" /", " $own/") }.toSet()
             val opening = writes.all()
-            // What goes through a socket that is open already is seen by nobody: leaving the page closes it.
             val address = page.url().takeIf { writes.hasOpenSocket }
-            if (address != null) {
-                page.navigate(EMPTY_PAGE)
-                writes.left()
-            }
             val holding = HeldWrites(page.context(), passing, opening)
-            var held = false
-            try {
-                holding.hold()
-                answering.start()
-                val closed = holding.holdSockets(page)
-                if (address != null) page.navigate(address)
-                held = closed && !writesPastUs()
-            } finally {
-                if (!held) holding.release()
-            }
+            val held = holding.begin(page, address, left = writes::left, answering = answering::start) { !writesPastUs() }
             readingOnly = holding.takeIf { held }
             held
         }
@@ -800,12 +787,21 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun stillHoldsWrites(): Boolean =
         perform("see whether anything could still get past") { readingOnly != null && !writesPastUs() }
 
-    override suspend fun stoppedWrites(): List<String> =
+    override suspend fun stoppedWrites(): List<String> = stoppedRequests().map { it.name }
+
+    override suspend fun stoppedRequests(): List<StoppedWrite> =
         perform("read what was stopped") {
             // A question to the page brings in what it told before.
             runCatching { page.evaluate("() => 0") }
             readingOnly?.take().orEmpty()
         }
+
+    override suspend fun letThrough(
+        words: Set<String>,
+        rule: ((StoppedWrite) -> Boolean)?,
+    ) {
+        perform("say which requests may go out") { readingOnly?.let(words, rule) }
+    }
 
     override suspend fun releaseWrites() {
         perform("let requests out again") {
@@ -1574,7 +1570,6 @@ internal class PlaywrightBrowserSession private constructor(
         /** How long the file of an aborted navigation may take to be announced; it comes within milliseconds. */
         private const val DOWNLOAD_NOTICE_MS = 1_000.0
 
-        private const val EMPTY_PAGE = "about:blank"
         private const val SERVED_BY_WORKER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"
 
         /** Chromium's reason for a navigation that did not open a page: the answer was a file, or empty. */

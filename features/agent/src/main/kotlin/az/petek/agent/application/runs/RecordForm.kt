@@ -193,6 +193,9 @@ internal class RecordForm private constructor(
                 RegexOption.IGNORE_CASE,
             )
 
+        /** Whether a field called [words] asks for what somebody else would feel, pay or be let in by. */
+        fun isNotForTrials(words: String): Boolean = NOT_FOR_TRIALS.containsMatchIn(GLUED.replace(words, " "))
+
         /**
          * A part of the settings that keeps a list of rules (`/settings/tags`) has an empty form for a new one, which is a record
          * like any other; the settings themselves are left alone.

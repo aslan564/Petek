@@ -3,6 +3,21 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Added
+
+- **`build_checks` builds something of its own and uses it.** With a button such as "New" or "Create new company" it makes a thing the way
+  a person does, through the menu, the choices and the dialog the site shows, gives it a marked name and opens it again at its own
+  address. Then it changes the name and the fields of its page, leaves a value with Escape, sends a name of blanks and deletes it; it
+  tells what was lost, kept against Escape, refused without a word or still there. A draft without a scenario has it for up to two such buttons.
+  It deletes only when the request is about that one thing, and leaves alone whatever invites, pays or writes to somebody.
+
+### Fixed
+
+- `record_checks` lost what it had found when a button of a later part lay under something else. It tells it now and names that part as not tried.
+- `record_checks` said that a site did not take the form when its button had stayed disabled and was never pressed.
+
 ## 0.12.2 (2026-12-30)
 
 Without a scenario Pətək now goes to the part of the site you name, opens the pages behind its cards and buttons, and checks
