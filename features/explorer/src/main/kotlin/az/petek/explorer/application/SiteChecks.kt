@@ -47,12 +47,13 @@ internal object SiteChecks {
     const val TOTALS = "totals"
     const val FORMATS = "formats"
     const val ACCESS = "access"
+    const val PRIVACY = "privacy"
     const val PLURAL = "plural"
     const val REPEATS = "repeats"
     const val LEAKS = "leaks"
 
     /** Read with whatever else is read on a page; they need no idea of their own. */
-    val READ_ALONG = listOf(LEAKS, TOTALS, FORMATS, ACCESS, PLURAL, REPEATS, "counts", "order", "objects", "next")
+    val READ_ALONG = listOf(LEAKS, TOTALS, FORMATS, ACCESS, PRIVACY, PLURAL, REPEATS, "counts", "order", "objects", "next")
 
     /** The `page_checks` check of each site-wide pattern (Faza 19). */
     val PAGE_CHECKS: Map<TestPattern, String> =
@@ -85,6 +86,7 @@ internal object SiteChecks {
             TOTALS,
             FORMATS,
             ACCESS,
+            PRIVACY,
             PLURAL,
             REPEATS,
             "counts",

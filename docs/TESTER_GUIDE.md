@@ -161,6 +161,11 @@ petek run suite.yaml
   empties it again, and never pays. For a form in several parts add
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}`: it fails when going back loses what was typed. To test a
   form behind such a part write `page: "/join pass #next"`.
+  To find buttons that do nothing add `run: {function: control_checks, args: {pages: "/,/orders"}}`: it presses the buttons of
+  these pages in a copy of the browser that is thrown away, and changes nothing on the site. Those that may rightly do nothing
+  just then (disabled, already chosen, "Reset", the button of an empty form) are not pressed; the step says how many. To see that the site shows a text as a text add
+  `run: {function: markup_form, args: {page: /notes, submit: "#save"}}` (`list` as below): it types a harmless tag and fails when
+  the site makes a part of its page of it. It saves a record like anybody who sends the form, up to three where the tag is turned down; the step says how many and how to find them.
   For a page with rules of its own (limits, fees, totals) write what must happen:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
   A text in `shows` must be new: one the page showed before the form was filled in says nothing, and the summary says so.
@@ -191,8 +196,9 @@ petek run suite.yaml
 
 - Every page a step opens is timed; the report's "Səhifə sürəti" lists them. Add a `site_health` step with `checks: perf`
   to time named pages on every screen size, and with `checks: look` to record how they look.
-- `site_health` with `checks: mobile` also reports controls that lie over each other on a phone. `page_checks` has the check `plural`
-  ("1 items", English pages).
+- `site_health` with `checks: mobile` also reports controls that lie over each other on a phone. `page_checks` has the check
+  `privacy`: a password field that shows what is typed, the whole number of a card, a box for advertising ticked
+  ahead. Its check `plural` tells "1 items" (English pages).
 - Name the release (`petek run <file> --release v1.4.2`), then `petek compare <run|latest>` says what broke, what was
   fixed and what got slower. It exits with 1 when something got worse.
 - `visible_text` and `not_visible` also find a part of a longer word ("Ad" in "Soyad"). Add `exact: true` when only the

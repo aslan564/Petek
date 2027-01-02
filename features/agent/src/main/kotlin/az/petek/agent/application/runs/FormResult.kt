@@ -65,12 +65,31 @@ internal suspend fun RunTrace.formOn(
     return fields.filter { it.type != "textarea" || runtime.session.isSelectorVisible(it.selector) }
 }
 
+/** Why the open part of a form with [fields], which [button] sends, is not sent on ([FormParts.refusal]); null when it may be. */
+internal suspend fun RunTrace.whyNotPassed(
+    button: String,
+    fields: List<FormField>,
+): String? {
+    val name = runtime.session.readText(button).orEmpty()
+    return FormParts.refusal(ShownList.pathOf(currentUrl()), name, fields.map { "${it.label} ${it.names}" })
+}
+
+/** The last button of the page that [named] says is the one, as a selector. */
+internal suspend fun RunTrace.buttonCalled(named: (String) -> Boolean): String? =
+    runtime.session
+        .snapshot()
+        .elements
+        .lastOrNull { it.role == "button" && named(it.name) }
+        ?.let { "[data-petek-ref=\"${it.ref}\"]" }
+
+/** The button that leads on from the open part of a form. */
+internal suspend fun RunTrace.onward(): String? = buttonCalled { FormParts.leadsOn(it, within = true) }
+
 /** Fills in the form of [button], one part of several, and sends it on; whether another part or page is shown now. */
 internal suspend fun RunTrace.passForm(button: String): Boolean {
     if (!waitFor(button, FORM_WAIT)) return false
     val fields = act("read the fields of the form") { runtime.session.formFields(button) }.orEmpty()
-    val name = runtime.session.readText(button).orEmpty()
-    FormParts.refusal(ShownList.pathOf(currentUrl()), name, fields.map { "${it.label} ${it.names}" })?.let {
+    whyNotPassed(button, fields)?.let {
         throw RunFailure(FailureReason.MISSING_PREREQUISITE, "the form of ${describe(button)} is not passed: $it")
     }
     val result = sendForm(button, fields, FormValues.of(fields, runtime.identity, now(), PART_TEXT))

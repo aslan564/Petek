@@ -99,6 +99,8 @@ class GenerateScenarioUseCaseTest {
             "list_checks",
             "basket_checks",
             "form_parts",
+            "control_checks",
+            "markup_form",
             "double_click",
             "edit_form",
             "wrong_login",
@@ -110,7 +112,7 @@ class GenerateScenarioUseCaseTest {
     private val clock = FakeHarnessClock()
 
     /** Minutes one step of these may take. */
-    private val longChecks = mapOf("list_checks" to 5, "record_checks" to 4)
+    private val longChecks = mapOf("list_checks" to 5, "record_checks" to 4, "control_checks" to 4)
 
     private fun useCase(knownRunFunctions: Set<String> = runFunctions) =
         GenerateScenarioUseCase(validator, DefaultTemplateRenderer(), knownRunFunctions, repository, clock, SequentialIdGenerator())
@@ -140,7 +142,7 @@ class GenerateScenarioUseCaseTest {
         campaign.settings.departments.shouldBeEmpty()
         // People sign in here: every tester looks at and checks the pages a visitor sees before the gates.
         campaign.setup.map { (it.action as StepAction.Run).function } shouldContainExactly
-            listOf("site_health", "site_health", "page_checks", "wrong_login", "register_and_login")
+            listOf("site_health", "site_health", "page_checks", "wrong_login", "control_checks", "register_and_login")
         // The owner's accounts are known from the start, so the wrong password is tried before anyone signs in.
         campaign.setup
             .single { it.id == "login-submit-wrong-login" }
@@ -166,8 +168,9 @@ class GenerateScenarioUseCaseTest {
         campaign.settings.testers shouldBe 30
         campaign.settings.registration.guest shouldBe 30
         campaign.setup.map { it.id } shouldContainExactly listOf("site-look", "gates")
-        campaign.steps.map { it.id } shouldContainExactly listOf("site-pages", "site-content")
-        campaign.steps.forEach { step ->
+        campaign.steps.map { it.id } shouldContainExactly listOf("anonymous-controls", "site-pages", "site-content")
+        campaign.steps.first().action shouldBe StepAction.Run("control_checks", mapOf("pages" to "/,/about"))
+        campaign.steps.drop(1).forEach { step ->
             step.actors.raw shouldBe "anonymous[*]"
             val args = (step.action as StepAction.Run).args
             args["pages"] shouldBe "/,/about"
@@ -178,7 +181,7 @@ class GenerateScenarioUseCaseTest {
         (campaign.setup.first().action as StepAction.Run).args["checks"] shouldBe "slow,perf,look"
         (campaign.step("site-pages").action as StepAction.Run).args["checks"] shouldBe "console,links,back,mobile"
         (campaign.step("site-content").action as StepAction.Run).args["checks"] shouldBe
-            "anchors,images,alt,meta,leaks,totals,formats,access,plural,repeats,counts,order,objects,next,outbound,mirrors"
+            "anchors,images,alt,meta,leaks,totals,formats,access,privacy,plural,repeats,counts,order,objects,next,outbound,mirrors"
         composed.skipped.shouldBeEmpty()
     }
 
@@ -186,7 +189,7 @@ class GenerateScenarioUseCaseTest {
     fun `where people sign in the visitor pages are checked before the gates and each role's own pages after the scenario`() {
         val campaign = useCase().compose(Models.portal(), request()).campaign
 
-        campaign.setup.takeWhile { it.id != "owner_signup" }.forEach { step ->
+        campaign.setup.takeWhile { it.id != "gate-controls" }.forEach { step ->
             step.actors.raw shouldBe "admin | manager[*] | employee[*]"
             (step.action as StepAction.Run).args["share"] shouldBe "work"
         }
@@ -239,7 +242,7 @@ class GenerateScenarioUseCaseTest {
         look.actors.raw shouldBe "anonymous[*]"
         (look.action as StepAction.Run).args shouldBe
             mapOf("checks" to "slow,perf,look", "pages" to "/,/about", "share" to "work", "devices" to "phone,tablet,desktop")
-        campaign.steps.none { (it.action as StepAction.Run).args["checks"]!!.contains("look") } shouldBe true
+        campaign.steps.none { (it.action as StepAction.Run).args["checks"].orEmpty().contains("look") } shouldBe true
         validator.validate(campaign, runFunctions).shouldBeEmpty()
     }
 
@@ -285,9 +288,9 @@ class GenerateScenarioUseCaseTest {
         val campaign = composed.campaign
         validator.validate(campaign, runFunctions).shouldBeEmpty()
         campaign.setup.map { it.id } shouldContainExactly
-            listOf("public-look", "public-pages", "public-content", "owner_signup", "seed", "join")
+            listOf("public-look", "public-pages", "public-content", "gate-controls", "owner_signup", "seed", "join")
         campaign.setup.map { (it.action as StepAction.Run).function } shouldContainExactly
-            listOf("site_health", "site_health", "page_checks", "register_owner", "seed_company", "register_and_login")
+            listOf("site_health", "site_health", "page_checks", "control_checks", "register_owner", "seed_company", "register_and_login")
         campaign.steps.map { it.id }.filterNot { it.endsWith("-pages") || it.endsWith("-content") } shouldContainExactly
             listOf(
                 "announcement-submit-watch",
@@ -312,6 +315,9 @@ class GenerateScenarioUseCaseTest {
                 // The lists are worked once the record steps have put something into them.
                 "tickets-list",
                 "announcements-list",
+                "ticket-submit-markup",
+                "announcement-submit-markup",
+                "employee-controls",
                 "login-submit-wrong-login",
             )
         composed.covered.filterNot { it.idea.pattern.siteWide || it.idea.pattern == TestPattern.BOUNDARY } shouldHaveSize 8
@@ -594,8 +600,9 @@ class GenerateScenarioUseCaseTest {
 
         listOf(3, 15, 35).map { settings.forSteps(it).budget.maxMinutes } shouldBe listOf(20, 30, 60)
         val campaign = useCase().compose(Models.portal(), request(maxIdeas = 50)).campaign
-        val long = campaign.steps.mapNotNull { (it.action as? StepAction.Run)?.function }.sumOf { longChecks[it] ?: 0 }
-        val others = (campaign.setup + campaign.steps).count { (it.action as? StepAction.Run)?.function !in longChecks }
+        val functions = (campaign.setup + campaign.steps).map { (it.action as? StepAction.Run)?.function }
+        val long = functions.sumOf { longChecks[it] ?: 0 }
+        val others = functions.count { it !in longChecks }
         campaign.settings.budget.maxMinutes shouldBe minOf(others * 2, 60) + long
     }
 
@@ -647,9 +654,10 @@ class GenerateScenarioUseCaseTest {
         // The list and record steps come from the page, not from an idea.
         (
             composed.covered.flatMap { it.stepIds } +
-                listOf("tickets-list", "announcements-list", "ticket-submit-record", "announcement-submit-record")
+                listOf("tickets-list", "announcements-list", "ticket-submit-record", "announcement-submit-record") +
+                listOf("ticket-submit-markup", "announcement-submit-markup", "employee-controls", "gate-controls")
         ).toSet() shouldBe
-            (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content")).toSet()
+            (composed.campaign.steps.map { it.id } + listOf("public-look", "public-pages", "public-content", "gate-controls")).toSet()
         validator.validate(composed.campaign, runFunctions).shouldBeEmpty()
     }
 
@@ -883,12 +891,13 @@ class GenerateScenarioUseCaseTest {
         // Each main step is an idea's but the ones that follow a new record and work its list, and each idea of an action is one of an action the explorer saw.
         val traced = composed.covered.flatMap { it.stepIds }.toSet()
         campaign.steps.map { it.id }.filterNot { it in traced } shouldContainExactly
-            listOf("recipe-submit-record", "recipes-list")
+            listOf("recipe-submit-record", "recipes-list", "recipe-submit-markup", "member-controls")
         val seen = recipes.actions.map { it.id }.toSet()
         composed.covered.filterNot { it.idea.pattern.siteWide }.forEach { seen shouldContain it.idea.actionId }
         // Setup is the visitor checks and the ways in the explorer found; the checks open only pages it visited.
         campaign.setup.map { (it.action as StepAction.Run).function }.toSet().forEach {
-            setOf("site_health", "page_checks", "empty_form", "register_and_login", "login") shouldContain it
+            val own = setOf("site_health", "page_checks", "empty_form", "register_and_login", "login")
+            (own + setOf("control_checks", "markup_form")) shouldContain it
         }
         val pages = recipes.pages.map { it.urlPattern }.toSet()
         campaign.allSteps
@@ -1519,7 +1528,7 @@ class GenerateScenarioUseCaseTest {
         val visitors = useCase().compose(site, asked).campaign
 
         visitors.setup.map { it.id } shouldContainExactly
-            listOf("site-look", "login-submit-wrong-login", "register-submit-empty-form", "gates")
+            listOf("site-look", "login-submit-wrong-login", "register-submit-empty-form", "gate-controls", "gates")
         val reads = useCase().compose(site, asked.copy(readOnly = true))
         VisitorRun.problems(reads.campaign).shouldBeEmpty()
         reads.skipped.single { it.idea.actionId == "login-submit" && it.idea.pattern == TestPattern.BOUNDARY }.reason shouldContain
@@ -2072,6 +2081,53 @@ class GenerateScenarioUseCaseTest {
                 StepAction.Run("form_parts", mapOf("page" to "/join", "submit" to "[data-testid=\"to-account\"]")),
             )
         drafted(readOnly = true).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a tag is typed only into forms that make something new or search, and buttons are pressed on pages of a role's own`() {
+        val visitor = setOf("anonymous")
+
+        fun form(
+            kind: ActionKind,
+            submit: String,
+            type: String = "text",
+        ) = Models.form(kind, submit, null, Models.field("field", type))
+        val site =
+            Models.model(
+                listOf(
+                    Models.page("/notes", form(ActionKind.CREATE, "note"), form(ActionKind.UPDATE, "rename"), reachableBy = visitor),
+                    Models.page("/find", form(ActionKind.OTHER, "find").copy(purpose = "search form"), reachableBy = visitor),
+                    Models.page("/pay", form(ActionKind.SUBMIT, "pay", "number"), reachableBy = visitor),
+                    Models.page("/notes/{id}", form(ActionKind.CREATE, "comment"), reachableBy = visitor),
+                    Models.page("/things/{id}", form(ActionKind.CREATE, "remark"), reachableBy = visitor),
+                    Models.page("/admin/users", form(ActionKind.CREATE, "user"), reachableBy = visitor),
+                    Models.page("/login", form(ActionKind.LOGIN, "enter", "password"), reachableBy = visitor),
+                ),
+                emptyList(),
+                roles = visitor.toList(),
+            )
+        val wanted = request(maxIdeas = 50).copy(tenant = GateMaps.tenantFor(site, owner = null, testApi = false), testers = 1)
+
+        fun runs(
+            function: String,
+            readOnly: Boolean = false,
+            instructions: String? = null,
+        ) = useCase()
+            .compose(site, wanted.copy(readOnly = readOnly, instructions = instructions))
+            .campaign.allSteps
+            .mapNotNull { it.action as? StepAction.Run }
+            .filter { it.function == function }
+            .map { it.args }
+
+        val typed = runs("markup_form")
+        withClue(typed) {
+            typed.map { it["submit"].orEmpty() }.filter { "note" in it } shouldHaveSize 1
+            typed.map { it["submit"].orEmpty() }.filter { "find" in it } shouldHaveSize 1
+            typed.none { args -> listOf("rename", "pay", "remark", "user", "enter").any { it in args["submit"].orEmpty() } } shouldBe true
+        }
+        runs("control_checks").map { it.getValue("pages") } shouldContainExactlyInAnyOrder listOf("/login", "/notes,/find,/pay")
+        runs("control_checks", instructions = "Do not touch /pay.").none { "/pay" in it.getValue("pages") } shouldBe true
+        (runs("markup_form", readOnly = true) + runs("control_checks", readOnly = true)).shouldBeEmpty()
     }
 
     @Test

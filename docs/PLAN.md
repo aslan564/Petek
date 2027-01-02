@@ -1312,7 +1312,8 @@ etmir, yanlış parol mesajda görünmür.
   sözdən ayıran qayda (`/posts/17` obyekt, `/posts/archive` deyil) kəşfiyyatçı ilə testerlərin ortaq qaydasıdır
   (`core` `PathSegments`). Vitrinin üç naxışı beləcə tamdır: ölü link (`BROKEN_LINKS`, `OUTBOUND_LINKS`), dil
   güzgüləri (`LANGUAGE_MIRRORS`), boş siyahı (`EMPTY_LISTS`).
-- [ ] "Ölü düymə" kodla: klik etmədən düymənin heç nə etmədiyini kod bilə bilmir (yuxarıdakı bənddən ayrılıb).
+- [x] "Ölü düymə" kodla (0.12.3): `control_checks` düymələrə brauzerin atılan nüsxəsində basır, ordan sayta heç nə çıxmır; heç nə
+  etməyən `control_dead` olur, əmin olmaq mümkün olmayanda qiymətləndirilmir.
 - [x] Müqayisə sınağının qaçırdıqları kodla (2026-12-29): `page_checks`-in `leaks` yoxlaması (dəyər yerinə `undefined`,
   `NaN`, `[object X]`, `{{ad}}`; proqramlaşdırmadan danışan səhifə qiymətləndirilmir), `empty_form` səhv e-poçtu da
   göndərir (`wrong_email_accepted`), yeni `search_form` axtarışı yoxlayır (`search_ignored`); `BOUNDARY` naxışı axtarış
@@ -1388,7 +1389,7 @@ etmir, yanlış parol mesajda görünmür.
   şifrə menecerinin doldurduğu sahə — hər birinin səbəbi kartın öz sətrindədir.
 - [ ] Sayt növünə görə ilk üç naxış: mağaza (stok yarışı, səbət və login, kupon), xəbər (dərc, qaralama, şərh),
   vitrin (ölü link, dil güzgüsü, boş siyahı).
-  **Vəziyyət:** vitrin tamdır (ölü link, dil güzgüsü, boş siyahı yuxarıda; "ölü düymə" hələ yox). Xəbər: qaralama
+  **Vəziyyət:** vitrin tamdır (ölü link, dil güzgüsü, boş siyahı yuxarıda; "ölü düymə" 0.12.3-də `control_checks` ilə). Xəbər: qaralama
   (`DIRECT_URL` qaralamada) və şərhin ikiləşməsi (`IDEMPOTENCY` şərh formunda) kodla; "dərc olunan hamıya çatsın"
   yalnız sınaq toxunuşu yeni obyektin başqalarına canlı çatdığını görəndə (`REALTIME`). Mağaza: üç kart hələ yox —
   stok yarışı məhsulun stokunu (test API və ya sahibin adını verdiyi məhsul), səbətin girişlə birləşməsi səbətin say

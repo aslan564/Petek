@@ -15,6 +15,7 @@ import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
@@ -41,6 +42,7 @@ import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.WaitOutcome
 import az.petek.browser.domain.WindowPlace
 import az.petek.core.model.WebAddresses
+import az.petek.core.security.ProductionHosts
 import az.petek.core.time.HarnessClock
 import az.petek.core.time.HarnessTimestamp
 import com.google.gson.JsonObject
@@ -176,6 +178,9 @@ internal class PlaywrightBrowserSession private constructor(
     /** The closed page the site was not asked for ([keepOff]), until somebody takes it. Session thread only. */
     private var keptOff: String? = null
 
+    /** What keeps a copy of this browser off the closed pages too ([buttonTrial]). Session thread only. */
+    private val closings = mutableListOf<(BrowserContext) -> Unit>()
+
     /** Lets the page's requests through between the calls of a tester that pauses, once this session stands between them and the site. */
     private val answering = RouteAnswering({ thread.run { if (!closed.get()) page.waitForTimeout(ANSWERING_MS) } })
 
@@ -292,36 +297,15 @@ internal class PlaywrightBrowserSession private constructor(
         host: String,
         closed: (pathAndQuery: String) -> Boolean,
     ) {
+        val pages = ClosedPages(host, closed)
         perform("keep off the closed pages") {
-            handles.context.route(
-                { url -> closedPathOf(url, host, closed) != null },
-                { route ->
-                    val request = route.request()
-                    // Only what a tester opens: a part of an open page the site fetches itself belongs to that page.
-                    val opens = request.isNavigationRequest && runCatching { request.frame().parentFrame() == null }.getOrDefault(true)
-                    if (opens) {
-                        keptOff = closedPathOf(request.url(), host, closed)
-                        route.fulfill(Route.FulfillOptions().setStatus(HTTP_NO_CONTENT))
-                    } else {
-                        route.fallback()
-                    }
-                },
-            )
+            pages.keepOff(handles.context) { keptOff = it }
+            closings += { copy -> pages.keepOff(copy) {} }
         }
         answering.start()
     }
 
     override suspend fun takeKeptOff(): String? = perform("ask what was closed") { keptOff.also { keptOff = null } }
-
-    private fun closedPathOf(
-        url: String,
-        host: String,
-        closed: (String) -> Boolean,
-    ): String? {
-        val address = runCatching { URI(url) }.getOrNull()?.takeIf { it.host.equals(host, ignoreCase = true) } ?: return null
-        val path = address.rawPath.orEmpty().ifEmpty { "/" }
-        return path.takeIf { closed(path + address.rawQuery?.let { "?$it" }.orEmpty()) }
-    }
 
     override suspend fun lookBehind(
         selector: String,
@@ -730,6 +714,20 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun layersOutside(): List<LayerFact> =
         perform("open the page's menus") { LayersReading.of(page) { SecretRedactor.redactText(it, masked()) } }
 
+    override suspend fun buttonTrial(): ButtonTrial? =
+        perform("copy the browser") {
+            fun hostOf(address: String) = ProductionHosts.hostOf(address)?.removePrefix("www.")
+            if (hostOf(page.url()) != hostOf(options.baseUrl.toString())) return@perform null
+            PlaywrightButtonTrial(
+                copy = { handles.copy(closings) },
+                sessions = capturedSessionStorage(),
+                missing = handles.missing,
+                redact = { SecretRedactor.redactText(it, masked()) },
+                thread = { action, block -> perform(action) { block() } },
+                later = thread::later,
+            )
+        }
+
     // A list may stand in a frame of the site, where the text itself is looked for too: both must look at the same places.
     override suspend fun rowsWith(text: String): TextRows? =
         perform("look for a text in the page's lists") {
@@ -770,8 +768,6 @@ internal class PlaywrightBrowserSession private constructor(
             if (page.evaluate(SERVED_BY_WORKER) == true) return@perform false
             readingOnly?.release()
             readingOnly = null
-            val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
-            val passing = asked.map { it.replace(" /", " $own/") }.toSet()
             val opening = writes.all()
             // What goes through a socket that is open already is seen by nobody: leaving the page closes it.
             val address = page.url().takeIf { writes.hasOpenSocket }
@@ -779,7 +775,7 @@ internal class PlaywrightBrowserSession private constructor(
                 page.navigate(EMPTY_PAGE)
                 writes.left()
             }
-            val holding = HeldWrites(page.context(), passing, opening)
+            val holding = HeldWrites(page.context(), passing(asked), opening)
             var held = false
             try {
                 holding.hold()
@@ -793,6 +789,12 @@ internal class PlaywrightBrowserSession private constructor(
             readingOnly = holding.takeIf { held }
             held
         }
+
+    /** [asked] with whole addresses, as [HeldWrites] compares them. */
+    private fun passing(asked: Set<String>): Set<String> {
+        val own = SiteOrigins.nameOf(options.baseUrl.toString()).orEmpty()
+        return asked.map { it.replace(" /", " $own/") }.toSet()
+    }
 
     /** What a service worker sends, or a socket that is open already, is not seen here. */
     private fun writesPastUs(): Boolean = writes.hasOpenSocket || page.evaluate(SERVED_BY_WORKER) == true
@@ -1656,7 +1658,6 @@ internal class PlaywrightBrowserSession private constructor(
         private val URL_SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
         private val WEB_SCHEMES = setOf("http", "https")
         private const val HTTP_OK = 200
-        private const val HTTP_NO_CONTENT = 204
         private const val BLANK_PAGE = "about:blank"
 
         /** How many times an evaluation is tried while navigations keep replacing the document under it. */

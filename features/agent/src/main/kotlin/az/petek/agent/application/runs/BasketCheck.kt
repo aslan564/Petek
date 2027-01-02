@@ -16,7 +16,6 @@ import az.petek.agent.domain.FailureReason
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BasketRow
 import az.petek.browser.domain.BrowserActionException
-import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -631,7 +630,7 @@ internal class BasketCheck(
     private fun notJudged(
         why: String,
         stays: String = "",
-    ) = succeeded("$NOT_JUDGED the basket of ${trace.addressOf(page)}: $why.$stays")
+    ) = couldNotJudge("the basket of ${trace.addressOf(page)}", "$why.$stays")
 
     private companion object {
         const val THINGS = 3

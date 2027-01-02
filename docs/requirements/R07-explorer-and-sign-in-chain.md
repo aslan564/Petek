@@ -54,6 +54,12 @@ must be able to register, read the OTP, and fall back to provided credentials if
 - `basket_checks` is drafted for at most two pages that show things to buy with a button that adds them, `form_parts` for
   at most two forms in several parts, from their first part, outside the administration pages and only when no part pays, orders
   or decides (`FormParts`); the others are named as left out. Neither pays or sends the whole form.
+- `control_checks` is drafted once for each role, for at most ten pages, outside the administration pages; a page several roles
+  share is pressed as the first of them and named as left out for the others; the pages
+  with a sign-in or sign-up form are pressed in the setup, by a tester who is still a visitor. When a run has no
+  time for all long checks, these are left out before those of lists and records. `markup_form` is drafted for at
+  most five forms that make something new or search, take a free text and may be sent by a draft (`MaySend`). Neither is drafted
+  for a read-only exploration, and what the instructions say to leave alone is left out.
 - What the instructions say to leave alone is read before what they ask for (`AskedArea`, `Instructions`). A sentence without any
   word of refusing only says where to go. In one that has such a word, in English, Azerbaijani, Russian or Turkish, an address is
   asked for only when the sentence clearly says so and refuses something else ("test /labels, but do not delete anything");

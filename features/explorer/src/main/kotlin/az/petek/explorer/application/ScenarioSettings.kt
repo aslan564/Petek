@@ -50,6 +50,8 @@ data class SetupFunctions(
     val basketChecks: String = "basket_checks",
     /** Goes through a form in several parts and back ([az.petek.explorer.domain.FormSteps]). */
     val formParts: String = "form_parts",
+    val controlChecks: String = "control_checks",
+    val markupForm: String = "markup_form",
 )
 
 /**
@@ -227,6 +229,7 @@ data class ScenarioSettings(
         const val LONGEST_RUN = 90
         const val LIST_MINUTES = 5
         const val RECORD_MINUTES = 4
+        const val CONTROL_MINUTES = 4
 
         /** How many minutes the long checks may take in a run of [steps] others. */
         fun longMinutesBeside(steps: Int): Int = LONGEST_RUN - minOf(steps * MINUTES_PER_STEP, MOST_MINUTES)

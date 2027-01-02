@@ -46,6 +46,8 @@ class FormBehindButtonTest {
                 "list_checks",
                 "basket_checks",
                 "form_parts",
+                "control_checks",
+                "markup_form",
                 "record_checks",
             ),
             InMemoryExplorationRepository(),

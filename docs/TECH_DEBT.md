@@ -79,6 +79,29 @@ təklifdir (az asılılıqlı olan əvvəl); sahib dəyişə bilər.
   deyə bilər; hakim onları birləşdirmir.
 - **Disk qoruması yalnız `petek run`-dadır:** `petek test` və panel sübutun diskə sığıb-sığmadığını əvvəldən yoxlamır
   (`DiskGuard` yalnız `RunCommand.checkDisk`-dən çağırılır); ortaq başlanğıc yoluna keçməlidir.
+- **Ölü düymələr və teq (`control_checks`, `markup_form`):** formanın öz düyməsi, sahəsi boş olan düymə və obyektin öz səhifəsi
+  basılmır; siyahının üstündəki "Sil" təsdiqsiz işləyirsə, deyilmir. Menyunun susan düyməsi yalnız iki səhifədə susanda
+  deyilir. Nüsxə brauzerə cookie, `localStorage` və `sessionStorage` keçir, `IndexedDB` yox: girişi orada saxlayan saytda
+  düymələr qonaq kimi basılır. `markup_form` yalnız öz yazdığı brauzerdə baxır, başqa rolun səhifəsinə yox; `record_checks`
+  eyni sahəyə yazdığı teqin itdiyini `record_wrong` kimi ayrıca deyə bilər. Zəng (WebRTC) və `Worker` nüsxədə
+  açılmır, belə düymə "cavab verdi" sayılır; səhifə onlarla açılırsa, düymələri qiymətləndirilmir. Açılışda `GET` ilə açar yeniləyən
+  sayt testerin girişini poza bilər. `ScenarioComposer`-in köməkçiləri `ControlSteps.kt` üçün açılıb; fayl bölünəndə daraldılmalıdır.
+  Yalnız sorğusundakı altı rəqəmdən uzun nömrə ilə fərqlənən iki skript (`/load?id=100001` və `/load?id=100002`) eyni skript sayılır.
+  Ünvanında nömrə olmayan mövcud obyektin formasında yalnız yuvarlaq məbləğ (100) və ya bir rəqəmli say doludursa, `markup_form` onu
+  yeni forma sayır.
+  Tarixi və ya seçimi dolu, mətni boş olan belə forma da yeni sayılır. Sayt yoxlamanın özünün yazdığı rəqəmi sahədə saxlayırsa,
+  ikinci göndəriş "başqa obyektdir" deyə dayandırılır və nəticə "yoxlanmadı" olur.
+  Forma göndəriləndən sonra addımın vaxtı bitsə, `markup_form` arxada nə qaldığını demir. `OnlyWayOut` hər oxunuşa ayrıca hədd qoyur:
+  bir-bir bayt göndərən yerli proqram bağlantını sınaq bitənə qədər saxlaya bilər.
+  Açılışda adi `POST` ilə məlumat oxuyan (gövdəsində səhifə,
+  sıra və ya axtarış sözü olmayan) saytın düymələri qiymətləndirilmir. Özü hərəkət edən karuselin düymələri də. Cari şəhər və ya
+  valyuta düymədirsə və adı siyahıda yoxdursa, səhvən ölü deyilə bilər. Nüsxənin yerli SOCKS qapısı parolsuzdur (Chromium SOCKS
+  parolunu dəstəkləmir): nüsxə açıq olanda, ilk basışa qədər, bu maşının başqa istifadəçisi ondan keçə bilər; parollu HTTP qapısı
+  bunu bağlayar. Səhifə açılanda özü başqa ünvana keçirsə,
+  gedərkən göndərdiyi mesaj (`pagehide`) və qabaqcadan yüklədiyi səhifə (speculation rules) nüsxədən çıxa bilər: qapı ilk
+  basışda bağlanır, marşrutlar isə bunları görmür. Bu müddətdə məlumat dəyişən `GET` və sual kimi oxunan yazma `POST`-u da keçə bilər; hər birini
+  testerin öz səhifəsi açılanda onsuz da göndərib. WebSocket açan səhifədə səssiz düymə qiymətləndirilmir. Nüsxə maşının proksisindən adi `http` saytına da CONNECT ilə keçir, bəzi proksilər bunu rədd edir.
+  Parolun gücünü göstərən zolaq, geri sayan saat və saat qurşağı hələ yoxlanmır.
 - **Əmr sətrində sirr:** `SensitiveText` ünvan parametrlərini və JWT-ni gizlədir, amma `TOKEN=abc ./seed.sh` və
   `postgres://ad:parol@host` şəklini yox; belə `before_run` düşəndə sirr sübutda, loqda və `abortReason`-da görünür.
 - **AI sayğacı:** `UsageMeter` telemetriya sayğacını qorumasız çağırır; provayder mənfi token sayı qaytarsa,

@@ -158,6 +158,8 @@ class FailureKeysTest {
         FailureKeys.isSiteCheckKey(FailureKeys.RECORD_WRONG) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.BASKET_WRONG) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.PARTS_WRONG) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.CONTROL_DEAD) shouldBe true
+        FailureKeys.isSiteCheckKey(FailureKeys.MARKUP_RUN) shouldBe true
         FailureKeys.causeOf(FailureKeys.RECORD_WRONG) shouldBe FailureCause.SITE
         FailureKeys.isSiteCheckKey(FailureKeys.WRONG_NUMBER_ACCEPTED) shouldBe true
         FailureKeys.isSiteCheckKey(FailureKeys.LEFT_UNCHANGED) shouldBe true

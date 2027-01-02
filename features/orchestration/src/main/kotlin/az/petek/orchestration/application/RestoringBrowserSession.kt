@@ -16,6 +16,7 @@ import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DownloadedFile
 import az.petek.browser.domain.FormField
@@ -304,6 +305,8 @@ internal class RestoringBrowserSession(
     override suspend fun basketFacts(): BasketFacts? = guarded { it.basketFacts() }
 
     override suspend fun layersOutside(): List<LayerFact> = guarded { it.layersOutside() }
+
+    override suspend fun buttonTrial(): ButtonTrial? = guarded { it.buttonTrial() }
 
     override suspend fun rowsWith(text: String): TextRows? = guarded { it.rowsWith(text) }
 

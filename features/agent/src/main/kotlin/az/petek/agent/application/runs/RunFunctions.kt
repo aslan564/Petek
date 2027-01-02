@@ -42,6 +42,8 @@ object RunFunctions {
     const val RECORD_CHECKS = "record_checks"
     const val BASKET_CHECKS = "basket_checks"
     const val FORM_PARTS = "form_parts"
+    const val CONTROL_CHECKS = "control_checks"
+    const val MARKUP_FORM = "markup_form"
 
     /** Every built-in name; the campaign validator accepts exactly these (plus any custom additions). */
     val NAMES: Set<String> =
@@ -66,6 +68,8 @@ object RunFunctions {
             RECORD_CHECKS,
             BASKET_CHECKS,
             FORM_PARTS,
+            CONTROL_CHECKS,
+            MARKUP_FORM,
         )
 
     /**
@@ -109,6 +113,8 @@ object RunFunctions {
                 RecordChecksRunFunction(engine),
                 BasketChecksRunFunction(engine),
                 FormPartsRunFunction(engine),
+                ControlChecksRunFunction(engine),
+                MarkupFormRunFunction(engine, accounts),
             ),
             bricks = BrickRunFunction(engine, runner),
         )

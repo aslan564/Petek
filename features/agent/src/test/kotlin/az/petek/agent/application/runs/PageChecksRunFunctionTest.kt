@@ -23,6 +23,7 @@ import az.petek.browser.domain.FaintText
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
+import az.petek.browser.domain.OpenField
 import az.petek.browser.domain.PageFacts
 import az.petek.evidence.domain.StepStatus
 import io.kotest.assertions.withClue
@@ -123,6 +124,14 @@ class PageChecksRunFunctionTest {
                 "has button(s) called only by a sign: '+'",
                 "'Sold out' (contrast 1.3, at least 4.5 is needed)",
             ).forEach { outcome.summary shouldContain it }
+        }
+
+    @Test
+    fun `an open password is told by the check of privacy alone`() =
+        runTest {
+            browser.facts = clean().copy(openFields = listOf(OpenField("Password")))
+            fixture.run("page_checks", mapOf("checks" to "privacy")).summary shouldContain "shows what is typed into 'Password'"
+            fixture.run("page_checks", mapOf("checks" to "meta")).status shouldBe ActionStatus.SUCCEEDED
         }
 
     @Test

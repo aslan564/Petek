@@ -22,6 +22,7 @@ receive no fixes.
 | Page content, screenshots, DOM snapshots | Evidence directory, SQLite | The owner; the AI sees redacted snapshots |
 | The target system | Staging with test mode; production refused by default | Agents through the browser; the harness through `/test/...` |
 | The panel | Loopback HTTP on the owner's machine | The owner's browser |
+| The way out of a copy of the browser (`OnlyWayOut`, `control_checks`) | A SOCKS5 port on loopback, open for the seconds a page needs to open | The copy; it has no password (Chromium knows none for SOCKS), so until the first press another user of the same machine could reach the network through it, behind a proxy with the owner's proxy account |
 
 Trust boundaries: the AI is **untrusted** (it may hallucinate or be prompt-injected by page content); the target is
 **semi-trusted** (its pages are untrusted input, its test API is trusted only for `is_test` companies); the operator is

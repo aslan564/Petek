@@ -34,8 +34,15 @@ internal object EnvironmentProxy {
     fun forSite(
         site: URI,
         environment: Map<String, String> = System.getenv(),
+    ): SystemProxy? = site.host?.let { forHost(site.scheme.equals("https", ignoreCase = true), it, environment) }
+
+    /** The same for [name], which may be one no address can be made of (`my_files.example`). */
+    fun forHost(
+        secure: Boolean,
+        name: String,
+        environment: Map<String, String> = System.getenv(),
     ): SystemProxy? {
-        val host = site.host?.lowercase() ?: return null
+        val host = name.lowercase()
         val direct =
             environment
                 .named("NO_PROXY")
@@ -43,16 +50,7 @@ internal object EnvironmentProxy {
                 .split(',')
                 .map { it.trim().lowercase() }
         if (isLoopback(host) || direct.any { reaches(it, host) }) return null
-        val names =
-            if (site.scheme.equals(
-                    "https",
-                    ignoreCase = true,
-                )
-            ) {
-                listOf("HTTPS_PROXY", "ALL_PROXY")
-            } else {
-                listOf("HTTP_PROXY", "ALL_PROXY")
-            }
+        val names = listOf(if (secure) "HTTPS_PROXY" else "HTTP_PROXY", "ALL_PROXY")
         val address = names.firstNotNullOfOrNull { environment.named(it) } ?: return null
         val uri = runCatching { URI(if ("://" in address) address else "http://$address") }.getOrNull()
         if (uri?.host == null) return null
@@ -66,7 +64,8 @@ internal object EnvironmentProxy {
     private fun Map<String, String>.named(name: String): String? =
         listOf(name.lowercase(), name).firstNotNullOfOrNull { get(it)?.trim()?.ifEmpty { null } }
 
-    private fun isLoopback(host: String): Boolean = host in LOOPBACK || host.startsWith("127.") || host.endsWith(".localhost")
+    private fun isLoopback(host: String): Boolean =
+        host in LOOPBACK || host == "::1" || host.startsWith("127.") || host.endsWith(".localhost")
 
     private fun reaches(
         entry: String,

@@ -269,6 +269,12 @@ enum class FailureReason(
     /** `form_parts`: a form in several parts lost or mixed up what was typed on the way through them. */
     PARTS_WRONG("parts_wrong"),
 
+    /** `control_checks`: a button, or what looks like one, does nothing at all when it is pressed. */
+    CONTROL_DEAD("control_dead"),
+
+    /** `markup_form`: a tag typed as a text became a part of the page. */
+    MARKUP_RUN("markup_run"),
+
     /**
      * A forbidden-action step: the tester's own page sent the very request the step expects the site to refuse, and
      * the site accepted it (status < 400). Decided by code from the browser's requests, whatever the agent said.

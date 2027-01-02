@@ -17,5 +17,6 @@
 | [0013](0013-apache-2-open-source.md) | Open source under Apache 2.0 now; DCO sign-off; only the owner merges into develop and main | Accepted |
 | [0014](0014-visual-regression.md) | Releases compared by how their pages look: looks as evidence, masks measured not painted, a JDK-only diff, the owner's gate | Accepted |
 | [0015](0015-mobile-device-sessions.md) | Mobile apps as a second kind of session: `UiSession` port, devices over their own CLIs, read-only on production backends | Accepted |
+| [0017](0017-one-way-out-of-a-copy.md) | Buttons are pressed in a copy of the browser whose only way out is a proxy of its own that is shut first | Proposed |
 
 Each ADR records the forces at the time of the decision. Supersede an ADR with a new one rather than rewriting it.

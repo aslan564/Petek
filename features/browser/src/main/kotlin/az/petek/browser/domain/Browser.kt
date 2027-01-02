@@ -656,6 +656,12 @@ data class PageFacts(
     val textOverlaps: List<OverlapFact> = emptyList(),
     /** Texts and labels of buttons cut in the middle, with neither a sign ("…") nor a way to scroll to the rest. */
     val clippedTexts: List<String> = emptyList(),
+    /** The empty fields that show what is typed into them ([SecretWords] tells which should not). */
+    val openFields: List<OpenField> = emptyList(),
+    /** What the page's parts are headed with, in page order; nothing of its menus. */
+    val sectionHeadings: List<String> = emptyList(),
+    /** The boxes ticked when the page opens; what one agrees to is told by its words. */
+    val givenConsents: List<GivenConsent> = emptyList(),
 )
 
 /** The control (or text) [name] lies under the control (or text) [over]. */
@@ -1075,6 +1081,12 @@ interface BrowserSession {
      * It presses, so the caller first lets nothing out that writes ([holdWrites]); empty when the session cannot tell.
      */
     suspend fun layersOutside(): List<LayerFact> = emptyList()
+
+    /**
+     * Buttons pressed only to see that they do something, in copies of this session's browser; null when it cannot make one, or
+     * when the page shown is another site's, as a sign-in service is.
+     */
+    suspend fun buttonTrial(): ButtonTrial? = null
 
     /** Where [text] stands in the lists of the current page, matched like [waitForText]; null when the session cannot read it. */
     suspend fun rowsWith(text: String): TextRows? = null

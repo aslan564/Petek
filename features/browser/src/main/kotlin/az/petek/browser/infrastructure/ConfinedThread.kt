@@ -45,6 +45,11 @@ internal class ConfinedThread(
         return withContext(NonCancellable) { result.await() }
     }
 
+    /** Runs [block] when its turn comes, which nobody waits for and nobody can call off; not at all once the thread is [close]d. */
+    fun later(block: () -> Unit) {
+        runCatching { executor.execute { runCatching(block) } }
+    }
+
     /**
      * Lets queued blocks finish and ends the thread, waiting briefly for it so that a closed session leaves no
      * thread behind. Blocks submitted afterwards are rejected. Blocking; must not be called from the thread itself.

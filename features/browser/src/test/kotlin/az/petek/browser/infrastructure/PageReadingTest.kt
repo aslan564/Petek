@@ -12,6 +12,7 @@
 package az.petek.browser.infrastructure
 
 import az.petek.browser.domain.AccessFacts
+import az.petek.browser.domain.AskedOfVisitor
 import az.petek.browser.domain.BrowserEngineConfig
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.BrowserSessionFactory
@@ -20,6 +21,7 @@ import az.petek.browser.domain.FaintText
 import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.OverlapFact
+import az.petek.browser.domain.SecretWords
 import az.petek.browser.domain.SessionOptions
 import az.petek.browser.domain.TextWatch
 import az.petek.core.time.SystemHarnessClock
@@ -27,6 +29,7 @@ import com.sun.net.httpserver.HttpServer
 import io.kotest.assertions.withClue
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
@@ -346,6 +349,71 @@ class PageReadingTest {
         opened("/named-by-a-heading") { session -> session.accessFacts()?.unnamedFields shouldBe listOf("Your town", "Sum") }
     }
 
+    private suspend fun BrowserSession.openSecrets() = pageFacts()?.openFields?.filter(SecretWords::shouldHide)?.map { it.label }
+
+    private suspend fun BrowserSession.given() = pageFacts()?.givenConsents?.map { it.label }
+
+    @Test
+    fun `the headings of a page's parts are read without its menu and its links`() {
+        opened("/headed") { session -> session.pageFacts()?.sectionHeadings shouldBe listOf("Shop", "Latest orders", "Prices") }
+    }
+
+    @Test
+    fun `an open password and a box ticked ahead are read with its form, a hidden, a filled in or another field is not`() {
+        opened("/open-secrets") { session ->
+            session.openSecrets() shouldBe listOf("Password", "PIN", "Şifrəniz")
+            session.given() shouldBe listOf("Send me special offers")
+        }
+        opened("/kept-secrets") { session ->
+            session.openSecrets() shouldBe emptyList()
+            session.given() shouldBe listOf("Remember me", "Newsletter")
+        }
+        opened("/other-open-secrets") { session ->
+            session.openSecrets() shouldBe listOf("ŞİFRƏ", "Şifrəni təkrarlayın", "Contraseña")
+            session.given() shouldBe listOf("Endirim və kampaniyalar barədə yaz")
+        }
+        opened("/own-choices") { session ->
+            session
+                .pageFacts()
+                ?.givenConsents
+                ?.last()
+                ?.beside shouldBe
+                listOf(
+                    AskedOfVisitor("E-mail", "email", filled = true),
+                    AskedOfVisitor("Password", "password"),
+                    AskedOfVisitor("I accept the terms", "checkbox"),
+                )
+        }
+    }
+
+    @Test
+    fun `what can be pressed is read with the reason why a press would prove nothing`() =
+        opened("/to-press") { session ->
+            val trial = session.buttonTrial().shouldNotBeNull()
+            trial.open(session.currentUrl()).controls.map {
+                listOfNotNull(
+                    it.name,
+                    it.passed,
+                    "looks".takeIf { _ ->
+                        it.looksOnly
+                    },
+                )
+            } shouldBe
+                listOf(
+                    listOf("Go"),
+                    listOf("Forgot it?"),
+                    listOf("Not now", "disabled"),
+                    listOf("Sold", "disabled"),
+                    listOf("Week", "chosen"),
+                    listOf("Month"),
+                    listOf("", "nameless"),
+                    listOf("Shop", "here"),
+                    listOf("Send", "form"),
+                    listOf("Find", "field"),
+                    listOf("Blue mug", "alone", "looks"),
+                )
+        }
+
     @Test
     fun `a menu that opens outside a phone's screen is told, one inside it or a folded part of the page is not`() =
         opened("/menus") { session ->
@@ -513,6 +581,42 @@ class PageReadingTest {
                     "<div class=card style='cursor:pointer'>Blue mug</div><div class=card style='cursor:pointer'>Green mug</div>" +
                     "<p>Blue mug <button></button></p><button>+</button><button tabindex=1>Send</button>" +
                     "<p style='background:#e0e0e0;color:#c8c8c8'>Sold out</p></main>",
+                "/open-secrets" to
+                    "<main><form><label>Password <input name=a></label><label for=p>PIN</label><input id=p type=tel>" +
+                    "<input placeholder='Şifrəniz *'>" +
+                    "<label><input type=checkbox checked> Send me special offers</label>" +
+                    "<label><input type=checkbox> I accept the terms</label></form></main>",
+                "/kept-secrets" to
+                    "<main><form><label>Password <input type=password></label>" +
+                    "<label>PIN <input style='-webkit-text-security:disc'></label>" +
+                    "<label>PIN code <input name=city value=110001></label>" +
+                    "<label>PIN kodu <input autocomplete=one-time-code></label><label>Şəxsiyyət vəsiqəsinin PIN kodu <input></label>" +
+                    "<label>Meeting password <input></label><label>Wi-Fi password <input></label><label>Forgot password? <input></label>" +
+                    "<label>Password hint <input>" +
+                    "</label><label>Pinned note <input></label>" +
+                    "<label><input type=checkbox> Send me special offers</label><label>" +
+                    "<input type=checkbox checked> Remember me</label></form>" +
+                    "<section><label><input type=checkbox checked> Newsletter</label></section></main>",
+                "/headed" to
+                    "<header><h1>Shop</h1><nav><h2>Latest news</h2></nav></header><main><a href='/x'><h3>Recent posts</h3></a>" +
+                    "<h2>Latest orders</h2><table><caption>Prices</caption><tr><td>1</td></tr></table><h2 hidden>Old</h2></main>",
+                "/other-open-secrets" to
+                    "<main><form><label>ŞİFRƏ <input></label><label>Şifrəni təkrarlayın <input></label>" +
+                    "<label>Contraseña <input></label>" +
+                    "<label><input type=checkbox checked> Endirim və kampaniyalar barədə yaz</label></form></main>",
+                "/own-choices" to
+                    "<main><form><label>E-mail <input type=email value=a@b.test></label><label>Password <input type=password></label>" +
+                    "<label><input type=checkbox checked> Send me special offers</label>" +
+                    "<label><input type=checkbox> I accept the terms</label></form></main>",
+                "/to-press" to
+                    "<main><h1>Shop</h1><button>Go</button><a href='#'>Forgot it?</a>" +
+                    "<a href='/real'>A page</a><a href='#part'>A part</a>" +
+                    "<button disabled>Not now</button><button style='opacity:.4'>Sold</button><div>" +
+                    "<button class='tab active'>Week</button>" +
+                    "<button class=tab>Month</button></div><button style='width:20px;height:20px'></button><button>Shop</button>" +
+                    "<form><input name=n value=x><button>Send</button></form><div><div><div><div><p>" +
+                    "<input name=q><button>Find</button></p></div></div></div></div>" +
+                    "<div style='cursor:pointer'><b>Blue mug</b></div></main>",
                 "/named-by-a-heading" to
                     "<main><section><h2>Your town</h2><input name=town></section>" +
                     "<section><h2>Pay</h2><div>Sum</div><input name=sum placeholder='0.00'></section></main>",

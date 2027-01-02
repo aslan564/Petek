@@ -21,6 +21,7 @@ import az.petek.browser.testing.FakeBrowserSession
 import az.petek.campaign.domain.TargetProfile
 import az.petek.core.testing.FakeHarnessClock
 import az.petek.core.testing.SequentialIdGenerator
+import az.petek.core.time.HarnessClock
 import az.petek.evidence.domain.ArtifactStore
 import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.StepKind
@@ -57,6 +58,8 @@ class RunFunctionFixture(
     artifactStore: (InMemoryArtifactStore) -> ArtifactStore = { it },
     /** Where the session is saved; a file there says that the agent signed in. */
     savedSession: Path? = null,
+    /** The clock of the run functions; a real browser tells its times by the real one. */
+    harness: HarnessClock? = null,
 ) {
     val clock = FakeHarnessClock()
     val verification = FakeVerification()
@@ -76,7 +79,7 @@ class RunFunctionFixture(
             verification = verification,
             recorder = evidence,
             artifacts = artifactStore(artifacts),
-            clock = clock,
+            clock = harness ?: clock,
             ids = SequentialIdGenerator(),
             settings = settings,
         )

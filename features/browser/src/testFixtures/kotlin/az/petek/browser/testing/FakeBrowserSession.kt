@@ -15,6 +15,7 @@ import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.BasketFacts
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.DialogEvent
 import az.petek.browser.domain.DialogType
 import az.petek.browser.domain.DownloadedFile
@@ -24,11 +25,14 @@ import az.petek.browser.domain.LookRequest
 import az.petek.browser.domain.NetworkObservation
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.OpenedPage
+import az.petek.browser.domain.PageControl
+import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.PressAnswer
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
@@ -86,9 +90,12 @@ class FakeBrowserSession(
         onAction(action)
     }
 
+    /** Where the site sends whoever asks for an address. */
+    val redirects = ConcurrentHashMap<String, String>()
+
     override suspend fun navigate(pathOrUrl: String) {
         record("navigate $pathOrUrl")
-        url = pathOrUrl
+        url = redirects[pathOrUrl] ?: pathOrUrl
         // A new page: the watches of the old one are gone with it.
         watches.clear()
     }
@@ -434,6 +441,57 @@ class FakeBrowserSession(
     var basket: BasketFacts? = null
 
     override suspend fun basketFacts(): BasketFacts? = basket
+
+    /** The controls [buttonTrial] reads on each page, by its URL, else [controls]; both null play a browser that has no trials. */
+    val controlsByUrl = ConcurrentHashMap<String, PageControls>()
+    var controls: PageControls? = null
+
+    /** What came of pressing each selector in a trial, one answer after another, the last one staying; none: nothing happened. */
+    val pressAnswers = ConcurrentHashMap<String, List<PressAnswer?>>()
+
+    /** The place of a trial's opening, counted from one, that breaks the browser; null when none does. */
+    var trialBreaksAt: Int? = null
+
+    /** Where a trial's opening ends up, by its place, for one that does not stay on the page asked for. */
+    val trialLands = ConcurrentHashMap<Int, String>()
+
+    override suspend fun buttonTrial(): ButtonTrial? =
+        if ((controls == null && controlsByUrl.isEmpty()) || redirects.containsValue(url)) null else FakeButtonTrial()
+
+    private inner class FakeButtonTrial : ButtonTrial {
+        private var opened = 0
+        private var there = PageControls(emptyList())
+
+        override suspend fun open(
+            address: String,
+            watched: Duration,
+        ): PageControls {
+            if (++opened == trialBreaksAt) throw BrowserActionException("the browser went away")
+            record("open a trial of $address")
+            there =
+                (controlsByUrl[address] ?: controls ?: PageControls(emptyList())).let {
+                    it.copy(
+                        address =
+                            trialLands[opened] ?: it.address.ifEmpty { address },
+                    )
+                }
+            return there
+        }
+
+        override suspend fun controls(): List<PageControl> = there.controls
+
+        override suspend fun press(
+            selector: String,
+            within: Duration,
+        ): PressAnswer? {
+            record("press $selector in a trial")
+            val answers = pressAnswers[selector] ?: return null
+            if (answers.size > 1) pressAnswers[selector] = answers.drop(1)
+            return answers.first()
+        }
+
+        override fun close() = record("throw the trial away")
+    }
 
     /** What [pageTiming] reports for the current page, by URL, else [timing]; null plays a session that cannot read it. */
     val pageTimingByUrl = ConcurrentHashMap<String, PageTiming>()

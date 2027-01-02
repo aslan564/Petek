@@ -162,6 +162,7 @@ class ReadOnlyBrowserSessionTest {
                 "clearCookies",
                 "forgetSignIn",
                 "layersOutside",
+                "buttonTrial",
                 // Any but a GET.
                 "request",
                 "close",

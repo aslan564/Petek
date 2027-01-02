@@ -276,6 +276,57 @@
     }
     return Array.from(found).slice(0, 10);
   };
+  const bareLabel = (said) => said.slice(0, 200).trim().replace(/[*:]{1,3}$/, '').trim();
+  // The words of a field: its label, else what names it.
+  const labelOf = (field) => {
+    const named = (field.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean);
+    const beside = field.labels && field.labels.length > 0 ? Array.from(field.labels) : named;
+    const said = beside.map(text).join(' ').trim() || field.getAttribute('aria-label') || field.getAttribute('placeholder') || '';
+    if (said) return bareLabel(said);
+    const before = field.previousElementSibling;
+    return before && before.children.length === 0 ? bareLabel(text(before)) : '';
+  };
+  const hides = (field) => {
+    const mark = getComputedStyle(field).webkitTextSecurity;
+    return field.type === 'password' || (mark && mark !== 'none') || /disc|dots|password|security/i.test(getComputedStyle(field).fontFamily);
+  };
+  const MOST_FIELDS = 200;
+  const inputs = Array.from(document.querySelectorAll('input')).slice(0, MOST_FIELDS);
+  const labels = new Map(inputs.map((field) => [field, labelOf(field)]));
+  const scopeOf = (field) => field.form || field.closest('section, article, main, [role="main"]') || document.body;
+  // The fields of one form, read once however many of them are asked about.
+  const scopes = new Map();
+  const fieldsOf = (scope) => {
+    if (!scopes.has(scope)) scopes.set(scope, inputs.filter((field) => scope.contains(field)));
+    return scopes.get(scope);
+  };
+  // Fields that show what is typed, with what tells whether it should be hidden: whoever reads this decides (SecretWords).
+  const openFields = () => inputs
+    .filter((field) => ['text', 'tel', 'number'].includes(field.type) && visible(field) && !field.readOnly && !field.disabled && !field.value && !hides(field))
+    .slice(0, 60)
+    .map((field) => ({
+      label: labels.get(field).slice(0, 80),
+      names: `${field.name || ''} ${field.id || ''}`.slice(0, 120),
+      purpose: field.autocomplete || '',
+      beside: fieldsOf(scopeOf(field)).filter((it) => it !== field && it.type !== 'hidden').slice(0, 30)
+        .map((it) => (it.type === 'password' ? 'password' : `${labels.get(it).slice(0, 60)} ${it.name || ''}`.trim())),
+    }));
+  // The boxes ticked as the page opened, with what else their form asks; what they mean is decided outside of the page.
+  const givenConsents = () => inputs.filter((box) => box.type === 'checkbox' && box.checked && !box.disabled && labels.get(box))
+    .slice(0, 20).map((box) => ({
+      label: labels.get(box).slice(0, 120),
+      beside: fieldsOf(scopeOf(box)).filter((it) => it !== box && it.type !== 'hidden' && (it.type === 'checkbox' || visible(it))).slice(0, 40)
+        .map((it) => ({
+          label: labels.get(it).slice(0, 120),
+          type: it.type,
+          filled: it.type === 'checkbox' ? it.checked : Boolean(it.value),
+          purpose: it.autocomplete || '',
+        })),
+    }));
+  // What stands over a part of the page, and not in its menu or in a link to somewhere else.
+  const sectionHeadings = () => Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, caption, legend, [role="heading"]')).slice(0, 200)
+    .filter((el) => visible(el) && !el.closest('nav, a, button, [role="navigation"], [role="menu"]') && !el.querySelector('a, button'))
+    .map((el) => text(el).slice(0, 120)).filter((said) => said.length > 0);
   const missing = new Set();
   for (const a of document.querySelectorAll('a[href^="#"]')) {
     let id = a.getAttribute('href').slice(1);
@@ -292,6 +343,9 @@
     overlaps: overlaps(),
     textOverlaps: textOverlaps(),
     clippedTexts: clippedTexts(),
+    openFields: openFields(),
+    sectionHeadings: sectionHeadings(),
+    givenConsents: givenConsents(),
     title: document.title || '',
     headings: Array.from(document.querySelectorAll('h1')).filter(visible).map(text).filter((t) => t.length > 0),
     description: meta ? (meta.getAttribute('content') || '') : null,

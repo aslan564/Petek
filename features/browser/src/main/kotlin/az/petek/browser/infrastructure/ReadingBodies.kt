@@ -30,8 +30,55 @@ internal object ReadingBodies {
             setOf("order", "orderby", "dir", "direction", "asc", "desc", "filter", "filters", "where", "facets") +
             setOf("q", "query", "search", "term", "keyword", "keywords", "status", "state", "category", "categories") +
             setOf("token", "csrf", "csrftoken", "csrfmiddlewaretoken", "authenticitytoken")
+
+    /** Those that only a question has: `{"status":"online"}` tells something. */
+    private val ASKING =
+        setOf("page", "pageindex", "pagenumber", "pagesize", "perpage", "limit", "offset", "cursor", "sort", "sorting", "sortby") +
+            setOf("sortdir", "sortfield", "sortorder", "orderby", "filter", "filters", "q", "query", "search", "keyword", "keywords")
+    private val FILTERS = setOf("filter", "filters", "where")
+
+    /** What stands under a sorting: which column, and which way round. */
+    private val SORTINGS = setOf("sort", "sorting", "orderby")
+    private val COLUMNS = setOf("id", "field", "column", "name", "by", "key")
+    private val WAYS = setOf("asc", "desc", "ascending", "descending")
+    private val TURNED = setOf("asc", "desc", "ascending", "descending", "reverse")
+    private val BOOLEANS = setOf("true", "false")
+    private val SOUGHT = setOf("value", "regex", "text")
+
+    /** These are numbers in a question; `{"page":"/prices"}` tells what was looked at. */
+    private val COUNTED = setOf("page", "pageindex", "pagenumber", "pagesize", "perpage", "limit", "offset")
+    private val NUMBER = Regex("\"?\\d+\"?")
     private val KEYS = Regex("[.\\[\\]]+")
     private val FORM = Regex("[^=&\\s{\"]+=[^&\\s]*(?:&[^=&\\s]+=[^&\\s]*)*")
+
+    /** Whether [body] is nothing but a question by itself, whatever was asked before: a page of a list, a search, a filter. */
+    fun asks(body: String): Boolean {
+        val said = leavesOf(body) ?: return false
+        // Many things in a row and no way round: their new order, not a sorting.
+        val sorted = said.filterKeys { it.isIn(SORTINGS) }
+        if (sorted.size > 1 && sorted.none { (key, value) -> isWay(key, value) }) return false
+        return said.all { (key, value) -> key.isAsked(value) } && said.keys.any { it.isIn(ASKING) } &&
+            said.none { (key, value) ->
+                UnsafeLinks.looksUnsafe(value) ||
+                    (named(key.split(KEYS).last()) in COUNTED && !NUMBER.matches(value))
+            }
+    }
+
+    /**
+     * The word itself has to be one of a question. What stands under it is so for a filter whatever it is, for a sorting when it
+     * names a column or a way, for a search when it is what is looked for: `order` may be goods, `{"sort":[{"id":5,"position":1}]}` moves one.
+     */
+    private fun String.isAsked(value: String): Boolean {
+        val parts = split(KEYS).filter { it.isNotEmpty() }
+        val last = parts.lastOrNull { part -> part.any { !it.isDigit() } } ?: return false
+        val above = parts.map(::named)
+        return when {
+            named(last) in READING -> true
+            above.any { it in FILTERS } -> true
+            above.any { it in SORTINGS } -> isWay(this, value) || (named(last) in COLUMNS && !NUMBER.matches(value))
+            else -> "search" in above && named(last) in SOUGHT
+        }
+    }
 
     fun alike(
         opening: String,
@@ -41,11 +88,19 @@ internal object ReadingBodies {
         val before = leavesOf(opening) ?: return false
         val now = leavesOf(body) ?: return false
         return (before.keys + now.keys).all { key ->
-            before[key] == now[key] || (reads(key) && !UnsafeLinks.looksUnsafe(now[key].orEmpty()))
+            before[key] == now[key] || (key.isIn(READING) && !UnsafeLinks.looksUnsafe(now[key].orEmpty()))
         }
     }
 
-    private fun reads(key: String): Boolean = key.split(KEYS).any { part -> part.lowercase().filter { it != '_' && it != '-' } in READING }
+    private fun String.isIn(words: Set<String>) = split(KEYS).any { part -> named(part) in words }
+
+    /** Which way round: `"desc"`, or `"desc":true`. */
+    private fun isWay(
+        key: String,
+        value: String,
+    ): Boolean = value.trim('"').lowercase() in WAYS || (value in BOOLEANS && named(key.split(KEYS).last()) in TURNED)
+
+    private fun named(part: String) = part.lowercase().filter { it != '_' && it != '-' }
 
     /** Every value of [body] by where it stands (`filter.status`); null when it is neither JSON nor a form. */
     private fun leavesOf(body: String): Map<String, String>? =

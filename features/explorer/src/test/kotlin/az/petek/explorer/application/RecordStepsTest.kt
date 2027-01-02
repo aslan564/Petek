@@ -47,6 +47,8 @@ class RecordStepsTest {
                 "list_checks",
                 "basket_checks",
                 "form_parts",
+                "control_checks",
+                "markup_form",
             )
     private val manager = setOf("manager")
 

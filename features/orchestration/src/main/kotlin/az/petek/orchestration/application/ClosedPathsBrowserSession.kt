@@ -12,10 +12,12 @@
 package az.petek.orchestration.application
 
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ButtonTrial
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.LookRequest
+import az.petek.browser.domain.PageControls
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.orchestration.domain.ClosedPaths
@@ -23,6 +25,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.net.URI
 import java.nio.file.Path
+import kotlin.time.Duration
 
 /**
  * Keeps a tester off the pages of [target] that are closed to it ([closed]), for `run` and `do` steps alike: such a page
@@ -78,6 +81,19 @@ class ClosedPathsBrowserSession(
 
     // It opens the page's menus.
     override suspend fun layersOutside(): List<LayerFact> = acting { delegate.layersOutside() }
+
+    override suspend fun buttonTrial(): ButtonTrial? =
+        delegate.buttonTrial()?.let { trial ->
+            object : ButtonTrial by trial {
+                override suspend fun open(
+                    address: String,
+                    watched: Duration,
+                ): PageControls {
+                    closedPath(resolve(address))?.let { throw refusal(it) }
+                    return trial.open(address, watched).also { page -> closedPath(resolve(page.address))?.let { throw refusal(it) } }
+                }
+            }
+        }
 
     // It loads the page again.
     override suspend fun look(request: LookRequest): PageLook? = acting { delegate.look(request) }

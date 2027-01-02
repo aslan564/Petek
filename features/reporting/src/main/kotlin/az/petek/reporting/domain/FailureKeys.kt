@@ -134,6 +134,12 @@ object FailureKeys {
     /** `form_parts`: a form in several parts lost or mixed up what was typed on the way through them. */
     const val PARTS_WRONG = "parts_wrong"
 
+    /** `control_checks`: a button, or what looks like one, does nothing at all when it is pressed. */
+    const val CONTROL_DEAD = "control_dead"
+
+    /** `markup_form`: a tag typed as a text became a part of the page. */
+    const val MARKUP_RUN = "markup_run"
+
     /**
      * In a step whose `http_status` expects the site to refuse (401/403), the tester's own page sent the forbidden
      * request during the action and the site accepted it (status < 400), whatever the agent said (Faza 24.2): the
@@ -188,6 +194,8 @@ object FailureKeys {
             RECORD_WRONG,
             BASKET_WRONG,
             PARTS_WRONG,
+            CONTROL_DEAD,
+            MARKUP_RUN,
             WRONG_TEXT,
             ERROR_PAGE,
             FORBIDDEN_ACCEPTED,
