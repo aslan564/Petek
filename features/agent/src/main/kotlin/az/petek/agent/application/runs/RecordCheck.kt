@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.ActionOutcome
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import kotlinx.coroutines.delay
@@ -291,10 +292,44 @@ internal class RecordCheck(
         val edit = pages.edit(record)?.takeIf { it.named } ?: return
         val name = maker.usual("saxlanmadı")
         if (typedAndSaved(edit.name, name)) return
-        val how = if (pages.cancel()) "pressing the button that cancels" else "leaving the page"
+        val here = trace.currentUrl()
+        val pressed = pages.cancel()
+        val how = if (pressed != null) "pressing the button that cancels" else "leaving the page"
         delay(LEFT_WAIT)
-        if (saved(record, name)) findings.found(FailureReason.RECORD_WRONG, "a new name typed into its edit form was saved by $how")
+        val again = pressed != null && DISCARDS.containsMatchIn(pressed) && comesBack(record, edit.name, name, here)
+        if (saved(record, name)) {
+            findings.found(FailureReason.RECORD_WRONG, "a new name typed into its edit form was saved by $how")
+        } else if (again) {
+            findings.found(
+                FailureReason.UNEXPECTED_RESULT,
+                "a new name typed into its edit form and cancelled stands there again once the form is opened anew, so the next edit saves it",
+            )
+        }
         findings.judged++
+    }
+
+    /** Whether the edit form, cancelled and opened again without leaving the page at [here], still holds [name] in [field]. */
+    private suspend fun comesBack(
+        record: MadeRecord,
+        field: FormField,
+        name: RecordText,
+        here: String,
+    ): Boolean {
+        suspend fun holds() = name.code in session.fieldValue(field.selector).orEmpty().lowercase()
+        // A form that did not close, or that asks whether to discard it, holds what was typed all along.
+        if (trace.currentUrl() != here || session.isSelectorVisible(field.selector) || pages.isCovered()) return false
+        try {
+            pages.editHere(record)
+        } catch (e: ClosedPageException) {
+            throw e
+        } catch (_: BrowserActionException) {
+            // Something stands over the page; the next check opens it anew.
+            return false
+        }
+        if (trace.currentUrl() != here || !session.isSelectorVisible(field.selector) || !holds()) return false
+        // It may be filled a moment after it opened.
+        delay(LOOK_AGAIN)
+        return holds()
     }
 
     /** Types [name] into [field]; true when the page saves while somebody types, so there is nothing to leave unsaved. */
@@ -627,6 +662,9 @@ internal class RecordCheck(
         val KEPT_GAP = 2.seconds
         val LIST_GAP = 3.seconds
         val LOOK_AGAIN = 2.seconds
+
+        /** "Close" and "Back" may keep a draft; these say that nothing is kept. */
+        val DISCARDS = Regex("cancel|discard|ləğv|imtina|отмен|anulează|abbrechen|annuler|vazgeç|iptal|anuluj", RegexOption.IGNORE_CASE)
         val LEFT_WAIT = 1.seconds
         val AUTOSAVE_WAIT = 1500.milliseconds
         val SAVED_WAIT = 2.seconds

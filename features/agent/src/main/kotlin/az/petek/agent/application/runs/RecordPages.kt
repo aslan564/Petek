@@ -294,12 +294,12 @@ internal class RecordPages(
         return null
     }
 
-    /** Presses what leaves the open form without saving; false when nothing says it does. */
-    suspend fun cancel(): Boolean {
+    /** Presses what leaves the open form without saving and gives its words; null when nothing says it does. */
+    suspend fun cancel(): String? {
         val all = elements().filter { it.role in PRESSED_ROLES && it.enabled && CANCEL.matches(it.name.trim()) }
-        val button = all.firstOrNull { it.inDialog } ?: all.singleOrNull() ?: return false
+        val button = all.firstOrNull { it.inDialog } ?: all.singleOrNull() ?: return null
         trace.paced("press '${button.name}'") { session.click(button.ref) }
-        return true
+        return button.name
     }
 
     /** The open dialog's field that holds [code], when the form stands in a dialog. */
@@ -308,6 +308,9 @@ internal class RecordPages(
     /** The dialog keeps the page behind it closed off, or shows how to close it: then Escape is expected to close it, too. */
     suspend fun saysItCloses(): Boolean =
         session.isSelectorVisible(MODAL) || elements().any { it.inDialog && it.role == "button" && CLOSE.matches(it.name.trim()) }
+
+    /** Whether a dialog stands over the page. */
+    suspend fun isCovered(): Boolean = session.isSelectorVisible("$MODAL, [role=dialog], [role=alertdialog]")
 
     private suspend fun elements(): List<PageElement> = session.snapshot().elements
 

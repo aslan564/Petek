@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ListControl
+import az.petek.browser.domain.RangeFilter
 import az.petek.browser.domain.VisitCounters
 import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -259,6 +260,47 @@ internal class ListDriver(
         return settled(null)
     }
 
+    /** The open pairs of fields that narrow the list to the numbers between them. */
+    suspend fun ranges(): List<RangeFilter> = session.rangeFilters()
+
+    /** Types [least] and [most] into [range] and applies them; null when they cannot be applied for sure. */
+    suspend fun narrow(
+        range: RangeFilter,
+        least: String,
+        most: String,
+        from: ListView,
+    ): ListView? {
+        val submit = range.submit
+        // Nothing is typed where it cannot be applied: some pages act on the typing alone.
+        if (submit != null && (submit.isEmpty() || !trace.isVisible(submit) || isAct(submit, "", sends = true))) return null
+        trace.fill(range.least, least)
+        trace.fill(range.most, most)
+        if (submit != null) {
+            // Where typing draws the form anew, the same place may hold another button now.
+            if (trace.isHeldBack(submit) || ranges().none { it.submit == submit }) return null
+            return press(submit, from, sends = true)
+        }
+        val typed = settled(from)
+        // A page that applies each field by itself has the first one alone by now, and may have been opened anew.
+        val now = again(range)?.takeIf { it.submit == null } ?: return null
+        if (typedIn(now.most) != most) trace.fill(now.most, most)
+        val still = again(now)?.takeIf { it.submit == null } ?: return null
+        trace.press(still.most, "Enter")
+        val entered = settled(typed ?: from)
+        // Some take a field only once it is left.
+        again(range)?.takeIf { !typedIn(it.most).isNullOrBlank() }?.let { trace.press(it.most, "Tab") }
+        return settled(entered ?: from).after(from)
+    }
+
+    /** [range] as it stands on the page now: in its place, or under its name. */
+    suspend fun again(range: RangeFilter): RangeFilter? {
+        val all = ranges().filter { it.name == range.name }
+        return all.firstOrNull { it.least == range.least && it.most == range.most } ?: all.singleOrNull()
+    }
+
+    /** Whether the page says that it does not take what was typed. */
+    suspend fun refuses(): Boolean = trace.isVisible(REFUSAL)
+
     /** What stands in the field [selector] now. */
     suspend fun typedIn(selector: String): String? = session.fieldValue(selector)
 
@@ -328,6 +370,7 @@ internal class ListDriver(
         const val NONE = "0"
 
         private val GAP = 200.milliseconds
+        private const val REFUSAL = "[role=alert], [aria-invalid=true]"
         private const val SOCKET = "WEBSOCKET "
 
         /** Gives nothing back, so a page cannot make it slow or deep with a long row of numbers. */

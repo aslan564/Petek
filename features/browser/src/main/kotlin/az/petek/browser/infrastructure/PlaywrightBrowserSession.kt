@@ -765,6 +765,8 @@ internal class PlaywrightBrowserSession private constructor(
     override suspend fun listFacts(wanted: String?): ListFacts? =
         perform("read the page's list") { facts(BundledScripts.listFacts, { raw, redact -> ListFactsReading(redact).of(raw) }, wanted) }
 
+    override suspend fun rangeFilters() = perform("read the ranges") { facts(BundledScripts.rangeFilters, RangesReading::of).orEmpty() }
+
     override suspend fun holdWrites(asked: Set<String>): Boolean =
         perform("let nothing out that could change the site") {
             if (page.evaluate(SERVED_BY_WORKER) == true) return@perform false

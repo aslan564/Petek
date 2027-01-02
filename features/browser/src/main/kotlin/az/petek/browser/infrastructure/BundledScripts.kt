@@ -35,6 +35,9 @@ internal object BundledScripts {
     /** Page function (mark -> list) reading the page's main list and what is beside it ([az.petek.browser.domain.ListFacts]). */
     val listFacts: String = load("list-facts.js")
 
+    /** Page function returning the pairs of fields that narrow the page to a range of numbers ([az.petek.browser.domain.RangeFilter]). */
+    val rangeFilters: String = load("range-filters.js")
+
     /** Element function on a button returning the fields of its form ([az.petek.browser.domain.FormField]). */
     val formFields: String = load("form-fields.js")
 

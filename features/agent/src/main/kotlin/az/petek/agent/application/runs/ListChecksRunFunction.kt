@@ -28,11 +28,14 @@ import kotlin.time.Duration.Companion.minutes
  * - `counts`: "Showing 1-20 of 57" and "12 results" agree with the rows;
  * - `sort`: after a press of a column's heading, or a choice of a sorting, the rows are in that order ([ListOrder]);
  * - `filter`: every row left has the value chosen, none that has it is gone, a counter beside the choice is right (believed
- *   only where another counter of the same filter is), and taking the choice back brings the first list back;
+ *   only where another counter of the same filter is), and taking the choice back brings the first list back; the rows obey a
+ *   least and a most typed into two fields beside the list ([ListRangeTrials]);
  * - `search`: a word of a row finds that row, however it is written, and `%` or `_` finds only what has that sign;
+ *   all of its name finds it too ([ListOddTrials]), and the emptied search shows the first rows again;
  * - `paging`: the next page shows other rows, the one before the first ones again, and all pages add up to the total;
  * - `state`: a choice that stands in the address is still made after a reload, after opening a row and going back, and after
- *   another choice; going back to an earlier search shows its own word, and a page past the last one says that it is empty.
+ *   another choice; going back to an earlier search shows its own word, and a page past the last one says that it is empty;
+ *   Back after a change shows the rows of before ([ListReturnTrials]).
  *
  * `list` may name the list by a CSS selector; without it the page's main list is taken. Where no list can be read, a search that
  * only opens the same page again is asked for the way back between two searches: a fault there is told, and nothing is called right.
