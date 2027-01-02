@@ -48,7 +48,18 @@ internal class PlaywrightHandles private constructor(
     val browser: Browser,
     val context: BrowserContext,
     val page: Page,
+    private val driver: Process?,
 ) {
+    /**
+     * Ends this session's own driver process, so a call that waits for an answer fails at once and the browser drops the
+     * session's context. The only thing here another thread may do. False when the process cannot be reached.
+     */
+    fun breakOff(): Boolean {
+        val process = driver ?: return false
+        process.destroyForcibly()
+        return true
+    }
+
     /** Closes in dependency order and keeps going when a step fails, so the driver process always ends. */
     fun release() {
         listOf<Pair<String, () -> Unit>>(
@@ -85,8 +96,11 @@ internal class PlaywrightHandles private constructor(
             pending: PendingCalls? = null,
             downloads: DownloadRecorder? = null,
             writes: PageWrites? = null,
+            /** Told the session's own driver process as soon as there is one, for a session that never gets further. */
+            started: (Process) -> Unit = {},
         ): PlaywrightHandles {
             val playwright = Playwright.create()
+            val driver = driverOf(playwright)?.also(started)
             try {
                 val browser = connector.connect(playwright)
                 val context = browser.newContext(contextOptions(options, connector.ignoreTlsErrors, connector.locale))
@@ -122,12 +136,21 @@ internal class PlaywrightHandles private constructor(
                 ) {
                     page.onRequest { request -> credentials.sent(request.url(), request.resourceType(), request.headers()) }
                 }
-                return PlaywrightHandles(playwright, browser, context, page)
+                return PlaywrightHandles(playwright, browser, context, page, driver)
             } catch (e: Exception) {
                 runCatching { playwright.close() }
                 throw e
             }
         }
+
+        /** Playwright keeps its driver process to itself, and closing it properly needs the very thread that waits. */
+        private fun driverOf(playwright: Playwright): Process? =
+            runCatching {
+                playwright.javaClass
+                    .getDeclaredField("driverProcess")
+                    .apply { isAccessible = true }
+                    .get(playwright) as Process
+            }.onFailure { logger.warn { "a browser call that is never answered cannot be broken off: ${it.message}" } }.getOrNull()
 
         /**
          * Keeps the session off [hosts] (the owner's production hosts, AGENTS.md rule 8) whatever a page links to or

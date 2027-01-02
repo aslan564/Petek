@@ -43,6 +43,7 @@ class FormBehindButtonTest {
                 "wrong_login",
                 "empty_form",
                 "form_trials",
+                "suspicions",
                 "list_checks",
                 "basket_checks",
                 "form_parts",

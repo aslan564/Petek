@@ -11,6 +11,7 @@
 
 package az.petek.explorer.application
 
+import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.PageHealth
 import az.petek.core.ids.ArtifactId
 import az.petek.explorer.domain.FindingKind
@@ -31,6 +32,42 @@ internal class PageFindings(
     private val context: ExplorationContext,
     private val role: String,
 ) {
+    suspend fun brokenLink(
+        url: URI,
+        text: String,
+        fromPattern: String?,
+        answer: HttpProbeResult,
+        pageEvidence: List<ArtifactId> = emptyList(),
+    ) {
+        val http = context.capture.httpEvidence(role, answer.status, answer.body)
+        val link = listOfNotNull("Link", text.takeIf { it.isNotBlank() }?.let { "'$it'" }, fromPattern?.let { "on $it" }).joinToString(" ")
+        context.findings.record(
+            FindingKind.BROKEN_LINK,
+            Severity.MEDIUM,
+            UrlPatterns.display(url),
+            "$link points to ${UrlPatterns.display(url)}, which answers ${answer.status}.",
+            role,
+            pageEvidence + http,
+            key = "${FindingKind.BROKEN_LINK}|${UrlPatterns.display(url)}",
+        )
+    }
+
+    suspend fun httpError(
+        url: URI,
+        answer: HttpProbeResult,
+        severity: Severity,
+    ) {
+        val http = context.capture.httpEvidence(role, answer.status, answer.body)
+        context.findings.record(
+            FindingKind.HTTP_ERROR,
+            severity,
+            UrlPatterns.display(url),
+            "The page answers ${answer.status}.",
+            role,
+            listOf(http),
+        )
+    }
+
     suspend fun record(
         url: URI,
         facts: PageFacts,

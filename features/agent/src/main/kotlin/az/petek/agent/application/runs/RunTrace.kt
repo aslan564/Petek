@@ -36,6 +36,7 @@ import az.petek.core.ids.StepId
 import az.petek.core.model.PathSegments
 import az.petek.core.time.HarnessTimestamp
 import az.petek.evidence.domain.LOOK_ACTION
+import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepKind
 import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -63,7 +64,7 @@ internal class RunTrace(
     private val evidence: StepEvidence,
     val runtime: AgentRuntime,
     private val step: StepContext,
-    private val function: String,
+    val function: String,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private var lastSend: TimeMark? = null
@@ -73,6 +74,9 @@ internal class RunTrace(
     private val timePages = function != RunFunctions.SITE_HEALTH
     private val session get() = runtime.session
     private val target get() = runtime.target
+
+    /** What [noteProblems] was told. */
+    private var problems: List<String> = emptyList()
 
     /** The most recently recorded sub-action, for evidence captured about it afterwards ([captureScreenshot]). */
     private var lastStepId: StepId? = null
@@ -170,6 +174,15 @@ internal class RunTrace(
     ) {
         subActions++
         record(description, evidence.now(), status, detail)
+    }
+
+    /**
+     * Records every one of [problems], the site's faults this check found. When the check's own record cannot name them all,
+     * the whole list is kept in a file beside it ([conclude]).
+     */
+    suspend fun noteProblems(problems: List<String>) {
+        this.problems = problems
+        note("problems found", StepStatus.FAILED, problems.joinToString(PageProblems.SEPARATOR))
     }
 
     /**
@@ -459,7 +472,8 @@ internal class RunTrace(
 
                 ActionStatus.ERROR -> StepStatus.ERROR
             }
-        val detail = withNote((result.failureReason?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
+        val detail =
+            withNote((result.failureReason?.takeIf { result.judged }?.let { "${it.key}: " } ?: "") + result.summary, session.dialogNote())
         val stepId =
             evidence.record(
                 runtime,
@@ -474,6 +488,13 @@ internal class RunTrace(
                 judged = result.judged,
             )
         evidence.capture(runtime, stepId, screenshot = true, accessibility = !result.succeeded)
+        val told = runtime.redact(detail.orEmpty()).clip(StepEvidence.MAX_DETAIL_CHARS)
+        if (runtime.redact(problems.joinToString(PageProblems.SEPARATOR)) !in told) {
+            val all = problems.withIndex().joinToString("\n") { (index, problem) -> "${index + 1}. $problem" }
+            evidence.text(runtime, stepId, "All ${problems.size} problem(s) that $function found:\n$all\n")
+        } else if (result.summary !in told) {
+            evidence.text(runtime, stepId, result.summary)
+        }
         return result
     }
 

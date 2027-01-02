@@ -13,6 +13,7 @@ package az.petek.agent.application.runs
 
 import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
+import az.petek.browser.domain.BrowserActionException
 import az.petek.core.error.PetekException
 
 /** Ends a run function with a reportable reason. Thrown inside flows, turned into an outcome by [RunEngine]. */
@@ -23,3 +24,20 @@ internal class RunFailure(
     /** What the page itself said about it, when a flow step named the element that shows its error (`fail.error`). */
     val siteSaid: String? = null,
 ) : PetekException(message)
+
+/**
+ * Something else lies over a field or a button of the form a check fills in, so nobody can press it: an open list of choices,
+ * or a part the page greyed out with a class. The check then says that it could not judge ([RunEngine]); it is no failure of
+ * the site.
+ */
+internal class ControlCoveredException(
+    cause: BrowserActionException,
+) : BrowserActionException(cause.message.orEmpty(), cause)
+
+/** Runs [block]; when it stops because something lies over what it presses, it throws [ControlCoveredException]. */
+internal inline fun <T> notingCovered(block: () -> T): T =
+    try {
+        block()
+    } catch (e: BrowserActionException) {
+        throw if (RunTrace.isCovered(e) && e !is ControlCoveredException) ControlCoveredException(e) else e
+    }

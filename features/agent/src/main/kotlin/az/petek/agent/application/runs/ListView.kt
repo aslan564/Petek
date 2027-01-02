@@ -40,7 +40,7 @@ internal class ListView(
 
     /** Whether it is known that the rows are all there is: a list seen with [most] rows elsewhere shows less than it could. */
     fun isWhole(most: Int): Boolean =
-        !facts.partial && facts.paging.next == null && facts.paging.previous == null && facts.paging.lastNumber <= 1 &&
+        !isPaged &&
             (stated?.total == ids.size || ids.size < most) && (ids.isNotEmpty() || facts.saysNone || !facts.lost)
 
     /** How many things the choice made here has, by the page's own total or by its rows. */
@@ -51,6 +51,28 @@ internal class ListView(
         if (facts.grouped || rows.any { it.nested } || facts.columns.any { it.wide }) return null
         return rows.map { row -> row.cells.takeIf { it.size == facts.columns.size }?.get(index) ?: return null }
     }
+
+    /** The one column headed [heading]; null when none is, or two are. */
+    fun columnCalled(heading: String): Int? =
+        facts.columns.indices
+            .filter { ClaimWords.same(facts.columns[it].text, heading) }
+            .singleOrNull()
+
+    /**
+     * The texts of [column], also where every row ends in blank cells no heading stands over: they belong to the row's own button
+     * and move nothing.
+     */
+    fun textsOf(index: Int): List<String>? {
+        column(index)?.let { cells -> return cells.map { it.text } }
+        val odd = facts.grouped || rows.any { it.nested } || facts.columns.any { it.wide }
+        val size = rows.map { it.cells.size }.distinct().singleOrNull() ?: return null
+        val over = rows.flatMap { it.cells.drop(facts.columns.size) }
+        return if (!odd && size > facts.columns.size && over.all { it.text.isBlank() }) rows.map { it.cells[index].text } else null
+    }
+
+    /** Whether there is, or may be, more of the list than it shows. */
+    val isPaged: Boolean get() =
+        facts.partial || facts.paging.next != null || facts.paging.previous != null || facts.paging.lastNumber > 1
 
     /** The page shows no list, says that there is nothing and offers a search or choices. */
     val isEmptyList: Boolean get() =
@@ -75,15 +97,16 @@ internal class ListView(
     }
 
     companion object {
+        // Bounded: a page may have a number of any length.
         private val AGE =
             Regex(
-                "\\b(?:\\d+|an?|a few|few|less than a) ?" +
+                "\\b(?:\\d{1,9}|an?|a few|few|less than a) ?" +
                     "(?:s|secs?|m|mins?|h|d|seconds?|minutes?|hours?|days?|weeks?|months?|years?) ago\\b|" +
                     "\\bjust now\\b|\\bnow$|" +
                     "(?<!\\p{L})(?:indicə|az önce|şimdi)(?!\\p{L})|" +
-                    "(?:\\d+|bir neçə|bir) (?:saniyə|dəqiqə|saat|gün|həftə|ay|il) (?:əvvəl|qabaq)|" +
-                    "\\d* ?(?:saniye|dakika|saat|gün|hafta|ay|yıl) önce|только что|" +
-                    "(?:\\d+ |несколько )?(?:секунд|минут|час|дн|день|недел|месяц|год|лет)\\p{L}* назад",
+                    "(?:\\d{1,9}|bir neçə|bir) (?:saniyə|dəqiqə|saat|gün|həftə|ay|il) (?:əvvəl|qabaq)|" +
+                    "\\d{0,9} ?(?:saniye|dakika|saat|gün|hafta|ay|yıl) önce|только что|" +
+                    "(?:\\d{1,9} |несколько )?(?:секунд|минут|час|дн|день|недел|месяц|год|лет)\\p{L}* назад",
                 setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
             )
         private const val NUMBER = "(\\d{1,3}(?:[., ]\\d{3})+|\\d+)"
@@ -125,6 +148,7 @@ internal class ListView(
                 RegexOption.IGNORE_CASE,
             )
 
+        private const val MAX_SENTENCE = 300
         private val LEADING_ZERO = Regex("(?<![\\d.,])0\\d")
 
         fun idOf(row: ListRow): String = row.key.ifEmpty { row.text.replace(AGE, "").replace(Regex("\\s+"), " ") }
@@ -134,7 +158,8 @@ internal class ListView(
             lines: List<String>,
             rows: Int = 0,
         ): Stated? {
-            val own = lines.map { it.trim() }.filterNot(SELECTION::containsMatchIn)
+            // No sentence that counts is that long, and a page may have a number of any length.
+            val own = lines.map { it.trim() }.filter { it.length <= MAX_SENTENCE }.filterNot(SELECTION::containsMatchIn)
             val ranges = own.mapNotNull(::range).distinctBy { it.shown to it.total }
             if (ranges.isNotEmpty()) return ranges.singleOrNull()
             return (own - strangers(own, rows))

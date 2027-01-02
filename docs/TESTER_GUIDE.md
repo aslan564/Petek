@@ -150,10 +150,13 @@ petek run suite.yaml
   it fails when the list stays the same whatever is asked, or prices are in the wrong order.
   For a list or a table add `run: {function: list_checks, args: {page: /orders}}`: it sorts, filters, searches and pages the
   list and fails when the rows contradict what the page says (a wrong order, another status under a filter, a wrong counter
-  or total, the same row on two pages, a filter lost after a reload). It changes nothing on the site and presses
+  or total, the same row on two pages, a filter lost after a reload). What a person should
+  look at is told apart: a row outside the least and the most typed beside the list, Back that leaves the rows of the filter, a search that finds one word of a name but not all of it,
+  "50,000" read as 50. It changes nothing on the site and presses
   no link that deletes, archives or empties something. A row is opened only by its name or a "View" link; a page with a live
   connection is tried without it. With several lists on the
   page name yours: `list: "#orders"`; to try only some things: `checks: "sort,filter"` (also `counts`, `search`, `paging`, `state`).
+  To go on to another list when this one cannot be judged (it is empty, say): `instead: "/invoices,/customers"`.
   For a form that creates something add
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}`: it fails when two quick presses save two. When the button
   stands in a list of equal entries and its entry has no field, the step cannot judge: there is no text to tell the objects by.
@@ -161,6 +164,10 @@ petek run suite.yaml
   empties it again, and never pays. For a form in several parts add
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}`: it fails when going back loses what was typed. To test a
   form behind such a part write `page: "/join pass #next"`.
+  To let the AI look for mistakes on its own add `run: {function: suspicions, args: {page: /orders}}`: it uses the page's filters,
+  searches and choices, and says what looks wrong; code does the same again twice, and only what code sees wrong both times
+  fails the step. It saves, sends and deletes nothing. It asks your AI one question for each action. `about: "the filters"`
+  says what to look at first.
   For a page with rules of its own (limits, fees, totals) write what must happen:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`.
   A text in `shows` must be new: one the page showed before the form was filled in says nothing, and the summary says so.

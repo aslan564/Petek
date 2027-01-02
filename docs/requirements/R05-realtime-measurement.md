@@ -15,7 +15,7 @@ looking at the server alone or by one browser.
 
 ## Architecture
 
-- **Event bus.** A step with `emits: <event>` publishes the event on the in-process `EventBus` once the action
+- **Event bus.** A step with `emits: <event>` publishes the event on the in-process `EventBus` once an action that could be judged
   completed; `wait_for: <event>` in the receivers' steps blocks until it arrives (with a timeout), then each receiver's
   assertion (`visible_text` …) checks its own DOM. A
   waiter takes only an event of the latest execution of the step that emits it (the bus sequence at that step's start

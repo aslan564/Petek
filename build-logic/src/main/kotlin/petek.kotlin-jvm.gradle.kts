@@ -65,6 +65,8 @@ tasks.withType<Test>().configureEach {
             else -> "15 m"
         }
     systemProperty("junit.jupiter.execution.timeout.default", limit)
+    // A test that returns something is only warned about and never run; it must break the build instead of looking green.
+    systemProperty("junit.platform.discovery.issue.severity.critical", "warning")
     systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
     systemProperty("junit.jupiter.execution.timeout.threaddump.enabled", "true")
     testLogging {

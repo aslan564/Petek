@@ -12,6 +12,8 @@
 package az.petek.explorer.domain
 
 import az.petek.browser.domain.EndingWords
+import az.petek.browser.domain.FieldExample
+import az.petek.browser.domain.FieldWords
 
 /**
  * Classifies a form (or a lone button) by code from its test ids, ids, names, button texts, method and action path, in
@@ -521,4 +523,11 @@ object FormClassifier {
                     editable.single().name?.lowercase() in SEARCH_FIELDS ||
                     (form.method in SEARCH_METHODS && Keywords.containsStem(words, SEARCH))
             )
+
+    /** Whether a text of the tester's own fits the field: no amount, date, phone number, code or address of one kind. */
+    fun takesText(field: FieldModel): Boolean =
+        field.type in setOf("text", "textarea") && !SHAPED.containsMatchIn("${field.label} ${field.name}") &&
+            !FieldWords.COUPON.containsMatchIn("${field.label} ${field.name}") && !FieldExample.takesNoText(field.example) &&
+            // An input the page says nothing of may as well be a number of pieces.
+            (field.type == "textarea" || (field.label + field.name + field.example).isNotBlank())
 }

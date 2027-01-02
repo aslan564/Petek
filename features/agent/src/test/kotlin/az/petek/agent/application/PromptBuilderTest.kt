@@ -158,4 +158,15 @@ class PromptBuilderTest {
         user shouldContain "2. navigate /b -> OK"
         shouldThrow<IllegalArgumentException> { PromptBuilder(protocol, historyLimit = 0) }
     }
+
+    @Test
+    fun `a tester that looks for mistakes is told to look around, and that nothing can be saved`() {
+        val looking = PromptBuilder(JsonDecisionProtocol(suspects = true)).system(runtime)
+
+        looking shouldContain "Explore the page the task names"
+        looking shouldContain "call suspect"
+        looking shouldNotContain "Do not explore"
+        looking.lines().count { it.matches(Regex("\\d+\\. .*")) } shouldBe
+            prompts.system(runtime).lines().count { it.matches(Regex("\\d+\\. .*")) }
+    }
 }

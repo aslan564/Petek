@@ -143,6 +143,16 @@ sealed interface AgentAction {
         override val toolName = "get_phone_code"
     }
 
+    /**
+     * Something looks wrong: [claim] is handed to the step's [SuspicionDesk], where code tries it. Offered only to a tester
+     * that looks for mistakes on its own (`suspicions`); what the model thinks of the page is never a finding by itself.
+     */
+    data class Suspect(
+        val claim: Claim,
+    ) : AgentAction {
+        override val toolName = "suspect"
+    }
+
     data class Done(
         val summary: String,
         val success: Boolean,
@@ -202,6 +212,9 @@ sealed interface DecisionParse {
  */
 interface DecisionProtocol {
     val toolNames: List<String>
+
+    /** Whether the tester may hand in suspicions ([AgentAction.Suspect]). */
+    val suspects: Boolean get() = false
 
     fun responseSchema(): JsonObject
 

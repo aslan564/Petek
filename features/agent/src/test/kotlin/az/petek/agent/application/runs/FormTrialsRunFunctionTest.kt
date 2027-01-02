@@ -16,6 +16,8 @@ import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
+import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import io.kotest.matchers.shouldBe
@@ -103,6 +105,22 @@ class FormTrialsRunFunctionTest {
         }
 
     @Test
+    fun `what the trials before found is told when a later one is led to a closed page`() =
+        runTest {
+            site(takes = { true })
+            val pays = browser.onAction
+            browser.onAction = { action ->
+                if (action == "fillSelector #amount=8") throw ClosedPageException("closed")
+                pays(action)
+            }
+
+            val outcome =
+                run("refused | [id=\"amount\"] = 9 | rule: Minimum 10 AZN", "refused | [id=\"amount\"] = 8 | rule: Minimum 10 AZN")
+
+            outcome.failureReason shouldBe FailureReason.RULE_BROKEN
+        }
+
+    @Test
     fun `an amount below the page's own minimum that is taken breaks its rule`() =
         runTest {
             site(takes = { true })
@@ -128,6 +146,22 @@ class FormTrialsRunFunctionTest {
             fee.summary shouldContain "2 problem(s)"
             fee.summary shouldContain "it does not show '6.00'"
             fee.summary shouldContain "instead of changing by -20.4"
+        }
+
+    @Test
+    fun `a rule that was broken stays told when something covers the form later on`() =
+        runTest {
+            site(takes = { true })
+            val answers = browser.onAction
+            browser.onAction = { action ->
+                if (action == "fillSelector #amount=300") throw BrowserActionException("failed: <ul> intercepts pointer events")
+                answers(action)
+            }
+
+            val outcome = run("refused | [id=\"amount\"] = 9 | rule: Minimum 10 AZN", "typed | [id=\"amount\"] = 300 | shows: 6.00")
+
+            outcome.failureReason shouldBe FailureReason.RULE_BROKEN
+            outcome.summary shouldContain "Something lay over what is to be pressed 1 time(s)."
         }
 
     @Test

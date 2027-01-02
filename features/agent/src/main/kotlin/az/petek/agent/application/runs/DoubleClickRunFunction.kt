@@ -59,10 +59,11 @@ internal class DoubleClickRunFunction(
             val paid = FormValues.money(fields)
             val values = FormValues.of(fields, runtime.identity, now(), mark) + listOfNotNull(paid?.let(::told))
             // The text of its own a form without a free text field has: the address, the number or the name typed into it.
+            // The page's own example is none: a calculator may well show the same sum in two places.
             val text =
                 mark.takeIf { fields.any { it.type in TEXT_TYPES && FormValues.kindOf(it) == it.type } }
                     ?: fields
-                        .filter { it.type in TYPED && FormValues.kindOf(it) != "password" }
+                        .filter { it.type in TYPED && FormValues.kindOf(it) !in NOT_OWN }
                         .mapNotNull { values[it.selector] }
                         .filter { it.length >= MIN_TOLD }
                         .maxByOrNull { it.length }
@@ -85,7 +86,7 @@ internal class DoubleClickRunFunction(
                 open(page)
                 if (!waitFor(submit, FORM_WAIT)) return@execute notJudged("$submit was not shown on ${addressOf(page)}")
             }
-            FormValues.fill(this, fields, values)
+            notingCovered { FormValues.fill(this, fields, values) }
             if (isHeldBack(submit)) return@execute notJudged("$submit on ${addressOf(page)} stays disabled after the form is filled in")
             // A page may change with what is typed (a list that filters itself): a button that is gone is not waited for.
             if (!isVisible(submit)) return@execute notJudged("$submit on ${addressOf(page)} went away when the form was filled in")
@@ -93,7 +94,9 @@ internal class DoubleClickRunFunction(
             val before = visibleLines(runtime.session)
             runtime.session.mutations(now())
             val since = now()
-            paced("double-click $submit") { runtime.session.doubleClickSelector(submit) }
+            pressUncovered(submit, values.keys) {
+                paced("double-click $submit") { runtime.session.doubleClickSelector(submit) }
+            }
             val (writes, _) = settle(runtime.session, since, before)
 
             val sent = writes.joinToString { it.describe() }.ifEmpty { "no request was seen" }
@@ -217,6 +220,7 @@ internal class DoubleClickRunFunction(
     private companion object {
         val TEXT_TYPES = setOf("text", "textarea")
         val TYPED = TEXT_TYPES + setOf("email", "tel")
+        val NOT_OWN = setOf("password", "code", "number", "day")
         const val MIN_TOLD = 5
         const val OWN_SUM = "17"
         const val MARK_RADIX = 36

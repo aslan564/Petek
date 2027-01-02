@@ -44,6 +44,7 @@ class RecordStepsTest {
                 "wrong_login",
                 "form_trials",
                 "record_checks",
+                "suspicions",
                 "list_checks",
                 "basket_checks",
                 "form_parts",

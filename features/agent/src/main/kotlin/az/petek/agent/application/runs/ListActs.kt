@@ -17,6 +17,7 @@ import az.petek.browser.domain.ListRow
 import az.petek.browser.domain.ListWay
 import az.petek.browser.domain.UnsafeLinks
 import az.petek.browser.domain.WordMatching
+import java.net.URLDecoder
 
 /**
  * Tells what stands beside or in a list and does something to it ("Delete", "Empty trash", `?archive=1`) from what only shows it
@@ -74,12 +75,52 @@ internal object ListActs {
     private val HARMLESS_KEY =
         Regex("(?:sort|order)(?:_?(?:by|dir))?|dir|direction|page|p|offset|limit|per_?page|q|search", RegexOption.IGNORE_CASE)
 
+    /** Keys whose value is an order whatever it says: `?do=7`. */
+    private val ORDERS = setOf("do", "action", "cmd", "command", "op", "operation", "task", "exec")
     private val STATUS_KEY = Regex("state|status|filter|type|is|view|show", RegexOption.IGNORE_CASE)
+
+    /** Keys of an address that say where in a list one stands and how much of it is shown; `list-facts.js` leaves out the same. */
+    val PAGING =
+        Regex(
+            "paged?|p|pg|page[_-]?(?:no|num|number|index|size)|page\\[\\w+]|offset|start|skip|take|cursor|after|before|per[_-]?page|limit",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** Keys that mostly change how a page looks or what it does; now and then one is a choice of its own: `?size=large`, `?tab=failed`. */
+    val LOOKS =
+        Regex(
+            "lang|language|locale|hl|theme|view|layout|format|display|style|export|download|print|action|do|cmd|op|method|token|size|tab",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** Words of the keys by which lists are filtered, whatever language the page speaks: `?statusId=3`. */
+    private val SIFTING =
+        (
+            "status statuses state states filter filters category categories type types priority assignee owner author role label labels " +
+                "tag tags brand color colour country city department"
+        ).split(' ').toSet()
+
+    /** Words of the keys that sort, group or lay out, whatever else they say: `?sort_by=status`, `?viewType=list`. */
+    private val ORDERING = "sort sorting order ordering dir direction by group view layout scheme".split(' ').toSet()
 
     /** `page=2` turns a page, `page=delete` opens one. */
     private val PAGE_KEY = Regex("page|p|offset|limit|per_?page", RegexOption.IGNORE_CASE)
     private val HOST = Regex("^https?://[^/?#]*", RegexOption.IGNORE_CASE)
+    private const val MAX_LED = 2
+    private val LED_TO = Regex("^(?:https?:/)?/", RegexOption.IGNORE_CASE)
     private val CAMEL = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
+
+    /** [text] of an address as it was before it was written there: `In%20progress` is "In progress". */
+    fun decoded(text: String): String = runCatching { URLDecoder.decode(text, Charsets.UTF_8) }.getOrDefault(text)
+
+    /** The words of a [key] of an address, or of a name: `statusId` is "status" and "id". */
+    fun keyWords(key: String): Set<String> = foldedWords(key.replace(CAMEL, " ").replace('_', ' ')).toSet()
+
+    /** Whether a key of these [words] may filter a list, going by what it does not say. */
+    fun maySift(words: Set<String>): Boolean = words.none(ORDERING::contains)
+
+    /** Whether [key] says that it filters a list. */
+    fun sifts(key: String): Boolean = keyWords(key).let { maySift(it) && it.any(SIFTING::contains) }
 
     /** Whether a control that says [label] does something. */
     fun does(label: String): Boolean = acts(DONE.replace(label, " "))
@@ -110,6 +151,64 @@ internal object ListActs {
         address: String,
         here: String,
     ): Boolean = does("", address, here) || actsByKey(address, here)
+
+    /**
+     * Whether a page at [address], opened from the page at [here], may do something by only being asked for. Stricter than
+     * [leadsToDeed], for an address nobody has judged yet: where an unknown word stands before or behind the id of a thing
+     * (`/jobs/trigger/7`, `/tasks/5/complete`), it may be a verb.
+     */
+    fun asksForDeed(
+        address: String,
+        here: String,
+    ): Boolean = asksForDeed(address, here, MAX_LED)
+
+    private fun asksForDeed(
+        address: String,
+        here: String,
+        further: Int,
+    ): Boolean {
+        // Nobody links through so many pages; it is not opened.
+        if (further < 0) return true
+        val (path, query, _) = partsOf(address)
+        val (herePath, hereQuery, _) = partsOf(here)
+        val folders = path.split('/').filter { it.isNotEmpty() }
+        val asked = (query.split('&', ';') - hereQuery.split('&', ';').toSet()).filter { it.isNotEmpty() }
+        return pathAsks(folders, herePath.split('/').filter { it.isNotEmpty() }) || asked.any(::queryAsks) ||
+            // `/tasks/promote?id=5` names the thing behind the word, `/r?to=/tasks/5/complete` the page it leads on to.
+            (path != herePath && folders.lastOrNull()?.let(::isNoun) == false && asked.any { ID_KEY.matches(it.substringBefore('=')) }) ||
+            asked.any { part ->
+                part.substringAfter('=', "").let(::unescaped).let {
+                    LED_TO.containsMatchIn(it) &&
+                        asksForDeed(it, here, further - 1)
+                }
+            }
+    }
+
+    private fun unescaped(value: String): String = value.replace("%2F", "/", true).replace("%3A", ":", true).replace("%3F", "?", true)
+
+    private fun pathAsks(
+        parts: List<String>,
+        here: List<String>,
+    ): Boolean {
+        if (parts == here) return false
+        val shared = parts.zip(here).takeWhile { (one, other) -> one == other }.size
+        val rest = parts.drop(shared)
+        if (rest.any { part -> acts(part) || foldedWords(part.replace(CAMEL, " ")).any { it in ROW_ACTS } }) return true
+        return rest.indices.any { at ->
+            val isId = rest[at].any(Char::isDigit)
+            val before = if (at == 0) parts.getOrNull(shared - 1) else rest[at - 1]
+            val behind = rest.getOrNull(at + 1)
+            isId && listOfNotNull(before, behind).any { word -> word.none(Char::isDigit) && !isNoun(word) }
+        } || (rest.size == 1 && here.lastOrNull()?.any(Char::isDigit) == true && shared == here.size && !isNoun(rest.single()))
+    }
+
+    private fun queryAsks(asked: String): Boolean {
+        if (isHarmless(asked)) return false
+        val key = asked.substringBefore('=').replace(CAMEL, " ")
+        val value = foldedWords(asked.substringAfter('=', ""))
+        return acts(DONE.replace(asked, " ")) || foldedWords(key).any { it in ROW_ACTS || it in ORDERS } ||
+            (!STATUS_KEY.matches(asked.substringBefore('=')) && value.isNotEmpty() && value.all { it in ROW_ACTS })
+    }
 
     /** `?complete=12` does it, `?state=complete` only asks for those that are. */
     private fun actsByKey(

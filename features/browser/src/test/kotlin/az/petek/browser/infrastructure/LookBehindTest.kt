@@ -150,6 +150,27 @@ class LookBehindTest {
         }
 
     @Test
+    fun `a frame of the page, and an address oddly written, are kept off as well`() =
+        runBlocking<Unit> {
+            val address = "http://127.0.0.1:${site.address.port}"
+            val session = sessions.open(SessionOptions("tester", URI(address), defaultTimeout = 5.seconds))
+            try {
+                session.keepOff("127.0.0.1", frames = true) { it.startsWith("/closed") }
+                session.navigate("/")
+                asked.clear()
+                session.clickSelector("#framed")
+                session.takeKeptOff() shouldBe null
+                for (link in listOf("#bar", "#percent")) {
+                    session.clickSelector(link)
+                    session.takeKeptOff() shouldBe "/closed/page"
+                }
+                asked.none { it.startsWith("/closed") } shouldBe true
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `a page goes on with its requests while the tester pauses`() =
         runBlocking<Unit> {
             val address = "http://127.0.0.1:${site.address.port}"
@@ -172,6 +193,8 @@ class LookBehindTest {
             <!doctype html><h1>Bills</h1><button id=open>Pay</button><div id=behind></div>
             <form method=post action=/sent><button id=post>Send</button></form>
             <button id=live>Live</button><p id=socket></p><a id=closed href="/closed/page?a=1">Closed</a>
+            <iframe name=part srcdoc="<p>Part</p>"></iframe><a id=framed href="/closed/page" target=part>In the frame</a>
+            <a id=bar href="/closed/page?next=a|b">Bar</a><a id=percent href="/closed/page?note=50%">Percent</a>
             <button id=fetch onclick="fetch('/closed/part').then(() => { document.getElementById('socket').textContent = 'fetched' })">Part</button>
             <button id=chain onclick="fetch('/part/1').then(() => fetch('/part/2')).then(() => fetch('/part/3'))">Chain</button>
             <button id=spanish>Español</button><p id=kept></p>

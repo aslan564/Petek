@@ -134,6 +134,7 @@ class FakeBrowserSession(
 
     override suspend fun keepOff(
         host: String,
+        frames: Boolean,
         closed: (pathAndQuery: String) -> Boolean,
     ) {
         keptOff += host to closed

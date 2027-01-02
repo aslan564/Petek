@@ -99,6 +99,7 @@ class PageReadingTest {
     fun `a button under something fixed to the screen is told, and one that can be scrolled free is not`() =
         opened("/covered") { session ->
             session.pageFacts()!!.coveredButtons shouldBe listOf("Buy")
+            session.pageFacts()!!.sizedForPhones shouldBe false
 
             session.navigate("/bar")
             session.pageFacts()!!.coveredButtons shouldBe emptyList()
@@ -162,6 +163,16 @@ class PageReadingTest {
         opened("/rows") { session ->
             session.formFields("#go")!!.map { it.label } shouldBe listOf("Search")
             session.formFields("#send")!!.map { it.label } shouldBe listOf("Terms", "City")
+        }
+
+    @Test
+    fun `forms of one part of the page, told apart by a heading, keep their own fields without a form element`() =
+        opened("/parts") { session ->
+            session.formFields("#in")!!.map { it.label } shouldBe listOf("Mail", "Password")
+            session.formFields("#verify")!!.map { it.label } shouldBe listOf("Code")
+            // Headings inside one form split nothing, nor does a button that only helps to fill it in.
+            session.formFields("#post")!!.map { it.label } shouldBe listOf("Post")
+            session.formFields("#order")!!.map { it.label } shouldBe listOf("Name", "City", "Street")
         }
 
     @Test
@@ -321,6 +332,14 @@ class PageReadingTest {
         }
 
     @Test
+    fun `a label of which three letters or fewer are left before its dots is told, a longer rest or a short word is not`() =
+        opened("/texts-squeezed") { session ->
+            session.pageFacts()?.clippedTexts shouldBe
+                listOf("Commands", "Sidebar items", "Workspace", "Invoices", "istifadəçilər", "Settings", "Calendar") +
+                listOf("إعدادات الحساب", "Invitations")
+        }
+
+    @Test
     fun `a text cut off further down or aside in a part that scrolls, or under a link over its whole card, is told`() =
         opened("/cut-further-down") { session ->
             session.pageFacts()?.clippedTexts shouldBe listOf("A name far down the page", "A name far aside", "A name on a card")
@@ -353,6 +372,45 @@ class PageReadingTest {
             session.layersOutside() shouldBe listOf(LayerFact("Assignee", "left", 60))
             session.currentUrl() shouldEndWith "/menus"
         }
+
+    @Test
+    fun `two fields for the least and the most are a range with the words around them, a form that sends something is none`() =
+        opened("/ranges") { session ->
+            val ranges = session.rangeFilters()
+            ranges.map { listOf(it.least, it.most, it.submit) } shouldBe listOf(listOf("#a1", "#a2", "#go"), listOf("#b1", "#b2", null))
+            ranges.map { it.takesText } shouldBe listOf(true, false)
+            ranges.map { it.name } shouldBe listOf("price", "weight")
+        }
+
+    @Test
+    fun `a range whose form leads elsewhere is none, and one that Enter would send by another button is never applied`() =
+        opened("/ranges-sent") { session ->
+            session.rangeFilters().map { it.least to it.submit } shouldBe
+                listOf("#c1" to "", "#d1" to "", "#e1" to "", "#g1" to "", "#h1" to null, "#i1" to "")
+        }
+
+    @Test
+    fun `a range is about what stands nearest to it, and about nothing where the page says two things`() =
+        opened("/ranges-named") { session ->
+            session.rangeFilters().map { it.name } shouldBe
+                listOf("amount", "price per m²", "unit price", "", "", "price")
+        }
+
+    @Test
+    fun `a range whose own words say less than what stands beside them is about nothing known`() =
+        opened("/ranges-narrower") { session ->
+            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "", "price")
+        }
+
+    @Test
+    fun `a label of the pair does not hide the line over it that says more`() =
+        opened("/ranges-labelled") { session ->
+            session.rangeFilters().map { it.name } shouldBe listOf("", "", "", "", "", "price")
+        }
+
+    @Test
+    fun `a range of another language is about its own word`() =
+        opened("/ranges-az") { session -> session.rangeFilters().map { it.name } shouldBe listOf("qiymət") }
 
     @Test
     fun `a grid drawn on a canvas is read from the table inside it, and nothing of it can be pressed`() =
@@ -545,6 +603,52 @@ class PageReadingTest {
                     "<a href='?sort=new'>Newest</a> <a href='?sort=name'>Name</a>" +
                     "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
                 "/list-lone" to "<ul><li><b>Printer jam</b> <a href=/open/1>2 open orders</a> <button>Edit</button></li></ul>",
+                "/ranges" to
+                    "<div><p>Price</p><p>Between</p><input id=a1 placeholder=Min> and <input id=a2 placeholder=Max>" +
+                    "<button id=go>Apply filter</button></div>" +
+                    "<fieldset><legend>Weight</legend><input id=b1 name=weightFrom type=number>" +
+                    "<input id=b2 name=weightTo type=number></fieldset>" +
+                    "<form method=post><input name=from placeholder=From><input name=to placeholder=To><button>Book</button></form>" +
+                    "<div><input placeholder=Min><input placeholder=Max><input placeholder=Name></div>",
+                "/ranges-sent" to
+                    "<form action=/alerts/create><input id=a1 placeholder=Min><input placeholder=Max><button>Apply</button></form>" +
+                    "<div><input id=b1 placeholder=Min><form><input placeholder=Max><button>Apply</button></form></div>" +
+                    "<form><input id=c1 placeholder=Min><input placeholder=Max><button style='display:none'>Delete all</button></form>" +
+                    "<form id=f><input id=d1 placeholder=Min><input placeholder=Max></form><button form=f>Delete these</button>" +
+                    "<form><input id=e1 placeholder=Min><input placeholder=Max><input type=image alt='Save alert'></form>" +
+                    "<p><input id=g1 placeholder=Min><input placeholder=Max><button>Reprice all</button></p>" +
+                    "<p><input id=h1 placeholder=Min><input placeholder=Max><button>Clear</button></p>" +
+                    "<form><input type=hidden name=action value=reprice><input placeholder=Min>" +
+                    "<input placeholder=Max><button>Apply</button></form>" +
+                    "<form id=j></form><input type=hidden form=j name=action value=reprice>" +
+                    "<p><input form=j placeholder=Min><input form=j placeholder=Max></p>" +
+                    "<form><input id=i1 placeholder=Min><input placeholder=Max><input type=button value='Reprice all'></form>",
+                "/ranges-named" to
+                    "<div><p>24 items</p><p>Amount</p><input placeholder=Min><input placeholder=Max><span>7 results</span></div><hr>" +
+                    "<div><h2>Price</h2><label>Price per m² from <input></label><label>to <input></label></div><hr>" +
+                    "<div><input aria-label='Unit price, min'><input aria-label='Unit price, max'></div><hr>" +
+                    "<div><p>Stock</p><input name=amount_min placeholder=Min><input name=amount_max placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><input placeholder=Min><input placeholder=Max> per night</div><hr>" +
+                    "<div>Price ($): $5 — $94 <input placeholder=Min>" +
+                    "<input placeholder=Max><button>Apply</button> <a href=/x>Clear</a></div>",
+                "/ranges-narrower" to
+                    "<div><h3>Price per m²</h3><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><label>Price from <input placeholder='per m²'></label><label>Price to <input></label></div><hr>" +
+                    "<div><p>Price</p><input name=price_per_sqm_min placeholder=Min>" +
+                    "<input name=price_per_sqm_max placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><button>Weight</button><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><p>30-day total</p><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Refine by</p><p>24 items</p><label>Price from <input name=filter.v.price.gte></label>" +
+                    "<label>Price to <input name=filter.v.price.lte></label></div>",
+                "/ranges-labelled" to
+                    "<div><h3>Price per m²</h3><label>Min price <input></label><label>Max price <input></label></div><hr>" +
+                    "<div><h3>Price per m²</h3><p>Choose one</p><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><h3>Price</h3><p>(per m²)</p><input placeholder='Min price'><input placeholder='Max price'></div><hr>" +
+                    "<div><p>Price</p><p>7 nights</p><input placeholder=Min><input placeholder=Max></div><hr>" +
+                    "<div><p>Price</p><input name=price_m2_min placeholder=Min><input name=price_m2_max placeholder=Max></div><hr>" +
+                    "<div><h3>Price</h3><label for=k1>From</label><input id=k1><label for=k2>To</label><input id=k2></div>",
+                "/ranges-az" to
+                    "<div><span>Qiymət aralığı</span><input placeholder='ən az'><input placeholder='ən çox'></div>",
                 "/list-pressed" to
                     listOf("One lamp", "Two lamps", "Old lamp").joinToString("", "<ul>", "</ul>") { "<li>$it <button>Edit</button></li>" },
                 "/list-heads" to
@@ -586,6 +690,28 @@ class PageReadingTest {
                     "<a href=/f>Folded in a part that scrolls</a></nav></div>" +
                     "<section style='height:200px'><nav class=short style='width:0'>" +
                     "<b>Folded beside the page</b></nav><p>Text</p></section>",
+                "/texts-squeezed" to
+                    "<style>div{font:13px monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>" +
+                    "<div style='width:18px'>Commands</div><div style='width:32px'> Sidebar items</div>" +
+                    "<div style='width:30px;text-transform:uppercase'><b>Workspace</b></div>" +
+                    "<div style='width:26px'><a href=/a>Invoices</a></div>" +
+                    "<div lang=az style='width:26px;text-transform:uppercase'>istifadəçilər</div>" +
+                    "<div style='width:56px;box-sizing:border-box;padding:0 14px'>Settings</div>" +
+                    "<div style='width:46px'><svg width=20 height=9></svg>Calendar</div>" +
+                    "<div dir=rtl style='width:24px'>إعدادات الحساب</div>" +
+                    "<div style='width:26px'><i style='display:none'>New</i>Invitations</div>" +
+                    // The dots are at the beginning of these, and the rest of them can be read.
+                    "<div dir=rtl style='width:160px'>reports/2026/december/summary-final.pdf</div>" +
+                    "<div style='width:60px'>إعدادات الحساب والملف الشخصي</div>" +
+                    // Enough is left to tell it by, it is short anyway, or other words before it are what is left.
+                    "<div style='width:60px'>Opportunities</div><div style='width:20px'>Page</div>" +
+                    "<div style='width:60px'><i>Total of</i> <b>everything</b></div>" +
+                    "<div style='width:60px'><i style='display:contents'>Total of</i> <b>everybody</b></div>" +
+                    "<div style='width:70px'>Fits well</div><div style='width:56px'>系统设置中心</div>" +
+                    "<div style='width:42px;white-space:normal;height:16px'>Two words</div>" +
+                    // A menu that is folded away, and a line that is cut after two rows.
+                    "<nav style='width:0;overflow:hidden'><div style='width:20px'>Dashboards</div></nav>" +
+                    "<div style='width:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical'>Descriptions</div>",
                 "/cut-further-down" to
                     "<style>b{display:block;width:80px;white-space:nowrap;overflow:hidden}</style>" +
                     "<div style='height:300px;overflow:hidden'><main style='height:300px;overflow-y:auto'>" +
@@ -633,6 +759,13 @@ class PageReadingTest {
                     "<tbody><tr><td><input aria-label=One type=checkbox><td>Oak</table><button id=go>Go</button></div>" +
                     "<form><table><tr><th>Terms<td><input aria-label=Terms type=checkbox><tr><th>City<td><input aria-label=City>" +
                     "</table><button id=send>Send</button></form>",
+                "/parts" to
+                    "<div><h2>Sign in</h2><input aria-label=Mail><input aria-label=Password type=password><button id=in>Log in</button>" +
+                    "<hr><h3>Second step</h3><input aria-label=Code><button id=verify>Verify</button></div>" +
+                    "<div><h3>Who</h3><input aria-label=Name><button aria-pressed=false>Company</button><button>+</button>" +
+                    "<button>Change photo</button><button>Remove</button><button>Send code</button><button>Verify your phone</button>" +
+                    "<h3>Where</h3><input aria-label=City><input aria-label=Street><button id=order>Order</button></div>" +
+                    "<div><h3>Name</h3><input aria-label=Nick><button>Save phone</button><h3>Mail</h3><input aria-label=Post><button id=post>Save mail</button></div>",
                 "/owned" to
                     "<form><table><tr><td>Tea<td><input name=n type=number value=2><tr><td><input name=t value='Pətək yoxlaması'>" +
                     "<td><input name=n type=number value=3 hidden> 3</table><button id=save>Save</button></form>" +

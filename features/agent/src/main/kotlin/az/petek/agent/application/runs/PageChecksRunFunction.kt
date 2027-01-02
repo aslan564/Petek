@@ -17,6 +17,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.isBotCheck
@@ -25,6 +26,7 @@ import az.petek.evidence.domain.PageProblems
 import az.petek.evidence.domain.StepStatus
 import kotlinx.coroutines.delay
 import java.net.URI
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -100,6 +102,7 @@ internal class PageChecksRunFunction(
             val problems = mutableListOf<String>()
             // What would make the site better but is no defect: said in the outcome, never a failure.
             val advice = mutableListOf<String>()
+            val unasked = linkedSetOf<String>()
             // Small things of a text, listed after every other problem: the outcome names ten.
             val small = mutableListOf<String>()
             // What a page says of itself wrongly is mostly one fault of the frame around all pages: told once, with its pages.
@@ -132,7 +135,10 @@ internal class PageChecksRunFunction(
                                 facts.missingAnchors.forEach { add("links to $it, which names no element on the page") }
                             }
                             if ("images" in checks) {
-                                brokenImages(ref, facts).forEach { add("has a broken picture: the image $it does not load") }
+                                brokenImages(
+                                    ref,
+                                    facts,
+                                ) { unasked += it }.forEach { add("has a broken picture: the image $it does not load") }
                             }
                             if ("alt" in checks) altProblem(facts)?.let(::add)
                         }
@@ -238,6 +244,10 @@ internal class PageChecksRunFunction(
                 problems += small.distinct()
                 val skipped =
                     if (unverified.isEmpty()) "" else " ${unverified.size} link(s) to sites that refuse automated visitors were not judged."
+                if (unasked.isNotEmpty()) {
+                    advice +=
+                        "the pictures from ${unasked.joinToString()} could not be judged: the network of this machine lets nobody through to it"
+                }
                 if (advice.isNotEmpty()) note("advice", StepStatus.PASSED, advice.joinToString("; "))
                 if (problems.isEmpty()) {
                     val advised =
@@ -249,7 +259,7 @@ internal class PageChecksRunFunction(
                         opensOrSkips(job.page)
                     }
                     captureScreenshot()
-                    note("problems found", StepStatus.FAILED, problems.joinToString("; "))
+                    noteProblems(problems)
                     failed(FailureReason.UNHEALTHY_PAGE, PageProblems.said(problems.size, problems.take(MAX_LISTED)) + skipped)
                 }
             } finally {
@@ -396,6 +406,8 @@ internal class PageChecksRunFunction(
             probe("check the ${mirror.language} version $url", {
                 try {
                     runtime.session.request("GET", url, null).judgedStatus()
+                } catch (_: ClosedPageException) {
+                    BOT_CHECKED
                 } catch (_: BrowserActionException) {
                     NO_ANSWER
                 }
@@ -501,15 +513,18 @@ internal class PageChecksRunFunction(
     private suspend fun RunTrace.brokenImages(
         ref: String,
         facts: PageFacts,
+        unreached: (host: String) -> Unit,
     ): List<String> {
         val broken =
             facts.images
                 .filterNot { it.loaded }
                 .map { it.src }
                 .take(MAX_LISTED)
-        val answers = broken.associateWith { answerOf(it) }
+        val keptAway = if (broken.isEmpty()) emptySet() else runtime.session.health(now(), Duration.INFINITE).keptAway
+        val answers = broken.associateWith { if (it in keptAway && hostOf(it) != hostOf(currentUrl())) UNREACHED else answerOf(it) }
         // What stands behind a bot check cannot be told to be missing.
-        val told = broken.filter { answers[it] != BOT_CHECKED }
+        val told = broken.filter { answers[it] != BOT_CHECKED && answers[it] != UNREACHED }
+        broken.filter { answers[it] == UNREACHED }.forEach { unreached(hostOf(it).orEmpty()) }
         if (told.none { answers[it] in ANSWERED } || !opens(ref)) return told
         val again = act("look at the images once more") { runtime.session.pageFacts() } ?: return told
         val loaded =
@@ -523,6 +538,8 @@ internal class PageChecksRunFunction(
     private suspend fun RunTrace.answerOf(src: String): Int =
         try {
             act("ask for the image $src") { runtime.session.request("GET", src) }.judgedStatus()
+        } catch (_: ClosedPageException) {
+            BOT_CHECKED
         } catch (_: BrowserActionException) {
             NO_ANSWER
         }
@@ -587,6 +604,9 @@ internal class PageChecksRunFunction(
 
         /** No status of HTTP: a bot check answered instead of the page. */
         private const val BOT_CHECKED = 1_000
+
+        /** Another site the tester's own network does not reach, so nobody can tell what a visitor sees of it. */
+        private const val UNREACHED = 1_001
         private val WEB_SCHEMES = setOf("http", "https")
         private const val MAX_LISTED = 10
         private const val ALT_EXAMPLES = 3

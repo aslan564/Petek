@@ -147,6 +147,12 @@ internal class ExplorationContext(
     /** Patterns of the pages that were found and that the page limit kept the exploration from. */
     val pagesUnread = HashSet<String>()
 
+    /** Patterns of the pages that were found and that a lost browser kept the exploration from. */
+    val pagesLost = HashSet<String>()
+
+    /** Whether pages that were found stayed unread. */
+    val leftOut: Boolean get() = pagesUnread.isNotEmpty() || pagesLost.isNotEmpty()
+
     /** Patterns of the pages read so far, whoever read them: what a limit of the whole run counts ([ExplorationBudget.wholeRun]). */
     val readPages = HashSet<String>()
 
@@ -198,5 +204,6 @@ internal class ExplorationContext(
             phasesSkipped = phasesSkipped.toMap(),
             notes = (notes + listOfNotNull(analyst.disabledReason)).distinct(),
             pagesUnread = (pagesUnread - readPages).size,
+            pagesLost = (pagesLost - pagesUnread - readPages).size,
         )
 }

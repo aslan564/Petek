@@ -11,6 +11,7 @@
 
 package az.petek.agent.application.runs
 
+import az.petek.agent.domain.ActionStatus
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
@@ -19,10 +20,13 @@ import az.petek.browser.domain.LayerFact
 import az.petek.browser.domain.OverlapFact
 import az.petek.browser.domain.PageFacts
 import az.petek.browser.domain.PageHealth
+import az.petek.evidence.domain.ArtifactType
 import az.petek.evidence.domain.PageMessage
 import az.petek.evidence.domain.StepStatus
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -54,6 +58,56 @@ class SiteHealthMessagesTest {
             kept.map { it.detail } shouldBe
                 listOf("console error: Bad handler (https://site.test/x.js?v=1:3:4)", "request failed: GET /api/info -> 403")
                     .map { "$it\n  /a\n  /b\n  /c\n  /d" }
+        }
+
+    @Test
+    fun `problems the outcome has no room for are all in a file beside it, and few ones are not`() =
+        runTest {
+            val many = (1..40).map { "/page-$it" }
+            browser.overflow = 40
+
+            val outcome = fixture.run("site_health", mapOf("checks" to "mobile", "pages" to many.joinToString(",")))
+
+            outcome.summary shouldNotContain "/page-40 "
+            val file = fixture.artifactsOf(ArtifactType.LOG).single()
+            file.stepId shouldBe fixture.steps.last().stepId
+            val text =
+                fixture.artifacts.contents
+                    .getValue(file.artifactId)
+                    .decodeToString()
+            many.forEach { text shouldContain "$it is 40 px wider than a 375px screen\n" }
+
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/a"))
+            fixture.artifactsOf(ArtifactType.LOG) shouldBe listOf(file)
+        }
+
+    @Test
+    fun `texts cut off on one page and screen are one problem that names each`() =
+        runTest {
+            val cut = facts().copy(clippedTexts = listOf("Weekly report", "Accounts"))
+            browser.factsInTurn += listOf(cut, cut)
+
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/")).summary shouldContain
+                "1 problem(s): /: 'Weekly report' and 1 more text(s) are cut off on a 375px screen"
+            fixture.steps.single { "texts cut off" in it.action }.detail shouldBe "'Weekly report'; 'Accounts'"
+        }
+
+    @Test
+    fun `a text cut off is told shortly enough for every report, however long it and its address are`() =
+        runTest {
+            val cut = facts().copy(clippedTexts = List(10) { "$it Choose which messages we send you about your account and orders" })
+            val one = cut.copy(clippedTexts = cut.clippedTexts.take(1))
+            // Each run looks, looks again, and asks whether the page is laid out for phones.
+            browser.factsInTurn += listOf(cut, cut, cut, one, one, one)
+            val page = "/settings/account/notifications-by-mail"
+            val args = mapOf("checks" to "mobile", "pages" to page)
+
+            // The judge cuts what a step says at 200 characters, and a problem that was cut is left out of the summary.
+            repeat(2) {
+                val outcome = fixture.run("site_health", args)
+                outcome.summary shouldContain "1 problem(s): $page: '0 Choose which messages we sen"
+                ("unhealthy_page: " + outcome.summary).length shouldBeLessThanOrEqual 200
+            }
         }
 
     @Test
@@ -139,6 +193,20 @@ class SiteHealthMessagesTest {
 
             held.run("site_health", mapOf("checks" to "console,mobile", "pages" to "/")).summary shouldBe
                 "1 problem(s): /: what 'Sort' opens begins 40 px outside a 375px screen (left)"
+        }
+
+    @Test
+    fun `a site that gives phones no width is told once for that, not for what only a narrow window shows`() =
+        runTest {
+            browser.overflow = 61
+            browser.facts = facts().copy(sizedForPhones = false, textOverlaps = listOf(OverlapFact("Powered by", "Help")))
+
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/a,/b")).summary shouldBe
+                "1 problem(s): /a has no viewport tag, so a phone shows it as wide as on a desktop and shrunk"
+
+            browser.overflow = 0
+            browser.facts = facts().copy(sizedForPhones = false)
+            fixture.run("site_health", mapOf("checks" to "mobile", "pages" to "/a,/b")).status shouldBe ActionStatus.SUCCEEDED
         }
 
     @Test

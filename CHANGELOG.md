@@ -3,6 +3,64 @@
 What changed between releases, newest first. A release that changes a default, a file or a text people read says so
 under **Changes you will notice** first. Releases before 0.7.0 are described in their GitHub release notes.
 
+## 0.12.3 (not released yet)
+
+### Changes you will notice
+
+- **A drafted scenario ends with up to three `suspicions` steps.** Each asks your AI for up to `max_steps_per_agent` answers and
+  works for at most seven minutes, in time of its own on top of the others. Delete the steps when you want neither.
+
+### Finds more
+
+- **The AI says what looks wrong, code decides whether it is.** `run: {function: suspicions, args: {page: /orders}}` lets a
+  tester use the page's filters, searches and choices on its own. When something looks wrong it hands in a suspicion of a kind
+  code can look up: a choice that stays after going back or is lost by a reload, rows that do not fit the choice, a search that
+  does not find a row by its own text, a count or a total that is not the rows', a server error. Code makes the same actions
+  again on the page opened anew, twice; only what is wrong both times is in the report. Nothing is saved, sent or deleted.
+- **A label of which three letters or fewer are left before its dots is told.** "Sid…" for "Sidebar items" on a phone was taken for
+  a text cut off with a sign.
+- **A site without a server that takes the empty form just like the filled one is told.** Until now both saying "Quote ready" was
+  "could not judge". "Issued" and "granted" are words of success, too.
+- **A form gets values its fields take.** The example in the field decides where its name says nothing ("NNNN-NNNN", "e.g. 95",
+  "6-digit code", "+1 (555) 000-0000"), every next day of a form is a later one (a stay ends after it began), a birthday lies in the
+  past, a child is five and "Minutes" asks for a number.
+- **A text the site calls too short is sent again as long as the site asks** before the form is judged.
+- **Two forms of one part of a page, told apart by a heading, each get their own fields** in the check steps as well, not only in
+  the explorer. A coupon is sent by the button beside it, not by "Checkout".
+- **`list_checks` types what people type and takes changes back.** It searches a row by its whole name, types a least and a
+  most into the fields of a range (also the wrong way round, and with a comma between the thousands) and holds the rows to
+  them, and looks whether Back and an emptied search bring the first rows back.
+- **`record_checks` tells a cancelled text that comes back.** What was typed into the edit form and cancelled must not stand
+  there again when the form is opened anew.
+- **`list_checks` goes on to another list.** `instead` names pages whose lists are tried when the list of `page` cannot be judged;
+  a draft fills it by itself.
+
+### Easier to read
+
+- **All problems of a check are in a file on its step** when the text of the finding cannot hold them.
+- **Cut-off texts of one page and screen are one problem** with "and N more", so counts of problems fall without a loss.
+- **A finding that quotes a script error says what that means** for whoever reads it.
+
+### Fewer false alarms
+
+- **A field for a number, a code or a coupon is not expected to show a text of the tester's** ("the text was not seen").
+- **"Previous" sends no form.** A guide with a box to tick was opened as a form.
+- **A picture the tester's own proxy keeps away is advice, not a broken picture.** One of the site itself is still told, and so is
+  one on a host nobody knows when the tester has no proxy.
+- **The account, telephone or code a field shows as its example is not typed itself**, only made-up digits in its form. A personal
+  number still is: it carries a check digit. The explorer keeps only the form of an
+  example, but for one that is all the name its field has.
+- **A site without a viewport tag is told once for the missing tag.** A phone shows its pages shrunk, so "61 px wider" and "texts lie
+  over each other", true only in a narrow window, are not told of it.
+- **A site that asks for thousands of things at once no longer ends the run.** While what a page writes was held back, each of its
+  requests took a part of the browser thread's stack, and a large application ran out of it (`StackOverflowError`). The stack is
+  larger now, and a page that is still too deep for it fails that tester's actions alone.
+- **A step that could not be judged tells the other testers of nothing it made.**
+- **A form or button something lies over is "not evaluated"**, not an error of the browser.
+- **A page that stops answering for 150 seconds gets a new browser** instead of holding up the tester; what the old one had sent is
+  "not known", not "nothing was sent".
+- **A check whose page is closed to testers is "not evaluated"** instead of failed; signing in there still fails.
+
 ## 0.12.2 (2026-12-30)
 
 Without a scenario Pətək now goes to the part of the site you name, opens the pages behind its cards and buttons, and checks

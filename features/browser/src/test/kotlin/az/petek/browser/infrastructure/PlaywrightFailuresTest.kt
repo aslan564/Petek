@@ -18,6 +18,7 @@ import com.microsoft.playwright.TimeoutError
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeSameInstanceAs
@@ -36,6 +37,12 @@ class PlaywrightFailuresTest {
         Call log:
         -   - waiting for locator("#missing")
         """.trimIndent()
+
+    @Test
+    fun `a page that goes deeper than the stack fails its own action, not the run`() {
+        val failure = shouldThrow<BrowserActionException> { translatingFailures("open /") { throw StackOverflowError() } }
+        failure.message.orEmpty() shouldContain "asked for more at once"
+    }
 
     @Test
     fun `a driver error becomes its message and call log on one line`() {

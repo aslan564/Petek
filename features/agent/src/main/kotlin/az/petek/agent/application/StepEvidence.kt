@@ -245,6 +245,13 @@ internal class StepEvidence(
         prompt: String,
     ) = attach(runtime, stepId, ArtifactType.PROMPT) { runtime.redact(prompt).toByteArray() }
 
+    /** Keeps [text] whole as a [ArtifactType.LOG] file of [stepId]: a step's record holds only the beginning of a long one. */
+    suspend fun text(
+        runtime: AgentRuntime,
+        stepId: StepId,
+        text: String,
+    ) = attach(runtime, stepId, ArtifactType.LOG) { runtime.redact(text).toByteArray() }
+
     private suspend fun attach(
         runtime: AgentRuntime,
         stepId: StepId,
@@ -295,6 +302,8 @@ internal class StepEvidence(
         private val TIMING_TIMEOUT = 2.seconds
         private val NO_LOAD = PageTiming(null, null, null, null, null)
         private const val MAX_ACTION_CHARS = 300
-        private const val MAX_DETAIL_CHARS = 2000
+
+        /** The most of a step's detail its record keeps. */
+        const val MAX_DETAIL_CHARS = 2000
     }
 }

@@ -95,6 +95,7 @@ class RecordChecksRunFunctionTest {
     private val runsTags = check(things, Defect.RUNS_TAGS)
     private val gone = check(things, Defect.OWN_PAGE_GONE)
     private val otherValues = check(things, Defect.KEEPS_ANOTHER_NUMBER, Defect.SHOWS_ANOTHER_CHOICE)
+    private val coversEdits = check(things, Defect.KEEPS_ANOTHER_NUMBER, Defect.COVERS_EDITS)
     private val losesEdits = check(things, Defect.LOSES_EDITS)
     private val losesEditsLate = check(notes, Defect.LOSES_EDITS)
     private val staysOldLate = check(notes, Defect.LIST_STAYS_OLD)
@@ -105,6 +106,9 @@ class RecordChecksRunFunctionTest {
     private val empties = check(things, Defect.EDIT_EMPTIES_NOTES)
     private val staysOld = check(things, Defect.LIST_STAYS_OLD)
     private val cancelSaves = check(things, Defect.CANCEL_SAVES)
+    private val cancelKeepsText = check(notes, Defect.CANCEL_KEEPS_TEXT)
+    private val cancelAsks = check(notes, Defect.CANCEL_ASKS)
+    private val closeKeepsDraft = check(notes, Defect.CLOSE_KEEPS_DRAFT)
     private val escapeSaves = check(notes, Defect.ESCAPE_SAVES)
     private val escapeDead = check(notes, Defect.ESCAPE_DOES_NOTHING)
     private val takesAll =
@@ -313,12 +317,14 @@ class RecordChecksRunFunctionTest {
     }
 
     @Test
-    fun `a refusal that empties the form or speaks in names of the code is told`() =
+    fun `a refusal that empties the form or speaks in names of the code is told`() {
         outcomeOf(refusalEmpties).shouldTell(
             FailureReason.UNEXPECTED_RESULT,
             "a refusal calls the field 'Name *' by its name in the code, 'ThingName'",
             "empties what was typed in",
+            "an edit refused for its name",
         )
+    }
 
     @Test
     fun `a text that comes back after it was taken out, and a fraction that is dropped, are told`() {
@@ -327,11 +333,12 @@ class RecordChecksRunFunctionTest {
     }
 
     @Test
-    fun `an edit saved in a sorted list that puts the usual order back is told`() =
+    fun `an edit saved in a sorted list that puts the usual order back is told`() {
         outcomeOf(forgetsSorting).shouldTell(
             FailureReason.UNEXPECTED_RESULT,
             "saving an edit in the list sorted by 'Name' puts the usual order back",
         )
+    }
 
     @Test
     fun `a site that takes plain names only is checked with one, and one that asks for approval is not judged`() {
@@ -406,6 +413,13 @@ class RecordChecksRunFunctionTest {
     }
 
     @Test
+    fun `what was found stays told when the form that changes the record is covered`() {
+        val outcome = outcomeOf(coversEdits)
+        outcome.failureReason shouldBe FailureReason.RECORD_WRONG
+        outcome.summary shouldContain "something lay over what is to be pressed"
+    }
+
+    @Test
     fun `a lost edit is found`() {
         outcomeOf(losesEdits).shouldTell(FailureReason.EDIT_LOST, "the site took a new name for it")
         outcomeOf(losesEditsLate).shouldTell(FailureReason.EDIT_LOST, "but the list shows the old one")
@@ -417,6 +431,19 @@ class RecordChecksRunFunctionTest {
         outcomeOf(staysOld).shouldTell(FailureReason.RECORD_WRONG, "the list still shows its old name")
         outcomeOf(staysOldLate).shouldTell(FailureReason.RECORD_WRONG, "the list still shows its old name")
         outcomeOf(cancelSaves).shouldTell(FailureReason.RECORD_WRONG, "was saved by pressing the button that cancels")
+    }
+
+    @Test
+    fun `a cancelled text that stands in the edit form again is for a person to look at`() {
+        outcomeOf(cancelKeepsText).shouldTell(FailureReason.UNEXPECTED_RESULT, "cancelled stands there again once the form is opened anew")
+    }
+
+    @Test
+    fun `a cancel that asks first, and a draft kept by Close, are nothing wrong`() {
+        for (check in listOf(cancelAsks, closeKeepsDraft)) {
+            val outcome = outcomeOf(check)
+            withClue(outcome.summary) { outcome.status shouldBe ActionStatus.SUCCEEDED }
+        }
     }
 
     @Test

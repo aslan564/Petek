@@ -18,12 +18,14 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.AccessFacts
 import az.petek.browser.domain.AlternateFact
+import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FaintText
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.ImageFact
 import az.petek.browser.domain.LinkFact
 import az.petek.browser.domain.PageFacts
+import az.petek.browser.domain.PageHealth
 import az.petek.evidence.domain.StepStatus
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContainExactly
@@ -172,6 +174,32 @@ class PageChecksRunFunctionTest {
             outcome.summary shouldContain "links to https://gone.example/page, which answers 404"
             outcome.summary shouldNotContain "refuses.example/, which"
             outcome.summary shouldContain "1 link(s) to sites that refuse automated visitors were not judged"
+        }
+
+    @Test
+    fun `a picture the tester's own proxy keeps away is advice, one on a host nobody knows is broken`() =
+        runTest {
+            val far = "https://pictures.example/tea.png"
+            browser.facts = clean().copy(images = listOf(ImageFact(far, "Tea", loaded = false)))
+            browser.pageHealth = PageHealth.NONE.copy(keptAway = setOf(far))
+
+            val outcome = fixture.run("page_checks", mapOf("checks" to "images", "pages" to "/"))
+
+            withClue(outcome.summary) {
+                outcome.status shouldBe ActionStatus.SUCCEEDED
+                outcome.summary shouldContain "the pictures from pictures.example could not be judged"
+            }
+
+            browser.pageHealth = PageHealth.NONE
+            browser.onAction = { if (it == "request GET $far") throw BrowserActionException("GET $far failed: getaddrinfo ENOTFOUND") }
+            fixture.run("page_checks", mapOf("checks" to "images", "pages" to "/")).summary shouldContain "the image $far does not load"
+
+            // The site's own host is never excused: the proxy may have stumbled once.
+            val own = "https://portal.test/tea.png"
+            browser.facts = clean().copy(images = listOf(ImageFact(own, "Tea", loaded = false)))
+            browser.pageHealth = PageHealth.NONE.copy(keptAway = setOf(own))
+            fixture.run("page_checks", mapOf("checks" to "images", "pages" to "https://portal.test/")).summary shouldContain
+                "the image $own does not load"
         }
 
     @Test

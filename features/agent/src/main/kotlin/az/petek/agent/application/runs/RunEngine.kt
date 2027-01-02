@@ -18,6 +18,7 @@ import az.petek.agent.domain.AgentRuntime
 import az.petek.agent.domain.FailureReason
 import az.petek.agent.domain.StepContext
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.ClosedPageException
 import az.petek.evidence.domain.NOT_JUDGED
 import az.petek.mail.domain.MailTimeoutException
 import az.petek.mail.domain.MailboxException
@@ -63,6 +64,16 @@ internal suspend fun RunTrace.outcomeOf(body: suspend RunTrace.() -> ActionOutco
         failed(FailureReason.MAIL_TIMEOUT, e.message.orEmpty())
     } catch (e: MailboxException) {
         ActionOutcome(ActionStatus.ERROR, "Test inbox unreachable: ${e.message}", failureReason = FailureReason.MAIL_UNAVAILABLE)
+    } catch (e: ControlCoveredException) {
+        couldNotJudge(CHECKED[function] ?: function, "something lies over what is to be pressed (${e.message}).")
+    } catch (e: ClosedPageException) {
+        // The tester kept off by itself: that says nothing about the site, unless the tester cannot sign in without it.
+        if (function in RunFunctions.ACCOUNTS) {
+            failed(FailureReason.BROWSER_ERROR, "Browser error: ${e.message}")
+        } else {
+            // The reason tells the runner that the checks of the step would look at the page of the one before.
+            couldNotJudge(function, e.message.orEmpty()).copy(failureReason = FailureReason.BROWSER_ERROR)
+        }
     } catch (e: BrowserActionException) {
         failed(FailureReason.BROWSER_ERROR, "Browser error: ${e.message}")
     } catch (e: OracleException) {
@@ -72,6 +83,16 @@ internal suspend fun RunTrace.outcomeOf(body: suspend RunTrace.() -> ActionOutco
     } catch (e: Exception) {
         ActionOutcome(ActionStatus.ERROR, "Unexpected ${e::class.simpleName}: ${e.message}")
     }
+
+/** What a check of a form is about, in its own words ([couldNotJudge]). */
+private val CHECKED =
+    mapOf(
+        RunFunctions.EMPTY_FORM to "the empty form",
+        RunFunctions.DOUBLE_CLICK to "the double click",
+        RunFunctions.FORM_TRIALS to "the form",
+        RunFunctions.FORM_PARTS to "the parts of the form",
+        RunFunctions.RECORD_CHECKS to "the records",
+    )
 
 /**
  * Detail of a recorded sub-action that threw [e]. An unreachable test inbox leads with `mail_unavailable:` like the

@@ -13,8 +13,10 @@ package az.petek.explorer.domain
 
 import az.petek.explorer.support.Models
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
 /** Which pages get a `list_checks` step in a draft. */
@@ -49,6 +51,41 @@ class ListPagesTest {
         of(project).shouldBeEmpty()
         of(Models.page("/projects").copy(lists = mapOf("/projects/{id}" to 9)), project) shouldContainExactly
             listOf("/projects>/projects/*", "/projects")
+    }
+
+    @Test
+    fun `an object's page is opened through no list that is closed to its testers`() {
+        val order = Models.page("/orders/{id}", reachableBy = setOf("employee")).copy(table = true)
+
+        fun list(
+            address: String,
+            role: String,
+        ) = Models.page(address, reachableBy = setOf(role)).copy(lists = mapOf("/orders/{id}" to 9))
+
+        of(list("/admin/orders", "employee"), order).shouldBeEmpty()
+        of(list("/orders", "manager"), order) shouldContainExactly listOf("/orders")
+        of(list("/orders", "manager"), list("/mine", "employee"), order) shouldContainExactly
+            listOf("/mine>/orders/*", "/orders", "/mine")
+        val asked = Models.model(listOf(list("/admin/orders", "employee"), order), emptyList())
+        ListPages.of(asked, AskedArea.of("Test /admin/orders", Models.TARGET)).map { it.open } shouldContain "/admin/orders>/orders/*"
+    }
+
+    @Test
+    fun `an object's page listed for everyone is opened by those who signed in`() {
+        val product = Models.page("/products/{id}", reachableBy = setOf("anonymous", "employee")).copy(table = true)
+
+        fun list(
+            address: String,
+            vararg roles: String,
+        ) = Models.page(address, reachableBy = roles.toSet()).copy(lists = mapOf("/products/{id}" to 9))
+
+        fun product(vararg pages: PageModel) =
+            ListPages.of(Models.model(pages.toList(), emptyList())).single { it.urlPattern == "/products/{id}" }
+        product(list("/catalog", "anonymous"), product).reachableBy shouldBe setOf("anonymous", "employee")
+        // The first page may send them elsewhere: nobody saw them there.
+        val seen = product(list("/", "anonymous"), list("/products", "anonymous", "employee"), product)
+        seen.open shouldBe "/products>/products/*"
+        seen.reachableBy shouldBe setOf("anonymous", "employee")
     }
 
     @Test

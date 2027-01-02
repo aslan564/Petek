@@ -14,7 +14,6 @@ package az.petek.agent.application.runs
 import az.petek.browser.domain.ListControl
 import az.petek.browser.domain.ListWay
 import az.petek.browser.domain.WordMatching
-import java.net.URLDecoder
 import java.net.URLEncoder
 
 /**
@@ -379,7 +378,7 @@ internal class ListAddressTrials(
         address: String,
     ): List<Pair<String, String>> = queryOf(way).filter { (key, value) -> value.isNotEmpty() && valueOf(address, key) != value }
 
-    private fun asksFor(key: String) = !NO_CHOICE.matches(key)
+    private fun asksFor(key: String) = !ListActs.PAGING.matches(key) && !ListActs.LOOKS.matches(key)
 
     /** The rows end somewhere: what lies behind, as after the last row of the last page was deleted, must say so. */
     private suspend fun pastTheEnd(): List<ListFinding> {
@@ -448,14 +447,6 @@ internal class ListAddressTrials(
         val NOTHING = setOf("", "0", "-1", "all", "any")
         val SORTS = Regex("sort|order", RegexOption.IGNORE_CASE)
 
-        /** What turns pages or changes how the page looks, not which rows it shows and in which order. */
-        val NO_CHOICE =
-            Regex(
-                "page|p|pg|offset|start|cursor|after|before|lang|language|locale|hl|theme|view|layout|format|display|style|export|" +
-                    "download|print|action|do|cmd|op|method|token|per_?page|limit|size|page_?size|tab",
-                RegexOption.IGNORE_CASE,
-            )
-
         /** "No label", "Assigned to anybody": a choice, but the one the page may treat as none. */
         val NOBODY = Regex("^no\\b|nobody|anybody|heç kim|никто|никому", RegexOption.IGNORE_CASE)
         val CLEARS = Regex("clear|reset|remove|təmizlə|sıfırla|сброс|очист|temizle", RegexOption.IGNORE_CASE)
@@ -466,9 +457,7 @@ internal class ListAddressTrials(
                 .substringAfter('?', "")
                 .split('&')
                 .filter { '=' in it }
-                .map { decoded(it.substringBefore('=')) to decoded(it.substringAfter('=')) }
-
-        fun decoded(text: String): String = runCatching { URLDecoder.decode(text, Charsets.UTF_8) }.getOrDefault(text)
+                .map { ListActs.decoded(it.substringBefore('=')) to ListActs.decoded(it.substringAfter('=')) }
 
         fun valueOf(
             address: String,
@@ -487,7 +476,7 @@ internal class ListAddressTrials(
         ): String {
             val bare = address.substringBefore('#')
             val kept =
-                bare.substringAfter('?', "").split('&').filter { it.isNotEmpty() && decoded(it.substringBefore('=')) != key }
+                bare.substringAfter('?', "").split('&').filter { it.isNotEmpty() && ListActs.decoded(it.substringBefore('=')) != key }
             return bare.substringBefore('?') + "?" + (kept + "$key=${URLEncoder.encode(value, Charsets.UTF_8)}").joinToString("&")
         }
     }

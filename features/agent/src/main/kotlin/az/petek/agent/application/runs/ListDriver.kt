@@ -13,7 +13,9 @@ package az.petek.agent.application.runs
 
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.ListControl
+import az.petek.browser.domain.RangeFilter
 import az.petek.browser.domain.VisitCounters
+import az.petek.browser.domain.mutationsSeen
 import az.petek.evidence.domain.StepStatus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.NonCancellable
@@ -41,6 +43,9 @@ internal class ListDriver(
     /** The sockets the page wants by only being opened. */
     private var usual: Set<String> = emptySet()
 
+    /** Whether the page asks for an open connection whenever it is opened. */
+    val connects: Boolean get() = usual.isNotEmpty()
+
     /** What was stopped and not asked for yet. */
     private val pending = mutableListOf<String>()
     private var passedOver: Set<String> = emptySet()
@@ -54,11 +59,13 @@ internal class ListDriver(
         val since = trace.now()
         trace.open(page)
         address = trace.currentUrl()
-        val view = (settled(null) ?: empty())?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
+        val shown = settled(null) ?: empty()
+        // One a lost browser sent is not among them, and is held back then.
+        asked = session.mutationsSeen(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
+        val view = shown?.takeIf { it.facts.mark.isNotEmpty() } ?: return null
         mark = view.facts.mark
         passedOver = ListView.strangers(view.facts.lines, view.facts.rows.size)
         base = view.ids to view.stated?.total
-        asked = session.mutations(since).map { "${it.method} ${it.origin.orEmpty()}${it.path}" }.toSet()
         return view
     }
 
@@ -74,7 +81,8 @@ internal class ListDriver(
             return "the browser cannot keep $page from changing something"
         }
         noteOpening()
-        if (usual.isEmpty()) return null
+        // A page that had no list to begin with loses none.
+        if (usual.isEmpty() || base == null) return null
         val view = settled(null)
         noteOpening()
         return "$page does not show its list without its open connection".takeIf { view == null || view.ids to view.stated?.total != base }
@@ -82,8 +90,8 @@ internal class ListDriver(
 
     private suspend fun collect(): List<String> = session.stoppedWrites().also { pending += it }
 
-    /** Tells what the page just opened wants by itself: a socket for that is no trial's. */
-    private suspend fun noteOpening() {
+    /** Tells what the page just opened wants by itself: a socket for that is no trial's. For who opens the page by itself, too. */
+    suspend fun noteOpening() {
         usual = usual + collect().filter { it.startsWith(SOCKET) }
     }
 
@@ -109,6 +117,15 @@ internal class ListDriver(
         val same = this?.sameAs(from) == true
         if (same) stoodStill = true
         return takeUnless { usual.isNotEmpty() && same }
+    }
+
+    /**
+     * For who presses by itself: the list is the same after a choice as before it. Whether it may have asked for its rows by the
+     * connection that is held back; what looks like a counter only counts as one no more ([stopped]).
+     */
+    fun stoodStill(): Boolean {
+        stoodStill = true
+        return usual.isNotEmpty()
     }
 
     /** Lets the tester's browser write again, whatever ended the checks: the steps after this one need it. */
@@ -259,6 +276,47 @@ internal class ListDriver(
         return settled(null)
     }
 
+    /** The open pairs of fields that narrow the list to the numbers between them. */
+    suspend fun ranges(): List<RangeFilter> = session.rangeFilters()
+
+    /** Types [least] and [most] into [range] and applies them; null when they cannot be applied for sure. */
+    suspend fun narrow(
+        range: RangeFilter,
+        least: String,
+        most: String,
+        from: ListView,
+    ): ListView? {
+        val submit = range.submit
+        // Nothing is typed where it cannot be applied: some pages act on the typing alone.
+        if (submit != null && (submit.isEmpty() || !trace.isVisible(submit) || isAct(submit, "", sends = true))) return null
+        trace.fill(range.least, least)
+        trace.fill(range.most, most)
+        if (submit != null) {
+            // Where typing draws the form anew, the same place may hold another button now.
+            if (trace.isHeldBack(submit) || ranges().none { it.submit == submit }) return null
+            return press(submit, from, sends = true)
+        }
+        val typed = settled(from)
+        // A page that applies each field by itself has the first one alone by now, and may have been opened anew.
+        val now = again(range)?.takeIf { it.submit == null } ?: return null
+        if (typedIn(now.most) != most) trace.fill(now.most, most)
+        val still = again(now)?.takeIf { it.submit == null } ?: return null
+        trace.press(still.most, "Enter")
+        val entered = settled(typed ?: from)
+        // Some take a field only once it is left.
+        again(range)?.takeIf { !typedIn(it.most).isNullOrBlank() }?.let { trace.press(it.most, "Tab") }
+        return settled(entered ?: from).after(from)
+    }
+
+    /** [range] as it stands on the page now: in its place, or under its name. */
+    suspend fun again(range: RangeFilter): RangeFilter? {
+        val all = ranges().filter { it.name == range.name }
+        return all.firstOrNull { it.least == range.least && it.most == range.most } ?: all.singleOrNull()
+    }
+
+    /** Whether the page says that it does not take what was typed. */
+    suspend fun refuses(): Boolean = trace.isVisible(REFUSAL)
+
     /** What stands in the field [selector] now. */
     suspend fun typedIn(selector: String): String? = session.fieldValue(selector)
 
@@ -328,6 +386,7 @@ internal class ListDriver(
         const val NONE = "0"
 
         private val GAP = 200.milliseconds
+        private const val REFUSAL = "[role=alert], [aria-invalid=true]"
         private const val SOCKET = "WEBSOCKET "
 
         /** Gives nothing back, so a page cannot make it slow or deep with a long row of numbers. */

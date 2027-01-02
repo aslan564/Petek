@@ -19,6 +19,7 @@ import az.petek.browser.domain.SessionOptions
 import az.petek.core.time.SystemHarnessClock
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
@@ -164,6 +165,16 @@ class HoldWritesTest {
         }
 
     @Test
+    fun `a page that asks for more than a thousand things at once while it is held does not end the run`() =
+        withPage("/") { session ->
+            session.holdWrites(setOf("POST /rpc", "POST /graphql")) shouldBe true
+            session.clickSelector("#many")
+            session.waitForText("done #many", 60.seconds).found shouldBe true
+            session.stoppedWrites() shouldBe emptyList()
+            session.stillHoldsWrites() shouldBe true
+        }
+
+    @Test
     fun `a page that opens a socket by itself is held without it`() =
         withPage("/live") { session ->
             session.waitForText("connected", 5.seconds).found shouldBe true
@@ -208,6 +219,17 @@ class HoldWritesTest {
         }
 
     @Test
+    fun `a tab opened while writes are held is closed before they are let out`() =
+        withPage("/") { session ->
+            session.holdWrites(emptySet()) shouldBe true
+            session.presses("#tab")
+            session.releaseWrites()
+            delay(1500)
+
+            written.toList() shouldBe emptyList()
+        }
+
+    @Test
     fun `two bodies ask the same when only the page, the order, the search or the filter differ`() {
         fun alike(
             opening: String,
@@ -239,7 +261,7 @@ class HoldWritesTest {
         """
         <!doctype html><h1>Orders</h1><p id=told></p><p id=live></p>
         <button id=page>Page</button><button id=remove>Remove</button><button id=ask>Ask</button><button id=mutate>Mutate</button>
-        <button id=named>Named</button><button id=fragment>Fragment</button>
+        <button id=named>Named</button><button id=fragment>Fragment</button><button id=many>Many</button><button id=tab>Tab</button>
         <button id=filter>Save the filter</button><button id=socket>Socket</button><button id=worker>Worker</button>
         <script>
         const say = (text) => { document.getElementById('told').textContent = text; };
@@ -253,6 +275,7 @@ class HoldWritesTest {
         press('fragment', () => send('/graphql', { query: 'fragment F on Card { id }\n\nmutation Drop { drop { ...F } }' }));
         press('filter', () => send('/filters', { name: 'Mine', query: JSON.stringify({ status: 'open' }) }));
         press('named', () => send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } }));
+        press('many', () => Promise.all(Array.from({ length: 1500 }, (_, at) => fetch('/part/' + at).catch(() => {}))));
         press('worker', async () => { await navigator.serviceWorker.register('/worker.js'); await navigator.serviceWorker.ready; });
         const connect = () => new Promise((done) => {
           const live = document.getElementById('live');
@@ -264,6 +287,8 @@ class HoldWritesTest {
           } catch (e) { live.textContent = 'refused'; done(); }
         });
         press('socket', connect);
+        press('tab', () => open('/retry'));
+        if (location.pathname === '/retry') setInterval(() => rpc('again', {}), 200);
         if (location.pathname === '/live') connect();
         Promise.all([rpc('list', { page: 1, status: '' }),
           send('/graphql', { operationName: 'Orders', extensions: { persistedQuery: { version: 1 } } })])

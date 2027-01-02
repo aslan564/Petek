@@ -29,7 +29,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 
@@ -94,6 +96,59 @@ class ConfinedThreadTest {
 
                 took shouldBeLessThan 5.seconds
                 release.countDown()
+            }
+        }
+
+    @Test
+    fun `a block that runs past its limit is broken off once, and the thread goes on`() =
+        runBlocking<Unit> {
+            val release = CountDownLatch(1)
+            val broken = AtomicInteger()
+            ConfinedThread("browser-hung", limit = 200.milliseconds).use { thread ->
+                thread.breakOff = {
+                    broken.incrementAndGet()
+                    release.countDown()
+                }
+
+                thread.run { release.await(10, TimeUnit.SECONDS) } shouldBe true
+
+                broken.get() shouldBe 1
+                thread.run { "next" } shouldBe "next"
+                Thread.sleep(400)
+                broken.get() shouldBe 1
+            }
+        }
+
+    @Test
+    fun `a block that was given more time is not broken off before it is over`() =
+        runBlocking<Unit> {
+            val broken = AtomicInteger()
+            ConfinedThread("browser-long", limit = 100.milliseconds).use { thread ->
+                thread.breakOff = { broken.incrementAndGet() }
+
+                thread.run(extra = 2.seconds) { Thread.sleep(400) }
+
+                broken.get() shouldBe 0
+            }
+        }
+
+    @Test
+    fun `what still runs when the thread is to end is broken off soon, and what comes after it is not`() =
+        runBlocking<Unit> {
+            val release = CountDownLatch(1)
+            val broken = AtomicInteger()
+            ConfinedThread("browser-ending", limit = 1.minutes).use { thread ->
+                thread.breakOff = {
+                    broken.incrementAndGet()
+                    release.countDown()
+                }
+                val stuck = async(start = CoroutineStart.UNDISPATCHED) { thread.run { release.await(10, TimeUnit.SECONDS) } }
+
+                thread.breakOffWhatRuns(after = 200.milliseconds)
+                thread.runToCompletion { Thread.sleep(400) }
+
+                stuck.await() shouldBe true
+                broken.get() shouldBe 1
             }
         }
 

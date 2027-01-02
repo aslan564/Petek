@@ -12,6 +12,7 @@
 package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.FormParts
 import az.petek.browser.domain.PageElement
@@ -191,6 +192,8 @@ internal class OpenedForms(
                 shown,
                 forms.map { it.copy(opener = button, behindForm = true, evidence = shown.evidence) },
             ).takeIf { forms.isNotEmpty() }
+        } catch (e: BrowserContextLostException) {
+            throw e
         } catch (e: BrowserActionException) {
             logger.debug { "The part after $button on ${UrlPatterns.display(url)} was not seen: ${e.message}" }
             return null
@@ -296,6 +299,8 @@ internal class OpenedForms(
                 onlyShow += button
             }
             return if (forms.isEmpty()) null else Opened(shown, forms)
+        } catch (e: BrowserContextLostException) {
+            throw e
         } catch (e: BrowserActionException) {
             logger.debug { "Nothing was seen behind $button on ${UrlPatterns.display(url)}: ${e.message}" }
             return null

@@ -18,6 +18,7 @@ import az.petek.agent.testing.AgentTestData
 import az.petek.agent.testing.RunFunctionFixture
 import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
+import az.petek.browser.domain.ClosedPageException
 import az.petek.browser.domain.FormField
 import az.petek.browser.domain.PageSnapshot
 import az.petek.evidence.domain.StepStatus
@@ -25,6 +26,7 @@ import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -88,6 +90,7 @@ class EmptyFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "did not"
+            outcome.summary shouldContain "nothing was sent: the button stayed disabled"
             browser.actions.count { it == "clickSelector $SEND" } shouldBe 0
         }
 
@@ -165,6 +168,99 @@ class EmptyFormRunFunctionTest {
 
             outcome.status shouldBe ActionStatus.SUCCEEDED
             outcome.summary shouldContain "did not"
+        }
+
+    @Test
+    fun `a button nobody can press says nothing about the site`() =
+        runTest {
+            site { }
+            val answers = browser.onAction
+            browser.onAction = { action ->
+                if (action == "clickSelector $SEND") throw BrowserActionException("failed: <div id=\"box\"> intercepts pointer events")
+                answers(action)
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.judged shouldBe false
+            outcome.failureReason shouldBe null
+            outcome.summary shouldContain "could not judge the empty form"
+            outcome.summary shouldContain "<div id=\"box\"> intercepts pointer events"
+        }
+
+    @Test
+    fun `a button that breaks for another reason stays a failure`() =
+        runTest {
+            site { }
+            val answers = browser.onAction
+            browser.onAction = { action ->
+                if (action == "clickSelector $SEND") throw BrowserActionException("failed: Timeout 1000ms exceeded")
+                answers(action)
+            }
+
+            run().failureReason shouldBe FailureReason.BROWSER_ERROR
+        }
+
+    @Test
+    fun `what the empty form showed stays told when something covers the button later on`() =
+        runTest {
+            browser.forms[SEND] = listOf(name.copy(required = true), mail)
+            var presses = 0
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) opened()
+                if (action == "clickSelector $SEND") {
+                    if (++presses > 2) throw BrowserActionException("failed: <div> intercepts pointer events")
+                    browser.mutated("POST", "/orders", 201)
+                    shown = "Order\nSaved"
+                }
+            }
+
+            val outcome = run()
+
+            outcome.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            outcome.status shouldBe ActionStatus.FAILED
+        }
+
+    @Test
+    fun `a pass says how many more forms could not be sent`() =
+        runTest {
+            var presses = 0
+            browser.forms[SEND] = listOf(name, mail)
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) opened()
+                if (action == "clickSelector $SEND") {
+                    if (++presses > 2) throw BrowserActionException("failed: <div> intercepts pointer events")
+                    browser.mutated("POST", "/orders", if (presses == 1) 422 else 201)
+                    shown = if (presses == 1) "Order\nName is required" else "Order\nSaved"
+                }
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldContain "could not be sent: something lay over the button"
+            outcome.summary shouldNotContain "as the e-mail address"
+        }
+
+    @Test
+    fun `a form that is gone once it was taken is not said to refuse a wrong number`() =
+        runTest {
+            browser.forms[SEND] = listOf(name, FormField("#people", "number", "How many people", optional = false))
+            var presses = 0
+            browser.onAction = { action ->
+                if (action.startsWith("navigate")) opened()
+                if (action == "clickSelector $SEND") {
+                    browser.mutated("POST", "/orders", if (++presses == 1) 422 else 201)
+                    shown = if (presses == 1) "Order\nName is required" else "Order\nSaved"
+                    if (presses == 2) browser.visibleSelectors -= SEND
+                }
+            }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.summary shouldNotContain "wrong number"
         }
 
     @Test
@@ -622,6 +718,65 @@ class EmptyFormRunFunctionTest {
 
             outcome.failureReason shouldBe FailureReason.WRONG_NUMBER_ACCEPTED
             browser.actions shouldContain "fillSelector #income=3000"
+        }
+
+    @Test
+    fun `a page without a server that says it is done to the empty form too accepted it`() =
+        runTest {
+            for (said in listOf("Quote ready", "Prescription issued", "Access granted")) {
+                browser.forms[SEND] = listOf(name)
+                browser.onAction = { action ->
+                    when {
+                        action.startsWith("navigate") -> opened()
+                        action == "clickSelector $SEND" -> shown = "Order\n$said"
+                    }
+                }
+
+                run().failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED
+            }
+        }
+
+    @Test
+    fun `a page closed to testers is not judged, and is no fault of the site`() =
+        runTest {
+            browser.onAction = { if (it.startsWith("navigate")) throw ClosedPageException("/order is closed to testers") }
+
+            val outcome = run()
+
+            outcome.status shouldBe ActionStatus.SUCCEEDED
+            outcome.judged shouldBe false
+            outcome.failureReason shouldBe FailureReason.BROWSER_ERROR
+            outcome.summary shouldContain "/order is closed to testers"
+            fixture.run("login").status shouldBe ActionStatus.FAILED
+        }
+
+    @Test
+    fun `a site that says how long a text must be gets one that long before anything is judged`() =
+        runTest {
+            val message = FormField("#message", "textarea", "Message", optional = false)
+            browser.forms[SEND] = listOf(message)
+            browser.visibleSelectors += message.selector
+            var text = ""
+            browser.onAction = { action ->
+                when {
+                    action.startsWith("navigate") -> {
+                        opened()
+                    }
+
+                    action.startsWith("fillSelector #message=") -> {
+                        text = action.substringAfter('=')
+                    }
+
+                    action == "clickSelector $SEND" -> {
+                        shown =
+                            if (text.length in 1..49) "Order\nMessage must be minimal 50 characters" else "Order\nThanks for your message"
+                    }
+                }
+            }
+
+            val outcome = run()
+
+            withClue(outcome.summary) { outcome.failureReason shouldBe FailureReason.EMPTY_FORM_ACCEPTED }
         }
 
     /** A form of one field, called [label], that says it saved whatever it holds and then [keeps] what was typed or not. */

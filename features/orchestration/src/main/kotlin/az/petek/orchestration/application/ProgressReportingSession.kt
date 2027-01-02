@@ -29,6 +29,7 @@ import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageLook
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.PageTiming
+import az.petek.browser.domain.RangeFilter
 import az.petek.browser.domain.TextRows
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
@@ -171,8 +172,9 @@ internal class ProgressReportingSession(
 
     override suspend fun keepOff(
         host: String,
+        frames: Boolean,
         closed: (pathAndQuery: String) -> Boolean,
-    ) = tracked { delegate.keepOff(host, closed) }
+    ) = tracked { delegate.keepOff(host, frames, closed) }
 
     override suspend fun takeKeptOff(): String? = tracked { delegate.takeKeptOff() }
 
@@ -238,6 +240,8 @@ internal class ProgressReportingSession(
     override suspend fun rowsWith(text: String): TextRows? = tracked { delegate.rowsWith(text) }
 
     override suspend fun listFacts(wanted: String?): ListFacts? = tracked { delegate.listFacts(wanted) }
+
+    override suspend fun rangeFilters(): List<RangeFilter> = tracked { delegate.rangeFilters() }
 
     override suspend fun holdWrites(asked: Set<String>): Boolean = tracked { delegate.holdWrites(asked) }
 

@@ -176,18 +176,24 @@ sonrakıların hamısını sındırır.
   yazın: nə seçilsə də siyahı eyni qalanda və ya qiymətlər səhv sırada olanda keçmir.
   Siyahı və ya cədvəl üçün `run: {function: list_checks, args: {page: /orders}}` yazın: siyahını sıralayır, süzür, axtarır və
   vərəqləyir; sətirlər səhifənin dediyi ilə düz gəlməyəndə keçmir (səhv sıra, süzgəcdə başqa status, səhv sayğac və ya cəm,
-  iki səhifədə eyni sətir, səhifə yenilənəndə itən süzgəc). Saytda heç nəyi dəyişmir, silən, arxivləyən
+  iki səhifədə eyni sətir, səhifə yenilənəndə itən süzgəc). İnsanın baxmalı olduğu
+  şeyləri ayrıca deyir: siyahının yanında yazılan ən az və ən çoxdan kənarda qalan sətir, Geri düyməsindən sonra süzgəcin sətirləri qalır, axtarış adın bir sözünü tapır, bütün adı tapmır,
+  «50,000» 50 kimi oxunur. Saytda heç nəyi dəyişmir, silən, arxivləyən
   və ya boşaldan linkə basmır. Sətri yalnız öz adı və ya "Bax" linki ilə açır; canlı bağlantısı olan səhifəni bağlantısız
   yoxlayır. Səhifədə bir neçə siyahı varsa,
   özünüzünkünü göstərin: `list: "#orders"`; yalnız bəzilərini yoxlamaq üçün: `checks: "sort,filter"` (həmçinin `counts`,
-  `search`, `paging`, `state`).
+  `search`, `paging`, `state`). Bu siyahını qiymətləndirmək olmayanda (məsələn, boşdur) başqasına keçmək üçün:
+  `instead: "/invoices,/customers"`.
   Nəsə yaradan forma üçün
   `run: {function: double_click, args: {page: /orders, submit: "#send"}}` də yazın: düyməyə tez iki dəfə basanda iki
   şey saxlanırsa, keçmir. Düymə bir-birinə bənzər sətirlərin siyahısındadırsa və onun sətrində sahə yoxdursa, addım qərar
   vermir: yadda saxlanılanları tanımaq üçün mətn yoxdur. Mağaza üçün `run: {function: basket_checks, args: {page: /shop}}`
   yazın: səbəti doldurur, cəmini və saylarını yoxlayır, sonra boşaldır, heç vaxt ödəmir. Bir neçə addımlı forma üçün
   `run: {function: form_parts, args: {page: /join, submit: "#next"}}` yazın: geri qayıdanda yazılanlar itirsə, keçmir. Belə
-  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
+  addımın arxasındakı formanı yoxlamaq üçün `page: "/join pass #next"` yazın. AI-ın özü səhv axtarması
+  üçün `run: {function: suspicions, args: {page: /orders}}` yazın: səhifənin süzgəclərini, axtarışını və seçimlərini işlədir və nəyin
+  səhv göründüyünü deyir; kod eyni şeyi iki dəfə təkrar edir və yalnız kodun hər iki dəfə səhv gördüyü keçmir. Heç nəyi
+  saxlamır, göndərmir və silmir. Hər hərəkət üçün AI-a bir sual verir. `about: "süzgəclər"` əvvəl nəyə baxmağı deyir. Öz qaydaları olan səhifə (hədd, komissiya, cəm) üçün nə olmalı olduğunu yazın:
   `run: {function: form_trials, args: {page: /pay, submit: "#send", valid: "#amount = 100", trial_1: "refused | #amount = 9 | rule: Minimum 10", trial_2: "typed | #amount = 300 | shows: 306"}}`
   (9 rədd edilməli, 300 yazanda 306 görünməlidir). Düyməyə basandan sonra açılan forma üçün `page: "/bills press #pay"` yazın.
   `shows` mətni yeni olmalıdır: səhifədə forma doldurulmazdan əvvəl də olan mətn heç nə demir və yekunda bu yazılır.

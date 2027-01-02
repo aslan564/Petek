@@ -100,6 +100,14 @@ class HealthRecorderTest {
     }
 
     @Test
+    fun `the address the tester's own proxy refused is kept, one nobody knows is not`() {
+        recorder.failed("GET", "https://pictures.example/a.png?size=2", "net::ERR_TUNNEL_CONNECTION_FAILED", at)
+        recorder.failed("GET", "https://gone.example/b.png", "net::ERR_NAME_NOT_RESOLVED", at)
+
+        recorder.since(at, 3.seconds) { it }.keptAway shouldBe setOf("https://pictures.example/a.png?size=2")
+    }
+
+    @Test
     fun `a request without an answer keeps the browser's reason`() {
         recorder.failed("GET", "https://api.shop.test/a", "net::ERR_CONNECTION_REFUSED", at)
         recorder.failed("GET", "https://stats.example/a", "net::ERR_CONNECTION_REFUSED", at)

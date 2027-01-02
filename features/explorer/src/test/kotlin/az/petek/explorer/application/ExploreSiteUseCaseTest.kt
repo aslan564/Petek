@@ -12,6 +12,7 @@
 package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.PageHealth
 import az.petek.browser.domain.PageSnapshot
 import az.petek.browser.domain.RealtimeTransport
@@ -371,6 +372,63 @@ class ExploreSiteUseCaseTest {
             result.record.summary!!
                 .notes
                 .count { "/cart" in it && "network" in it } shouldBe 1
+        }
+
+    @Test
+    fun `a browser that is lost ends the walk and blames no page of the site`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Kataloq", "/catalog")
+                link("Səbət", "/cart")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            site.onNavigate = {
+                if ("/catalog" in it || "/cart" in it) throw BrowserContextLostException("open failed: the page did not answer")
+            }
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            val summary = result.record.summary!!
+            summary.notes.count { "the browser was lost" in it } shouldBe 1
+            (summary.pagesLost >= 2) shouldBe true
+            summary.pagesUnread shouldBe 0
+            summary.pageBudgetReached shouldBe false
+        }
+
+    @Test
+    fun `a page that stops answering while it is read is named, and no page after it is blamed`() =
+        runTest {
+            site.page("/", "Mağaza") {
+                link("Kataloq", "/catalog")
+                link("Səbət", "/cart")
+            }
+            site.page("/catalog", "Kataloq") { text("Məhsullar") }
+            site.page("/cart", "Səbət") { text("Cəmi: 10 AZN") }
+            site.onSnapshot = { if (it == "/catalog") throw BrowserContextLostException("read the page failed", started = true) }
+
+            val result = useCase().execute(request())
+
+            result.findings.shouldBeEmpty()
+            val summary = result.record.summary!!
+            summary.notes.single { "the browser was lost" in it } shouldContain "lost at /catalog"
+            summary.pageBudgetReached shouldBe false
+        }
+
+    @Test
+    fun `a guessed page that stops answering ends the walk, not the exploration`() =
+        runTest {
+            site.page("/", "Mağaza") { text("Salam") }
+            site.page("/login", "Giriş") { text("Daxil ol") }
+            site.onSnapshot = { if (it == "/login") throw BrowserContextLostException("read the page failed", started = true) }
+
+            val result = useCase().execute(request())
+
+            result.record.status shouldBe ExplorationStatus.COMPLETED
+            result.record.summary!!
+                .notes
+                .count { "lost at /login" in it } shouldBe 1
         }
 
     @Test

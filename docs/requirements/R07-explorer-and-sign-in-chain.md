@@ -54,6 +54,9 @@ must be able to register, read the OTP, and fall back to provided credentials if
 - `basket_checks` is drafted for at most two pages that show things to buy with a button that adds them, `form_parts` for
   at most two forms in several parts, from their first part, outside the administration pages and only when no part pays, orders
   or decides (`FormParts`); the others are named as left out. Neither pays or sends the whole form.
+- `suspicions` is drafted for at most three of the pages `ListPages` picks, the ones the owner asked about first, after every other
+  check and before the steps that sign a tester out, with eight minutes each on top of the run's longest time: the AI's own look
+  never takes the place of a check that knows what it looks for. A site that is not proved the owner's gets none.
 - What the instructions say to leave alone is read before what they ask for (`AskedArea`, `Instructions`). A sentence without any
   word of refusing only says where to go. In one that has such a word, in English, Azerbaijani, Russian or Turkish, an address is
   asked for only when the sentence clearly says so and refuses something else ("test /labels, but do not delete anything");

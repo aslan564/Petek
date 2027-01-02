@@ -23,9 +23,11 @@ import az.petek.browser.domain.BrowserActionException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.ObservedMutation
 import az.petek.browser.domain.PageAnswer
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.TextWatch
 import az.petek.browser.domain.Viewport
 import az.petek.browser.domain.isBotCheck
+import az.petek.browser.domain.mutationsSeen
 import az.petek.browser.domain.staysOnBotCheck
 import az.petek.campaign.domain.ActorExpression
 import az.petek.campaign.domain.AssertionSpec
@@ -388,8 +390,12 @@ internal class StepExecutor(
             }
             failureScreenshot(actor, performed.outcome)
             notePageErrors(actor, performed)
-            val succeeded = requests?.succeeded ?: performed.outcome.succeeded
-            val emitted = if (succeeded) step.emits?.let { emit(actor, it, performed, templates, watchStart) } else null
+            // Nobody made anything on a page the tester was kept off, so there is nothing to tell the others of; in a race the
+            // site's own answer says that it was made, however the action ended.
+            val made =
+                requests?.succeeded
+                    ?: (performed.outcome.succeeded && performed.outcome.judged && unfinished(performed.outcome, step.action) == null)
+            val emitted = if (made) step.emits?.let { emit(actor, it, performed, templates, watchStart) } else null
             // In the checks: the object this actor emitted when the step emits, else the one it waited for; never another's.
             val lastId = if (step.emits != null) emitted?.event?.objectId else waited?.event?.objectId
             // What the site shows after an action that never completed says nothing about the site (see [unfinished]), nor
@@ -726,7 +732,8 @@ internal class StepExecutor(
         val started = clock.now()
         val outcome = if (action is StepAction.None) NOTHING_TO_DO else execute(actor, action, templates)
         val limited = rateLimited(actor, outcome, started)
-        val answered = botCheck(actor, limited) ?: siteAnswers(actor, limited, started)
+        val told = if (action is StepAction.Do) NothingSent.note(actor.session, limited, started) else limited
+        val answered = botCheck(actor, told) ?: siteAnswers(actor, told, started)
         val checked = refusalBreached(actor, answered, forbidden, watchStart)
         return Performed(action, description, started, clock.now(), judgeRefusal(actor.step, checked))
     }
@@ -756,7 +763,7 @@ internal class StepExecutor(
         if (outcome.succeeded) return outcome
         val limited =
             try {
-                actor.session.mutations(since).any { it.status == TOO_MANY_REQUESTS } ||
+                actor.session.mutationsSeen(since).any { it.status == TOO_MANY_REQUESTS } ||
                     actor.session
                         .health(since, Duration.INFINITE)
                         .failedRequests
@@ -1070,11 +1077,25 @@ internal class StepExecutor(
         since: HarnessTimestamp?,
     ): ActionOutcome {
         if (forbidden.isEmpty() || since == null) return outcome
+
+        fun breach(sent: List<ObservedMutation>) =
+            sent.firstOrNull { one -> one.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(one) } }
         val accepted =
             try {
-                actor.session.mutations(since).firstOrNull { sent ->
-                    sent.status < RaceEvidence.ACCEPTED_BELOW && forbidden.any { it.matches(sent) }
+                breach(actor.session.mutations(since))
+            } catch (e: RequestsUnknownException) {
+                // The lost browser may have sent it and been answered, so an agent that gave up is no refusal by the site.
+                val seen = breach(e.seen)
+                // Only an agent that gave up may pass for a refusal; a timeout, a bot check or a lost AI stays what it is.
+                if (seen == null && !isRefusal(outcome) && !stoppedByAgent(outcome)) {
+                    return if (outcome.succeeded) outcome.copy(summary = "${outcome.summary} (${e.message})") else outcome
                 }
+                seen ?: return outcome.copy(
+                    status = ActionStatus.SUCCEEDED,
+                    failureReason = null,
+                    judged = false,
+                    summary = "Could not judge whether the site refuses it: ${e.message}; agent: ${outcome.summary}",
+                )
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 logger.debug { "${actor.agentId}: requests could not be read after a forbidden action (${e.message})" }

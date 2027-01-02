@@ -147,7 +147,11 @@ class ClosedPathsBrowserSession(
 
     /** The browser did not ask the site for a closed page the last action led to; the page stayed where it was. */
     private suspend fun refuseKeptOff() {
-        delegate.takeKeptOff()?.let { throw refusal(it) }
+        delegate.takeKeptOff()?.let { path ->
+            // A step may keep off more than what is closed to testers.
+            if (closed.isClosed(path)) throw refusal(path)
+            throw ClosedPageException("$path was not opened: it is closed to testers, or it may change something.")
+        }
     }
 
     private suspend fun leaveClosed() {

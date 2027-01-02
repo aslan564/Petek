@@ -12,6 +12,7 @@
 package az.petek.explorer.application
 
 import az.petek.browser.domain.BrowserActionException
+import az.petek.browser.domain.BrowserContextLostException
 import az.petek.browser.domain.BrowserSession
 import az.petek.browser.domain.HttpProbeResult
 import az.petek.browser.domain.OwnNetwork
@@ -108,6 +109,9 @@ internal class CrawlPass(
     /** Patterns that led to a page past the limit. */
     private val cut = HashSet<String>()
     private var goingOn = false
+
+    /** The browser of this pass is gone, so no page can be opened any more. */
+    private var lost = false
     private val queuedPatterns = HashSet<String>()
     private val visitedPatterns = HashSet<String>()
 
@@ -189,6 +193,10 @@ internal class CrawlPass(
             // Between pages: a cancelled exploration (e.g. stopped from the panel) ends here, not after the whole pass.
             currentCoroutineContext().ensureActive()
             if (context.deadlinePassed()) break
+            if (lost) {
+                context.pagesLost += frontier.map { UrlPatterns.of(it.url) }.filter { it !in visitedPatterns }
+                break
+            }
             if (budget.wholeRun) {
                 val link = frontier.poll()
                 if (mayOpen(link)) visit(link) else later += link
@@ -223,7 +231,7 @@ internal class CrawlPass(
         context.accumulator.role(role, anonymous)
         for (url in urls) {
             currentCoroutineContext().ensureActive()
-            if (context.deadlinePassed()) return
+            if (context.deadlinePassed() || lost) return
             if (context.policy.verdict(url) != LinkVerdict.Follow) continue
             // What the exploration created itself is looked at whatever the limit.
             visit(QueuedLink(url, budget.maxDepth, 0, order++, guessed = false), counted = false)
@@ -297,6 +305,9 @@ internal class CrawlPass(
                 load(link.url)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: BrowserContextLostException) {
+                browserLost(pattern, e)
+                return
             } catch (e: BrowserActionException) {
                 if (OwnNetwork.failed(e.message.orEmpty())) {
                     context.notes += "$role: $pattern was not opened: the network of this machine was away (${e.message})"
@@ -336,11 +347,19 @@ internal class CrawlPass(
                 return
             }
         }
-        if (link.guessed && showsNothingNew(load)) return
+        val nothingNew =
+            try {
+                link.guessed && showsNothingNew(load)
+            } catch (e: BrowserContextLostException) {
+                return browserLost(pattern, e)
+            }
+        if (nothingNew) return
+        val readBefore = finalPattern in context.readPages
         // A page the seed brought (Faza 18) is opened for its links only; the page budget counts pages new to the model.
         val known = context.accumulator.seeded(finalPattern)
         if (!budget.wholeRun) {
             if (!known) visited++
+            context.readPages += finalPattern
         } else if (counted && !read(finalPattern)) {
             if (visited >= share) {
                 // Another page than the link promised, past the limit: kept for the end.
@@ -359,11 +378,25 @@ internal class CrawlPass(
             learn(finalUrl, finalPattern, link.depth, status, load, known, example, madeUp = link.guessed && finalPattern == pattern)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: BrowserContextLostException) {
+            if (!readBefore) context.readPages -= finalPattern
+            browserLost(finalPattern, e)
         } catch (e: BrowserActionException) {
             // One page that cannot be read (it navigated away mid-snapshot, the tab crashed) must not end the exploration.
             logger.warn { "Reading $finalPattern as $role failed: ${e.message}" }
             context.notes += "$role: $finalPattern could not be read: ${e.message}"
         }
+    }
+
+    /** The browser went at [pattern]; no page after it is asked for, so none is blamed. */
+    private fun browserLost(
+        pattern: String,
+        e: BrowserContextLostException,
+    ) {
+        lost = true
+        context.pagesLost += pattern
+        context.notes +=
+            "$role: the browser was lost at $pattern, so what was left of it and the pages after it were not read (${e.message})"
     }
 
     /** Opens [url], once more when this machine's own network was away or changed meanwhile: that says nothing about the page. */
@@ -405,15 +438,15 @@ internal class CrawlPass(
             }
 
             status == 404 || status == 410 -> {
-                if (!link.guessed) brokenLink(link.url, "", null, answer)
+                if (!link.guessed) pageFindings.brokenLink(link.url, "", null, answer)
             }
 
             status >= 500 -> {
-                httpError(link.url, answer, Severity.HIGH)
+                pageFindings.httpError(link.url, answer, Severity.HIGH)
             }
 
             status >= 400 -> {
-                httpError(link.url, answer, Severity.LOW)
+                pageFindings.httpError(link.url, answer, Severity.LOW)
             }
 
             else -> {
@@ -633,6 +666,8 @@ internal class CrawlPass(
             look()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: BrowserContextLostException) {
+            throw e
         } catch (e: BrowserActionException) {
             logger.debug { "Reading $what as $role failed: ${e.message}" }
             null
@@ -703,46 +738,10 @@ internal class CrawlPass(
                 if (!answer.isBotCheck &&
                     (answer.status == 404 || answer.status == 410)
                 ) {
-                    brokenLink(url, link.text, pattern, answer, evidence)
+                    pageFindings.brokenLink(url, link.text, pattern, answer, evidence)
                 }
             }
         }
-    }
-
-    private suspend fun brokenLink(
-        url: URI,
-        text: String,
-        fromPattern: String?,
-        answer: HttpProbeResult,
-        pageEvidence: List<ArtifactId> = emptyList(),
-    ) {
-        val http = context.capture.httpEvidence(role, answer.status, answer.body)
-        val link = listOfNotNull("Link", text.takeIf { it.isNotBlank() }?.let { "'$it'" }, fromPattern?.let { "on $it" }).joinToString(" ")
-        context.findings.record(
-            FindingKind.BROKEN_LINK,
-            Severity.MEDIUM,
-            UrlPatterns.display(url),
-            "$link points to ${UrlPatterns.display(url)}, which answers ${answer.status}.",
-            role,
-            pageEvidence + http,
-            key = "${FindingKind.BROKEN_LINK}|${UrlPatterns.display(url)}",
-        )
-    }
-
-    private suspend fun httpError(
-        url: URI,
-        answer: HttpProbeResult,
-        severity: Severity,
-    ) {
-        val http = context.capture.httpEvidence(role, answer.status, answer.body)
-        context.findings.record(
-            FindingKind.HTTP_ERROR,
-            severity,
-            UrlPatterns.display(url),
-            "The page answers ${answer.status}.",
-            role,
-            listOf(http),
-        )
     }
 
     /**

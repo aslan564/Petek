@@ -322,10 +322,23 @@ internal class ExplorationTracker(
             when {
                 summary.status == ExplorationStatus.TIMED_OUT -> "Vaxt büdcəsi bitdi; öyrənilənlər saxlanıldı."
                 summary.status == ExplorationStatus.CANCELLED -> "Dayandırıldı; öyrənilənlər saxlanıldı."
+                summary.pagesLost > 0 -> lostLine(summary)
                 summary.pagesUnread > 0 -> "Səhifə limiti (${budget.maxPages}) doldu; tapılan ${summary.pagesUnread} səhifəyə baxılmadı."
                 summary.pageBudgetReached -> "Səhifə limiti (${budget.maxPages}) doldu; bəzi səhifələrə baxılmadı."
                 else -> null
             }
+    }
+
+    private fun lostLine(summary: ExplorationSummary): String {
+        val limit =
+            if (summary.pagesUnread >
+                0
+            ) {
+                " Səhifə limiti (${budget.maxPages}) də ${summary.pagesUnread} səhifəni kənarda qoydu."
+            } else {
+                ""
+            }
+        return "Kəşfiyyatın brauzeri yarıda itdi; tapılan ${summary.pagesLost} səhifəyə baxılmadı.$limit"
     }
 
     private fun finishedLine(summary: ExplorationSummary): String {

@@ -107,6 +107,7 @@ internal data class SummaryDto(
     val phasesSkipped: Map<String, String>,
     val notes: List<String>,
     val pagesUnread: Int = 0,
+    val pagesLost: Int = 0,
 )
 
 @Serializable
@@ -119,6 +120,7 @@ internal data class FieldDto(
     val selector: String,
     val options: List<String>,
     val prefilled: Boolean = false,
+    val example: String = "",
 )
 
 @Serializable
@@ -476,6 +478,7 @@ internal object ExplorationJsonMapper {
             phasesSkipped = phasesSkipped.mapKeys { it.key.name },
             notes = notes,
             pagesUnread = pagesUnread,
+            pagesLost = pagesLost,
         )
 
     private fun SummaryDto.toDomain() =
@@ -491,6 +494,7 @@ internal object ExplorationJsonMapper {
             phasesSkipped = phasesSkipped.mapKeys { enumValueOf<ExplorationPhase>(it.key) },
             notes = notes,
             pagesUnread = pagesUnread,
+            pagesLost = pagesLost,
         )
 
     // ---- the site model ----
@@ -499,9 +503,9 @@ internal object ExplorationJsonMapper {
 
     private fun List<String>.artifacts() = map(::ArtifactId)
 
-    private fun FieldModel.toDto() = FieldDto(label, name, type, required, testId, selector, options, prefilled)
+    private fun FieldModel.toDto() = FieldDto(label, name, type, required, testId, selector, options, prefilled, example)
 
-    private fun FieldDto.toDomain() = FieldModel(label, name, type, required, testId, selector, options, prefilled)
+    private fun FieldDto.toDomain() = FieldModel(label, name, type, required, testId, selector, options, prefilled, example)
 
     private fun FormModel.toDto() =
         FormDto(

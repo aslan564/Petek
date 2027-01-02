@@ -14,6 +14,7 @@ package az.petek.agent.application.runs
 import az.petek.agent.testing.AgentTestData
 import az.petek.browser.domain.FormField
 import az.petek.core.testing.FakeHarnessClock
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
@@ -88,5 +89,63 @@ class FormValuesTest {
         // "Home address" begins like an age.
         FormValues.whole(listOf(field("Yaşayış ünvanı"), field("Yaşayış yeri"))) shouldBe null
         FormValues.whole(listOf(field("Yaşınız")))?.label shouldBe "Yaşınız"
+    }
+
+    /** What the fields get, in their order, each with the selector `#0`, `#1`, …. */
+    private fun inOrder(vararg fields: FormField): List<String?> {
+        val named = fields.mapIndexed { at, field -> field.copy(selector = "#$at") }
+        val values = FormValues.of(named, identity, FakeHarnessClock().now(), "TEXT")
+        return named.map { values[it.selector] }
+    }
+
+    @Test
+    fun `a field whose example is a number or a code gets one of the same form, not a text`() {
+        typed(field("Account", example = "NNNN-NNNN-NNNN")) shouldBe "1234-5678-9012"
+        typed(field("Beneficiary account", example = "e.g. 1001-2002-9999")) shouldBe "1234-5678-9012"
+        typed(field("Alert at", example = "e.g. 95")) shouldBe "1"
+        typed(field("WhatsApp", example = "050 123 45 67")) shouldBe identity.phone
+        typed(field("Authenticator code", example = "6-digit code")) shouldBe "123456"
+        typed(field("Reach me at", example = "+1 (555) 000-0000")) shouldBe identity.phone
+        typed(field("Reach me at", example = "name@site.test")) shouldBe identity.email
+        typed(field("Delivery place", example = "e.g. 10 Main Street")) shouldBe "TEXT"
+        typed(field("Alert at", example = "20000").copy(numeric = true)) shouldBe "1"
+        typed(field("PIN", example = "000000").copy(numeric = true)) shouldBe "123456"
+        typed(field("How much?", example = "5,000.00")) shouldBe "1"
+        typed(field("CVV", example = "321")) shouldBe "123"
+        typed(field("Doğum tarixi", example = "31.12.2026")) shouldBe "15.01.1990"
+        typed(field("SSN").copy(length = Int.MAX_VALUE)) shouldBe "12345678901234567890"
+        // What the label asks for wins: one guest, not as many as the example.
+        typed(field("Guests", example = "e.g. 4")) shouldBe "1"
+    }
+
+    @Test
+    fun `a field called after a unit of time asks how many`() {
+        listOf("Minutes", "Duration (minutes)", "Hours *", "Dəqiqə", "Минуты", "Dakika").filter { typed(field(it)) != "1" } shouldBe
+            emptyList()
+        listOf("Opening hours", "Minutes of the meeting", "Hours and address").filter { typed(field(it)) != "TEXT" } shouldBe emptyList()
+    }
+
+    @Test
+    fun `every next day of a form is later than the one before, within what the field takes`() {
+        val dates = inOrder(field("Check-in", type = "date"), field("Name"), field("Check-out", type = "date"))
+        dates.first().orEmpty() shouldBeLessThan dates.last().orEmpty()
+        val times = inOrder(field("From", type = "datetime-local"), field("To", type = "datetime-local"))
+        times.first().orEmpty() shouldBeLessThan times.last().orEmpty()
+        inOrder(field("Paid on", type = "date").copy(max = "2020-01-31")) shouldBe listOf("2020-01-31")
+        inOrder(field("Opens on", type = "date").copy(min = "2090-01-31")) shouldBe listOf("2090-01-31")
+        // A bound that is no day is passed over, as the browser does.
+        val plain = inOrder(field("On", type = "date"))
+        inOrder(field("On", type = "date").copy(min = "today")) shouldBe plain
+    }
+
+    @Test
+    fun `a birthday is a grown person's, a child's age a child's`() {
+        for (label in listOf("Date of birth", "dateOfBirth", "Doğum tarixi", "Дата рождения", "Doğum tarihi", "Təvəllüd")) {
+            inOrder(field(label, type = "date"), field("Visit", type = "date")).first() shouldBe "1990-01-15"
+        }
+        for (label in listOf("Child's age", "Uşağın yaşı", "Возраст ребёнка", "Çocuğun yaşı")) {
+            typed(field(label, type = "number")) shouldBe "5"
+        }
+        typed(field("Age", type = "number")) shouldBe "30"
     }
 }

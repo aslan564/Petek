@@ -271,6 +271,14 @@ class SiteWordsTest {
         listOf("Оформление заказа", "Обновление профиля", "Сохранение", "Отправление", "Создание записи", "Добавление товара", "Обновления")
             .filter { SiteWords.DONE.containsMatchIn(it) }
             .shouldBeEmpty()
+        listOf("Reset token issued", "Code verified: access granted").filterNot { SiteWords.DONE.containsMatchIn(it) }.shouldBeEmpty()
+        listOf(
+            "Issued: 12.03.2026",
+            "No permission was granted",
+            "No refund will be issued",
+            "To be issued after review",
+            "Not issued yet",
+        ).filter { SiteWords.DONE.containsMatchIn(it) }.shouldBeEmpty()
         wrong(listOf("Профиль обновлён", "Заявка создана", "Письма отправлены", "Заказ оформлен.")) {
             SiteWords.DONE.containsMatchIn(it)
         }.shouldBeEmpty()

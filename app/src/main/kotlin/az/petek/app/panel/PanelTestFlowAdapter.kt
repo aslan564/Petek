@@ -145,15 +145,8 @@ internal class PanelTestFlowAdapter(
             update { it.copy(explorationId = explorationId) }
             val early = explorationStop(explored.status, explored.message)
             if (early != null || explorationId == null) return stop(early ?: "Kəşfiyyat başlamadı; ssenari yazılmadı.")
-            val timedOut = explored.status == ExplorationStatus.TIMED_OUT
-            val unseen =
-                exploration.refusedAccounts?.let {
-                    "DİQQƏT: verdiyiniz hesablardan heç biri sayta daxil ola bilmədi ($it); girişdən sonrakı səhifələr öyrənilməyib."
-                }
-            val scouted =
-                listOfNotNull(fewer, unseen, "Kəşfiyyatın vaxtı bitdi; ssenari onun gördüklərindən yazıldı.".takeIf { timedOut })
-                    .joinToString(" ")
-                    .ifEmpty { null }
+            val scouting = ScoutingGaps.of(explored, exploration.refusedAccounts)
+            val scouted = listOfNotNull(fewer, scouting.unseen, scouting.unread, scouting.cut).joinToString(" ").ifEmpty { null }
             update { it.copy(stage = TestStage.DRAFTING, note = scouted) }
             val draft = scenarios.generateFor(explorationId)
             update { it.copy(scenarioId = draft.version.id) }
@@ -170,7 +163,7 @@ internal class PanelTestFlowAdapter(
                 }
             run = launched
             update { it.copy(runId = launched.view.runId) }
-            notes.keep(ExplorationId(explorationId), launched.view.runId, listOfNotNull(unseen))
+            notes.keep(ExplorationId(explorationId), launched.view.runId, listOfNotNull(scouting.unseen, scouting.unread))
             // The explorer goes on while the run goes (the owner's decision, LINK_ONLY_SWARM.md section 0.8): what it
             // finds goes to the next run's scenario, never to this run.
             continuing = goOn(instructions, ExplorationId(explorationId))

@@ -39,12 +39,14 @@ import kotlin.time.Duration.Companion.seconds
  * and strict about meaning: a missing or out-of-range argument yields [DecisionParse.Invalid] with a message the
  * agent loop feeds back to the model verbatim.
  */
-class JsonDecisionProtocol : DecisionProtocol {
-    override val toolNames: List<String> = TOOL_NAMES
+class JsonDecisionProtocol(
+    override val suspects: Boolean = false,
+) : DecisionProtocol {
+    override val toolNames: List<String> = if (suspects) TOOL_NAMES + SUSPECT else TOOL_NAMES
 
-    override fun responseSchema(): JsonObject = SCHEMA
+    override fun responseSchema(): JsonObject = if (suspects) SUSPECTING_SCHEMA else SCHEMA
 
-    override fun describeTools(): String = TOOL_REFERENCE
+    override fun describeTools(): String = if (suspects) "$TOOL_REFERENCE\n$SUSPECT_REFERENCE" else TOOL_REFERENCE
 
     override fun parse(output: JsonObject): DecisionParse =
         try {
@@ -60,8 +62,8 @@ class JsonDecisionProtocol : DecisionProtocol {
                 ?.trim()
                 ?.lowercase()
                 ?.takeIf { it.isNotEmpty() }
-                ?: invalid("Missing required field 'tool'. Use one of: ${TOOL_NAMES.joinToString()}.")
-        if (tool !in TOOL_NAMES) invalid("Unknown tool '$tool'. Use one of: ${TOOL_NAMES.joinToString()}.")
+                ?: invalid("Missing required field 'tool'. Use one of: ${toolNames.joinToString()}.")
+        if (tool !in toolNames) invalid("Unknown tool '$tool'. Use one of: ${toolNames.joinToString()}.")
         val reason =
             fields.string(REASON)?.trim()?.takeIf { it.isNotEmpty() }
                 ?: invalid("Missing required field 'reason': say briefly why you choose this action.")
@@ -126,6 +128,10 @@ class JsonDecisionProtocol : DecisionProtocol {
                 AgentAction.Pause((fields.int(ARG_SECONDS) ?: DEFAULT_PAUSE_SECONDS).coerceIn(MIN_WAIT_SECONDS, MAX_WAIT_SECONDS).seconds)
             }
 
+            SUSPECT -> {
+                AgentAction.Suspect(claim(fields))
+            }
+
             GET_EMAIL_CODE -> {
                 AgentAction.GetEmailCode
             }
@@ -184,6 +190,42 @@ class JsonDecisionProtocol : DecisionProtocol {
             if (form.any { it.ref == submit }) invalid("'$ARG_SUBMIT_REF' [$submit] is also one of the fields; click it only once, last.")
         }
         return AgentAction.FillForm(form, submit)
+    }
+
+    /** Only what code can look up: every relation needs its own words, so a claim that could not be tried is told at once. */
+    private fun claim(fields: Fields): Claim {
+        val said = required(SUSPECT, fields, ARG_RELATION, "one of ${Relation.entries.joinToString { it.key }}")
+        val relation =
+            Relation.fromKey(said) ?: invalid("'$ARG_RELATION' must be one of ${Relation.entries.joinToString { it.key }}, was '$said'.")
+        val note = required(SUSPECT, fields, ARG_NOTE, "what you think is wrong")
+
+        fun column() = required(SUSPECT, fields, ARG_COLUMN, "the heading of the column, as the page shows it")
+        return when (relation) {
+            Relation.BACK, Relation.RELOAD, Relation.FINDS -> {
+                Claim(relation, note, required(SUSPECT, fields, ARG_TEXT, "the text you chose or typed"))
+            }
+
+            Relation.COUNT -> {
+                Claim(relation, note, required(SUSPECT, fields, ARG_TEXT, "the line with the number, as the page shows it"))
+            }
+
+            Relation.SUM -> {
+                Claim(relation, note, required(SUSPECT, fields, ARG_TEXT, "the line with the total, as the page shows it"), column())
+            }
+
+            Relation.ROWS_OBEY -> {
+                val key = required(SUSPECT, fields, ARG_COMPARE, "one of ${Comparison.entries.joinToString { it.key }}")
+                val comparison =
+                    Comparison.fromKey(key)
+                        ?: invalid("'$ARG_COMPARE' must be one of ${Comparison.entries.joinToString { it.key }}, was '$key'.")
+                val value = if (comparison.needsValue) required(SUSPECT, fields, ARG_VALUE, "the value you chose or typed") else ""
+                Claim(relation, note, column = column(), comparison = comparison, value = value)
+            }
+
+            Relation.BREAKS -> {
+                Claim(relation, note)
+            }
+        }
     }
 
     private fun url(fields: Fields): String {
@@ -290,6 +332,9 @@ class JsonDecisionProtocol : DecisionProtocol {
         const val DONE = "done"
         const val REPORT_PROBLEM = "report_problem"
 
+        /** Offered only to a tester that looks for mistakes on its own. */
+        const val SUSPECT = "suspect"
+
         /** Every tool the model may name, in the order the prompt lists them. */
         val TOOL_NAMES: List<String> =
             listOf(
@@ -334,19 +379,26 @@ class JsonDecisionProtocol : DecisionProtocol {
         private const val ARG_OBJECT_ID = "object_id"
         private const val ARG_KIND = "kind"
         private const val ARG_NOTE = "note"
+        private const val ARG_RELATION = "relation"
+        private const val ARG_COLUMN = "column"
+        private const val ARG_COMPARE = "compare"
+        private const val ARG_VALUE = "value"
         private const val ARG_FIELDS = "fields"
         private const val ARG_SUBMIT_REF = "submit_ref"
 
         private fun invalid(message: String): Nothing = throw InvalidDecisionException(message)
 
-        private val SCHEMA: JsonObject =
+        private val SCHEMA: JsonObject = schema(suspects = false)
+        private val SUSPECTING_SCHEMA: JsonObject = schema(suspects = true)
+
+        private fun schema(suspects: Boolean): JsonObject =
             buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {
                     property(REASON, "string", "Why this action moves the task forward (one sentence).")
                     putJsonObject(TOOL) {
                         put("type", "string")
-                        putJsonArray("enum") { TOOL_NAMES.forEach { add(it) } }
+                        putJsonArray("enum") { (if (suspects) TOOL_NAMES + SUSPECT else TOOL_NAMES).forEach { add(it) } }
                         put("description", "The one tool to use this turn.")
                     }
                     property(ARG_REF, "integer", "click/press/type/select/upload_file: element number from the Elements list.")
@@ -402,6 +454,12 @@ class JsonDecisionProtocol : DecisionProtocol {
                         "integer",
                         "fill_form: element number to click after the fields, e.g. the form's submit button.",
                     )
+                    if (suspects) {
+                        choice(ARG_RELATION, Relation.entries.map { it.key }, "suspect: what code shall look up.")
+                        property(ARG_COLUMN, "string", "suspect: heading of the column, as the page shows it (rows_obey, sum).")
+                        choice(ARG_COMPARE, Comparison.entries.map { it.key }, "suspect: what every cell must be (rows_obey).")
+                        property(ARG_VALUE, "string", "suspect: the value you chose or typed (rows_obey).")
+                    }
                 }
                 putJsonArray("required") {
                     add(REASON)
@@ -409,6 +467,18 @@ class JsonDecisionProtocol : DecisionProtocol {
                 }
                 put("additionalProperties", false)
             }
+
+        private fun JsonObjectBuilder.choice(
+            name: String,
+            keys: List<String>,
+            description: String,
+        ) {
+            putJsonObject(name) {
+                put("type", "string")
+                putJsonArray("enum") { keys.forEach { add(it) } }
+                put("description", description)
+            }
+        }
 
         private fun JsonObjectBuilder.property(
             name: String,
@@ -441,6 +511,20 @@ class JsonDecisionProtocol : DecisionProtocol {
             - $GET_PHONE_CODE(): fetch the newest verification code sent to your phone; afterwards type {vars.phone_code}.
             - $DONE(summary, success?, object_id?): finish the task; success defaults to true; object_id = id of the object you created when the page shows it.
             - $REPORT_PROBLEM(kind, note): stop and report a problem; kind is one of ${ProblemKind.entries.joinToString(", ") { it.key }}.
+            """.trimIndent()
+
+        private val SUSPECT_REFERENCE: String =
+            """
+            - $SUSPECT(relation, note, ...): something looks wrong; code does the same actions again on the page opened anew and looks for itself. The page is then the one you started on. note says what is wrong. relation is one of:
+              - back(text): you chose or typed text, went to another state of the page by it, and going back leaves text in place.
+              - reload(text): text you chose or typed is lost by a reload although the address still asks for it.
+              - rows_obey(column, compare, value?): after your choice every cell of the column should be compare value, but some row is not. compare is one of ${Comparison.entries.joinToString(
+                ", ",
+            ) { it.key }}; value is what you chose or typed.
+              - finds(text): you searched for text, which a row showed before, and that row is not found.
+              - count(text): the number in the line text is not the number of rows shown.
+              - sum(text, column): the total in the line text is not the sum of the column.
+              - breaks(): your last actions make the site answer with a server error.
             """.trimIndent()
     }
 }

@@ -515,6 +515,8 @@ data class PageHealth(
     val errorsElsewhere: List<ErrorElsewhere> = emptyList(),
     /** What the site answered the last page load with (an address, a link, a form); null when no page was loaded. */
     val lastPage: PageAnswer? = null,
+    /** Addresses the tester's own proxy let nobody through to, whenever that was ([OwnNetwork.keptAway]). */
+    val keptAway: Set<String> = emptySet(),
 ) {
     val isHealthy: Boolean get() = consoleErrors.isEmpty() && failedRequests.isEmpty() && slowResponses.isEmpty()
 
@@ -654,8 +656,10 @@ data class PageFacts(
     val overlaps: List<OverlapFact> = emptyList(),
     /** Texts of the page's own flow drawn over each other on the screen the page has now, so that neither can be read. */
     val textOverlaps: List<OverlapFact> = emptyList(),
-    /** Texts and labels of buttons cut in the middle, with neither a sign ("…") nor a way to scroll to the rest. */
+    /** Texts and labels of buttons cut in the middle with no way to scroll to the rest: with no sign ("…"), or at most 3 letters before it. */
     val clippedTexts: List<String> = emptyList(),
+    /** Whether the page tells a phone how wide to lay it out (`<meta name="viewport">`); without that it is shown shrunk. */
+    val sizedForPhones: Boolean = true,
 )
 
 /** The control (or text) [name] lies under the control (or text) [over]. */
@@ -744,7 +748,12 @@ data class FormField(
     val exact: Boolean = true,
     /** What the page shows in the field's own row, card or form, with what stands in its fields: which thing it belongs to. */
     val beside: String = "",
-)
+) {
+    companion object {
+        /** Selects the fields the browser itself calls empty or wrong, and holds their form back for. */
+        const val INVALID = "input:invalid, select:invalid, textarea:invalid"
+    }
+}
 
 /** Where an element stands in the browser window ([BrowserSession.windowPlace]), without scrolling. */
 data class WindowPlace(
@@ -841,11 +850,13 @@ interface BrowserSession {
 
     /**
      * From now on a page of [host] whose path (with its query) is [closed] is not even asked for, whatever leads there: a
-     * click, a form, a script, the back button. The page stays where it is and [takeKeptOff] names the path. Adapters that
+     * click, a form, a script, the back button. The page stays where it is and [takeKeptOff] names the path. What a page opens
+     * in a frame of its own is its own business unless [frames] says so; [takeKeptOff] tells nothing of it. Adapters that
      * cannot keep the default.
      */
     suspend fun keepOff(
         host: String,
+        frames: Boolean = false,
         closed: (pathAndQuery: String) -> Boolean,
     ) {}
 
@@ -1009,7 +1020,8 @@ interface BrowserSession {
      * An answer is timestamped when the session sees it, which may be a moment after it arrived; reading makes the
      * session catch up first. A caller that wants only the requests of one action therefore reads once right before
      * taking the action's start time (so answers to earlier requests are seen, and timestamped, before it) and once
-     * after the action. Sessions that cannot see network traffic keep the default: none.
+     * after the action. Sessions that cannot see network traffic keep the default: none. Throws
+     * [RequestsUnknownException] when the browser was replaced since then.
      */
     suspend fun mutations(since: HarnessTimestamp): List<ObservedMutation> = emptyList()
 
@@ -1084,6 +1096,9 @@ interface BrowserSession {
      * read again, or a CSS selector of the list. Null when the page has none, or the session cannot read it.
      */
     suspend fun listFacts(wanted: String? = null): ListFacts? = null
+
+    /** The open pairs of fields that narrow the page to the numbers between them; empty when it has none, or it cannot be told. */
+    suspend fun rangeFilters(): List<RangeFilter> = emptyList()
 
     /**
      * From now on every request that could change something on a server is stopped in the browser, until [releaseWrites];
@@ -1203,6 +1218,23 @@ class ClosedPageException(
     message: String,
 ) : BrowserActionException(message)
 
+/** The browser was replaced meanwhile, so what the page sent is known only in part: [seen] is what the new browser saw. */
+class RequestsUnknownException(
+    message: String,
+    val seen: List<ObservedMutation>,
+) : BrowserActionException(message)
+
+/**
+ * [BrowserSession.mutations] for whoever looks for a request that was made: what was seen, also when it is not all there was.
+ * Whoever concludes from a request that is missing asks the session itself.
+ */
+suspend fun BrowserSession.mutationsSeen(since: HarnessTimestamp): List<ObservedMutation> =
+    try {
+        mutations(since)
+    } catch (e: RequestsUnknownException) {
+        e.seen
+    }
+
 /**
  * The browser context itself is gone (the page or browser crashed, or was closed under the session): no call on this
  * session can succeed any more. The runner answers it by restoring the tester in a new context with the same identity
@@ -1211,4 +1243,6 @@ class ClosedPageException(
 class BrowserContextLostException(
     message: String,
     cause: Throwable? = null,
+    /** The call had begun when its page stopped answering, so what it does may be done: only a call that reads is made again. */
+    val started: Boolean = false,
 ) : BrowserActionException(message, cause)

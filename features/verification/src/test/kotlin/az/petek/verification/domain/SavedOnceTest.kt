@@ -12,6 +12,7 @@
 package az.petek.verification.domain
 
 import az.petek.browser.domain.ObservedMutation
+import az.petek.browser.domain.RequestsUnknownException
 import az.petek.browser.domain.TextRows
 import az.petek.campaign.domain.AssertionSpec.SavedOnce
 import az.petek.campaign.domain.AssertionSpec.VisibleText
@@ -112,6 +113,33 @@ class SavedOnceTest {
             evaluator.evaluate(listOf(spec), input).single().let {
                 it.verdict shouldBe Verdict.INCONCLUSIVE
                 it.note!! shouldContain "POST /orders -> 201, 3 times"
+            }
+        }
+
+    @Test
+    fun `two rows prove nothing when the browser was replaced meanwhile, as the tester may have sent it twice`() =
+        runTest {
+            shown(rows = 2, alike = 2)
+            page.mutationsFailure = RequestsUnknownException("the browser was opened again meanwhile", emptyList())
+
+            val input = assertionInput(session).copy(actionStartedAt = clock.now())
+            evaluator.evaluate(listOf(spec), input).single().verdict shouldBe Verdict.INCONCLUSIVE
+        }
+
+    @Test
+    fun `a page that lost the thing is not called one with no place to keep it when the requests are not known`() =
+        runTest {
+            for (keeps in listOf(false, true)) {
+                shown()
+                goneAfterReload(TextRows(0, 0, ""))
+                page.rows[TEXT] = TextRows(1, 1, "", keeps = keeps)
+                page.mutationsFailure = RequestsUnknownException("the browser was opened again meanwhile", emptyList())
+
+                val input = assertionInput(session).copy(actionStartedAt = clock.now())
+                val result = evaluator.evaluate(listOf(spec), input).single()
+
+                result.verdict shouldBe Verdict.PASSED
+                result.note.orEmpty() shouldContain "the browser was opened again meanwhile"
             }
         }
 
